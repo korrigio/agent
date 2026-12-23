@@ -26,7 +26,7 @@ use pages::{Converter, Pages, find_libre_office};
 use workspace::{Limits, Outcome, Workspace};
 
 /// Starts the app. With `--check-workspace` it only checks, without a window, that the supplied workspace and
-/// converter work: the proof for an installed app.
+/// converter work and the licences are there: the proof for an installed app.
 pub fn main() -> ExitCode {
     let arguments = || std::env::args_os().skip(1);
     if let Some(ended) = child::guard_if_requested(arguments())
@@ -95,6 +95,7 @@ fn commands() -> Builder<tauri::Wry> {
             window::restore_version,
             window::undo_change,
             window::open_file,
+            window::open_licences,
             window::ai_accounts,
             window::sign_in_chatgpt,
             window::cancel_sign_in,
@@ -134,6 +135,9 @@ fn supplied_pages(
 }
 
 async fn check_workspace(package: &PackageInfo) -> Result<(), String> {
+    let resources = resource_dir(package, &Env::default()).map_err(|error| error.to_string())?;
+    std::fs::read_to_string(resources.join(window::LICENCES))
+        .map_err(|error| format!("the licences cannot be read: {error}"))?;
     let code = r#"
 import json, os, office, pypdf, read_text
 json.dump({"blocks": [{"type": "paragraph", "text": "bereit"}]}, open("spec.json", "w"))

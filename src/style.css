@@ -82,6 +82,20 @@
   border-left: 3px solid #f2c94c;
 }
 
+.board .licences {
+  align-self: start;
+  padding: 0 0 1rem;
+  margin-top: auto;
+  font-size: 0.875rem;
+  color: var(--chalk-soft);
+  background: none;
+  border: 0;
+}
+
+.board .licences:hover {
+  text-decoration: underline;
+}
+
 .files {
   flex: 1;
   min-height: 0;

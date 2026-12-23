@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use serde::Deserialize;
 use specta::Type;
-use tauri::State;
 use tauri::ipc::Channel;
+use tauri::{Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::agent::{Agent, Conversation, Progress};
@@ -22,6 +22,9 @@ const DOCUMENTS: &[&str] = &[
     "pdf", "txt", "md", "png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff", "heic", "mp3",
     "wav", "m4a", "ogg", "mp4", "mov", "webm", "ggb",
 ];
+
+/// The file in the resources with the licences, made by `notices/generate.py`.
+pub(crate) const LICENCES: &str = "Lizenzen.txt";
 
 /// Lets the teacher choose a folder. Returns nothing when they cancel.
 #[tauri::command]
@@ -90,6 +93,21 @@ pub async fn open_file(files: Service<'_>, path: String) -> Result<(), Problem> 
             })
         })
         .await
+}
+
+/// Opens the file with the licences of everything the app contains.
+#[tauri::command]
+pub async fn open_licences(app: tauri::AppHandle) -> Result<(), Problem> {
+    let resources = app.path().resource_dir().map_err(|error| {
+        eprintln!("the app does not find its files: {error}");
+        Problem::Failed
+    })?;
+    let file = resources.join(LICENCES);
+    let opened = tauri_plugin_opener::open_path(dunce::simplified(&file), None::<&str>);
+    opened.map_err(|error| {
+        eprintln!("the licences could not be opened: {error}");
+        Problem::NoProgram
+    })
 }
 
 fn is_document(file: &Path) -> bool {

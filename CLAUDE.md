@@ -15,6 +15,7 @@ the current step is in [docs/plans/](docs/plans/).
 | `converter/` | prepares the ONLYOFFICE converter that the app supplies to turn Office files into PDF |
 | `src-tauri/` | the app in Rust: the agent, its window, the file service, the AI connections, page pictures, starting the workspace |
 | `src/` | the window in React; `bindings.ts` is generated from the Rust commands and is its only way to them |
+| `notices/` | `Lizenzen.txt` with the licences of everything the app contains, and the script that writes it |
 | `tasks/` | findings, decisions and build ledger |
 | `scripts/findings.py` | vendored from agent-kit; refresh only with `kit sync .` |
 
@@ -51,6 +52,9 @@ the current step is in [docs/plans/](docs/plans/).
 - Every program that works on a document runs through `pages::run` in `src-tauri/src/pages/limited.rs`, which ends it when
   it takes too long or too much memory. The task for the converter forbids it to use the network: a linked picture
   would otherwise be a way out of the closed workspace.
+- When the app contains something new or another version, run `python3 notices/generate.py`; `deno task test` fails until
+  then. What a package contains without naming it belongs in `notices/inside.json`. The script stops when an entry there
+  is for another version.
 - Code copied from ChessRiddle Studio (GPL-3.0) or Hermes (MIT) keeps its copyright and licence notice.
   Changed GPL-3.0 files carry a dated note.
 - Everything here is public. Never commit pupils' data, schoolbook content, other people's teaching
@@ -65,6 +69,7 @@ without `NODE_OPTIONS`, whose preload it refuses:
 pnpm install
 env -u NODE_OPTIONS pnpm exec deno task runtime
 env -u NODE_OPTIONS pnpm exec deno task converter
+python3 notices/generate.py
 env -u NODE_OPTIONS pnpm exec deno task check
 env -u NODE_OPTIONS pnpm exec deno task test
 pnpm typecheck

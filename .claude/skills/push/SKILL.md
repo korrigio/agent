@@ -31,11 +31,11 @@ folders, handles sign-in or stores secrets.
 | --- | --- |
 | everything | `git diff --check`, `./scripts/findings.py check`, `env -u KIT_ROOT kit sync --check .` |
 | everything below | `pnpm install --frozen-lockfile`, `env -u NODE_OPTIONS pnpm exec deno task runtime`, `env -u NODE_OPTIONS pnpm exec deno task converter` |
-| `workspace/**`, `converter/**`, `src/**`, `deno.json`, `package.json`, `pnpm-lock.yaml`, `.github/**` | `env -u NODE_OPTIONS pnpm exec deno task check` |
-| `workspace/**`, `deno.json`, `package.json`, `pnpm-lock.yaml`, `.github/**` | `env -u NODE_OPTIONS pnpm exec deno task test` |
+| `workspace/**`, `converter/**`, `notices/**`, `src/**`, `deno.json`, `package.json`, `pnpm-lock.yaml`, `.github/**` | `env -u NODE_OPTIONS pnpm exec deno task check` |
+| `workspace/**`, `converter/**`, `notices/**`, `LICENSE`, `src-tauri/Cargo.lock`, `src-tauri/Cargo.toml`, `src-tauri/rust-toolchain.toml`, `deno.json`, `package.json`, `pnpm-lock.yaml`, `.github/**` | `env -u NODE_OPTIONS pnpm exec deno task test` |
 | `src/**`, `index.html`, `vite.config.ts`, `tsconfig.json`, `package.json`, `pnpm-lock.yaml`, `.github/**` | `pnpm typecheck`, `pnpm test`, `pnpm build` |
 | `src-tauri/**`, `workspace/**`, `converter/**`, `src/bindings.ts`, `package.json`, `pnpm-lock.yaml`, `.github/**` | after `pnpm build`, in `src-tauri/`: `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, `cargo test --locked`, where LibreOffice is installed also `cargo test --locked --test pages -- --ignored` |
-| `src-tauri/**`, `workspace/**`, `converter/**`, `package.json`, `pnpm-lock.yaml`, `.github/**` | `pnpm tauri build` |
+| `src-tauri/**`, `workspace/**`, `converter/**`, `notices/**`, `package.json`, `pnpm-lock.yaml`, `.github/**` | `pnpm tauri build` |
 
 A new component adds its row here and its job to `.github/workflows/checks.yml` in the same commit.
 

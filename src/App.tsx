@@ -84,6 +84,12 @@ export function App() {
     return () => globalThis.removeEventListener("focus", renewUnlessWorking);
   }, [renew]);
 
+  const openLicences = () =>
+    run(async () => {
+      const result = await ask(commands.openLicences(), explain);
+      return "message" in result ? result.message : null;
+    });
+
   const openFile = (path: string) => change(() => commands.openFile(path));
 
   const message = problem ?? listProblem;
@@ -119,6 +125,9 @@ export function App() {
             />
           )
           : <p>Wähle den Ordner, in dem dein Unterrichtsmaterial liegt.</p>}
+        <button type="button" className="licences" onClick={openLicences} disabled={busy}>
+          Lizenzen
+        </button>
       </aside>
       <Chat
         key={choice}

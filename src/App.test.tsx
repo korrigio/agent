@@ -49,6 +49,7 @@ type Command =
   | "restore_version"
   | "undo_change"
   | "open_file"
+  | "open_licences"
   | "show_chat"
   | "send_message";
 
@@ -65,6 +66,7 @@ beforeEach(() => {
     restore_version: () => null,
     undo_change: () => null,
     open_file: () => null,
+    open_licences: () => null,
     show_chat: () => null,
     send_message: () => null,
   };
@@ -118,6 +120,17 @@ test("shows the remembered folder and sorts its files like a teacher", async () 
   expect(screen.queryByText(UNREADABLE_PARTS)).toBeNull();
   expect(screen.queryByText("Nicht mehr im Ordner")).toBeNull();
   expect(called("choose_folder")).toEqual([]);
+});
+
+test("opens the licences, also without a folder", async () => {
+  answers.list_files = () => null;
+  render(<App />);
+  await click("Lizenzen");
+  expect(called("open_licences").length).toBe(1);
+  expect(alert()).toBeUndefined();
+  answers.open_licences = fail({ kind: "noProgram" });
+  await click("Lizenzen");
+  expect(alert()).toBe(explain({ kind: "noProgram" }));
 });
 
 test("asks for a folder at the first start", async () => {

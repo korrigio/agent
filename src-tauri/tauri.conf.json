@@ -32,7 +32,8 @@
       "../workspace/frames.mjs": "workspace/frames.mjs",
       "../workspace/office/": "workspace/office/",
       "../workspace/runtime/": "workspace/runtime/",
-      "../converter/runtime/": "converter/"
+      "../converter/runtime/": "converter/",
+      "../notices/Lizenzen.txt": "Lizenzen.txt"
     },
     "macOS": { "minimumSystemVersion": "12.0" },
     "windows": { "nsis": { "languages": ["German"] } }

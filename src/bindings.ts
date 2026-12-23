@@ -16,6 +16,8 @@ export const commands = {
 	undoChange: (answer: number, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("undo_change", { answer }, options)),
 	/** Opens a document in its program, or shows any other file in the file manager. */
 	openFile: (path: string, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("open_file", { path }, options)),
+	/** Opens the file with the licences of everything the app contains. */
+	openLicences: (options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("open_licences", undefined, options)),
 	aiAccounts: (options?: InvokeOptions) => typedError<Accounts_Serialize, AiProblem>(__TAURI_INVOKE("ai_accounts", undefined, options)),
 	/**
 	 * Opens the browser for the sign-in and waits until it is finished. The window also gets the address, because

@@ -1,0 +1,783 @@
+[
+  {
+    "inside": "Pyodide 314.0.8",
+    "parts": [
+      {
+        "name": "Pyodide 314.0.8",
+        "licence": "MPL-2.0",
+        "source": "https://github.com/pyodide/pyodide/tree/314.0.8",
+        "texts": [
+          "https://raw.githubusercontent.com/pyodide/pyodide/314.0.8/LICENSE",
+          "https://raw.githubusercontent.com/pyodide/pyodide/314.0.8/src/js/vendor/stackframe/LICENSE"
+        ]
+      },
+      {
+        "name": "Python 3.14.2",
+        "licence": "PSF-2.0",
+        "source": "https://github.com/python/cpython/tree/v3.14.2",
+        "texts": [
+          "https://raw.githubusercontent.com/python/cpython/v3.14.2/LICENSE",
+          "https://raw.githubusercontent.com/python/cpython/v3.14.2/Doc/license.rst"
+        ]
+      },
+      {
+        "name": "Emscripten 5.0.3",
+        "licence": "MIT OR NCSA",
+        "source": "https://github.com/emscripten-core/emscripten/tree/5.0.3",
+        "texts": [
+          "https://raw.githubusercontent.com/emscripten-core/emscripten/5.0.3/LICENSE",
+          "https://raw.githubusercontent.com/emscripten-core/emscripten/5.0.3/system/lib/libc/musl/COPYRIGHT",
+          "https://raw.githubusercontent.com/emscripten-core/emscripten/5.0.3/system/lib/compiler-rt/LICENSE.TXT",
+          "https://raw.githubusercontent.com/emscripten-core/emscripten/5.0.3/system/lib/libcxx/LICENSE.TXT",
+          "https://raw.githubusercontent.com/emscripten-core/emscripten/5.0.3/system/lib/libcxxabi/LICENSE.TXT",
+          "https://raw.githubusercontent.com/emscripten-core/emscripten/5.0.3/system/lib/libunwind/LICENSE.TXT"
+        ]
+      },
+      {
+        "name": "MiniLZ4",
+        "licence": "MIT",
+        "source": "https://github.com/pierrec/node-lz4",
+        "texts": [
+          "lz4.txt"
+        ]
+      },
+      {
+        "name": "hiwire",
+        "licence": "MPL-2.0",
+        "source": "https://github.com/pyodide/hiwire/tree/6a1e67280a15d929ebeceee54a6358c9c8d5f697",
+        "texts": [
+          "https://raw.githubusercontent.com/pyodide/hiwire/6a1e67280a15d929ebeceee54a6358c9c8d5f697/LICENSE"
+        ]
+      },
+      {
+        "name": "libffi",
+        "licence": "MIT",
+        "source": "https://github.com/libffi/libffi/tree/f08493d249d2067c8b3207ba46693dd858f95db3",
+        "texts": [
+          "https://raw.githubusercontent.com/libffi/libffi/f08493d249d2067c8b3207ba46693dd858f95db3/LICENSE"
+        ]
+      },
+      {
+        "name": "zlib 1.3.1",
+        "licence": "Zlib",
+        "source": "https://zlib.net",
+        "texts": [
+          "https://raw.githubusercontent.com/madler/zlib/v1.3.1/LICENSE"
+        ]
+      },
+      {
+        "name": "bzip2 1.0.6",
+        "licence": "bzip2-1.0.6",
+        "source": "https://sourceware.org/bzip2/",
+        "texts": [
+          "https://raw.githubusercontent.com/emscripten-ports/bzip2/1.0.6/LICENSE"
+        ]
+      },
+      {
+        "name": "liblzma 5.2.2",
+        "licence": "gemeinfrei",
+        "source": "https://github.com/xz-mirror/xz/tree/v5.2.2",
+        "texts": [
+          "https://raw.githubusercontent.com/xz-mirror/xz/v5.2.2/COPYING"
+        ]
+      },
+      {
+        "name": "Zstandard 1.5.7",
+        "licence": "BSD-3-Clause OR GPL-2.0-only",
+        "source": "https://github.com/facebook/zstd/tree/v1.5.7",
+        "texts": [
+          "https://raw.githubusercontent.com/facebook/zstd/v1.5.7/LICENSE"
+        ]
+      },
+      {
+        "name": "SQLite 3.39.0",
+        "licence": "gemeinfrei",
+        "source": "https://www.sqlite.org",
+        "texts": [
+          "sqlite.txt"
+        ]
+      }
+    ]
+  },
+  {
+    "inside": "lxml 6.1.3",
+    "parts": [
+      {
+        "name": "libxml2 2.15.3",
+        "licence": "MIT",
+        "source": "https://gitlab.gnome.org/GNOME/libxml2",
+        "texts": [
+          "https://gitlab.gnome.org/GNOME/libxml2/-/raw/v2.15.3/Copyright"
+        ]
+      },
+      {
+        "name": "libxslt 1.1.45",
+        "licence": "MIT",
+        "source": "https://gitlab.gnome.org/GNOME/libxslt",
+        "texts": [
+          "https://gitlab.gnome.org/GNOME/libxslt/-/raw/v1.1.45/Copyright"
+        ]
+      },
+      {
+        "name": "GNU libiconv 1.16",
+        "licence": "LGPL-2.1",
+        "source": "https://ftp.gnu.org/gnu/libiconv/libiconv-1.16.tar.gz",
+        "texts": [
+          "https://raw.githubusercontent.com/spdx/license-list-data/v3.27.0/text/LGPL-2.1-only.txt"
+        ]
+      },
+      {
+        "name": "zlib 1.3.1",
+        "licence": "Zlib",
+        "source": "https://zlib.net",
+        "texts": [
+          "https://raw.githubusercontent.com/madler/zlib/v1.3.1/LICENSE"
+        ]
+      }
+    ]
+  },
+  {
+    "inside": "pillow 12.2.0",
+    "parts": [
+      {
+        "name": "libjpeg 9f",
+        "licence": "IJG",
+        "source": "https://ijg.org",
+        "texts": [
+          "libjpeg.txt"
+        ]
+      },
+      {
+        "name": "LibTIFF 4.4.0",
+        "licence": "libtiff",
+        "source": "https://gitlab.com/libtiff/libtiff",
+        "texts": [
+          "https://gitlab.com/libtiff/libtiff/-/raw/v4.4.0/COPYRIGHT"
+        ]
+      },
+      {
+        "name": "libwebp 1.2.2",
+        "licence": "BSD-3-Clause",
+        "source": "https://github.com/webmproject/libwebp/tree/v1.2.2",
+        "texts": [
+          "https://raw.githubusercontent.com/webmproject/libwebp/v1.2.2/COPYING",
+          "https://raw.githubusercontent.com/webmproject/libwebp/v1.2.2/PATENTS"
+        ]
+      },
+      {
+        "name": "FreeType 2.13.3",
+        "licence": "FTL OR GPL-2.0-only",
+        "source": "https://freetype.org",
+        "texts": [
+          "https://raw.githubusercontent.com/freetype/freetype/VER-2-13-3/LICENSE.TXT",
+          "https://raw.githubusercontent.com/freetype/freetype/VER-2-13-3/docs/FTL.TXT"
+        ]
+      },
+      {
+        "name": "libpng 1.6.55",
+        "licence": "libpng-2.0",
+        "source": "http://www.libpng.org",
+        "texts": [
+          "https://raw.githubusercontent.com/pnggroup/libpng/v1.6.55/LICENSE"
+        ]
+      },
+      {
+        "name": "zlib 1.3.1",
+        "licence": "Zlib",
+        "source": "https://zlib.net",
+        "texts": [
+          "https://raw.githubusercontent.com/madler/zlib/v1.3.1/LICENSE"
+        ]
+      }
+    ]
+  },
+  {
+    "inside": "matplotlib 3.10.8",
+    "parts": [
+      {
+        "name": "In Matplotlib enthaltene Schriften, Farben und Programmteile",
+        "licence": "siehe Texte",
+        "source": "https://github.com/matplotlib/matplotlib/tree/v3.10.8/LICENSE",
+        "texts": [
+          "https://raw.githubusercontent.com/matplotlib/matplotlib/v3.10.8/LICENSE/LICENSE_AMSFONTS",
+          "https://raw.githubusercontent.com/matplotlib/matplotlib/v3.10.8/LICENSE/LICENSE_BAKOMA",
+          "https://raw.githubusercontent.com/matplotlib/matplotlib/v3.10.8/LICENSE/LICENSE_CARLOGO",
+          "https://raw.githubusercontent.com/matplotlib/matplotlib/v3.10.8/LICENSE/LICENSE_COLORBREWER",
+          "https://raw.githubusercontent.com/matplotlib/matplotlib/v3.10.8/LICENSE/LICENSE_COURIERTEN",
+          "https://raw.githubusercontent.com/matplotlib/matplotlib/v3.10.8/LICENSE/LICENSE_JSXTOOLS_RESIZE_OBSERVER",
+          "https://raw.githubusercontent.com/matplotlib/matplotlib/v3.10.8/LICENSE/LICENSE_SOLARIZED",
+          "https://raw.githubusercontent.com/matplotlib/matplotlib/v3.10.8/LICENSE/LICENSE_STIX",
+          "https://raw.githubusercontent.com/matplotlib/matplotlib/v3.10.8/LICENSE/LICENSE_YORICK"
+        ]
+      },
+      {
+        "name": "Anti-Grain Geometry 2.4",
+        "licence": "AGG-2.4",
+        "source": "https://github.com/matplotlib/matplotlib/tree/v3.10.8/extern/agg24-svn",
+        "texts": [
+          "agg.txt"
+        ]
+      },
+      {
+        "name": "Qhull 8.0.2",
+        "licence": "Qhull",
+        "source": "https://github.com/qhull/qhull/tree/v8.0.2",
+        "texts": [
+          "https://raw.githubusercontent.com/qhull/qhull/v8.0.2/COPYING.txt"
+        ]
+      },
+      {
+        "name": "FreeType 2.13.3",
+        "licence": "FTL OR GPL-2.0-only",
+        "source": "https://freetype.org",
+        "texts": [
+          "https://raw.githubusercontent.com/freetype/freetype/VER-2-13-3/LICENSE.TXT",
+          "https://raw.githubusercontent.com/freetype/freetype/VER-2-13-3/docs/FTL.TXT"
+        ]
+      },
+      {
+        "name": "libpng 1.6.55",
+        "licence": "libpng-2.0",
+        "source": "http://www.libpng.org",
+        "texts": [
+          "https://raw.githubusercontent.com/pnggroup/libpng/v1.6.55/LICENSE"
+        ]
+      },
+      {
+        "name": "zlib 1.3.1",
+        "licence": "Zlib",
+        "source": "https://zlib.net",
+        "texts": [
+          "https://raw.githubusercontent.com/madler/zlib/v1.3.1/LICENSE"
+        ]
+      }
+    ]
+  },
+  {
+    "inside": "numpy 2.4.6",
+    "parts": []
+  },
+  {
+    "inside": "contourpy 1.3.3",
+    "parts": []
+  },
+  {
+    "inside": "kiwisolver 1.5.0",
+    "parts": []
+  },
+  {
+    "inside": "Deno 2.9.10",
+    "parts": [
+      {
+        "name": "TypeScript 6.0.3",
+        "licence": "Apache-2.0",
+        "source": "https://github.com/microsoft/TypeScript/tree/v6.0.3",
+        "texts": [
+          "https://raw.githubusercontent.com/microsoft/TypeScript/v6.0.3/LICENSE.txt",
+          "https://raw.githubusercontent.com/microsoft/TypeScript/v6.0.3/ThirdPartyNoticeText.txt"
+        ]
+      },
+      {
+        "name": "Aus Node.js und anderen Projekten übernommene Dateien",
+        "licence": "MIT",
+        "source": "https://github.com/denoland/deno/tree/v2.9.10/ext/node",
+        "texts": [
+          "deno-files.txt"
+        ]
+      }
+    ]
+  },
+  {
+    "inside": "v8 158.0.0",
+    "parts": [
+      {
+        "name": "v8 158.0.0",
+        "licence": "MIT",
+        "source": "https://github.com/denoland/rusty_v8/tree/v158.0.0",
+        "texts": [
+          "https://raw.githubusercontent.com/denoland/rusty_v8/v158.0.0/LICENSE"
+        ]
+      },
+      {
+        "name": "V8 15.8.62.23",
+        "licence": "BSD-3-Clause",
+        "source": "https://github.com/v8/v8/tree/15.8.62.23",
+        "texts": [
+          "https://raw.githubusercontent.com/v8/v8/15.8.62.23/LICENSE",
+          "https://raw.githubusercontent.com/v8/v8/15.8.62.23/LICENSE.v8",
+          "https://raw.githubusercontent.com/v8/v8/15.8.62.23/LICENSE.fdlibm",
+          "https://raw.githubusercontent.com/v8/v8/15.8.62.23/LICENSE.strongtalk",
+          "https://raw.githubusercontent.com/v8/v8/15.8.62.23/third_party/v8/builtins/LICENSE",
+          "https://raw.githubusercontent.com/v8/v8/15.8.62.23/third_party/v8/codegen/LICENSE"
+        ]
+      },
+      {
+        "name": "disarm",
+        "licence": "BSD-3-Clause",
+        "source": "https://github.com/v8/v8/tree/15.8.62.23/third_party/disarm",
+        "texts": [
+          "https://raw.githubusercontent.com/v8/v8/15.8.62.23/third_party/disarm/LICENSE"
+        ]
+      },
+      {
+        "name": "fadec",
+        "licence": "BSD-3-Clause",
+        "source": "https://github.com/v8/v8/tree/15.8.62.23/third_party/fadec",
+        "texts": [
+          "https://raw.githubusercontent.com/v8/v8/15.8.62.23/third_party/fadec/LICENSE"
+        ]
+      },
+      {
+        "name": "fp16",
+        "licence": "MIT",
+        "source": "https://github.com/v8/v8/tree/15.8.62.23/third_party/fp16",
+        "texts": [
+          "https://raw.githubusercontent.com/v8/v8/15.8.62.23/third_party/fp16/LICENSE"
+        ]
+      },
+      {
+        "name": "highway",
+        "licence": "siehe Text",
+        "source": "https://github.com/v8/v8/tree/15.8.62.23/third_party/highway",
+        "texts": [
+          "https://raw.githubusercontent.com/v8/v8/15.8.62.23/third_party/highway/LICENSE"
+        ]
+      },
+      {
+        "name": "inspector_protocol",
+        "licence": "BSD-3-Clause",
+        "source": "https://github.com/v8/v8/tree/15.8.62.23/third_party/inspector_protocol",
+        "texts": [
+          "https://raw.githubusercontent.com/v8/v8/15.8.62.23/third_party/inspector_protocol/LICENSE"
+        ]
+      },
+      {
+        "name": "jsoncpp",
+        "licence": "MIT",
+        "source": "https://github.com/v8/v8/tree/15.8.62.23/third_party/jsoncpp",
+        "texts": [
+          "https://raw.githubusercontent.com/v8/v8/15.8.62.23/third_party/jsoncpp/LICENSE"
+        ]
+      },
+      {
+        "name": "rapidhash-v8",
+        "licence": "siehe Text",
+        "source": "https://github.com/v8/v8/tree/15.8.62.23/third_party/rapidhash-v8",
+        "texts": [
+          "https://raw.githubusercontent.com/v8/v8/15.8.62.23/third_party/rapidhash-v8/LICENSE"
+        ]
+      },
+      {
+        "name": "re2",
+        "licence": "BSD-3-Clause",
+        "source": "https://github.com/v8/v8/tree/15.8.62.23/third_party/re2",
+        "texts": [
+          "https://raw.githubusercontent.com/v8/v8/15.8.62.23/third_party/re2/LICENSE"
+        ]
+      },
+      {
+        "name": "siphash",
+        "licence": "siehe Text",
+        "source": "https://github.com/v8/v8/tree/15.8.62.23/third_party/siphash",
+        "texts": [
+          "https://raw.githubusercontent.com/v8/v8/15.8.62.23/third_party/siphash/LICENSE"
+        ]
+      },
+      {
+        "name": "utf8-decoder",
+        "licence": "MIT",
+        "source": "https://github.com/v8/v8/tree/15.8.62.23/third_party/utf8-decoder",
+        "texts": [
+          "https://raw.githubusercontent.com/v8/v8/15.8.62.23/third_party/utf8-decoder/LICENSE"
+        ]
+      },
+      {
+        "name": "valgrind",
+        "licence": "siehe Text",
+        "source": "https://github.com/v8/v8/tree/15.8.62.23/third_party/valgrind",
+        "texts": [
+          "https://raw.githubusercontent.com/v8/v8/15.8.62.23/third_party/valgrind/LICENSE"
+        ]
+      },
+      {
+        "name": "vtune",
+        "licence": "siehe Text",
+        "source": "https://github.com/v8/v8/tree/15.8.62.23/third_party/vtune",
+        "texts": [
+          "https://raw.githubusercontent.com/v8/v8/15.8.62.23/third_party/vtune/LICENSE"
+        ]
+      },
+      {
+        "name": "wasm-api",
+        "licence": "Apache-2.0",
+        "source": "https://github.com/v8/v8/tree/15.8.62.23/third_party/wasm-api",
+        "texts": [
+          "https://raw.githubusercontent.com/v8/v8/15.8.62.23/third_party/wasm-api/LICENSE"
+        ]
+      },
+      {
+        "name": "ICU 78",
+        "licence": "Unicode-3.0",
+        "source": "https://github.com/unicode-org/icu",
+        "texts": [
+          "https://raw.githubusercontent.com/unicode-org/icu/release-78.1/LICENSE"
+        ]
+      },
+      {
+        "name": "Abseil",
+        "licence": "Apache-2.0",
+        "source": "https://github.com/abseil/abseil-cpp",
+        "texts": [
+          "https://raw.githubusercontent.com/abseil/abseil-cpp/20250814.1/LICENSE"
+        ]
+      },
+      {
+        "name": "simdutf",
+        "licence": "Apache-2.0 OR MIT",
+        "source": "https://github.com/simdutf/simdutf",
+        "texts": [
+          "https://raw.githubusercontent.com/simdutf/simdutf/v7.3.0/LICENSE-MIT"
+        ]
+      },
+      {
+        "name": "Dragonbox",
+        "licence": "Apache-2.0 WITH LLVM-exception OR BSL-1.0",
+        "source": "https://github.com/jk-jeon/dragonbox",
+        "texts": [
+          "https://raw.githubusercontent.com/jk-jeon/dragonbox/1.1.3/LICENSE-Apache2-LLVM"
+        ]
+      },
+      {
+        "name": "fast_float",
+        "licence": "Apache-2.0 OR MIT OR BSL-1.0",
+        "source": "https://github.com/fastfloat/fast_float",
+        "texts": [
+          "https://raw.githubusercontent.com/fastfloat/fast_float/v8.0.2/LICENSE-MIT"
+        ]
+      },
+      {
+        "name": "PartitionAlloc und Buildteile von Chromium",
+        "licence": "BSD-3-Clause",
+        "source": "https://chromium.googlesource.com/chromium/src",
+        "texts": [
+          "https://raw.githubusercontent.com/chromium/chromium/140.0.7339.80/LICENSE"
+        ]
+      },
+      {
+        "name": "LLVM libc, libc++, libc++abi und libunwind",
+        "licence": "Apache-2.0 WITH LLVM-exception",
+        "source": "https://github.com/llvm/llvm-project",
+        "texts": [
+          "https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-21.1.0/libc/LICENSE.TXT",
+          "https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-21.1.0/libcxx/LICENSE.TXT",
+          "https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-21.1.0/libcxxabi/LICENSE.TXT",
+          "https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-21.1.0/libunwind/LICENSE.TXT"
+        ]
+      }
+    ]
+  },
+  {
+    "inside": "webview2-com-sys 0.39.1",
+    "parts": [
+      {
+        "name": "Microsoft WebView2 Loader",
+        "licence": "siehe Texte",
+        "source": "https://www.nuget.org/packages/Microsoft.Web.WebView2",
+        "texts": [
+          "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.3719.77/microsoft.web.webview2.1.0.3719.77.nupkg#LICENSE.txt",
+          "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.3719.77/microsoft.web.webview2.1.0.3719.77.nupkg#NOTICE.txt"
+        ]
+      }
+    ]
+  },
+  {
+    "inside": "ONLYOFFICE Document Builder 10.0.5",
+    "parts": [
+      {
+        "name": "jQuery 4.0.0",
+        "licence": "MIT",
+        "source": "https://github.com/jquery/jquery/tree/4.0.0",
+        "texts": [
+          "https://raw.githubusercontent.com/jquery/jquery/4.0.0/LICENSE.txt"
+        ]
+      },
+      {
+        "name": "XRegExp 3.0.0",
+        "licence": "MIT",
+        "source": "https://github.com/slevithan/xregexp/tree/v3.0.0",
+        "texts": [
+          "https://raw.githubusercontent.com/slevithan/xregexp/v3.0.0/LICENSE"
+        ]
+      },
+      {
+        "name": "jQuery 1.7.1",
+        "licence": "MIT OR GPL-2.0-only",
+        "source": "https://github.com/jquery/jquery/tree/1.7.1",
+        "texts": [
+          "https://raw.githubusercontent.com/jquery/jquery/1.7.1/MIT-LICENSE.txt"
+        ]
+      },
+      {
+        "name": "Sizzle",
+        "licence": "MIT OR BSD-3-Clause OR GPL-2.0-only",
+        "source": "https://github.com/jquery/sizzle",
+        "texts": [
+          "sizzle.txt"
+        ]
+      },
+      {
+        "name": "jQuery Browser Plugin 0.1.0",
+        "licence": "MIT",
+        "source": "https://github.com/gabceb/jquery-browser-plugin/tree/v0.1.0",
+        "texts": [
+          "https://raw.githubusercontent.com/gabceb/jquery-browser-plugin/v0.1.0/MIT-LICENSE.txt"
+        ]
+      },
+      {
+        "name": "hash-wasm 4.12.0",
+        "licence": "MIT",
+        "source": "https://github.com/Daninet/hash-wasm/tree/v4.12.0",
+        "texts": [
+          "https://raw.githubusercontent.com/Daninet/hash-wasm/v4.12.0/LICENSE"
+        ]
+      },
+      {
+        "name": "hpke-js (common 1.10.1, core 1.9.0, dhkem-x25519 1.8.0)",
+        "licence": "MIT",
+        "source": "https://github.com/dajiaji/hpke-js",
+        "texts": [
+          "https://raw.githubusercontent.com/dajiaji/hpke-js/783ec1d1e3247f9ead2e860e3e8948e000d4df6d/LICENSE"
+        ]
+      },
+      {
+        "name": "noble-curves und noble-hashes",
+        "licence": "MIT",
+        "source": "https://github.com/paulmillr/noble-curves",
+        "texts": [
+          "https://raw.githubusercontent.com/paulmillr/noble-curves/1.9.7/LICENSE"
+        ]
+      },
+      {
+        "name": "tslib",
+        "licence": "0BSD",
+        "source": "https://github.com/microsoft/tslib",
+        "texts": [
+          "https://raw.githubusercontent.com/microsoft/tslib/v2.8.1/LICENSE.txt"
+        ]
+      }
+    ]
+  },
+  {
+    "inside": "Silbentrennung cs_CZ",
+    "parts": [
+      {
+        "name": "Silbentrennung cs_CZ",
+        "licence": "siehe Text",
+        "source": "https://github.com/ONLYOFFICE/dictionaries/tree/d3223bbb777883db66ac3cd249f71c6ebdc992c7/cs_CZ",
+        "texts": [
+          "https://raw.githubusercontent.com/ONLYOFFICE/dictionaries/d3223bbb777883db66ac3cd249f71c6ebdc992c7/cs_CZ/cs_CZ_Czech.txt"
+        ]
+      }
+    ]
+  },
+  {
+    "inside": "Silbentrennung de_AT",
+    "parts": [
+      {
+        "name": "Silbentrennung de_AT",
+        "licence": "siehe Text",
+        "source": "https://github.com/ONLYOFFICE/dictionaries/tree/d3223bbb777883db66ac3cd249f71c6ebdc992c7/de_AT",
+        "texts": [
+          "https://raw.githubusercontent.com/ONLYOFFICE/dictionaries/d3223bbb777883db66ac3cd249f71c6ebdc992c7/de_AT/COPYING_GPLv2",
+          "https://raw.githubusercontent.com/ONLYOFFICE/dictionaries/d3223bbb777883db66ac3cd249f71c6ebdc992c7/de_AT/COPYING_GPLv3",
+          "https://raw.githubusercontent.com/ONLYOFFICE/dictionaries/d3223bbb777883db66ac3cd249f71c6ebdc992c7/de_AT/COPYING_LGPL_v2.0.txt",
+          "https://raw.githubusercontent.com/ONLYOFFICE/dictionaries/d3223bbb777883db66ac3cd249f71c6ebdc992c7/de_AT/COPYING_LGPL_v2.1.txt",
+          "https://raw.githubusercontent.com/ONLYOFFICE/dictionaries/d3223bbb777883db66ac3cd249f71c6ebdc992c7/de_AT/COPYING_OASIS.txt"
+        ]
+      }
+    ]
+  },
+  {
+    "inside": "Silbentrennung de_CH",
+    "parts": [
+      {
+        "name": "Silbentrennung de_CH",
+        "licence": "siehe Text",
+        "source": "https://github.com/ONLYOFFICE/dictionaries/tree/d3223bbb777883db66ac3cd249f71c6ebdc992c7/de_CH",
+        "texts": [
+          "https://raw.githubusercontent.com/ONLYOFFICE/dictionaries/d3223bbb777883db66ac3cd249f71c6ebdc992c7/de_CH/COPYING_GPLv2",
+          "https://raw.githubusercontent.com/ONLYOFFICE/dictionaries/d3223bbb777883db66ac3cd249f71c6ebdc992c7/de_CH/COPYING_GPLv3",
+          "https://raw.githubusercontent.com/ONLYOFFICE/dictionaries/d3223bbb777883db66ac3cd249f71c6ebdc992c7/de_CH/COPYING_LGPL_v2.0.txt",
+          "https://raw.githubusercontent.com/ONLYOFFICE/dictionaries/d3223bbb777883db66ac3cd249f71c6ebdc992c7/de_CH/COPYING_LGPL_v2.1.txt",
+          "https://raw.githubusercontent.com/ONLYOFFICE/dictionaries/d3223bbb777883db66ac3cd249f71c6ebdc992c7/de_CH/COPYING_OASIS.txt"
+        ]
+      }
+    ]
+  },
+  {
+    "inside": "Silbentrennung en_AU",
+    "parts": [
+      {
+        "name": "Silbentrennung en_AU",
+        "licence": "siehe Text",
+        "source": "https://github.com/ONLYOFFICE/dictionaries/tree/d3223bbb777883db66ac3cd249f71c6ebdc992c7/en_AU",
+        "texts": [
+          "https://raw.githubusercontent.com/ONLYOFFICE/dictionaries/d3223bbb777883db66ac3cd249f71c6ebdc992c7/en_AU/README_en_AU.txt",
+          "https://raw.githubusercontent.com/ONLYOFFICE/dictionaries/d3223bbb777883db66ac3cd249f71c6ebdc992c7/en_AU/license.txt",
+          "https://raw.githubusercontent.com/ONLYOFFICE/dictionaries/d3223bbb777883db66ac3cd249f71c6ebdc992c7/en_AU/WordNet_license.txt"
+        ]
+      }
+    ]
+  },
+  {
+    "inside": "Silbentrennung en_GB",
+    "parts": [
+      {
+        "name": "Silbentrennung en_GB",
+        "licence": "siehe Text",
+        "source": "https://github.com/ONLYOFFICE/dictionaries/tree/d3223bbb777883db66ac3cd249f71c6ebdc992c7/en_GB",
+        "texts": [
+          "https://raw.githubusercontent.com/ONLYOFFICE/dictionaries/d3223bbb777883db66ac3cd249f71c6ebdc992c7/en_GB/README_en_GB.txt",
+          "https://raw.githubusercontent.com/ONLYOFFICE/dictionaries/d3223bbb777883db66ac3cd249f71c6ebdc992c7/en_GB/license.txt",
+          "https://raw.githubusercontent.com/ONLYOFFICE/dictionaries/d3223bbb777883db66ac3cd249f71c6ebdc992c7/en_GB/WordNet_license.txt"
+        ]
+      }
+    ]
+  },
+  {
+    "inside": "Silbentrennung id_ID",
+    "parts": [
+      {
+        "name": "Silbentrennung id_ID",
+        "licence": "siehe Text",
+        "source": "https://github.com/ONLYOFFICE/dictionaries/tree/d3223bbb777883db66ac3cd249f71c6ebdc992c7/id_ID",
+        "texts": [
+          "https://raw.githubusercontent.com/ONLYOFFICE/dictionaries/d3223bbb777883db66ac3cd249f71c6ebdc992c7/id_ID/README_id_ID.txt",
+          "https://raw.githubusercontent.com/ONLYOFFICE/dictionaries/d3223bbb777883db66ac3cd249f71c6ebdc992c7/id_ID/LICENSE-dict"
+        ]
+      }
+    ]
+  },
+  {
+    "inside": "Silbentrennung mn_MN",
+    "parts": [
+      {
+        "name": "Silbentrennung mn_MN",
+        "licence": "siehe Text",
+        "source": "https://github.com/ONLYOFFICE/dictionaries/tree/d3223bbb777883db66ac3cd249f71c6ebdc992c7/mn_MN",
+        "texts": [
+          "https://raw.githubusercontent.com/ONLYOFFICE/dictionaries/d3223bbb777883db66ac3cd249f71c6ebdc992c7/mn_MN/Readme_mn_MN.txt"
+        ]
+      }
+    ]
+  },
+  {
+    "inside": "Silbentrennung nl_NL",
+    "parts": [
+      {
+        "name": "Silbentrennung nl_NL",
+        "licence": "siehe Text",
+        "source": "https://github.com/ONLYOFFICE/dictionaries/tree/d3223bbb777883db66ac3cd249f71c6ebdc992c7/nl_NL",
+        "texts": [
+          "https://raw.githubusercontent.com/ONLYOFFICE/dictionaries/d3223bbb777883db66ac3cd249f71c6ebdc992c7/nl_NL/license_en_EN.txt"
+        ]
+      }
+    ]
+  },
+  {
+    "inside": "Silbentrennung nn_NO",
+    "parts": [
+      {
+        "name": "Silbentrennung nn_NO",
+        "licence": "siehe Text",
+        "source": "https://github.com/ONLYOFFICE/dictionaries/tree/d3223bbb777883db66ac3cd249f71c6ebdc992c7/nn_NO",
+        "texts": [
+          "https://raw.githubusercontent.com/ONLYOFFICE/dictionaries/d3223bbb777883db66ac3cd249f71c6ebdc992c7/nn_NO/nn_NO_Norwegian_Nynorsk,.txt",
+          "https://raw.githubusercontent.com/ONLYOFFICE/dictionaries/d3223bbb777883db66ac3cd249f71c6ebdc992c7/nn_NO/COPYING"
+        ]
+      }
+    ]
+  },
+  {
+    "inside": "Silbentrennung pl_PL",
+    "parts": [
+      {
+        "name": "Silbentrennung pl_PL",
+        "licence": "siehe Text",
+        "source": "https://github.com/ONLYOFFICE/dictionaries/tree/d3223bbb777883db66ac3cd249f71c6ebdc992c7/pl_PL",
+        "texts": [
+          "https://raw.githubusercontent.com/ONLYOFFICE/dictionaries/d3223bbb777883db66ac3cd249f71c6ebdc992c7/pl_PL/pl_PL_Polish.txt"
+        ]
+      }
+    ]
+  },
+  {
+    "inside": "Silbentrennung ro_RO",
+    "parts": [
+      {
+        "name": "Silbentrennung ro_RO",
+        "licence": "siehe Text",
+        "source": "https://github.com/ONLYOFFICE/dictionaries/tree/d3223bbb777883db66ac3cd249f71c6ebdc992c7/ro_RO",
+        "texts": [
+          "https://raw.githubusercontent.com/ONLYOFFICE/dictionaries/d3223bbb777883db66ac3cd249f71c6ebdc992c7/ro_RO/ro_RO_Romanian.txt",
+          "https://raw.githubusercontent.com/ONLYOFFICE/dictionaries/d3223bbb777883db66ac3cd249f71c6ebdc992c7/ro_RO/COPYING.GPL",
+          "https://raw.githubusercontent.com/ONLYOFFICE/dictionaries/d3223bbb777883db66ac3cd249f71c6ebdc992c7/ro_RO/COPYING.LGPL",
+          "https://raw.githubusercontent.com/ONLYOFFICE/dictionaries/d3223bbb777883db66ac3cd249f71c6ebdc992c7/ro_RO/COPYING.MPL"
+        ]
+      }
+    ]
+  },
+  {
+    "inside": "Silbentrennung sk_SK",
+    "parts": [
+      {
+        "name": "Silbentrennung sk_SK",
+        "licence": "siehe Text",
+        "source": "https://github.com/ONLYOFFICE/dictionaries/tree/d3223bbb777883db66ac3cd249f71c6ebdc992c7/sk_SK",
+        "texts": [
+          "https://raw.githubusercontent.com/ONLYOFFICE/dictionaries/d3223bbb777883db66ac3cd249f71c6ebdc992c7/sk_SK/sk_SK_Slovak.txt",
+          "https://raw.githubusercontent.com/ONLYOFFICE/dictionaries/d3223bbb777883db66ac3cd249f71c6ebdc992c7/sk_SK/LICENSE.txt"
+        ]
+      }
+    ]
+  },
+  {
+    "inside": "Silbentrennung sr_Cyrl_RS",
+    "parts": [
+      {
+        "name": "Silbentrennung sr_Cyrl_RS",
+        "licence": "siehe Text",
+        "source": "https://github.com/ONLYOFFICE/dictionaries/tree/d3223bbb777883db66ac3cd249f71c6ebdc992c7/sr_Cyrl_RS",
+        "texts": [
+          "https://raw.githubusercontent.com/ONLYOFFICE/dictionaries/d3223bbb777883db66ac3cd249f71c6ebdc992c7/sr_Cyrl_RS/Readme_sr_Cyrl_RS.txt"
+        ]
+      }
+    ]
+  },
+  {
+    "inside": "Silbentrennung sr_Latn_RS",
+    "parts": [
+      {
+        "name": "Silbentrennung sr_Latn_RS",
+        "licence": "siehe Text",
+        "source": "https://github.com/ONLYOFFICE/dictionaries/tree/d3223bbb777883db66ac3cd249f71c6ebdc992c7/sr_Latn_RS",
+        "texts": [
+          "https://raw.githubusercontent.com/ONLYOFFICE/dictionaries/d3223bbb777883db66ac3cd249f71c6ebdc992c7/sr_Latn_RS/Readme_sr_Latn_RS.txt"
+        ]
+      }
+    ]
+  },
+  {
+    "inside": "Silbentrennung ru_RU",
+    "parts": [
+      {
+        "name": "Silbentrennung ru_RU",
+        "licence": "BSD-3-Clause",
+        "source": "https://github.com/LibreOffice/dictionaries/tree/79195b017e6d70151337856c59e7d13d311d6630/ru_RU",
+        "texts": [
+          "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/ru_RU/README_ru_RU.txt"
+        ]
+      }
+    ]
+  }
+]

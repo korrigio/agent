@@ -1,2 +1,3 @@
 * text=auto eol=lf
 src-tauri/tests/documents/* binary
+notices/Lizenzen.txt -diff linguist-generated
