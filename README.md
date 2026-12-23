@@ -10,14 +10,14 @@ presentation with a matching worksheet, built from their own material.
 
 ## The idea
 
-- **Works with your files.** The agent reads material in the folders you allow and saves its results
-  there as new files. No uploading and downloading in a browser. The content needed for a task is
-  sent to the AI service you connect.
-- **Knows your class.** Every session starts with the right context: you, the subject and this class.
+- **Works with your files.** The agent reads and edits material in the folders you allow. No uploading
+  and downloading in a browser. Every change can be undone. The content needed for a task is sent to
+  the AI service you connect.
+- **Knows your class.** Every chat starts with the right context: you, the subject and this class. You
+  can see and change everything the agent remembers.
 - **Simple.** No switching between profiles and no long settings pages.
-- **Your own AI account.** You connect a supported AI service. Which ones are offered is still open.
-- **A separate area for pupils' work.** The agent cannot open it. How the app handles pupils' data
-  that ends up in an allowed folder is still open.
+- **Your own AI account.** Planned are sign-in with ChatGPT or Grok, and Google Gemini with an API key.
+- **Pupils' work stays out.** The agent cannot open folders you have not allowed.
 
 The full product concept is in [docs/CONCEPT.md](docs/CONCEPT.md).
 
