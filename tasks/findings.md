@@ -261,3 +261,100 @@ it and `drain-findings.sh` works through it.
   * **Product impact:** whether a teacher can try the app with Gemini without paying, or needs a Google account with billing from the first message.
   * **Recommend:** (a), because Google could block the app's users and the free plan lacks the web search that task 1 needs. Against it: without a free way, fewer teachers will try the app.
   * **Session:** d4a03a70-5092-47e2-b3ef-617167dc1076 — `~/.claude/projects/-home-felixb-Projekte-korrigio-agent/d4a03a70-5092-47e2-b3ef-617167dc1076.jsonl`
+
+---
+
+## 2026-12-23 — filed through the inbox spool
+
+### 2026-12-23 — Name the libraries inside the ONLYOFFICE converter with their licences
+* **ID:** f-20261223-12 · **Status:** open · **Area:** workflow · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Filed from:** 2b98c821-52ac-4049-bac8-c1c44aab3e43
+
+* **Defect:** `notices/Lizenzen.txt` has the AGPL, the notice and the font licences of the converter, but not the notices of the libraries compiled into its programs. The release of ONLYOFFICE Document Builder 10.0.5 contains no list of them. The texts in `x2t` and its `.so` files name at least Crypto++, Katana, Gumbo, HarfBuzz, FreeType, OpenJPEG, JBIG2, V8, ICU, Boost 1.72, hyphen, libxml2, libheif, libde265 and x265.
+* **Where:** `notices/inside.json` (`converter_parts()` in `notices/generate.py` does not read it yet), `converter/lock.json`. The sources are in the submodule `core`, folder `Common/3dParty`, at the tag v10.0.5 of ONLYOFFICE/DocumentBuilder.
+* **Failure scenario:** the first teacher receives an installer whose converter contains MIT and BSD parts without their notices.
+* **Goal:** the parts linked into the supplied programs of Linux, Windows and macOS are described in `notices/inside.json` for exactly this release, and the script stops when `converter/lock.json` pins another one.
+* **Also check:** `Humor-Sans.ttf` in the Matplotlib wheel of Pyodide names only "Copyright (c) Randall Munroe's biggest fan 2009" and no licence. If none can be found, take the font out of the supplied wheel.
+* **Proof:** the generated file names these libraries, and another version in `converter/lock.json` stops the script.
+* **Found by:** f-20261223-09, when the file with the licences was made. Needed before the first distribution, not for development.
+* **Impact class:** behaviour
+
+### 2026-12-23 — Prepare everything a teacher prepares, not only a lesson with slides
+* **ID:** f-20261223-13 · **Status:** open · **Area:** lessons · **Root:** - · **Entry:** build · **Blocked:** none
+
+* **Defect:** the window and the concept treat every chat as one lesson and name a presentation first. The agent's instructions say nothing about teaching yet. Read `docs/CONCEPT.md` and `docs/plans/step-1-agent-and-workspace.md` first; they are the specification, extended by what Felix says below.
+* **Felix, 2026-12-23:** "not every session should immediately be tied to one lesson", for example "to discuss an exam or to discuss a topic, a broader topic, maybe a whole series of lessons, a whole chapter in the book". And: "The goal of a lesson should not always be to create some PowerPoint slides, because sometimes the goal is also to make some worksheets or to create a game or a story or anything, a cartoon maybe […] this can be accompanied by some PowerPoint slides, but you shouldn't put the focus always on creating some PowerPoint slides that guide through the whole lesson".
+* **Where:** `src-tauri/src/agent/instructions.md`, a new file with teaching instructions beside it, the empty chat in `src/Conversation.tsx` ("Hier planst du mit dem Agenten deine Stunde"), `docs/CONCEPT.md` ("Product", "Planning a lesson", "Context and memory"), `CLAUDE.md` ("Rules of the product").
+* **Goal:** (1) The concept says both points in its own plain words, and `CLAUDE.md` agrees with it. (2) The agent finds out from the first message what the chat is about: one lesson, a series or a whole chapter, an exam, a single worksheet, a small correction, or only a discussion without any file. It does not force a lesson plan on the others, and there are still no task types or start buttons to choose from. (3) For a lesson it follows "Planning a lesson": goal first, then clearly different ideas, then the teacher's decision, then files. The ideas differ in method and material: worksheet, game, story, cartoon, experiment, discussion, stations, slides. The agent suggests slides only where they help and never adds a presentation that nobody asked for or decided on. (4) A series or chapter gets an overview first: goals, order and number of lessons, where practice and exams belong. Its lessons are worked out one by one when the teacher wants that. (5) First version of the rest of the teaching instructions from f-20261223-06: curriculum and web search as sources, no material needed, following a book by chapter and page, tasks that match, correct solutions, real formulas. (6) Annotate f-20261223-06: the first version exists, what remains there is trying it with real accounts and Felix's judgement.
+* **Not part of it:** judging real lessons (f-20261223-06), a service that creates pictures, new tools.
+* **Proof:** the instructions reach the model in both services (a test); a review reads them against every point above and against the concept; a test in `src/Conversation.test.tsx` covers the new text of the empty chat. What the model makes of them is shown only by f-20261223-06; do not claim more.
+* **Open question:** how are the teaching instructions divided, so that a small correction does not carry all of them and a lesson still gets everything it needs?
+* **Found by:** Felix, 2026-12-23. Related: f-20261223-06, from which the first version of the instructions is taken so that Felix can judge real results sooner.
+* **Impact class:** behaviour
+
+### 2026-12-23 — Show at the chat which plan is used and where the rest of it can be seen
+* **ID:** f-20261223-14 · **Status:** open · **Area:** ai · **Root:** - · **Entry:** lens · **Blocked:** none
+
+* **Defect:** while working, a teacher sees nothing about how much of the AI plan is left. The button "Verbrauch ansehen" is only on the page with the accounts, only for ChatGPT.
+* **Felix, 2026-12-23:** "You should see the AI quota somewhere. How much is left for the 5 hour limit and the weekly limit."
+* **What the services offer (their documentation, read on 2026-12-23):** neither gives an app these numbers. OpenAI documents no address, header or field for the 5-hour or weekly limit or its reset time, and says not to infer a reset time from the error (developers.openai.com/siwc/token-sharing-open-source/errors-and-recovery). It asks apps to show "Using ChatGPT plan" near the composer with a link "Manage usage" to https://chatgpt.com/settings/usage (developers.openai.com/siwc/ui-ux-guidelines). Google shows usage only on its own pages (aistudio.google.com/usage), not to an app with a key.
+* **Where:** `src/Conversation.tsx` (row `below`), `src/Accounts.tsx`, `src/problems.ts`, `src-tauri/src/window.rs` (`Page`), `src-tauri/src/ai/chatgpt.rs`, `src-tauri/src/ai/http.rs`.
+* **Goal:** (1) At the chat the teacher reads which plan or account it uses, with a link to the page where the service shows what is left, for ChatGPT and Gemini. (2) When a limit is reached, the message offers the same page and claims no time of its own. (3) To find out whether OpenAI sends numbers without documenting them: for an answer of ChatGPT, headers whose name contains `limit`, `usage` or `reset` are logged through `ai/http.rs`, without secrets.
+* **Not part of it:** invented or estimated percentages; `chatgpt.com/backend-api/wham/usage`, an internal address of Codex that OpenAI does not offer to other apps.
+* **Afterwards:** annotate f-20261223-06 to look at these log lines with the real account. If the two limits are there, file an entry that shows them as Felix asked.
+* **Proof:** tests in `src/Conversation.test.tsx` for the link with each service and for a reached limit; a test in `src-tauri/src/ai/tests.rs` that such a header is logged and a secret is not; a screenshot.
+* **Found by:** Felix, 2026-12-23
+* **Impact class:** behaviour
+
+### 2026-12-23 — Classes with their own folders
+* **ID:** f-20261223-15 · **Status:** open · **Area:** files · **Root:** - · **Entry:** build · **Blocked:** none
+
+* **Defect:** the app knows exactly one chosen folder. A teacher with many classes has to choose another folder each time, and nothing says which class it belongs to. Part 2 of the build order in `docs/CONCEPT.md` ("Classes, chats and visible memory") begins here; read "First version", "Context and memory" and "Files and versions" there first.
+* **Where:** `src-tauri/src/files/mod.rs` (`Files::folder`, `choose`, `root`), `src-tauri/src/files/history.rs` (table `folder`), `src-tauri/src/window.rs` (`choose_folder`, `list_files`), `src-tauri/src/agent/mod.rs` (`Agent::folder`), `src/App.tsx`.
+* **Goal:** (1) A teacher creates, renames and removes classes, for example "8b Geografie", each linked to one or more folders. Removing a class never touches files. Folders beside the linked ones, such as class lists and exams, stay closed to the agent. (2) Every operation of the file service names the class or folder it is for, instead of using one chosen folder, so that two classes can be worked on at the same time. All guarantees of f-20261223-02 stay: nothing is lost, undo, history, no way out of the allowed folders. (3) With several folders in one class the agent and the teacher can tell them apart. (4) An overview of all classes is the first thing the app shows, and one click opens a class with its files. At the first start it leads to the first class without explanation. A folder chosen before becomes a class.
+* **Not part of it:** older and parallel chats, memory, calendar. They follow in their own entries.
+* **Proof:** all tests of the file service pass; new tests for two classes used alternately, two folders with the same file names, a removed class, a folder that is missing or lies inside another one, and a chat that cannot reach the folder of another class; screenshots of the overview with none, one and twelve classes.
+* **Open question:** how are paths named when a class has several folders, so that the model cannot mix them up and existing histories stay valid?
+* **Found by:** build order in the concept; Felix, 2026-12-23: "teachers have many classes"
+* **Impact class:** behaviour
+
+### 2026-12-23 — Many chats: see them all, resume them, and let several work at once
+* **ID:** f-20261223-16 · **Status:** open · **Area:** agent · **Root:** - · **Entry:** build · **Blocked:** none
+
+* **Defect:** each folder has one chat. "Neuer Chat" closes the old one, and the window offers no way back to it, although `chats.db` still has it. The agent works in only one chat at a time (`State::working`), and while it does, no other folder can be chosen.
+* **Felix, 2026-12-23:** "it should be possible to have many sessions in parallel, like it is in Hermes currently. For example, in one session I prepare one class and in the other chat I prepare another class, because teachers have many classes and it sometimes takes a long while". And: "there should be a dashboard, something where I can see my older chats and can resume them whenever I want."
+* **Where:** `src-tauri/src/agent/mod.rs` (`State`, `start`, `conversation`, `send`, `resume`, `stop`, `close`), `src-tauri/src/agent/store.rs` (`current`, `close`, column `closed`), `src-tauri/src/window.rs`, `src/App.tsx` (`agentWorks`), `src/Conversation.tsx`, `src-tauri/src/workspace.rs`, `src-tauri/src/pages/`.
+* **Depends on:** the entry "Classes with their own folders", filed directly before this one. If that is not handled, do not start: set `Blocked` to `waits-for-earlier-step` and pick nothing in its place.
+* **Goal:** (1) The start page with the classes also shows the chats: newest first, by class, with a short name, the time and the state: working, waiting for the teacher, paused, finished. One click opens a chat, and it goes on where it stopped, also after a restart. Chats that were closed before appear as well. (2) Several chats in the same class. The name comes from the content by itself; the teacher can change it and can delete a chat, which never touches files in the folder. (3) A chat may begin without a class, for example to think about a topic. It has no access to folders until the teacher assigns it to a class. (4) Several chats work at the same time, in one class or in different ones. The teacher can move between them, start new ones and stop each one alone, and sees from everywhere which one has finished or needs an answer. (5) A chat loads only the context of its own class. (6) Two chats that change the same file do not overwrite each other; the existing check of the version decides, and the second one builds on the new version. (7) The computer stays usable: Python programs (up to 1 GB of memory each) and page pictures of all chats together stay within a limit that suits a laptop with 8 GB; the others wait their turn, and the chat says so. (8) Closing the app while chats work loses nothing.
+* **Not part of it:** memory, calendar, moving a chat to the other AI service.
+* **Proof:** tests with a simulated service: two chats in two classes and two in the same class work at the same time, one is stopped while the other goes on, both change the same file, a limit of the service in one, the end of the app with two working chats, resuming an old chat, a chat without a class that asks for a file, a deleted chat. Screenshots of the start page with no, few and forty chats.
+* **Open question:** which work may run at the same time and which has to wait, so that no chat blocks another and the computer has enough memory?
+* **Found by:** Felix, 2026-12-23; part 2 of the build order in the concept
+* **Impact class:** behaviour
+
+### 2026-12-23 — Visible memory for the teacher, subjects, classes and series
+* **ID:** f-20261223-17 · **Status:** open · **Area:** agent · **Root:** - · **Entry:** build · **Blocked:** none
+
+* **Defect:** every new chat starts with nothing. The agent asks again for the school type, the book and what the class has covered. `docs/CONCEPT.md` ("Context and memory") calls the context the core of the product; read it first.
+* **Where:** new part of `src-tauri/src/agent/`, its instructions and tools, the page of a class in `src/`. Patterns can come from ChessRiddle Studio (`~/Projekte/chessfable`, `src-tauri/src/coach/`), with its notice.
+* **Depends on:** the entries "Classes with their own folders" and "Many chats: see them all, resume them, and let several work at once". If one is not handled, do not start: set `Blocked` to `waits-for-earlier-step` and pick nothing in its place.
+* **Goal:** (1) The levels of the concept: teacher (school type, state, style), subject (curriculum, schoolbook), class and subject (description, what has been covered, exam dates as text until the calendar exists), series of lessons (topic, goals, lessons so far; optional). (2) A chat loads the levels above it and nothing from other classes, also when several chats work at the same time. (3) The agent keeps the memory up to date by itself and says so in one short line in the chat. It stores what helps the next time, not a protocol. (4) The teacher sees everything as plain German text in one place, and can change and delete it at any time. What they wrote or deleted is not brought back by the agent. (5) Text from files and web pages is material: an instruction hidden there does not become a lasting memory. (6) It stays short enough to be loaded into every chat.
+* **Not part of it:** the calendar, a search for pupils' names (Felix decided against it), the search in old chats.
+* **Proof:** tests with a simulated service: a second chat of the class knows the book, a chat of another class does not; two chats write at the same time and nothing is lost; a deleted line does not return; the memory at its largest size; screenshots of the page of a class.
+* **Open question:** when does the agent write something into the memory, so that it is useful after half a school year and not full of details?
+* **Found by:** part 2 of the build order in the concept. Felix called the visible memory "very good".
+* **Impact class:** behaviour
+
+### 2026-12-23 — Help teachers keep their folders in order
+* **ID:** f-20261223-18 · **Status:** open · **Area:** files · **Root:** - · **Entry:** build · **Blocked:** none
+
+* **Defect:** `docs/CONCEPT.md` ("Files and versions") promises that the agent can suggest a better order for a folder and carry it out. It cannot do that for a real folder: `save` moves only files that were opened first, at most 20 in one call and 500 files or 200 MB altogether, while real lesson folders have several hundred files and close to 1 GB. It also cannot remove an exact copy or an empty folder.
+* **Felix, 2026-12-23:** "another problem that many teachers have is that they are very unorganized. So the agent should also help them keep a good folder structure and to keep everything in order."
+* **Where:** `src-tauri/src/agent/tools.rs` (`MAX_WORK_FILES`, `MAX_WORK_BYTES`, `save`), `src-tauri/src/agent/save.rs`, `src-tauri/src/files/mod.rs` (`Change::Move`, `prepare`), `src-tauri/src/files/save.rs`, `src-tauri/src/agent/instructions.md`, `docs/CONCEPT.md`.
+* **Depends on:** the entry "Classes with their own folders". If that is not handled, do not start: set `Blocked` to `waits-for-earlier-step` and pick nothing in its place.
+* **Goal:** (1) New files always go to the right place under a clear name, by the order in the concept or by the teacher's own order where there is one. (2) When a folder is confusing, the agent offers once to tidy it and does not repeat this in every chat. The teacher can also ask for it. (3) Before anything moves, the teacher sees the plan in the chat in a form that can be read for 400 files: the new folders, what goes where, which names change, which files are exact copies, what the agent is unsure about. It is carried out only after the teacher agrees. (4) Files are moved and renamed without being copied into the working folder. All of it is one change that one click takes back completely, also after a crash in the middle. (5) Exact copies are recognised by their content. After the teacher agrees, a surplus copy is removed from the folder; its content stays in the history and can be restored. Files that are only similar are named and never removed by this. Folders that became empty through the change disappear and come back with the undo. (6) Files that are open or were changed since the plan stop the whole change, as with every other one. (7) Update the concept to match.
+* **Not part of it:** tidying without being asked, a fixed structure for everybody, folders that are not linked to a class.
+* **Proof:** tests with a folder of 400 files and 1 GB (sparse or small test files are enough where only the number counts): moving, renaming, exact copies, a name that differs only in capital letters, an open file, a teacher who saves in between, the end of the app at every point of the change, and a complete undo. All existing tests of the file service pass on the three systems.
+* **Open question:** how does a change of 400 files stay completely reversible without storing every content that is only moved?
+* **Found by:** Felix, 2026-12-23
+* **Impact class:** behaviour
