@@ -89,6 +89,8 @@ it and `drain-findings.sh` works through it.
 * **Open question:** how is a long chat shortened so that the goal, the decisions of the teacher and the state of the files are never lost?
 * **Found by:** plan for step 1, agreed with Felix on 2026-12-23
 * **Impact class:** behaviour
+* **From f-20261223-01 (2026-12-23):** Rust starts the workspace with `Workspace::run` in `src-tauri/src/workspace.rs`; `supplied_workspace` in `lib.rs` finds the supplied parts. Dropping the call ends the program, which is how "stop" can work. Not covered yet, because nothing in the window starts it: when the app itself closes or crashes while code runs, the program must end as well. `kill_on_drop` does not run then, so endless code would keep a processor busy without a time limit.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"46ecf918d64e8e59afd477bd7eb2ca538efe87081b553b15fbefe2cd32e6da98","input_sha256":"625a229815239fe41170270393d5e88ec69335534293c20e11a89b94dee7842d","kind":"mutation-receipt","operation":"c914952c1f16aaafbaf9db31775ff7a992dd54b9905e317013c1c04f53f5b64e","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-05"],"target":"f-20261223-05","v":1} -->
 
 ---
 
