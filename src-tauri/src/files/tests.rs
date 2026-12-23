@@ -637,6 +637,15 @@ fn remembers_the_folder_and_runs_only_once() {
 }
 
 #[test]
+fn starts_again_while_another_program_still_has_a_copy_of_the_lock() {
+    let (desk, files) = Desk::new(&[]);
+    let copy = files._lock.0.try_clone().unwrap();
+    drop(files);
+    desk.open().unwrap();
+    drop(copy);
+}
+
+#[test]
 fn lists_documents_beyond_the_limit_as_present() {
     let (_desk, mut files) = Desk::new(&[("a", "1"), ("b", "1"), ("x/c", "1")]);
     save(&mut files, vec![edit("x/c", "1", "2")]).unwrap();

@@ -37,8 +37,19 @@ pub struct Files {
     history: History,
     data: PathBuf,
     folder: Option<PathBuf>,
-    /// Locked as long as the app runs. A second app would take back what the first is just saving.
-    _lock: File,
+    _lock: Lock,
+}
+
+/// Held as long as the app runs. A second app would take back what the first is just saving.
+struct Lock(File);
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        // Closing the file is not enough: a program that is just being started has a copy of it for a moment.
+        if let Err(cause) = self.0.unlock() {
+            eprintln!("the lock could not be released: {cause}");
+        }
+    }
 }
 
 /// Why something was not done. The teacher's files are then as they were, except after `Unfinished`.
@@ -138,6 +149,7 @@ impl Files {
             TryLockError::WouldBlock => Problem::AlreadyRunning,
             TryLockError::Error(cause) => unavailable(cause),
         })?;
+        let lock = Lock(lock);
         let history = History::open(data)?;
         let mut files = Self {
             folder: history.folder()?,
