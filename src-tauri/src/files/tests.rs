@@ -10,7 +10,7 @@ use std::rc::Rc;
 use tempfile::TempDir;
 
 use super::disk::testing::{at_every_point, set_without_swap};
-use super::history::{AnswerState, Event, version_of};
+use super::history::{Event, version_of};
 use super::*;
 
 /// A teacher's folder and the app's data.
@@ -1026,6 +1026,7 @@ fn survives_the_teacher_and_a_crash_while_repairing() {
 #[cfg(unix)]
 #[test]
 fn tries_again_when_repairing_fails() {
+    use super::history::AnswerState;
     use std::os::unix::fs::PermissionsExt;
     let mut seen = [false, false];
     for point in 0.. {
