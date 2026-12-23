@@ -1,0 +1,3 @@
+# Deno's package starts without its install script; pnpm would otherwise warn about it.
+ignoredBuiltDependencies:
+  - deno

@@ -1,0 +1,37 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Korrigio Agent",
+  "mainBinaryName": "korrigio-agent",
+  "identifier": "de.korrigio.agent",
+  "build": {
+    "beforeDevCommand": "pnpm dev",
+    "beforeBuildCommand": "pnpm build",
+    "devUrl": "http://localhost:1430",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      { "title": "Korrigio Agent", "width": 1100, "height": 740, "minWidth": 720, "minHeight": 480 }
+    ],
+    "security": {
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; object-src 'none'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["deb", "nsis", "app"],
+    "category": "Education",
+    "publisher": "Felix Beck",
+    "copyright": "Copyright (C) 2026 Felix Beck",
+    "shortDescription": "KI-Agent für die Unterrichtsvorbereitung",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+    "externalBin": ["binaries/korrigio-agent-workspace"],
+    "resources": {
+      "../workspace/runner.mjs": "workspace/runner.mjs",
+      "../workspace/frames.mjs": "workspace/frames.mjs",
+      "../workspace/runtime/": "workspace/runtime/"
+    },
+    "macOS": { "minimumSystemVersion": "12.0" },
+    "windows": { "nsis": { "languages": ["German"] } }
+  }
+}

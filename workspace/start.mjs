@@ -1,26 +1,20 @@
-// Starts the closed workspace the way the app has to start it. The tests use it on every system.
+// Starts the closed workspace the way the app does in src-tauri/src/workspace.rs. The tests use it on
+// every system.
 import { decode, encode } from "./frames.mjs";
+// The security boundary, used by the app as well. The process starts in the workspace folder and
+// "--allow-read=." opens only that: a comma in a full path would split it into two permissions.
+// The memory limit counts pages of 64 KiB, which makes 1 GiB for Python.
+import DENO_ARGUMENTS from "./deno-arguments.json" with { type: "json" };
 
 const folder = decodeURIComponent(new URL(".", import.meta.url).pathname)
   .replace(/^\/([A-Za-z]:)/, "$1");
-const MEMORY_PAGES = 16384; // 64 KiB each: 1 GiB for Python
 
 /** Resolves to `{ output, error, files }`, or `{ stopped: true }` when the time is over. */
 export async function run(code, { files = {}, seconds = 60 } = {}) {
   const frame = encode({ code }, files);
   const child = new Deno.Command(Deno.execPath(), {
-    args: [
-      "run",
-      "--no-prompt",
-      "--no-remote",
-      "--no-npm",
-      "--no-config",
-      "--no-lock",
-      "--cached-only",
-      `--v8-flags=--wasm-max-mem-pages=${MEMORY_PAGES}`,
-      `--allow-read=${folder}`,
-      `${folder}runner.mjs`,
-    ],
+    args: DENO_ARGUMENTS,
+    cwd: folder,
     clearEnv: true,
     // Windows programs need SystemRoot to start at all.
     env: Deno.build.os === "windows" ? { SystemRoot: Deno.env.get("SystemRoot") } : {},

@@ -1,0 +1,12 @@
+[
+  "run",
+  "--no-prompt",
+  "--no-remote",
+  "--no-npm",
+  "--no-config",
+  "--no-lock",
+  "--cached-only",
+  "--v8-flags=--wasm-max-mem-pages=16384",
+  "--allow-read=.",
+  "runner.mjs"
+]

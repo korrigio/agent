@@ -12,6 +12,8 @@ the current step is in [docs/plans/](docs/plans/).
 | --- | --- |
 | `docs/` | concept and plans |
 | `workspace/` | the closed workspace: runs the agent's Python code in Deno and Pyodide |
+| `src-tauri/` | the app in Rust: its window, the folder, starting the workspace |
+| `src/` | the window in React; `bindings.ts` is generated from the Rust commands and is its only way to them |
 | `tasks/` | findings, decisions and build ledger |
 | `scripts/findings.py` | vendored from agent-kit; refresh only with `kit sync .` |
 
@@ -27,8 +29,9 @@ the current step is in [docs/plans/](docs/plans/).
 
 ## Rules of the code
 
-- The agent's code runs only through `workspace/start.mjs` or an exact equivalent in the app. Its
-  permissions are the security boundary: never add one to make something work. Fetching, rendering and
+- The agent's code runs only through `workspace/start.mjs` or `src-tauri/src/workspace.rs`. Both use the
+  arguments in `workspace/deno-arguments.json`. They are the security boundary: never add a permission to make
+  something work. A new way out to be tested goes into `workspace/attempts.mjs`, which both tests use. Fetching, rendering and
   saving are done by the app outside the workspace.
 - What comes back from the workspace is untrusted, including file names and sizes.
 - `workspace/runtime-lock.json` pins every file of the Python runtime with its hash.
@@ -39,13 +42,25 @@ the current step is in [docs/plans/](docs/plans/).
 
 ## Commands
 
-Deno 2.9.10 is required. On Felix's machine run them without `NODE_OPTIONS`, whose preload Deno refuses:
+`pnpm install` also installs the pinned Deno, which the app supplies as well. On Felix's machine run Deno
+without `NODE_OPTIONS`, whose preload it refuses:
 
 ```bash
-env -u NODE_OPTIONS deno task runtime
-env -u NODE_OPTIONS deno task check
-env -u NODE_OPTIONS deno task test
+pnpm install
+env -u NODE_OPTIONS pnpm exec deno task runtime
+env -u NODE_OPTIONS pnpm exec deno task check
+env -u NODE_OPTIONS pnpm exec deno task test
+pnpm typecheck
+pnpm test
+pnpm build
+cargo test
+pnpm tauri dev
+pnpm tauri build
 ```
+
+`deno task runtime` prepares what the app supplies and `pnpm build` the window that the Rust code contains, so
+both come before `cargo`, which runs in `src-tauri/`. A changed command makes `cargo test` fail once
+and write `src/bindings.ts` again.
 
 ## Workflow
 

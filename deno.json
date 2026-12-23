@@ -1,9 +1,16 @@
 {
   "tasks": {
-    "runtime": "deno run --allow-read=workspace --allow-write=workspace/runtime --allow-net=cdn.jsdelivr.net,files.pythonhosted.org workspace/fetch-runtime.mjs",
+    "runtime": "deno run --allow-read --allow-write=workspace/runtime,src-tauri/binaries --allow-net=cdn.jsdelivr.net,files.pythonhosted.org workspace/fetch-runtime.mjs",
     "check": "deno fmt --check && deno lint",
     "test": "deno test --parallel --allow-read --allow-run --allow-env=SystemRoot workspace"
   },
-  "fmt": { "include": ["workspace/"], "exclude": ["workspace/runtime/"], "lineWidth": 100 },
-  "lint": { "include": ["workspace/"], "exclude": ["workspace/runtime/"] }
+  "fmt": {
+    "include": ["workspace/", "src/", "vite.config.ts"],
+    "exclude": ["workspace/runtime/", "src/bindings.ts"],
+    "lineWidth": 100
+  },
+  "lint": {
+    "include": ["workspace/", "src/", "vite.config.ts"],
+    "exclude": ["workspace/runtime/", "src/bindings.ts"]
+  }
 }

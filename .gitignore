@@ -1,4 +1,6 @@
 workspace/runtime/
+src-tauri/binaries/
+src-tauri/gen/
 target/
 node_modules/
 dist/

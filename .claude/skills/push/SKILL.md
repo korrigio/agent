@@ -30,13 +30,18 @@ folders, handles sign-in or stores secrets.
 | Changed | Command from the repository root |
 | --- | --- |
 | everything | `git diff --check`, `./scripts/findings.py check`, `env -u KIT_ROOT kit sync --check .` |
-| `workspace/**`, `deno.json`, `.github/**` | `env -u NODE_OPTIONS deno task check`, `env -u NODE_OPTIONS deno task runtime`, `env -u NODE_OPTIONS deno task test` |
+| everything below | `pnpm install --frozen-lockfile`, `env -u NODE_OPTIONS pnpm exec deno task runtime` |
+| `workspace/**`, `src/**`, `deno.json`, `package.json`, `pnpm-lock.yaml`, `.github/**` | `env -u NODE_OPTIONS pnpm exec deno task check` |
+| `workspace/**`, `deno.json`, `package.json`, `pnpm-lock.yaml`, `.github/**` | `env -u NODE_OPTIONS pnpm exec deno task test` |
+| `src/**`, `index.html`, `vite.config.ts`, `tsconfig.json`, `package.json`, `pnpm-lock.yaml`, `.github/**` | `pnpm typecheck`, `pnpm test`, `pnpm build` |
+| `src-tauri/**`, `workspace/**`, `src/bindings.ts`, `package.json`, `pnpm-lock.yaml`, `.github/**` | after `pnpm build`, in `src-tauri/`: `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, `cargo test --locked` |
+| `src-tauri/**`, `workspace/**`, `package.json`, `pnpm-lock.yaml`, `.github/**` | `pnpm tauri build` |
 
 A new component adds its row here and its job to `.github/workflows/checks.yml` in the same commit.
 
 ## Related tests
 
-`env -u NODE_OPTIONS deno task test`
+`env -u NODE_OPTIONS pnpm exec deno task test`, `pnpm test`, and `cargo test --locked` in `src-tauri/`
 
 ## Record-only gate
 
@@ -45,7 +50,7 @@ For a commit that changes only `tasks/`: `./scripts/findings.py check` and `git 
 ## Push
 
 An ordinary push, never forced. Then wait for the `Checks` workflow of the pushed commit on Windows, macOS
-and Linux: `gh run watch <id> --exit-status`. The work is finished when all three are green. A red run is
+and Linux: `gh run watch <id> --exit-status`. The work is finished when both jobs are green on all three. A red run is
 repaired as part of the same task.
 
 There is no deployment and no release yet.
