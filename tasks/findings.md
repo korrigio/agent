@@ -197,3 +197,27 @@ it and `drain-findings.sh` works through it.
   * **Product impact:** how long the button "Wiederherstellen" is offered for an older version, and how much space the app takes on the teacher's computer.
   * **Recommend:** (a), because teachers repeat a lesson after a year and that is when they want last year's version. Against it: on a small laptop disk several large presentations can take many gigabytes.
   * **Session:** 73048ebc-84cf-4efe-b26b-14c604b6b4fa — `~/.claude/projects/-home-felixb-Projekte-korrigio-agent/73048ebc-84cf-4efe-b26b-14c604b6b4fa.jsonl`
+
+---
+
+## 2026-12-23 — filed through the inbox spool
+
+### 2026-12-23 — Decide what happens with Gemini's free plan
+* **ID:** f-20261223-11 · **Status:** open · **Area:** ai · **Root:** - · **Entry:** lens · **Blocked:** human-decision
+* **Filed from:** d4a03a70-5092-47e2-b3ef-617167dc1076
+
+* **Defect:** `docs/CONCEPT.md` ("First version") offers Gemini's free plan with a note that it may not be enough. Google's terms do not allow that here: "You may use only Paid Services when making API Clients available to users in the European Economic Area, Switzerland, or the United Kingdom" (aistudio.google.com/docs/terms, read on 2026-12-23). The free plan also has neither web search nor the recommended model `gemini-4-neon`.
+* **Where:** `docs/CONCEPT.md`, `src-tauri/src/ai/gemini.rs` (`MODEL`, `classify`), `src/problems.ts` (`billingNeeded`).
+* **Failure scenario:** a teacher creates a free key, as the concept promises, and the app refuses it with the message that billing has to be set up.
+* **Today:** keys without billing are refused with that message. This does not decide the question, it only avoids building something that Google's terms forbid.
+* **Goal:** the concept and the app say the same.
+* **Proof:** the text of the concept, and a test for a key without billing.
+* **Found by:** f-20261223-03, while reading Google's terms. Related: f-20261223-06, where a real key is tried.
+* **Impact class:** behaviour
+* **Decision:** does the app offer Gemini's free plan to teachers in Germany?
+  * **(a) No, only with billing** — the sentence in the concept is changed, the app stays as it is. A teacher pays Google for what they use.
+  * **(b) Yes, with the smaller model** — a key without billing uses `gemini-helium` without web search, and the window says so. About one session of work. It breaks Google's terms as they are today.
+  * **Ruled out:** offering it only outside the EEA — the app is for German schools.
+  * **Product impact:** whether a teacher can try the app with Gemini without paying, or needs a Google account with billing from the first message.
+  * **Recommend:** (a), because Google could block the app's users and the free plan lacks the web search that task 1 needs. Against it: without a free way, fewer teachers will try the app.
+  * **Session:** d4a03a70-5092-47e2-b3ef-617167dc1076 — `~/.claude/projects/-home-felixb-Projekte-korrigio-agent/d4a03a70-5092-47e2-b3ef-617167dc1076.jsonl`
