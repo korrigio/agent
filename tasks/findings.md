@@ -24,3 +24,19 @@ it and `drain-findings.sh` works through it.
 * **Open question:** which parts of ChessRiddle Studio's structure (`~/Projekte/chessfable`: typed bindings, build workflow, single door to native functions) are worth taking over, without its chess code and its large set of checks?
 * **Found by:** plan for step 1, agreed with Felix on 2026-12-23
 * **Impact class:** behaviour
+
+---
+
+## 2026-12-23 — filed through the inbox spool
+
+### 2026-12-23 — Build the file service with history and undo
+* **ID:** f-20261223-02 · **Status:** open · **Area:** files · **Root:** - · **Entry:** build · **Blocked:** none
+
+* **Defect:** nothing can read or save files in the teacher's folders yet. Read `docs/CONCEPT.md` and `docs/plans/step-1-agent-and-workspace.md` first; they are the specification. The section "File service" lists the eight rules it must keep.
+* **Where:** Rust code of the app; the only part that touches the teacher's folders.
+* **Depends on:** step 1, the app structure. If that is not handled, do not start: set `Blocked` to `waits-for-earlier-step` and pick nothing in its place.
+* **Goal:** list and search the allowed folders without copying them; hand opened files to the workspace; save all files of one answer together; one current file per document; history with "created", "edited by the agent" and "edited outside the app"; restore any version; undo a whole answer. A file that changed or is open in Office or LibreOffice is never overwritten, and no second copy is saved. File names that come back from the workspace are untrusted.
+* **Proof:** automated tests on all three systems for: a change during the work, a file open in another program, two files of which one is open or changed, edits saved while finished work waits, undo after a later edit, links that lead out of the folder, new names that already exist, and a crash at every point of saving. No teacher file is ever lost in any of them.
+* **Open question:** how is a file replaced safely on each system when the app's data and the teacher's folder are on different drives, including OneDrive and Nextcloud folders?
+* **Found by:** plan for step 1, agreed with Felix on 2026-12-23
+* **Impact class:** behaviour
