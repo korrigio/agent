@@ -76,3 +76,13 @@ The contract is in `~/.claude/references/findings-ledger-contract.md`. Product d
 * **Reason:** Whatever the window offers has its content at every moment, also after a crash. Reversal path: the period is one constant; removed contents cannot be brought back.
 * **Decided by:** Claude Code (Opus 5.6), drain session 14820da2-1271-4ffd-af8c-447fd42d27fc, full auto, 2026-12-24 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"dfd675973bef3e93f97ad3cd6d36f2451b7387ae5de9bc7e5d79141afe8228a3","input_sha256":"9fac271f20c0dde6077f023fe9687f09560572ecc4f5a2d8c17bce9f1665fd1f","kind":"mutation-receipt","operation":"69bac76aed825e7f164de64c2b17aebea7ddf2bb91478894fc1dd72a0ea641e8","options":{"section":null},"request_id_sha256":null,"results":["d-20261224-01"],"target":"decisions-ledger","v":1} -->
+
+### d-20261224-02 — How does the app recognise and use Gemini's free plan?
+
+* **Question:** f-20261223-11: Felix decided to offer the free plan with `gemini-helium`. How does the app know which plan a key has?
+* **Governs:** f-20261223-11, src-tauri/src/ai/gemini.rs, src/Accounts.tsx
+* **Chosen:** When a key is connected, a tiny request tries `gemini-4-neon`; if Google asks for billing, the same request tries `gemini-helium`. The entry in the key store is JSON with the key and the plan. The search is refused inside the app, so that the agent turns it off as for any account without it. Replaces only the part of d-20261223-03 that refused free keys.
+* **Rejected:** Trying the paid model with every request. Asking the teacher. Changing the plan of a stored key without the teacher (the notice about the plan would no longer be true).
+* **Reason:** Google has no request that names the plan of a key. Reversal path: `FREE_MODEL` and the second try in `connect`; the format of the entry is fixed from the first release on.
+* **Decided by:** Claude Code (Opus 5.6), drain session 14820da2-1271-4ffd-af8c-447fd42d27fc, full auto, 2026-12-24 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"5ee65868e61f192f3688605d0301e60c6fe1fd0bb45f3295d7448458d1024fa1","input_sha256":"3524b162ffa38aed996fe57d6e2a12c00da81419d98c932dc0c39de1db864d59","kind":"mutation-receipt","operation":"c3b7f1daf7b794badff46587741168dfcd8f25c7de6b3eca2d55e98f801d8b04","options":{"section":null},"request_id_sha256":null,"results":["d-20261224-02"],"target":"decisions-ledger","v":1} -->
