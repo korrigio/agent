@@ -129,6 +129,9 @@ it and `drain-findings.sh` works through it.
 * **Open question:** which instructions lead to lessons that Felix would use in class after small changes?
 * **Found by:** plan for step 1, agreed with Felix on 2026-12-23
 * **Impact class:** behaviour
+* **From f-20261223-03 (2026-12-23), only a real account can show:** ChatGPT: the whole sign-in in the browser and a second one after it expired; whether the plan contains `gpt-6.2-sol`; whether the plan allows `web_search` beside the app's tools, and how a refusal reads (`SearchUnavailable`); whether disconnecting ends the access at OpenAI; how OpenAI answers a refresh after the teacher removed the app in ChatGPT's settings (today only the documented codes lead to "sign in again", `invalid_client` does not). Gemini: search and tools together in one request (a preview at Google); how a key without billing is refused (`BillingNeeded` is recognised by `free_tier` or `billing` in the answer); how a used-up search quota reads; how long the model is silent while it thinks (the limit is 10 minutes). Both: pictures from tools and a program of several thousand lines.
+* **Already seen with the real services, without an account:** Google refuses a wrong key as expected, OpenAI's sign-in accepts the app's address, and its token endpoint answers in the expected form.
+<!-- ledger-meta {"command":"annotate","effect_lines":2,"effect_sha256":"4526cbb361ba09e219fdbb93fdbab4fc346ea69368381636e4f834301fabb4b1","input_sha256":"f31485ee1b5e3dd553f35a62abd830a9aa7c7ab61810ae8fbb87883c0d23ecb9","kind":"mutation-receipt","operation":"263ca5809e7525d939c0871d18edfa503cffcf49e78b03074cef8d8e7bef75f8","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-06"],"target":"f-20261223-06","v":1} -->
 
 ---
 
