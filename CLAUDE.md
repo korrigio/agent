@@ -1,6 +1,6 @@
 # Korrigio Agent: project context
 
-A free, open-source desktop app in which teachers plan lessons with an AI agent. Public repository
+A free, open-source desktop app in which teachers prepare their teaching with an AI agent. Public repository
 `korrigio/agent`, default branch `main`.
 
 Read [docs/CONCEPT.md](docs/CONCEPT.md) before any work. It holds the product decisions. The plan for
@@ -21,7 +21,9 @@ the current step is in [docs/plans/](docs/plans/).
 
 ## Rules of the product
 
-- A new lesson starts with its goal and concept, not with files. Having no material is the normal case.
+- A chat is not tied to one lesson: it can be about a series, an exam, a worksheet, a correction or only an idea.
+- A new lesson starts with its goal and concept, not with files. Having no material is the normal case. Slides are one
+  of many possibilities, never the default.
 - The agent gets wide access. Add a limit only for a concrete reason of safety or law.
 - One current file per document. The agent continues in the file the teacher edited and never saves a
   second copy beside it. Every change can be undone.

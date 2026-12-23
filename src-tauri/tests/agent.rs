@@ -521,6 +521,15 @@ print([slide.shapes.title.text for slide in Presentation("Globus/Längengrade.pp
 
     let requests = world.requests();
     assert_eq!(requests.len(), 10);
+    let instructions = match service {
+        Service::Gemini => "/systemInstruction/parts/0/text",
+        Service::ChatGpt => "/input/0/content",
+    };
+    for request in &requests {
+        let text = request.pointer(instructions).unwrap().as_str().unwrap();
+        assert!(text.contains(include_str!("../src/agent/instructions.md")));
+        assert!(text.contains(include_str!("../src/agent/teaching.md")));
+    }
     // The model really gets the pages: two slides and one page, before and after the correction.
     let picture = match service {
         Service::Gemini => "inlineData",

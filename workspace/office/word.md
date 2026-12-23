@@ -51,7 +51,7 @@ sheet.save("Formeln.docx")
 - A4, at least 11 pt, a clear font, margins of about 2 cm. One look for all headings and tasks.
 - Number the tasks. Leave room for the answers that fits the task: lines, a grid, or a table to fill
   in.
-- Tasks match the presentation: the same terms, symbols and diagrams.
+- Tasks match the rest of the lesson: the same terms, symbols and diagrams.
 - A solution is a file of its own and only made when the teacher wants one.
 - A diagram has labels that can be read in black and white. Draw it with matplotlib at 200 dpi or
   more.

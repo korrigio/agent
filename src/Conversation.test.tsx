@@ -94,6 +94,15 @@ async function write(text: string) {
   await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Anhalten" })).not.toBeNull());
 }
 
+test("an empty chat is open for everything that a teacher prepares", async () => {
+  await show();
+  expect(log()).toMatch(/Stunde, eine ganze Reihe, eine Prüfung oder nur ein Arbeitsblatt/);
+  expect(log()).toMatch(/erst eine Idee besprechen, ganz ohne Dateien/);
+  expect(log()).not.toMatch(/Präsentation|Folien/);
+  // There are no kinds of tasks to choose from.
+  expect(within(screen.getByRole("log")).queryAllByRole("button")).toEqual([]);
+});
+
 test("shows the steps while the agent works and then the answer", async () => {
   await show();
   await write(" Plane eine Stunde. ");

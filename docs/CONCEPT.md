@@ -1,8 +1,9 @@
 # Product concept
 
 Status: 23 December 2026. The closed workspace, the app's window, the file service with
-history and undo, the connections to ChatGPT and Gemini, the page images and the agent with its tools exist. How it plans
-lessons follows. Items under "Still to settle" are open.
+history and undo, the connections to ChatGPT and Gemini, the page images and the agent with its tools exist. A first
+version of its teaching instructions exists and has not been tried with a real AI account yet. Items under "Still to
+settle" are open.
 
 ## Problem
 
@@ -13,16 +14,20 @@ many settings overwhelm people who are not technical.
 ## Product
 
 A free, open-source desktop app for teachers at German secondary schools. It is the place where the
-teacher thinks a lesson through: they discuss the goal and the idea with the agent, decide on a
-concept, and the agent then creates the files in the class folder.
+teacher thinks their teaching through: they discuss the goal and the idea with the agent, decide on a
+concept, and the agent then creates the files in the class folder, if any are needed.
 
-One chat can cover a whole lesson from the first idea to the last file. There are no fixed task
-types and no start buttons to choose from.
+A chat is not tied to one lesson. It can be about a lesson from the first idea to the last file, a series of
+lessons or a whole chapter in the book, an exam, a single worksheet, a small correction, or only a topic
+that the teacher wants to discuss. The agent finds out from the first message what it is about. There
+are no fixed task types and no start buttons to choose from.
 
 Typical tasks:
 
-- Plan a lesson about the globe: how to start, how to present it, then the presentation and a
-  matching worksheet.
+- Plan a lesson about the globe: how to start, what the pupils do, then the material for it, for example a
+  game with a worksheet.
+- Plan a whole chapter: goals, order and number of lessons, practice and the exam.
+- Talk about a topic, without any file.
 - Turn a folder of old material, including files from colleagues, into one coherent lesson.
 - Find a good exam task or prepare a whole exam.
 - Make a worksheet about the most common mistakes after an exam.
@@ -38,8 +43,15 @@ main goal of this lesson, and what is the best way to reach it?**
    and ones that do not use the old material. It says openly when the old concept is weak.
 3. **Decision.** The teacher discusses, changes and decides. A completely new concept is as welcome as
    the old one.
-4. **Files.** Only then does the agent create the presentation, the worksheet and whatever else the
-   concept needs. This can also be an experiment or a discussion without slides.
+4. **Files.** Only then does the agent create what the concept needs, and nothing else.
+
+**A lesson is not a presentation.** Its centre can be a worksheet, a game, a story, a cartoon, an experiment, a
+discussion or stations. The ideas differ in method and material. Slides can accompany a lesson, but
+they do not have to guide through it. The agent suggests them only where they help and never adds a
+presentation that nobody asked for or decided on.
+
+**A series or a chapter gets an overview first:** the goals, the order and number of lessons, and where practice and
+exams belong. Its lessons are worked out one by one, when the teacher wants that.
 
 **The normal case is that there is no material.** New teachers, a new subject or a new curriculum mean
 starting with nothing. The agent therefore plans and creates a complete lesson on its own: from what
@@ -49,7 +61,8 @@ help, but it does not have to be used, and it does not decide what the lesson lo
 
 A typical start: "I have finished chapter 1.7 and want to do 1.8 next week. What do you recommend?"
 
-Small tasks, such as correcting a mistake or making a worksheet easier, are done directly. If the
+Small tasks, such as correcting a mistake or making a worksheet easier, are done directly. An exam, a single
+worksheet or a discussion does not need a lesson plan either. If the
 teacher already has a clear concept or wants to go straight to the files, the agent follows that.
 
 ## Schoolbook and curriculum
@@ -102,7 +115,7 @@ classes.
 | Subject | curriculum, schoolbook |
 | Class and subject, for example "8b Geography" | short description, folder, exam dates, what has been covered |
 | Teaching sequence (optional) | topic, goals, the lessons so far |
-| Chat | one lesson or any other task |
+| Chat | whatever the teacher wants to prepare or discuss: a lesson, a series, an exam, a worksheet, an idea |
 
 The agent keeps this memory up to date. The teacher can read, change and delete all of it at any
 time.

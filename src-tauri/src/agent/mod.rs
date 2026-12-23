@@ -26,7 +26,13 @@ use crate::workspace::{self, Workspace};
 pub use commons::Commons;
 use store::{Chat, Step, Store, WorkFile};
 
-const INSTRUCTIONS: &str = include_str!("instructions.md");
+/// Always complete: the model has to know how to plan before its first answer, and also after a long chat was shortened.
+/// What it needs only for making documents is in `workspace/office/` and is read before the first file.
+const INSTRUCTIONS: &str = concat!(
+    include_str!("instructions.md"),
+    "\n",
+    include_str!("teaching.md")
+);
 
 /// A longer text of the teacher becomes a file in the working folder, so that it never has to be shortened.
 const MAX_MESSAGE_CHARS: usize = 20_000;

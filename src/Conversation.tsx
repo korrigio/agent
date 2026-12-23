@@ -153,7 +153,8 @@ export function Conversation(
           <>
             <h2>Was möchtest du vorbereiten?</h2>
             <p>
-              Hier planst du mit dem Agenten deine Stunde: erst das Ziel und die Idee, dann die
+              Eine Stunde, eine ganze Reihe, eine Prüfung oder nur ein Arbeitsblatt: Schreib dem
+              Agenten einfach, worum es geht. Ihr könnt auch erst eine Idee besprechen, ganz ohne
               Dateien.
             </p>
           </>

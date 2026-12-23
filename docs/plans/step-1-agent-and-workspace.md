@@ -1,7 +1,7 @@
 # Step 1: agent and closed workspace
 
 Plan for the first step of the build order in [CONCEPT.md](../CONCEPT.md). Status: 23 December 2026,
-parts A to C are done, of part D all but the teaching instructions, and the chat window of part E.
+parts A to D are done, the teaching instructions in a first version, and the chat window of part E.
 
 ## Goal
 
@@ -200,6 +200,11 @@ the automated tests, because no system there has Word; it is repeated in the com
 Automated tests cover each file type, a scan, formulas, a missing
 font, and page counts that page breaks make certain. Teaching instructions: clear structure, little text on a slide, large
 type, tasks that match the presentation, space for answers, solutions on request.
+
+**Result for the teaching instructions.** The first version is in `src-tauri/src/agent/teaching.md`: what a chat can be about,
+how a lesson and a series are planned, the sources, tasks and solutions. It is always sent, because the agent needs it before
+its first answer. What matters only while a document is made is in `workspace/office/` and is read before the first
+file. No real AI service has worked with it yet.
 
 ### E. Chat window and complete run
 
