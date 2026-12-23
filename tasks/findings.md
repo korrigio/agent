@@ -36,7 +36,7 @@ it and `drain-findings.sh` works through it.
 ## 2026-12-23 — filed through the inbox spool
 
 ### 2026-12-23 — Build the file service with history and undo
-* **ID:** f-20261223-02 · **Status:** open · **Area:** files · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20261223-02 · **Status:** handled · **Area:** files · **Root:** - · **Entry:** build · **Blocked:** none
 
 * **Defect:** nothing can read or save files in the teacher's folders yet. Read `docs/CONCEPT.md` and `docs/plans/step-1-agent-and-workspace.md` first; they are the specification. The section "File service" lists the eight rules it must keep.
 * **Where:** Rust code of the app, the only part that touches the teacher's folders, and `src/` for the window.
@@ -48,6 +48,13 @@ it and `drain-findings.sh` works through it.
 * **Impact class:** behaviour
 * **From f-20261223-01 (2026-12-23):** `choose_folder` in `src-tauri/src/folder.rs` opens the dialog and returns only names. The chosen folder is not remembered, neither in Rust nor across a restart, and the list is not renewed when files change; both belong here. Names in `workspace::File` that come out of the workspace are any text and unchecked.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"8f42cd225b6dbab3770eb82c824f3847f0c85afd1b52bc9a22aeb2c4d3aee38a","input_sha256":"9cbf171e82b011fa5f687e49fa9414465a4730d691c7f8516521ff2917b36bc5","kind":"mutation-receipt","operation":"7865a98a32230ee014072747da17538220af33b6baf235615b60a3b765c962c4","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-02"],"target":"f-20261223-02","v":1} -->
+
+* **Done (2026-12-23, d964bef, bb1f0bd, f7cba9f):** the file service in `src-tauri/src/files/` lists, searches and opens the chosen folder, saves all files of an answer together or not at all, keeps every version, restores a version and undoes a whole answer. The window remembers the folder, renews the list when it gets the focus, opens files, and shows the history with restoring and undoing. Names from the workspace are checked.
+* **Proof:** run 51358983999 is green with all six jobs on Windows, macOS and Linux. The tests end the app at every point of saving, undoing and restoring, and let the teacher save, replace or delete a file at every point. Breaking the safety checks one by one turned named tests red. The history, a refusal, restoring and undoing were looked at in the real window on Linux. The same run is the first proof on macOS for f-20261223-01.
+* **Open question answered:** d-20261223-02. Not tested: real OneDrive and Nextcloud folders.
+* **Known limits:** a program without a lock file that keeps a file open on Linux or macOS and writes into it later is not noticed. A file that the teacher renames is shown under its old name as no longer in the folder and starts a new history under the new one.
+* **Rejected:** see d-20261223-02. Removing old versions is filed separately, because its period is a decision for Felix.
+<!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"7729fe206093d2a748da8509f1db5cda92f64ba50aa05a2279d5872d8b652cd7","header_sha256":"848bc69875fbaee9fcf59f39f64dad7bc3a8fd3288667ea841904dbe639bf409","header_status":"handled","input_sha256":"8236625019db3f992a714583bdf54b0970968fcff5f2eef9c1ed83b17c518c9c","kind":"mutation-receipt","operation":"541c7487d46de58c93225208012e26fbaff6e676850b5b9033d2f7dae061bfcd","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-02"],"target":"f-20261223-02","v":1} -->
 
 ---
 
