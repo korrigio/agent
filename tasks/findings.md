@@ -328,7 +328,7 @@ it and `drain-findings.sh` works through it.
 <!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"0f2890828bf0891d62c928c7b60c2a67f0fb8c2a0a34372ae596ca9380f7ff67","header_sha256":"2389a247b9510d98c0f465e17d82efba250e32d873bc63e6ab17f4cd4d6fb670","header_status":"handled","input_sha256":"dc7db154836f964bf4f84c0c2f05adc8660594814b62c450dee0d2ccfb3d4019","kind":"mutation-receipt","operation":"3023f1ca382e6e45bbf3a617e94eef403912f7800c4bdf71ed2140aa80b17a07","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-13"],"target":"f-20261223-13","v":1} -->
 
 ### 2026-12-23 — Show at the chat which plan is used and where the rest of it can be seen
-* **ID:** f-20261223-14 · **Status:** open · **Area:** ai · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261223-14 · **Status:** handled · **Area:** ai · **Root:** - · **Entry:** lens · **Blocked:** none
 
 * **Defect:** while working, a teacher sees nothing about how much of the AI plan is left. The button "Verbrauch ansehen" is only on the page with the accounts, only for ChatGPT.
 * **Felix, 2026-12-23:** "You should see the AI quota somewhere. How much is left for the 5 hour limit and the weekly limit."
@@ -340,6 +340,9 @@ it and `drain-findings.sh` works through it.
 * **Proof:** tests in `src/Conversation.test.tsx` for the link with each service and for a reached limit; a test in `src-tauri/src/ai/tests.rs` that such a header is logged and a secret is not; a screenshot.
 * **Found by:** Felix, 2026-12-23
 * **Impact class:** behaviour
+* **Done (2026-12-24, 3cd017b):** below the input the chat says "Dieser Chat nutzt dein ChatGPT-Abo." (or the Google account with billing, or the free access) with the link "Verbrauch ansehen" to chatgpt.com/settings/usage or aistudio.google.com/usage. The message about a reached limit has the same link and names no time. The page with the accounts offers it for Gemini as well. Headers of every answer of ChatGPT whose name contains `limit`, `usage`, `used` or `reset` are logged as "ChatGPT answered with …" without the token; `used` was added for names like `used-percent`.
+* **Proof:** tests for the link with each plan, for a reached limit and for another problem, and for the logged headers and the removed secret; three mutations of the conditions turned them red; screenshots at 1100×720 and 800×600 were looked at. Whether OpenAI sends such headers is shown only by a real account (noted at f-20261223-06).
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"460af982ab69d60a08bf5b3876cff2f1b1ac70d1c524228384b8e5725473c04d","header_sha256":"0067c0b506371cab8bae2c3b93247eda1fa207b1cf6394d500d20a4eae9bce27","header_status":"handled","input_sha256":"a61eeab0022d5c24cbe09986a75581f22125f1ed8253fe4d21b80b8c75bb9ed1","kind":"mutation-receipt","operation":"b6e2fb4fc8272ba6f64b7a23f554f38473aaec93e4f5e716c03fff53bd49e9df","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-14"],"target":"f-20261223-14","v":1} -->
 
 ### 2026-12-23 — Classes with their own folders
 * **ID:** f-20261223-15 · **Status:** open · **Area:** files · **Root:** - · **Entry:** build · **Blocked:** none
