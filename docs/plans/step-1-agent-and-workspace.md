@@ -1,7 +1,7 @@
 # Step 1: agent and closed workspace
 
 Plan for the first step of the build order in [CONCEPT.md](../CONCEPT.md). Status: 23 December 2026,
-parts A and B and the AI connections of part C are done.
+parts A and B, the AI connections of part C and the page images of part D are done.
 
 ## Goal
 
@@ -176,8 +176,17 @@ Free fonts with the same or similar widths replace missing Microsoft fonts, incl
 ONLYOFFICE and LibreOffice. Without that, titles wrap and pages shift. If LibreOffice is used, it runs with its
 own temporary profile, so that it works while the teacher has it open.
 
+**Result for the page images.** They are in `src-tauri/src/pages/`, the converter in `converter/`. The programs of ONLYOFFICE
+Document Builder 10.0.5 are used unchanged on all three systems. Needed are `x2t` with all its libraries, the parts for
+text and slides, the fonts and the dictionaries: 209 MB on Linux, 169 MB on Windows and 162 MB on macOS, unpacked. The converter makes
+the list of fonts itself at the first use, in less than a second on the development computer. It fetched linked pictures from the web; this is
+switched off, because it would have been a way out of the closed workspace. Where a linked picture is missing, it draws a black box.
+Of 24 Word files from the physics folder that have a PDF from Word beside them, 23 have the same number of pages, and one has a
+page more. Microsoft Office is not used: it could not be tested, and the difference is small. The comparison with Word is not part of
+the automated tests, because no system there has Word; it is repeated in the complete run.
+
 Automated tests cover each file type, a scan, formulas, a missing
-font, and page counts compared with PDFs from Word. Teaching instructions: clear structure, little text on a slide, large
+font, and page counts that page breaks make certain. Teaching instructions: clear structure, little text on a slide, large
 type, tasks that match the presentation, space for answers, solutions on request.
 
 ### E. Chat window and complete run

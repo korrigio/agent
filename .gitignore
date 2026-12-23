@@ -1,4 +1,6 @@
 workspace/runtime/
+converter/runtime/
+converter/unpacked/
 src-tauri/binaries/
 src-tauri/gen/
 target/

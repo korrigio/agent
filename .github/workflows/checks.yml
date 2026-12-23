@@ -48,6 +48,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec deno task runtime
+      - run: pnpm exec deno task converter
       - run: pnpm typecheck
       - run: pnpm test
       # The Rust code contains the built window, so this comes first.
@@ -63,9 +64,19 @@ jobs:
         working-directory: src-tauri
       - run: cargo test --locked
         working-directory: src-tauri
+      # Only now, because its packages bring the fonts that the tests before expect from the app.
+      - name: Test the way with LibreOffice
+        if: runner.os == 'Linux'
+        working-directory: src-tauri
+        run: |
+          sudo apt-get install -y --no-install-recommends libreoffice-writer-nogui libreoffice-impress-nogui
+          cargo test --locked --test pages -- --ignored
       - run: pnpm tauri build -- --locked
+      - name: Show the size of the packages
+        shell: bash
+        run: du -ah -d 1 src-tauri/target/release/bundle/*
 
-      # The installed app has to find its own Deno and Python: none is on the PATH, the copies in the
+      # The installed app has to find its own Deno, Python and converter: none is on the PATH, the copies in the
       # checkout are moved away, and it starts in an empty folder.
       - name: Take away everything but the installed app
         shell: bash
@@ -73,19 +84,20 @@ jobs:
           if command -v deno; then exit 1; fi
           mkdir "$RUNNER_TEMP/away" "$RUNNER_TEMP/empty"
           mv workspace/runtime src-tauri/binaries "$RUNNER_TEMP/away"
-      - name: Start the workspace of the installed app (Linux)
+          mv converter/runtime "$RUNNER_TEMP/away/converter"
+      - name: Start the workspace and the converter of the installed app (Linux)
         if: runner.os == 'Linux'
         run: |
           sudo dpkg -i src-tauri/target/release/bundle/deb/*.deb
           cd "$RUNNER_TEMP/empty"
           korrigio-agent --check-workspace
-      - name: Start the workspace of the app (macOS)
+      - name: Start the workspace and the converter of the app (macOS)
         if: runner.os == 'macOS'
         run: |
           cp -R "src-tauri/target/release/bundle/macos/Korrigio Agent.app" "$RUNNER_TEMP"
           cd "$RUNNER_TEMP/empty"
           "$RUNNER_TEMP/Korrigio Agent.app/Contents/MacOS/korrigio-agent" --check-workspace
-      - name: Start the workspace of the installed app (Windows)
+      - name: Start the workspace and the converter of the installed app (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         # A program with a window does not block the shell, so both are waited for.

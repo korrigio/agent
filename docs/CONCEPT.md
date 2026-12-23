@@ -1,7 +1,7 @@
 # Product concept
 
 Status: 23 December 2026. The closed workspace, the app's window, the file service with
-history and undo, and the connections to ChatGPT and Gemini exist, the agent does not yet. Items under "Still to settle" are open.
+history and undo, the connections to ChatGPT and Gemini, and the page images exist, the agent does not yet. Items under "Still to settle" are open.
 
 ## Problem
 
@@ -199,8 +199,9 @@ their text as material, and the closed workspace limits what such instructions c
 and checks its own results. This part is written new, with Hermes as the model.
 
 **Checking slides.** The agent looks at the finished pages and corrects them before it hands them
-over. The app itself creates the page images, outside the closed workspace. The preferred tool is the
-converter from ONLYOFFICE, supplied with the app, so that the teacher installs nothing. In a first
+over. The app itself creates the page images, outside the closed workspace. It uses the
+converter from ONLYOFFICE, supplied with the app, so that the teacher installs nothing. If that fails, it uses LibreOffice if
+it is installed. In a first
 comparison on Linux it kept the layout of older Word and PowerPoint files better than LibreOffice in
 two of four files, equally well in one, and worse in one, where it added an empty page. On Windows, the
 app can use Microsoft Office for an exact picture if it is installed. If no tool works for a file, the app says that the layout was not checked visually.
@@ -248,9 +249,6 @@ the teacher describes the mistakes in the chat.
 
 - Do publishers allow the use of their books with AI, or offer a licence for it? If so, the
   teacher can add the book under those terms.
-- Can the ONLYOFFICE converter be supplied with the app on all three systems, and how small can it
-  be made? On Linux its folder has more than 370 MB unpacked. The alternative is LibreOffice or, on
-  Windows, Microsoft Office on the teacher's computer.
 - Does web search work reliably with both AI connections? This is tried with the real services.
 - How are the installers signed, so that Windows and macOS open them without a frightening message?
   This is settled before step 3.

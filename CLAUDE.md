@@ -12,7 +12,8 @@ the current step is in [docs/plans/](docs/plans/).
 | --- | --- |
 | `docs/` | concept and plans |
 | `workspace/` | the closed workspace: runs the agent's Python code in Deno and Pyodide |
-| `src-tauri/` | the app in Rust: its window, the file service, the AI connections, starting the workspace |
+| `converter/` | prepares the ONLYOFFICE converter that the app supplies to turn Office files into PDF |
+| `src-tauri/` | the app in Rust: its window, the file service, the AI connections, page pictures, starting the workspace |
 | `src/` | the window in React; `bindings.ts` is generated from the Rust commands and is its only way to them |
 | `tasks/` | findings, decisions and build ledger |
 | `scripts/findings.py` | vendored from agent-kit; refresh only with `kit sync .` |
@@ -39,7 +40,11 @@ the current step is in [docs/plans/](docs/plans/).
   interfere.
 - Secrets of the AI accounts are only in the system's key store (`src-tauri/src/ai/key_store.rs`). What a service
   says is logged only through `ai/http.rs`, which removes the secrets of the request.
-- `workspace/runtime-lock.json` pins every file of the Python runtime with its hash.
+- `workspace/runtime-lock.json` pins every file of the Python runtime with its hash, `converter/lock.json` every
+  download for the converter.
+- Every program that works on a document runs through `pages::run` in `src-tauri/src/pages/limited.rs`, which ends it when
+  it takes too long or too much memory. The task for the converter forbids it to use the network: a linked picture
+  would otherwise be a way out of the closed workspace.
 - Code copied from ChessRiddle Studio (GPL-3.0) or Hermes (MIT) keeps its copyright and licence notice.
   Changed GPL-3.0 files carry a dated note.
 - Everything here is public. Never commit pupils' data, schoolbook content, other people's teaching
@@ -53,6 +58,7 @@ without `NODE_OPTIONS`, whose preload it refuses:
 ```bash
 pnpm install
 env -u NODE_OPTIONS pnpm exec deno task runtime
+env -u NODE_OPTIONS pnpm exec deno task converter
 env -u NODE_OPTIONS pnpm exec deno task check
 env -u NODE_OPTIONS pnpm exec deno task test
 pnpm typecheck
@@ -63,7 +69,7 @@ pnpm tauri dev
 pnpm tauri build
 ```
 
-`deno task runtime` prepares what the app supplies and `pnpm build` the window that the Rust code contains, so
+`deno task runtime` and `deno task converter` prepare what the app supplies and `pnpm build` the window that the Rust code contains, so
 both come before `cargo`, which runs in `src-tauri/`. A changed command makes `cargo test` fail once
 and write `src/bindings.ts` again.
 

@@ -1,11 +1,15 @@
 //! The app around the agent: its window, and the closed workspace in which the agent's code runs.
 
 pub mod ai;
+mod child;
 pub mod files;
 mod frames;
+pub mod pages;
 mod window;
 pub mod workspace;
 
+use std::error::Error;
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use tauri::utils::platform::{external_bin_dir, resource_dir};
@@ -13,11 +17,15 @@ use tauri::{Env, PackageInfo};
 use tauri_specta::{Builder, ErrorHandlingMode, collect_commands};
 
 use ai::{Ai, SystemKeyStore};
+use pages::{Converter, Pages};
 use workspace::{Limits, Outcome, Workspace};
 
-/// Starts the app. With `--check-workspace` it only checks, without a window, that the supplied workspace
-/// works: the proof for an installed app.
+/// Starts the app. With `--check-workspace` it only checks, without a window, that the supplied workspace and
+/// converter work: the proof for an installed app.
 pub fn main() -> ExitCode {
+    if let Some(ended) = pages::draw_pages_if_requested(std::env::args_os().skip(1)) {
+        return ended;
+    }
     let context = tauri::generate_context!();
     if std::env::args_os().any(|argument| argument == "--check-workspace") {
         let check = check_workspace(context.package_info());
@@ -70,6 +78,18 @@ fn supplied_workspace(package: &PackageInfo) -> tauri::utils::Result<Workspace> 
     ))
 }
 
+/// The supplied converter lies in the resources, and the app itself draws the pages.
+fn supplied_pages(
+    package: &PackageInfo,
+    libre_office: Option<PathBuf>,
+) -> Result<Pages, Box<dyn Error>> {
+    Ok(Pages::new(
+        &std::env::current_exe()?,
+        &resource_dir(package, &Env::default())?.join("converter"),
+        libre_office,
+    ))
+}
+
 async fn check_workspace(package: &PackageInfo) -> Result<(), String> {
     let code = r#"
 from docx import Document
@@ -83,11 +103,23 @@ print(Document("check.docx").paragraphs[0].text)
         .run(code, &[], Limits::default())
         .await
         .map_err(|error| error.to_string())?;
-    match outcome {
-        Outcome::Finished(result) if result.output == "bereit\n" && result.files.len() == 1 => {
+    let document = match outcome {
+        Outcome::Finished(mut result) if result.output == "bereit\n" && result.files.len() == 1 => {
+            result.files.remove(0)
+        }
+        other => return Err(format!("unexpected result: {other:?}")),
+    };
+    // Without LibreOffice, which would hide that the supplied converter does not work.
+    let seen = supplied_pages(package, None)
+        .map_err(|error| error.to_string())?
+        .look(&document, 1..=1)
+        .await
+        .map_err(|error| error.to_string())?;
+    match seen.pictures.as_slice() {
+        [picture] if seen.converted_by == Some(Converter::OnlyOffice) && !picture.incomplete => {
             Ok(())
         }
-        other => Err(format!("unexpected result: {other:?}")),
+        _ => Err(format!("unexpected pages: {seen:?}")),
     }
 }
 

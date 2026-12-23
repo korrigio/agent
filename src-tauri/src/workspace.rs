@@ -9,12 +9,10 @@ use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::process::Command;
 
+use crate::child::{read_beginning, supplied, without_window};
 use crate::frames;
 
 const DENO_ARGUMENTS: &str = include_str!("../../workspace/deno-arguments.json");
-
-/// How much of the program's own error messages is kept.
-const MESSAGE_BYTES: u64 = 64 * 1024;
 
 pub struct Workspace {
     program: PathBuf,
@@ -122,7 +120,7 @@ impl Workspace {
             let (sent, answer, message) = tokio::try_join!(
                 async { Ok(send.await) },
                 read_answer(stdout, limits.output_bytes),
-                async { read_message(stderr).await.map_err(Stop::Broken) },
+                async { read_beginning(stderr).await.map_err(Stop::Broken) },
             )?;
             let status = child.wait().await.map_err(Stop::Broken)?;
             Ok((sent, answer, message, status))
@@ -149,24 +147,15 @@ impl Workspace {
     fn command(&self) -> Command {
         let arguments: Vec<String> =
             serde_json::from_str(DENO_ARGUMENTS).expect("the file is part of the app");
-        let mut command = Command::new(&self.program);
+        let mut command = supplied(&self.program);
         command
             .args(arguments)
             .current_dir(&self.folder)
-            .env_clear()
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
-        #[cfg(windows)]
-        {
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            command.creation_flags(CREATE_NO_WINDOW);
-            // Windows programs need SystemRoot to start at all.
-            if let Some(root) = std::env::var_os("SystemRoot") {
-                command.env("SystemRoot", root);
-            }
-        }
+        without_window(&mut command);
         command
     }
 }
@@ -179,15 +168,4 @@ async fn read_answer(stdout: impl AsyncRead + Unpin, limit: u64) -> Result<Vec<u
         size if size > limit => Err(Stop::TooLarge),
         _ => Ok(answer),
     }
-}
-
-/// Keeps the beginning and reads on to the end, because a full pipe would stop the program.
-async fn read_message(mut stderr: impl AsyncRead + Unpin) -> io::Result<String> {
-    let mut message = Vec::new();
-    (&mut stderr)
-        .take(MESSAGE_BYTES)
-        .read_to_end(&mut message)
-        .await?;
-    tokio::io::copy(&mut stderr, &mut tokio::io::sink()).await?;
-    Ok(String::from_utf8_lossy(&message).into_owned())
 }

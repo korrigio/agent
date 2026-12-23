@@ -1,0 +1,29 @@
+{
+  "onlyoffice": {
+    "x86_64-unknown-linux-gnu": {
+      "url": "https://github.com/ONLYOFFICE/DocumentBuilder/releases/download/v10.0.5/onlyoffice-documentbuilder-linux-x86_64.tar.xz",
+      "sha256": "f8a776d01f1d36c549efc586517175acaccdb59840f192ed399a1e67c9ee6dda",
+      "folder": "opt/onlyoffice/documentbuilder"
+    },
+    "aarch64-apple-darwin": {
+      "url": "https://github.com/ONLYOFFICE/DocumentBuilder/releases/download/v10.0.5/onlyoffice-documentbuilder-macos-arm64.tar.xz",
+      "sha256": "d2a9b2075c4774eb1a774c71645f777ab8a394b80a52e714504cd1d692f01379",
+      "folder": "."
+    },
+    "x86_64-pc-windows-msvc": {
+      "url": "https://github.com/ONLYOFFICE/DocumentBuilder/releases/download/v10.0.5/onlyoffice-documentbuilder-windows-x64.zip",
+      "sha256": "57e85d229511816e682c35d22d26aecbfdd2244e44792facda6130ae21037bfd",
+      "folder": "."
+    }
+  },
+  "liberation": {
+    "url": "https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz",
+    "sha256": "7191c669bf38899f73a2094ed00f7b800553364f90e2637010a69c0e268f25d0",
+    "folder": "liberation-fonts-ttf-2.1.5"
+  },
+  "visualCpp": {
+    "url": "https://files.pythonhosted.org/packages/98/33/be9ef68901200813fc174a06758b4ae48ca4eb58fa783280dd879d5fd048/msvc_runtime-14.51.36231-cp312-cp312-win_amd64.whl",
+    "sha256": "89f70d1a37bb64164cdb09d02dd82d6b1400e1310be2995b4ed5a9f23efe2222",
+    "folder": "msvc_runtime-14.51.36231.data/data"
+  }
+}
