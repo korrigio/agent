@@ -250,6 +250,14 @@
         "texts": [
           "https://raw.githubusercontent.com/madler/zlib/v1.3.1/LICENSE"
         ]
+      },
+      {
+        "name": "Schrift Humor Sans",
+        "licence": "OFL-1.1",
+        "source": "http://antiyawn.com/uploads/humorsans.html",
+        "texts": [
+          "https://metadata.ftp-master.debian.org/changelogs/main/f/fonts-humor-sans/fonts-humor-sans_1.0-4_copyright"
+        ]
       }
     ]
   },
@@ -337,7 +345,7 @@
       },
       {
         "name": "highway",
-        "licence": "siehe Text",
+        "licence": "Apache-2.0",
         "source": "https://github.com/v8/v8/tree/15.8.62.23/third_party/highway",
         "texts": [
           "https://raw.githubusercontent.com/v8/v8/15.8.62.23/third_party/highway/LICENSE"
@@ -361,7 +369,7 @@
       },
       {
         "name": "rapidhash-v8",
-        "licence": "siehe Text",
+        "licence": "BSD-2-Clause",
         "source": "https://github.com/v8/v8/tree/15.8.62.23/third_party/rapidhash-v8",
         "texts": [
           "https://raw.githubusercontent.com/v8/v8/15.8.62.23/third_party/rapidhash-v8/LICENSE"
@@ -377,7 +385,7 @@
       },
       {
         "name": "siphash",
-        "licence": "siehe Text",
+        "licence": "CC0-1.0",
         "source": "https://github.com/v8/v8/tree/15.8.62.23/third_party/siphash",
         "texts": [
           "https://raw.githubusercontent.com/v8/v8/15.8.62.23/third_party/siphash/LICENSE"
@@ -393,7 +401,7 @@
       },
       {
         "name": "valgrind",
-        "licence": "siehe Text",
+        "licence": "bzip2-1.0.6",
         "source": "https://github.com/v8/v8/tree/15.8.62.23/third_party/valgrind",
         "texts": [
           "https://raw.githubusercontent.com/v8/v8/15.8.62.23/third_party/valgrind/LICENSE"
@@ -401,7 +409,7 @@
       },
       {
         "name": "vtune",
-        "licence": "siehe Text",
+        "licence": "BSD-3-Clause OR GPL-2.0-only",
         "source": "https://github.com/v8/v8/tree/15.8.62.23/third_party/vtune",
         "texts": [
           "https://raw.githubusercontent.com/v8/v8/15.8.62.23/third_party/vtune/LICENSE"
@@ -416,43 +424,43 @@
         ]
       },
       {
-        "name": "ICU 78",
+        "name": "ICU 78.2",
         "licence": "Unicode-3.0",
-        "source": "https://github.com/unicode-org/icu",
+        "source": "https://github.com/unicode-org/icu/tree/release-78.2",
         "texts": [
-          "https://raw.githubusercontent.com/unicode-org/icu/release-78.1/LICENSE"
+          "https://raw.githubusercontent.com/unicode-org/icu/release-78.2/LICENSE"
         ]
       },
       {
         "name": "Abseil",
         "licence": "Apache-2.0",
-        "source": "https://github.com/abseil/abseil-cpp",
+        "source": "https://github.com/abseil/abseil-cpp/tree/f55358c60f517763307c09ae57c3eadb6d23985e",
         "texts": [
-          "https://raw.githubusercontent.com/abseil/abseil-cpp/20250814.1/LICENSE"
+          "https://raw.githubusercontent.com/abseil/abseil-cpp/f55358c60f517763307c09ae57c3eadb6d23985e/LICENSE"
         ]
       },
       {
-        "name": "simdutf",
+        "name": "simdutf 7.7.0",
         "licence": "Apache-2.0 OR MIT",
-        "source": "https://github.com/simdutf/simdutf",
+        "source": "https://github.com/simdutf/simdutf/tree/v7.7.0",
         "texts": [
-          "https://raw.githubusercontent.com/simdutf/simdutf/v7.3.0/LICENSE-MIT"
+          "https://raw.githubusercontent.com/simdutf/simdutf/v7.7.0/LICENSE-MIT"
         ]
       },
       {
         "name": "Dragonbox",
         "licence": "Apache-2.0 WITH LLVM-exception OR BSL-1.0",
-        "source": "https://github.com/jk-jeon/dragonbox",
+        "source": "https://github.com/jk-jeon/dragonbox/tree/beeeef91cf6fef89a4d4ba5e95d47ca64ccb3a44",
         "texts": [
-          "https://raw.githubusercontent.com/jk-jeon/dragonbox/1.1.3/LICENSE-Apache2-LLVM"
+          "https://raw.githubusercontent.com/jk-jeon/dragonbox/beeeef91cf6fef89a4d4ba5e95d47ca64ccb3a44/LICENSE-Apache2-LLVM"
         ]
       },
       {
         "name": "fast_float",
         "licence": "Apache-2.0 OR MIT OR BSL-1.0",
-        "source": "https://github.com/fastfloat/fast_float",
+        "source": "https://github.com/fastfloat/fast_float/tree/42f254836ee416ffcf2f4e6576260003ac33d48c",
         "texts": [
-          "https://raw.githubusercontent.com/fastfloat/fast_float/v8.0.2/LICENSE-MIT"
+          "https://raw.githubusercontent.com/fastfloat/fast_float/42f254836ee416ffcf2f4e6576260003ac33d48c/LICENSE-MIT"
         ]
       },
       {
@@ -550,11 +558,19 @@
         ]
       },
       {
-        "name": "noble-curves und noble-hashes",
+        "name": "noble-curves",
         "licence": "MIT",
         "source": "https://github.com/paulmillr/noble-curves",
         "texts": [
           "https://raw.githubusercontent.com/paulmillr/noble-curves/1.9.7/LICENSE"
+        ]
+      },
+      {
+        "name": "noble-hashes",
+        "licence": "MIT",
+        "source": "https://github.com/paulmillr/noble-hashes",
+        "texts": [
+          "https://raw.githubusercontent.com/paulmillr/noble-hashes/1.8.0/LICENSE"
         ]
       },
       {
@@ -563,6 +579,585 @@
         "source": "https://github.com/microsoft/tslib",
         "texts": [
           "https://raw.githubusercontent.com/microsoft/tslib/v2.8.1/LICENSE.txt"
+        ]
+      },
+      {
+        "name": "Anti-Grain Geometry 2.4",
+        "licence": "AGG-2.4 OR BSD-3-Clause",
+        "source": "https://github.com/ONLYOFFICE/core/tree/ed63e94de814ff1d4ea28cddfaba6939bc9df9ed/DesktopEditor/agg-2.4",
+        "texts": [
+          "https://raw.githubusercontent.com/ONLYOFFICE/core/ed63e94de814ff1d4ea28cddfaba6939bc9df9ed/DesktopEditor/agg-2.4/copying"
+        ]
+      },
+      {
+        "name": "asio",
+        "licence": "BSL-1.0",
+        "source": "https://github.com/chriskohlhoff/asio/tree/230c0d2ae035c5ce1292233fcab03cea0d341264",
+        "texts": [
+          "https://raw.githubusercontent.com/chriskohlhoff/asio/230c0d2ae035c5ce1292233fcab03cea0d341264/asio/COPYING",
+          "https://raw.githubusercontent.com/chriskohlhoff/asio/230c0d2ae035c5ce1292233fcab03cea0d341264/asio/LICENSE_1_0.txt"
+        ]
+      },
+      {
+        "name": "Boost 1.72.0",
+        "licence": "BSL-1.0",
+        "source": "https://github.com/boostorg/boost/tree/boost-1.72.0",
+        "texts": [
+          "https://raw.githubusercontent.com/boostorg/boost/boost-1.72.0/LICENSE_1_0.txt"
+        ]
+      },
+      {
+        "name": "Brotli",
+        "licence": "MIT",
+        "source": "https://github.com/google/brotli/tree/a47d7475063eb223c87632eed806c0070e70da29",
+        "texts": [
+          "https://raw.githubusercontent.com/google/brotli/a47d7475063eb223c87632eed806c0070e70da29/LICENSE"
+        ]
+      },
+      {
+        "name": "Crypto++",
+        "licence": "BSL-1.0",
+        "source": "https://github.com/ONLYOFFICE/core/tree/ed63e94de814ff1d4ea28cddfaba6939bc9df9ed/Common/3dParty/cryptopp",
+        "texts": [
+          "https://raw.githubusercontent.com/ONLYOFFICE/core/ed63e94de814ff1d4ea28cddfaba6939bc9df9ed/Common/3dParty/cryptopp/License.txt"
+        ]
+      },
+      {
+        "name": "CxImage 7.0.2",
+        "licence": "CxImage",
+        "source": "https://github.com/ONLYOFFICE/core/tree/ed63e94de814ff1d4ea28cddfaba6939bc9df9ed/DesktopEditor/cximage/CxImage",
+        "texts": [
+          "https://raw.githubusercontent.com/ONLYOFFICE/core/ed63e94de814ff1d4ea28cddfaba6939bc9df9ed/DesktopEditor/cximage/CxImage/license.txt"
+        ]
+      },
+      {
+        "name": "DjVuLibre 3.5",
+        "licence": "GPL-2.0-or-later",
+        "source": "https://github.com/ONLYOFFICE/core/tree/ed63e94de814ff1d4ea28cddfaba6939bc9df9ed/DjVuFile/libdjvu",
+        "texts": [
+          "djvulibre.txt",
+          "https://raw.githubusercontent.com/spdx/license-list-data/v3.27.0/text/GPL-2.0-only.txt"
+        ]
+      },
+      {
+        "name": "FreeType 2.10.4",
+        "licence": "FTL OR GPL-2.0-only",
+        "source": "https://github.com/ONLYOFFICE/core/tree/ed63e94de814ff1d4ea28cddfaba6939bc9df9ed/DesktopEditor/freetype-2.10.4",
+        "texts": [
+          "https://raw.githubusercontent.com/freetype/freetype/VER-2-10-4/docs/LICENSE.TXT",
+          "https://raw.githubusercontent.com/freetype/freetype/VER-2-10-4/docs/FTL.TXT",
+          "https://raw.githubusercontent.com/ONLYOFFICE/core/ed63e94de814ff1d4ea28cddfaba6939bc9df9ed/DesktopEditor/freetype-2.10.4/src/bdf/README",
+          "https://raw.githubusercontent.com/ONLYOFFICE/core/ed63e94de814ff1d4ea28cddfaba6939bc9df9ed/DesktopEditor/freetype-2.10.4/src/pcf/README"
+        ]
+      },
+      {
+        "name": "GLM",
+        "licence": "MIT",
+        "source": "https://github.com/g-truc/glm/tree/33b4a621a697a305bc3a7610d290677b96beb181",
+        "texts": [
+          "https://raw.githubusercontent.com/g-truc/glm/33b4a621a697a305bc3a7610d290677b96beb181/copying.txt"
+        ]
+      },
+      {
+        "name": "GNU libstdc++ 14",
+        "licence": "GPL-3.0-or-later WITH GCC-exception-3.1",
+        "source": "https://github.com/gcc-mirror/gcc/tree/releases/gcc-14.4.0",
+        "texts": [
+          "https://raw.githubusercontent.com/gcc-mirror/gcc/releases/gcc-14.4.0/COPYING3",
+          "https://raw.githubusercontent.com/gcc-mirror/gcc/releases/gcc-14.4.0/COPYING.RUNTIME"
+        ]
+      },
+      {
+        "name": "Gumbo",
+        "licence": "Apache-2.0",
+        "source": "https://github.com/google/gumbo-parser/tree/aa91b27b02c0c80c482e24348a457ed7c3c088e0",
+        "texts": [
+          "https://raw.githubusercontent.com/google/gumbo-parser/aa91b27b02c0c80c482e24348a457ed7c3c088e0/COPYING"
+        ]
+      },
+      {
+        "name": "H2Orestart (Vorlage für den Leser von HWP-Dateien)",
+        "licence": "GPL-3.0-or-later",
+        "source": "https://github.com/ebandal/H2Orestart/tree/1c556966b5d21f6a916572bf4c23c02d31dec664",
+        "texts": [
+          "https://raw.githubusercontent.com/ebandal/H2Orestart/1c556966b5d21f6a916572bf4c23c02d31dec664/COPYING"
+        ]
+      },
+      {
+        "name": "HarfBuzz",
+        "licence": "MIT",
+        "source": "https://github.com/harfbuzz/harfbuzz/tree/894a1f72ee93a1fd8dc1d9218cb3fd8f048be29a",
+        "texts": [
+          "https://raw.githubusercontent.com/harfbuzz/harfbuzz/894a1f72ee93a1fd8dc1d9218cb3fd8f048be29a/COPYING"
+        ]
+      },
+      {
+        "name": "Hyphen",
+        "licence": "GPL-2.0-or-later OR LGPL-2.1-or-later OR MPL-1.1",
+        "source": "https://github.com/hunspell/hyphen/tree/fe407bbb325b27ebad75a198ca7c74c84388b582",
+        "texts": [
+          "https://raw.githubusercontent.com/hunspell/hyphen/fe407bbb325b27ebad75a198ca7c74c84388b582/COPYING",
+          "https://raw.githubusercontent.com/hunspell/hyphen/fe407bbb325b27ebad75a198ca7c74c84388b582/COPYING.LGPL",
+          "https://raw.githubusercontent.com/hunspell/hyphen/fe407bbb325b27ebad75a198ca7c74c84388b582/COPYING.MPL"
+        ]
+      },
+      {
+        "name": "ICU 74.2",
+        "licence": "Unicode-3.0",
+        "source": "https://github.com/unicode-org/icu/tree/release-74-2",
+        "texts": [
+          "https://raw.githubusercontent.com/unicode-org/icu/release-74-2/LICENSE"
+        ]
+      },
+      {
+        "name": "Farbprofil sRGB des International Color Consortium",
+        "licence": "ICC",
+        "source": "https://github.com/ONLYOFFICE/core/tree/ed63e94de814ff1d4ea28cddfaba6939bc9df9ed/PdfFile/SrcWriter/ICCProfile.h",
+        "texts": [
+          "icc-profile.txt"
+        ]
+      },
+      {
+        "name": "JasPer 1.900.1",
+        "licence": "JasPer-2.0",
+        "source": "https://github.com/ONLYOFFICE/core/tree/ed63e94de814ff1d4ea28cddfaba6939bc9df9ed/DesktopEditor/cximage/jasper",
+        "texts": [
+          "https://raw.githubusercontent.com/ONLYOFFICE/core/ed63e94de814ff1d4ea28cddfaba6939bc9df9ed/DesktopEditor/cximage/jasper/LICENSE"
+        ]
+      },
+      {
+        "name": "Farbprofile sRGB von Hewlett-Packard und sRGB-grey (in JasPer)",
+        "licence": "siehe Text",
+        "source": "https://github.com/ONLYOFFICE/core/tree/ed63e94de814ff1d4ea28cddfaba6939bc9df9ed/DesktopEditor/cximage/jasper/base/jas_iccdata.c",
+        "texts": [
+          "jasper-profiles.txt"
+        ]
+      },
+      {
+        "name": "jbig2enc",
+        "licence": "Apache-2.0",
+        "source": "https://github.com/agl/jbig2enc/tree/0.28",
+        "texts": [
+          "https://raw.githubusercontent.com/agl/jbig2enc/0.28/COPYING",
+          "https://raw.githubusercontent.com/spdx/license-list-data/v3.27.0/text/Apache-2.0.txt"
+        ]
+      },
+      {
+        "name": "JBIG-KIT 1.6",
+        "licence": "GPL-2.0-or-later",
+        "source": "https://github.com/ONLYOFFICE/core/tree/ed63e94de814ff1d4ea28cddfaba6939bc9df9ed/DesktopEditor/cximage/jbig",
+        "texts": [
+          "https://raw.githubusercontent.com/ONLYOFFICE/core/ed63e94de814ff1d4ea28cddfaba6939bc9df9ed/DesktopEditor/cximage/jbig/copying.txt"
+        ]
+      },
+      {
+        "name": "Katana",
+        "licence": "MIT",
+        "source": "https://github.com/jasenhuang/katana-parser/tree/be6df458d4540eee375c513958dcb862a391cdd1",
+        "texts": [
+          "https://raw.githubusercontent.com/jasenhuang/katana-parser/be6df458d4540eee375c513958dcb862a391cdd1/LICENSE"
+        ]
+      },
+      {
+        "name": "Leptonica",
+        "licence": "Leptonica",
+        "source": "https://github.com/ONLYOFFICE/core/tree/ed63e94de814ff1d4ea28cddfaba6939bc9df9ed/DesktopEditor/raster/JBig2/source/LeptonLib",
+        "texts": [
+          "leptonica.txt"
+        ]
+      },
+      {
+        "name": "libdcr 0.1.8.93 (dcraw)",
+        "licence": "GPL-2.0-or-later",
+        "source": "https://github.com/ONLYOFFICE/core/tree/ed63e94de814ff1d4ea28cddfaba6939bc9df9ed/DesktopEditor/cximage/raw",
+        "texts": [
+          "libdcr.txt",
+          "https://raw.githubusercontent.com/spdx/license-list-data/v3.27.0/text/GPL-2.0-only.txt"
+        ]
+      },
+      {
+        "name": "libde265 1.0.16",
+        "licence": "LGPL-3.0-or-later",
+        "source": "https://github.com/strukturag/libde265/tree/v1.0.16",
+        "texts": [
+          "https://raw.githubusercontent.com/strukturag/libde265/v1.0.16/COPYING"
+        ]
+      },
+      {
+        "name": "libetonyek",
+        "licence": "MPL-2.0",
+        "source": "https://github.com/LibreOffice/libetonyek/tree/cb396b4a9453a457469b62a740d8fb933c9442c3",
+        "texts": [
+          "https://raw.githubusercontent.com/LibreOffice/libetonyek/cb396b4a9453a457469b62a740d8fb933c9442c3/AUTHORS",
+          "https://raw.githubusercontent.com/LibreOffice/libetonyek/cb396b4a9453a457469b62a740d8fb933c9442c3/COPYING"
+        ]
+      },
+      {
+        "name": "libheif 1.18.2",
+        "licence": "LGPL-3.0-or-later",
+        "source": "https://github.com/strukturag/libheif/tree/v1.18.2",
+        "texts": [
+          "https://raw.githubusercontent.com/strukturag/libheif/v1.18.2/COPYING"
+        ]
+      },
+      {
+        "name": "libjpeg 8c",
+        "licence": "IJG",
+        "source": "https://github.com/ONLYOFFICE/core/tree/ed63e94de814ff1d4ea28cddfaba6939bc9df9ed/DesktopEditor/cximage/jpeg",
+        "texts": [
+          "https://raw.githubusercontent.com/ONLYOFFICE/core/ed63e94de814ff1d4ea28cddfaba6939bc9df9ed/DesktopEditor/cximage/jpeg/README"
+        ]
+      },
+      {
+        "name": "libmng",
+        "licence": "libmng",
+        "source": "https://github.com/ONLYOFFICE/core/tree/ed63e94de814ff1d4ea28cddfaba6939bc9df9ed/DesktopEditor/cximage/mng",
+        "texts": [
+          "https://raw.githubusercontent.com/ONLYOFFICE/core/ed63e94de814ff1d4ea28cddfaba6939bc9df9ed/DesktopEditor/cximage/mng/LICENSE.txt"
+        ]
+      },
+      {
+        "name": "libodfgen",
+        "licence": "LGPL-2.1-or-later OR MPL-2.0",
+        "source": "https://github.com/Distrotech/libodfgen/tree/8ef8c171ebe3c5daebdce80ee422cf7bb96aa3bc",
+        "texts": [
+          "https://raw.githubusercontent.com/Distrotech/libodfgen/8ef8c171ebe3c5daebdce80ee422cf7bb96aa3bc/COPYING.LGPL",
+          "https://raw.githubusercontent.com/Distrotech/libodfgen/8ef8c171ebe3c5daebdce80ee422cf7bb96aa3bc/COPYING.MPL"
+        ]
+      },
+      {
+        "name": "libpng 1.5.26",
+        "licence": "Libpng",
+        "source": "https://github.com/ONLYOFFICE/core/tree/ed63e94de814ff1d4ea28cddfaba6939bc9df9ed/DesktopEditor/cximage/png",
+        "texts": [
+          "https://raw.githubusercontent.com/ONLYOFFICE/core/ed63e94de814ff1d4ea28cddfaba6939bc9df9ed/DesktopEditor/cximage/png/LICENSE"
+        ]
+      },
+      {
+        "name": "libpsd",
+        "licence": "LGPL-2.0-or-later",
+        "source": "https://github.com/ONLYOFFICE/core/tree/ed63e94de814ff1d4ea28cddfaba6939bc9df9ed/DesktopEditor/cximage/libpsd",
+        "texts": [
+          "libpsd.txt",
+          "https://raw.githubusercontent.com/ONLYOFFICE/core/ed63e94de814ff1d4ea28cddfaba6939bc9df9ed/DesktopEditor/cximage/libpsd/COPYING"
+        ]
+      },
+      {
+        "name": "librevenge",
+        "licence": "LGPL-2.1-or-later OR MPL-2.0",
+        "source": "https://github.com/Distrotech/librevenge/tree/becd044b519ab83893ad6398e3cbb499a7f0aaf4",
+        "texts": [
+          "https://raw.githubusercontent.com/Distrotech/librevenge/becd044b519ab83893ad6398e3cbb499a7f0aaf4/COPYING.LGPL",
+          "https://raw.githubusercontent.com/Distrotech/librevenge/becd044b519ab83893ad6398e3cbb499a7f0aaf4/COPYING.MPL"
+        ]
+      },
+      {
+        "name": "LibTIFF 3.9.4",
+        "licence": "libtiff",
+        "source": "https://github.com/ONLYOFFICE/core/tree/ed63e94de814ff1d4ea28cddfaba6939bc9df9ed/DesktopEditor/cximage/tiff",
+        "texts": [
+          "libtiff.txt"
+        ]
+      },
+      {
+        "name": "libxml2",
+        "licence": "MIT",
+        "source": "https://github.com/GNOME/libxml2/tree/39b66eb2089f491eacf8e22a7965a235f7f5735e",
+        "texts": [
+          "https://raw.githubusercontent.com/GNOME/libxml2/39b66eb2089f491eacf8e22a7965a235f7f5735e/Copyright"
+        ]
+      },
+      {
+        "name": "MD4C",
+        "licence": "MIT",
+        "source": "https://github.com/mity/md4c/tree/481fbfbdf72daab2912380d62bb5f2187d438408",
+        "texts": [
+          "https://raw.githubusercontent.com/mity/md4c/481fbfbdf72daab2912380d62bb5f2187d438408/LICENSE.md"
+        ]
+      },
+      {
+        "name": "mdds",
+        "licence": "MIT",
+        "source": "https://github.com/kohei-us/mdds/tree/0783158939c6ce4b0b1b89e345ab983ccb0f0ad0",
+        "texts": [
+          "https://raw.githubusercontent.com/kohei-us/mdds/0783158939c6ce4b0b1b89e345ab983ccb0f0ad0/LICENSE"
+        ]
+      },
+      {
+        "name": "MiniZip 1.1",
+        "licence": "Zlib",
+        "source": "https://github.com/ONLYOFFICE/core/tree/ed63e94de814ff1d4ea28cddfaba6939bc9df9ed/OfficeUtils/src/zlib-1.2.11/contrib/minizip",
+        "texts": [
+          "https://raw.githubusercontent.com/ONLYOFFICE/core/ed63e94de814ff1d4ea28cddfaba6939bc9df9ed/OfficeUtils/src/zlib-1.2.11/contrib/minizip/MiniZip64_info.txt"
+        ]
+      },
+      {
+        "name": "OpenMcdf (Vorlage für den Leser von OLE-Dateien)",
+        "licence": "MPL-2.0",
+        "source": "https://github.com/openmcdf/openmcdf/tree/v2.4.1.0",
+        "texts": [
+          "https://raw.githubusercontent.com/openmcdf/openmcdf/v2.4.1.0/License.txt"
+        ]
+      },
+      {
+        "name": "OpenJPEG 2.4.0",
+        "licence": "BSD-2-Clause",
+        "source": "https://github.com/ONLYOFFICE/core/tree/ed63e94de814ff1d4ea28cddfaba6939bc9df9ed/DesktopEditor/raster/Jp2/openjpeg/openjpeg-2.4.0",
+        "texts": [
+          "https://raw.githubusercontent.com/ONLYOFFICE/core/ed63e94de814ff1d4ea28cddfaba6939bc9df9ed/DesktopEditor/raster/Jp2/openjpeg/openjpeg-2.4.0/LICENSE"
+        ]
+      },
+      {
+        "name": "OpenSSL 1.1.1f",
+        "licence": "OpenSSL",
+        "source": "https://github.com/openssl/openssl/tree/OpenSSL_1_1_1f",
+        "texts": [
+          "https://raw.githubusercontent.com/openssl/openssl/OpenSSL_1_1_1f/LICENSE"
+        ]
+      },
+      {
+        "name": "POLE 0.5.3",
+        "licence": "BSD-3-Clause",
+        "source": "https://github.com/ONLYOFFICE/core/tree/ed63e94de814ff1d4ea28cddfaba6939bc9df9ed/Common/3dParty/pole",
+        "texts": [
+          "pole.txt"
+        ]
+      },
+      {
+        "name": "Schriften von URW++",
+        "licence": "AGPL-3.0 mit Ausnahme für Dokumente",
+        "source": "https://github.com/ONLYOFFICE/core/tree/ed63e94de814ff1d4ea28cddfaba6939bc9df9ed/PdfFile/Resources/Fonts",
+        "texts": [
+          "https://raw.githubusercontent.com/ONLYOFFICE/core/ed63e94de814ff1d4ea28cddfaba6939bc9df9ed/PdfFile/Resources/Fonts/LICENSE",
+          "https://raw.githubusercontent.com/ONLYOFFICE/core/ed63e94de814ff1d4ea28cddfaba6939bc9df9ed/PdfFile/Resources/Fonts/COPYING"
+        ]
+      },
+      {
+        "name": "Zeichentabellen (CMap) von Adobe",
+        "licence": "BSD-3-Clause",
+        "source": "https://github.com/ONLYOFFICE/core/tree/ed63e94de814ff1d4ea28cddfaba6939bc9df9ed/PdfFile/Resources/CMap/CMap",
+        "texts": [
+          "https://raw.githubusercontent.com/ONLYOFFICE/core/ed63e94de814ff1d4ea28cddfaba6939bc9df9ed/PdfFile/Resources/CMap/CMap/LICENSE.md"
+        ]
+      },
+      {
+        "name": "x265 4.1",
+        "licence": "GPL-2.0-or-later",
+        "source": "https://github.com/Multicorewareinc/x265/tree/Release_4.1",
+        "texts": [
+          "https://raw.githubusercontent.com/Multicorewareinc/x265/Release_4.1/COPYING"
+        ]
+      },
+      {
+        "name": "Xpdf 4.03",
+        "licence": "GPL-2.0-only OR GPL-3.0-only",
+        "source": "https://github.com/ONLYOFFICE/core/tree/ed63e94de814ff1d4ea28cddfaba6939bc9df9ed/PdfFile/lib",
+        "texts": [
+          "xpdf.txt",
+          "https://raw.githubusercontent.com/spdx/license-list-data/v3.27.0/text/GPL-2.0-only.txt",
+          "https://raw.githubusercontent.com/spdx/license-list-data/v3.27.0/text/GPL-3.0-only.txt"
+        ]
+      },
+      {
+        "name": "zlib 1.2.11",
+        "licence": "Zlib",
+        "source": "https://github.com/ONLYOFFICE/core/tree/ed63e94de814ff1d4ea28cddfaba6939bc9df9ed/OfficeUtils/src/zlib-1.2.11",
+        "texts": [
+          "https://raw.githubusercontent.com/ONLYOFFICE/core/ed63e94de814ff1d4ea28cddfaba6939bc9df9ed/OfficeUtils/src/zlib-1.2.11/README"
+        ]
+      },
+      {
+        "name": "V8 Inspector Example",
+        "licence": "MIT",
+        "source": "https://github.com/ahmadov/v8_inspector_example/tree/8d993d71dc74910da90907fd97b50226496aaafd",
+        "texts": [
+          "https://raw.githubusercontent.com/ahmadov/v8_inspector_example/8d993d71dc74910da90907fd97b50226496aaafd/LICENSE"
+        ]
+      },
+      {
+        "name": "V8 15.6.75.102",
+        "licence": "BSD-3-Clause",
+        "source": "https://github.com/v8/v8/tree/15.6.75.102",
+        "texts": [
+          "https://raw.githubusercontent.com/v8/v8/15.6.75.102/LICENSE",
+          "https://raw.githubusercontent.com/v8/v8/15.6.75.102/LICENSE.v8",
+          "https://raw.githubusercontent.com/v8/v8/15.6.75.102/LICENSE.fdlibm",
+          "https://raw.githubusercontent.com/v8/v8/15.6.75.102/LICENSE.strongtalk",
+          "https://raw.githubusercontent.com/v8/v8/15.6.75.102/third_party/v8/builtins/LICENSE",
+          "https://raw.githubusercontent.com/v8/v8/15.6.75.102/third_party/v8/codegen/LICENSE"
+        ]
+      },
+      {
+        "name": "disarm",
+        "licence": "BSD-3-Clause",
+        "source": "https://github.com/v8/v8/tree/15.6.75.102/third_party/disarm",
+        "texts": [
+          "https://raw.githubusercontent.com/v8/v8/15.6.75.102/third_party/disarm/LICENSE"
+        ]
+      },
+      {
+        "name": "fadec",
+        "licence": "BSD-3-Clause",
+        "source": "https://github.com/v8/v8/tree/15.6.75.102/third_party/fadec",
+        "texts": [
+          "https://raw.githubusercontent.com/v8/v8/15.6.75.102/third_party/fadec/LICENSE"
+        ]
+      },
+      {
+        "name": "fp16",
+        "licence": "MIT",
+        "source": "https://github.com/v8/v8/tree/15.6.75.102/third_party/fp16",
+        "texts": [
+          "https://raw.githubusercontent.com/v8/v8/15.6.75.102/third_party/fp16/LICENSE"
+        ]
+      },
+      {
+        "name": "highway",
+        "licence": "Apache-2.0",
+        "source": "https://github.com/v8/v8/tree/15.6.75.102/third_party/highway",
+        "texts": [
+          "https://raw.githubusercontent.com/v8/v8/15.6.75.102/third_party/highway/LICENSE"
+        ]
+      },
+      {
+        "name": "inspector_protocol",
+        "licence": "BSD-3-Clause",
+        "source": "https://github.com/v8/v8/tree/15.6.75.102/third_party/inspector_protocol",
+        "texts": [
+          "https://raw.githubusercontent.com/v8/v8/15.6.75.102/third_party/inspector_protocol/LICENSE"
+        ]
+      },
+      {
+        "name": "jsoncpp",
+        "licence": "MIT",
+        "source": "https://github.com/v8/v8/tree/15.6.75.102/third_party/jsoncpp",
+        "texts": [
+          "https://raw.githubusercontent.com/v8/v8/15.6.75.102/third_party/jsoncpp/LICENSE"
+        ]
+      },
+      {
+        "name": "rapidhash-v8",
+        "licence": "BSD-2-Clause",
+        "source": "https://github.com/v8/v8/tree/15.6.75.102/third_party/rapidhash-v8",
+        "texts": [
+          "https://raw.githubusercontent.com/v8/v8/15.6.75.102/third_party/rapidhash-v8/LICENSE"
+        ]
+      },
+      {
+        "name": "re2",
+        "licence": "BSD-3-Clause",
+        "source": "https://github.com/v8/v8/tree/15.6.75.102/third_party/re2",
+        "texts": [
+          "https://raw.githubusercontent.com/v8/v8/15.6.75.102/third_party/re2/LICENSE"
+        ]
+      },
+      {
+        "name": "siphash",
+        "licence": "CC0-1.0",
+        "source": "https://github.com/v8/v8/tree/15.6.75.102/third_party/siphash",
+        "texts": [
+          "https://raw.githubusercontent.com/v8/v8/15.6.75.102/third_party/siphash/LICENSE"
+        ]
+      },
+      {
+        "name": "utf8-decoder",
+        "licence": "MIT",
+        "source": "https://github.com/v8/v8/tree/15.6.75.102/third_party/utf8-decoder",
+        "texts": [
+          "https://raw.githubusercontent.com/v8/v8/15.6.75.102/third_party/utf8-decoder/LICENSE"
+        ]
+      },
+      {
+        "name": "valgrind",
+        "licence": "bzip2-1.0.6",
+        "source": "https://github.com/v8/v8/tree/15.6.75.102/third_party/valgrind",
+        "texts": [
+          "https://raw.githubusercontent.com/v8/v8/15.6.75.102/third_party/valgrind/LICENSE"
+        ]
+      },
+      {
+        "name": "vtune",
+        "licence": "BSD-3-Clause OR GPL-2.0-only",
+        "source": "https://github.com/v8/v8/tree/15.6.75.102/third_party/vtune",
+        "texts": [
+          "https://raw.githubusercontent.com/v8/v8/15.6.75.102/third_party/vtune/LICENSE"
+        ]
+      },
+      {
+        "name": "wasm-api",
+        "licence": "Apache-2.0",
+        "source": "https://github.com/v8/v8/tree/15.6.75.102/third_party/wasm-api",
+        "texts": [
+          "https://raw.githubusercontent.com/v8/v8/15.6.75.102/third_party/wasm-api/LICENSE"
+        ]
+      },
+      {
+        "name": "ICU 78.2",
+        "licence": "Unicode-3.0",
+        "source": "https://github.com/unicode-org/icu/tree/release-78.2",
+        "texts": [
+          "https://raw.githubusercontent.com/unicode-org/icu/release-78.2/LICENSE"
+        ]
+      },
+      {
+        "name": "Abseil",
+        "licence": "Apache-2.0",
+        "source": "https://github.com/abseil/abseil-cpp/tree/a1b9918b18364077b32a820862c63e14c1edb70b",
+        "texts": [
+          "https://raw.githubusercontent.com/abseil/abseil-cpp/a1b9918b18364077b32a820862c63e14c1edb70b/LICENSE"
+        ]
+      },
+      {
+        "name": "simdutf 7.7.0",
+        "licence": "Apache-2.0 OR MIT",
+        "source": "https://github.com/simdutf/simdutf/tree/v7.7.0",
+        "texts": [
+          "https://raw.githubusercontent.com/simdutf/simdutf/v7.7.0/LICENSE-MIT"
+        ]
+      },
+      {
+        "name": "Dragonbox",
+        "licence": "Apache-2.0 WITH LLVM-exception OR BSL-1.0",
+        "source": "https://github.com/jk-jeon/dragonbox/tree/beeeef91cf6fef89a4d4ba5e95d47ca64ccb3a44",
+        "texts": [
+          "https://raw.githubusercontent.com/jk-jeon/dragonbox/beeeef91cf6fef89a4d4ba5e95d47ca64ccb3a44/LICENSE-Apache2-LLVM"
+        ]
+      },
+      {
+        "name": "fast_float",
+        "licence": "Apache-2.0 OR MIT OR BSL-1.0",
+        "source": "https://github.com/fastfloat/fast_float/tree/b0ab987b3dfdde13fa1915f65ef2a5c068d9208c",
+        "texts": [
+          "https://raw.githubusercontent.com/fastfloat/fast_float/b0ab987b3dfdde13fa1915f65ef2a5c068d9208c/LICENSE-MIT"
+        ]
+      },
+      {
+        "name": "LLVM libc",
+        "licence": "Apache-2.0 WITH LLVM-exception",
+        "source": "https://chromium.googlesource.com/external/github.com/llvm/llvm-project/libc.git/+/5e61624667bf9e44ea452191dbda0172997018a2",
+        "texts": [
+          "https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-21.1.0/libc/LICENSE.TXT"
+        ]
+      },
+      {
+        "name": "zlib 1.3.2 (in V8)",
+        "licence": "Zlib",
+        "source": "https://chromium.googlesource.com/chromium/src/third_party/zlib/+/13395eebe853e811d274f7bd9b71fb7d9b5a5851",
+        "texts": [
+          "https://raw.githubusercontent.com/madler/zlib/v1.3.2/LICENSE"
+        ]
+      }
+    ]
+  },
+  {
+    "inside": "Microsoft Visual C++ Runtime 14.51.36231",
+    "parts": [
+      {
+        "name": "Microsoft Visual C++ Runtime 14.51.36231",
+        "licence": "Microsoft Software License Terms (REDIST)",
+        "source": "https://learn.microsoft.com/en-us/visualstudio/releases/2022/redistribution",
+        "texts": [
+          "https://files.pythonhosted.org/packages/98/33/be9ef68901200813fc174a06758b4ae48ca4eb58fa783280dd879d5fd048/msvc_runtime-14.51.36231-cp312-cp312-win_amd64.whl#msvc_runtime-14.51.36231.dist-info/licenses/LICENSE"
         ]
       }
     ]

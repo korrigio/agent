@@ -1,0 +1,30 @@
+libdcr version 0.1.8.93 03/May/2009
+
+libdcr : copyright (C) 2007-2009, Davide Pizzolato
+
+based on dcraw.c -- Dave Coffin's raw photo decoder
+Copyright 1997-2009 by Dave Coffin, dcoffin a cybercom o net
+
+Covered code is provided under this license on an "as is" basis, without warranty
+of any kind, either expressed or implied, including, without limitation, warranties
+that the covered code is free of defects, merchantable, fit for a particular purpose
+or non-infringing. The entire risk as to the quality and performance of the covered
+code is with you. Should any covered code prove defective in any respect, you (not
+the initial developer or any other contributor) assume the cost of any necessary
+servicing, repair or correction. This disclaimer of warranty constitutes an essential
+part of this license. No use of any covered code is authorized hereunder except under
+this disclaimer.
+
+No license is required to download and use libdcr.  However,
+to lawfully redistribute libdcr, you must either (a) offer, at
+no extra charge, full source code for all executable files
+containing RESTRICTED functions, (b) distribute this code under
+the GPL Version 2 or later, (c) remove all RESTRICTED functions,
+re-implement them, or copy them from an earlier, unrestricted
+revision of dcraw.c, or (d) purchase a license from the author
+of dcraw.c.
+
+--------------------------------------------------------------------------------
+
+dcraw.c home page: http://cybercom.net/~dcoffin/dcraw/
+libdcr  home page: http://www.xdp.it/libdcr/

@@ -238,7 +238,8 @@ def deno_parts(version):
 
 
 def converter_parts():
-    urls = {release["url"] for release in json.loads(read("converter/lock.json"))["onlyoffice"].values()}
+    lock = json.loads(read("converter/lock.json"))
+    urls = {release["url"] for release in lock["onlyoffice"].values()}
     releases = set()
     for url in urls:
         release = re.fullmatch(r"(.+)/download/v([^/]+)/[^/]+", url)
@@ -246,6 +247,10 @@ def converter_parts():
     source, version = one(releases, "the releases in converter/lock.json")
     office = [read("converter/NOTICE.txt"), read("converter/LICENSE-ONLYOFFICE.txt")]
     parts = package_parts(f"ONLYOFFICE Document Builder {version}", "AGPL-3.0-only", source, office, required=True)
+    runtime = re.search(r"/msvc_runtime-([^-/]+)-[^/]+$", lock["visualCpp"]["url"])
+    if not runtime:
+        fail("visualCpp in converter/lock.json names no version")
+    parts += inside_parts(f"Microsoft Visual C++ Runtime {runtime[1]}", required=True)
     for folder, title in (("fonts", "Schrift"), ("dictionaries", "Silbentrennung")):
         for place in sorted((ROOT / "converter/runtime" / folder).iterdir()):
             if place.is_dir():

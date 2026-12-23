@@ -1,0 +1,4 @@
+Xpdf 4.03
+Copyright 1996-2021 Glyph & Cog, LLC
+
+Xpdf is licensed under the GNU General Public License (GPL), version 2 or 3.
