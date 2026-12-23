@@ -12,9 +12,9 @@ const PROGRAMS = {
   darwin: /^(x2t|(?!docbuilder)[^/]+\.framework\/Versions\/A\/(?!_|\.)[^/]+)$/,
   windows: /^(x2t\.exe|icudtl\.dat|(?!docbuilder)[^/]+\.dll)$/,
 }[Deno.build.os];
-// Without the dictionaries automatic hyphenation is lost, and the pages break elsewhere.
-const DATA =
-  /^(DoctRenderer\.config|(fonts|dictionaries|sdkjs\/(word|slide|vendor|common\/Native))\/.+)$/;
+// Without the dictionaries automatic hyphenation is lost, and the pages break elsewhere. On macOS no document can be
+// converted without sdkjs/common; the other systems have most of it compiled into the parts for text and slides.
+const DATA = /^(DoctRenderer\.config|(fonts|dictionaries|sdkjs\/(word|slide|vendor|common))\/.+)$/;
 const VISUAL_CPP = /^(msvcp140|vcruntime140|vcruntime140_1)\.dll$/;
 
 async function sha256(bytes) {

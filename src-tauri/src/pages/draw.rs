@@ -64,7 +64,10 @@ impl Pages {
             Some(0) => {}
             Some(APP_FAULT) => return Err(PagesError::App(ended.message)),
             // It broke off because of something in the PDF.
-            _ => return Err(PagesError::Damaged),
+            _ => {
+                eprintln!("a PDF could not be drawn: {ended:?}");
+                return Err(PagesError::Damaged);
+            }
         }
         let answer = serde_json::from_str(&ended.output)
             .map_err(|error| PagesError::App(format!("{error}: {ended:?}")))?;

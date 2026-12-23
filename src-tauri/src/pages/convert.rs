@@ -9,7 +9,7 @@ use url::Url;
 
 use crate::child::supplied;
 
-use super::limited::run;
+use super::limited::{Ended, run};
 use super::{Pages, PagesError};
 
 /// The converter's number for "PDF".
@@ -113,7 +113,7 @@ impl Pages {
         if ended.status.code() == Some(PASSWORD_NEEDED) {
             return Err(PagesError::Locked);
         }
-        Ok((ended.status.success() && has_content(&pdf).await).then_some(pdf))
+        Ok(made(pdf, Converter::OnlyOffice, &ended).await)
     }
 
     /// Lists the fonts of the system and the supplied ones, which replace missing fonts of Microsoft.
@@ -183,8 +183,17 @@ impl Pages {
             .arg(&target)
             .arg(source);
         let ended = run(command, self.limits).await?;
-        Ok((ended.status.success() && has_content(&pdf).await).then_some(pdf))
+        Ok(made(pdf, Converter::LibreOffice, &ended).await)
     }
+}
+
+/// The PDF, if the program made one.
+async fn made(pdf: PathBuf, converter: Converter, ended: &Ended) -> Option<PathBuf> {
+    if ended.status.success() && has_content(&pdf).await {
+        return Some(pdf);
+    }
+    eprintln!("{converter:?} made no PDF: {ended:?}");
+    None
 }
 
 async fn has_content(file: &Path) -> bool {
