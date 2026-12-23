@@ -154,6 +154,8 @@ it and `drain-findings.sh` works through it.
 * **Open question:** what do the first real lessons show that has to change before part 2 of the build order in the concept?
 * **Found by:** plan for step 1, agreed with Felix on 2026-12-23
 * **Impact class:** behaviour
+* **From f-20261223-04 (2026-12-23), only a computer with Word can show:** page counts and layout compared with Word. The automated tests use files whose page breaks make the count certain. On the development computer 23 of 24 Word files from the physics folder had the same number of pages as the PDF from Word beside them, one had 3 instead of 2. On the Windows computer the comparison is repeated with the files of the four tasks, and it shows whether the converter also starts for a user without admin rights.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"6c03a4608164faa7f4acf163565f3cd53d1619965f2d088bd1be7e6333895885","input_sha256":"1c1f9c12e5eea854e9279765eb325d2a1ba0b87a3a8bb849e5e1339f02bb84ba","kind":"mutation-receipt","operation":"5f9e35f3bdd6875b21743eaf0750aeced3487fadeef8850db586af0e6b11a367","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-07"],"target":"f-20261223-07","v":1} -->
 
 ---
 
