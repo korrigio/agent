@@ -5,12 +5,14 @@ not started.
 
 ## Goal
 
-In a plain chat window, a teacher does four tasks. Tasks 1 to 3 use a folder about electric and magnetic
-fields:
+In a plain chat window, a teacher does four tasks. The first one is the normal case and starts with an
+empty folder. Tasks 2 and 3 use a folder about electric and magnetic fields:
 
-1. "I want to plan a lesson about the capacitor." The agent asks for the goal, suggests different
+1. "I have finished chapter 1.7 in mathematics and want to do 1.8 next week. What do you recommend?" The
+   agent asks for the topic and the goal, finds the curriculum and further information
+   through web search, suggests different
    concepts and discusses them. After the teacher's decision it creates a presentation and a
-   worksheet, checks the pages and corrects them. It uses the old material only where it helps.
+   worksheet with its own diagrams, checks the pages and corrects them.
 2. "Finish section 1.4 in my presentation." The agent continues in the existing file. The teacher
    edits it in PowerPoint, asks for another change, and the agent builds on those edits.
 3. "What could be better in this lesson?" The agent looks at the goal and the concept first, and only
@@ -47,8 +49,8 @@ This has consequences:
 
 - The app never copies a whole folder. It lists the files and copies only those the agent opens.
 - The agent has to look at pages as pictures. Text alone would miss most of the material.
-- Formulas in new files are real, editable formulas. Diagrams are drawn by code or taken from the
-  teacher's own files.
+- Formulas in new files are real, editable formulas. Diagrams are drawn by code, taken from the
+  teacher's own files or fetched as pictures with a free licence.
 - The agent keeps the teacher's structure, numbering, names and marks. It does not copy weaknesses:
   existing files are material to improve, not a standard for quality.
 - An empty or sparse slide can be intended. When the agent edits an existing presentation, it asks
@@ -80,6 +82,8 @@ A few general tools instead of many narrow ones, so that nothing the teacher wan
   creates a new file. It changes an existing file when the teacher asks for that. This is an
   instruction to the agent and not a lock, because the history keeps every version.
 - web search, where the AI service offers it
+- fetch a picture with a free licence from the web. The app downloads it into the workspace, because the
+  agent's code has no internet access, and the source is named in the document.
 
 ### File service
 
@@ -172,6 +176,8 @@ finish.
 - The agent continues in a file that the teacher has edited in between, and the edits are still there.
 - Any earlier version can be restored, and no extra copies appear in the folder.
 - The automated checks of A to D pass on all three systems.
+- Task 1 leads to a complete lesson without any file from the teacher, and its facts and solutions are
+  correct.
 - For a new lesson, the agent discusses goal and concept before it creates files. For a small
   correction, it does not.
 - The author has judged a presentation and a worksheet from the physics folder as usable in class
@@ -179,8 +185,9 @@ finish.
 
 ## Test material
 
-The repository contains only material made for the tests. Real teaching material stays on the
-developer's computer, and no class lists, exams or pupils' work are used. Nothing from schoolbooks or
+The repository contains only material made for the tests. Real teaching material stays out of
+the repository. Tests with an AI service use copies of the folders from which schoolbook content has
+been removed, and no class lists, exams or pupils' work. Nothing from schoolbooks or
 colleagues is published.
 
 ## Project setup

@@ -39,11 +39,36 @@ main goal of this lesson, and what is the best way to reach it?**
 4. **Files.** Only then does the agent create the presentation, the worksheet and whatever else the
    concept needs. This can also be an experiment or a discussion without slides.
 
-Old material is something the teacher adds. It can help, but it does not have to be used, and it does
-not decide what the lesson looks like.
+**The normal case is that there is no material.** New teachers, a new subject or a new curriculum mean
+starting with nothing. The agent therefore plans and creates a complete lesson on its own: from what
+the teacher says, from its own knowledge, from the curriculum and from web search. It draws diagrams
+itself or uses pictures with a free licence and names the source. Old material is an extra. It can
+help, but it does not have to be used, and it does not decide what the lesson looks like.
+
+A typical start: "I have finished chapter 1.7 and want to do 1.8 next week. What do you recommend?"
 
 Small tasks, such as correcting a mistake or making a worksheet easier, are done directly. If the
 teacher already has a clear concept or wants to go straight to the files, the agent follows that.
+
+## Schoolbook and curriculum
+
+**Curriculum.** It is a main source, because it says what the lesson has to achieve. The texts of the
+Bavarian LehrplanPLUS are not protected by copyright, according to its terms of use. The terms of other
+states are checked before their curricula are supplied with the app.
+
+**Schoolbook.** Most teachers follow a book, so the agent has to know where the class is: title,
+chapter, topic and page numbers. The teacher can say in their own words how the book introduces a
+topic. The agent plans to fit it and refers to the pages and tasks the teacher
+names.
+
+The app does not offer to photograph or upload book pages. The publishers say that content from
+schoolbooks must not be loaded into AI applications, not even typed in, and that the copying contract
+with the German states does not cover it. A 2026 presentation on the education site of
+Rhineland-Palatinate calls the question legally unsettled. The app does not check files for book
+pages. What the teacher adds is the teacher's responsibility.
+
+For a figure from the book, the agent leaves a marked space in the worksheet, for example "book p. 47,
+figure 2". The teacher inserts it in Word, within the limits of the copying contract.
 
 ## Principles
 
@@ -220,6 +245,8 @@ the teacher describes the mistakes in the chat.
 - Which technique provides the closed workspace? Python in WebAssembly (Pyodide) has
   passed a first test on Linux. It is chosen only if the Word and PowerPoint libraries work on all
   three systems. The alternative is normal Python locked in by the operating system.
+- Do publishers allow the use of their books with AI, or offer a licence for it? If so, the
+  teacher can add the book under those terms.
 - Can the ONLYOFFICE converter be supplied with the app on all three systems, and how small can it
   be made? On Linux its folder has more than 370 MB unpacked. The alternative is LibreOffice or, on
   Windows, Microsoft Office on the teacher's computer.
