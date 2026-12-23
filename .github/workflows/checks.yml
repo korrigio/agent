@@ -74,7 +74,7 @@ jobs:
       - run: pnpm tauri build -- --locked
       - name: Show the size of the packages
         shell: bash
-        run: du -ah -d 1 src-tauri/target/release/bundle/*
+        run: du -sh src-tauri/target/release/bundle/*/*
 
       # The installed app has to find its own Deno, Python and converter: none is on the PATH, the copies in the
       # checkout are moved away, and it starts in an empty folder.
