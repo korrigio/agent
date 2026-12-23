@@ -73,3 +73,19 @@ it and `drain-findings.sh` works through it.
 * **Open question:** which files of the converter are really needed, may they be supplied under the AGPL as a separate program, and how is its font list created on each system?
 * **Found by:** plan for step 1, agreed with Felix on 2026-12-23
 * **Impact class:** behaviour
+
+---
+
+## 2026-12-23 — filed through the inbox spool
+
+### 2026-12-23 — Build the agent and its tools
+* **ID:** f-20261223-05 · **Status:** open · **Area:** agent · **Root:** - · **Entry:** build · **Blocked:** none
+
+* **Defect:** the parts exist separately, but no agent uses them. Read `docs/CONCEPT.md` and `docs/plans/step-1-agent-and-workspace.md` first; they are the specification. 
+* **Where:** Rust code of the app and the chat window. Models to learn from: the agent loop of Hermes (`~/.hermes/hermes-agent`, MIT) and its `skills/productivity/microsoft-office` scripts and instructions. The proprietary `powerpoint` skill must not be opened or used.
+* **Depends on:** steps 1 to 4. If that is not handled, do not start: set `Blocked` to `waits-for-earlier-step` and pick nothing in its place.
+* **Goal:** the tools of the plan: list and search, read as text or pictures, run Python, look at pages, save, web search, fetch a picture with a free licence. A loop for long tasks: many rounds, retry after errors, shortening of long chats, stop, continue after a limit or a restart. The agent looks at every finished page and corrects it before it hands it over. It keeps working in the file the teacher edited. The Office scripts and the instructions for them are supplied in the workspace, which also gets subfolders if they need them.
+* **Proof:** with a simulated AI service, complete runs that create, check, correct and save a presentation and a worksheet; a stop, a reached limit and a restart in the middle without lost work; a second request that builds on a change made in the file in between; a web page and a file with hidden instructions that cannot reach anything outside the allowed folders.
+* **Open question:** how is a long chat shortened so that the goal, the decisions of the teacher and the state of the files are never lost?
+* **Found by:** plan for step 1, agreed with Felix on 2026-12-23
+* **Impact class:** behaviour
