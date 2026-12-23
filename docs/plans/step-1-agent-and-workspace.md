@@ -177,7 +177,8 @@ ONLYOFFICE and LibreOffice. Without that, titles wrap and pages shift. If LibreO
 own temporary profile, so that it works while the teacher has it open.
 
 **Result for the page images.** They are in `src-tauri/src/pages/`, the converter in `converter/`. The programs of ONLYOFFICE
-Document Builder 10.0.5 are used unchanged on all three systems. Needed are `x2t` with all its libraries, the parts for
+Document Builder 10.0.5 are used on all three systems. Their code is unchanged; on
+macOS they get new signatures, because the original ones are valid only for the complete frameworks. Needed are `x2t` with all its libraries, the parts for
 text and slides, the fonts and the dictionaries: 209 MB on Linux, 169 MB on Windows and 162 MB on macOS, unpacked. The converter makes
 the list of fonts itself at the first use, in less than a second on the development computer. It fetched linked pictures from the web; this is
 switched off, because it would have been a way out of the closed workspace. Where a linked picture is missing, it draws a black box.

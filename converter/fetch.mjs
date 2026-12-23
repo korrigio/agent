@@ -28,6 +28,14 @@ async function remove(folder) {
   });
 }
 
+async function run(program, args, cwd) {
+  const { success, code, signal, stderr } = await new Deno.Command(program, { args, cwd }).output();
+  if (!success) {
+    const message = new TextDecoder().decode(stderr);
+    throw new Error(`${program} ${args.join(" ")} ended with ${signal ?? code}: ${message}`);
+  }
+}
+
 /** Downloads and unpacks an archive and returns the folder in it that matters. */
 async function unpack(name, { url, sha256: expected, folder }) {
   const response = await fetch(url);
@@ -40,13 +48,7 @@ async function unpack(name, { url, sha256: expected, folder }) {
   await Deno.writeFile(new URL(`${name}.archive`, work), bytes);
   // The tar of Windows also reads zip files. Another one may come first on the PATH, for example Git's.
   const tar = Deno.build.os === "windows" ? "C:\\Windows\\System32\\tar.exe" : "tar";
-  const { success, stderr } = await new Deno.Command(tar, {
-    args: ["-xf", `../${name}.archive`],
-    cwd: target,
-  }).output();
-  if (!success) {
-    throw new Error(`${url} could not be unpacked: ${new TextDecoder().decode(stderr)}`);
-  }
+  await run(tar, ["-xf", `../${name}.archive`], target);
   return new URL(`${folder}/`, target);
 }
 
@@ -72,6 +74,22 @@ async function take(from, wanted, to) {
   if (count === 0) throw new Error(`nothing was found in ${from}`);
 }
 
+/**
+ * Gives the programs for macOS new signatures without an identity. The original ones of the libraries also cover files
+ * of the complete frameworks, and without those macOS does not load the libraries.
+ */
+async function signAgain(folder) {
+  for await (const file of files(folder)) {
+    if (!PROGRAMS.test(file)) continue;
+    // Not in its place, where codesign would take it for a complete framework.
+    const name = file.split("/").at(-1);
+    const alone = new URL(name, work);
+    await Deno.rename(new URL(file, folder), alone);
+    await run("codesign", ["--force", "--sign", "-", name], work);
+    await Deno.rename(alone, new URL(file, folder));
+  }
+}
+
 const stampText = await sha256(
   new TextEncoder().encode(lockText + await Deno.readTextFile(new URL(import.meta.url))),
 );
@@ -88,6 +106,7 @@ if (present !== stampText) {
     Deno.build.os === "windows" ? unpack("visual-cpp", visualCpp) : null,
   ]);
   await take(office, (file) => PROGRAMS.test(file) || DATA.test(file), next);
+  if (Deno.build.os === "darwin") await signAgain(next);
   await take(fonts, (file) => /\.ttf$|^LICENSE$/.test(file), new URL("fonts/liberation/", next));
   // The second copy in the package's folder "Scripts" is complete.
   if (cpp) await take(new URL("Scripts/", cpp), (file) => VISUAL_CPP.test(file), next);
