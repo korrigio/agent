@@ -1,0 +1,30 @@
+workspace/runtime/
+target/
+node_modules/
+dist/
+tasks/plans/
+.env*
+!.env.example
+.claude/settings.local.json
+# Findings ledger runtime state. `tasks/findings.md` and `tasks/decisions.md` are
+# tracked; everything the spool, the locks, the receipts and the answer channel
+# create is not, so none of it can dirty the tree a drain checks.
+tasks/findings-inbox/
+tasks/findings-inbox.claim/
+tasks/findings-inbox.md
+tasks/findings-inbox.md.claim
+tasks/findings-inbox.publish.lock
+tasks/findings-inbox.receipts/
+tasks/findings-answers/
+tasks/findings-answers.claim/
+tasks/findings-answers.refused/
+tasks/findings-answers.publish.lock
+tasks/findings.md.lock
+tasks/findings.md.lock/
+tasks/decisions.md.lock
+tasks/decisions.md.lock/
+tasks/.decisions-announced.json
+tasks/.decisions-announced.json.lock
+tasks/*.tmp-*
+tasks/*.candidate-*
+tasks/.*.part

@@ -52,7 +52,8 @@ teacher already has a clear concept or wants to go straight to the files, the ag
 
 ## Schoolbook and curriculum
 
-**Curriculum.** It is a main source, because it says what the lesson has to achieve. The texts of the
+**Curriculum.** It is often the most important source. It says what has to be taught, and its website
+often offers worksheets, tasks and concepts that the agent can use or build on. The texts of the
 Bavarian LehrplanPLUS are not protected by copyright, according to its terms of use. The terms of other
 states are checked before their curricula are supplied with the app.
 
@@ -64,8 +65,8 @@ names.
 The app does not offer to photograph or upload book pages. The publishers say that content from
 schoolbooks must not be loaded into AI applications, not even typed in, and that the copying contract
 with the German states does not cover it. A 2026 presentation on the education site of
-Rhineland-Palatinate calls the question legally unsettled. The app does not check files for book
-pages. What the teacher adds is the teacher's responsibility.
+Rhineland-Palatinate calls the question legally unsettled. The app enforces nothing here:
+a teacher who adds book pages can do so like with any other file, on their own responsibility.
 
 For a figure from the book, the agent leaves a marked space in the worksheet, for example "book p. 47,
 figure 2". The teacher inserts it in Word, within the limits of the copying contract.
