@@ -53,4 +53,22 @@ An ordinary push, never forced. Then wait for the `Checks` workflow of the pushe
 and Linux: `gh run watch <id> --exit-status`. The work is finished when both jobs are green on all three. A red run is
 repaired as part of the same task.
 
+**No macOS machine.** GitHub sometimes has no free macOS machine and cancels the job after about 15 minutes
+with the annotation "The job was not acquired by Runner of type hosted". Such a job is no result, neither red
+nor green, also for the shared policy's check for red jobs before a push. When all Windows and Linux jobs are
+green and only macOS jobs were cancelled this way:
+
+1. If the run has had only one attempt, run `gh run rerun <id> --failed` once and wait again.
+2. If a second or later attempt was cancelled the same way, stop waiting. The push is finished. The closing
+   note names the run and says "macOS not proven"; it claims nothing for macOS. The finding may be closed,
+   even if its proof names all three systems.
+3. Every push tests macOS again. Before starting work, look at the newest macOS result on `main`: a job that
+   did not succeed for any other reason, including its own time limit, is repaired first.
+4. Only the last open finding needs macOS: close it in its own commit, after both macOS jobs are green on the
+   newest code commit of `main`. If step 2 applies instead, set it to `Blocked: waits-for-macos`, push that
+   and end the session. A later session may rerun that run once with `gh run rerun <id> --failed`, regardless
+   of earlier attempts, and closes the finding when both macOS jobs are green.
+
+A push that changes only `tasks/` does not wait for `Checks`.
+
 There is no deployment and no release yet.
