@@ -267,7 +267,7 @@ it and `drain-findings.sh` works through it.
 ## 2026-12-23 — filed through the inbox spool
 
 ### 2026-12-23 — Name the libraries inside the ONLYOFFICE converter with their licences
-* **ID:** f-20261223-12 · **Status:** open · **Area:** workflow · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261223-12 · **Status:** handled · **Area:** workflow · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** 2b98c821-52ac-4049-bac8-c1c44aab3e43
 
 * **Defect:** `notices/Lizenzen.txt` has the AGPL, the notice and the font licences of the converter, but not the notices of the libraries compiled into its programs. The release of ONLYOFFICE Document Builder 10.0.5 contains no list of them. The texts in `x2t` and its `.so` files name at least Crypto++, Katana, Gumbo, HarfBuzz, FreeType, OpenJPEG, JBIG2, V8, ICU, Boost 1.72, hyphen, libxml2, libheif, libde265 and x265.
@@ -278,6 +278,14 @@ it and `drain-findings.sh` works through it.
 * **Proof:** the generated file names these libraries, and another version in `converter/lock.json` stops the script.
 * **Found by:** f-20261223-09, when the file with the licences was made. Needed before the first distribution, not for development.
 * **Impact class:** behaviour
+* **Done (2026-12-23):** `notices/inside.json` lists what is compiled into the converter of ONLYOFFICE Document Builder 10.0.5, with licence, source and notice; `notices/Lizenzen.txt` contains it. Among them are all libraries named above, and also OpenSSL, Brotli, JasPer, libmng, LibTIFF, libpng, libjpeg, libpsd, libdcr, Leptonica, DjVuLibre, Xpdf, the URW fonts, libetonyek and GNU libstdc++. The Microsoft C++ runtime of the Windows version has its own entry.
+* **Commits:** dda3ed8.
+* **How the list was made, for the next release:** source of ONLYOFFICE/core at the commit of the submodule (ed63e94d), its `.pro` and `.pri` files, its fetch scripts and those of ONLYOFFICE/build_tools, then compared with the texts in the supplied files of all three systems. Do not trust the lists of ONLYOFFICE alone: `3DPARTY.md` calls libheif MIT (it is LGPL-3.0), and build_tools names V8 8.9 (supplied is 15.6.75.102 on Linux and Windows; macOS uses JavaScriptCore of the system). curl, socket.io, websocketpp and hunspell are not contained.
+* **Not certain:** OpenSSL shows only "1.1" in the programs; 1.1.1f comes from build_tools. Hyphen and jbig2enc name no version. H2Orestart and OpenMcdf are named as models because file names, class names and one message agree; ONLYOFFICE does not mention them. Whether LLVM libc is linked cannot be seen.
+* **Humor Sans:** its author Michael Ciuffo published it under the OFL-1.1 (antiyawn.com and the copyright file of Debian). It stays and is named.
+* **Also corrected:** exact versions of ICU, Abseil, simdutf, Dragonbox and fast_float in Deno's V8; noble-hashes has its own address.
+* **Proof:** with v10.0.6, or with another version of the Microsoft runtime in `converter/lock.json`, the script stops and names the missing entry (both seen). `deno task test`: 39 passed. Two review lenses (agy): round 1 asked for changes, round 2 approved.
+<!-- ledger-meta {"command":"close","effect_lines":7,"effect_sha256":"be04aeae661f35b3e4e49c2a51edc229b25d8ca402f6d13c300f4680294df3f9","header_sha256":"bf59be10795533c2725b229fa2551bf9c57352f0af7887aa81d84964e059a5e6","header_status":"handled","input_sha256":"cfcbf420306158bb3c123debeee592999dfcfef492cd8e6e566bfabd7f989d93","kind":"mutation-receipt","operation":"99ff19bfa5c3b7380d075f3046060efc397ab03779d1aaa6f7952d5f78ffb00a","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-12"],"target":"f-20261223-12","v":1} -->
 
 ### 2026-12-23 — Prepare everything a teacher prepares, not only a lesson with slides
 * **ID:** f-20261223-13 · **Status:** open · **Area:** lessons · **Root:** - · **Entry:** build · **Blocked:** none
