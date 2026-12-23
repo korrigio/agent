@@ -105,3 +105,19 @@ it and `drain-findings.sh` works through it.
 * **Open question:** which instructions lead to lessons that Felix would use in class after small changes?
 * **Found by:** plan for step 1, agreed with Felix on 2026-12-23
 * **Impact class:** behaviour
+
+---
+
+## 2026-12-23 — filed through the inbox spool
+
+### 2026-12-23 — Run the four test tasks from start to finish
+* **ID:** f-20261223-07 · **Status:** open · **Area:** lessons · **Root:** - · **Entry:** build · **Blocked:** human-lesson-review
+
+* **Defect:** step 1 is not proven as a whole. Read `docs/CONCEPT.md` and `docs/plans/step-1-agent-and-workspace.md` first; they are the specification. 
+* **Where:** the four tasks under "Goal" and the list "Done when" in the plan.
+* **Depends on:** step 6. If that is not handled, do not start: set `Blocked` to `waits-for-earlier-step` and pick nothing in its place.
+* **Goal:** all four tasks work with ChatGPT and Gemini on Linux and on a real Windows computer with a user without admin rights. Copies of the folders without schoolbook content are used.
+* **Proof:** every point under "Done when" is checked with Felix.
+* **Open question:** what do the first real lessons show that has to change before step 2 of the build order?
+* **Found by:** plan for step 1, agreed with Felix on 2026-12-23
+* **Impact class:** behaviour
