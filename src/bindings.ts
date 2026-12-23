@@ -27,6 +27,17 @@ export const commands = {
 	/** Returns false if the sign-in could not be ended at the service as well. */
 	disconnectAi: (service: Service, options?: InvokeOptions) => typedError<boolean, AiProblem>(__TAURI_INVOKE("disconnect_ai", { service }, options)),
 	openPage: (page: Page, options?: InvokeOptions) => typedError<null, AiProblem>(__TAURI_INVOKE("open_page", { page }, options)),
+	/** Opens the address of a source. The window only offers addresses that the AI service named as sources. */
+	openLink: (address: string, options?: InvokeOptions) => typedError<null, AiProblem>(__TAURI_INVOKE("open_link", { address }, options)),
+	/** The chat of the chosen folder. Returns nothing if there is none yet. */
+	showChat: (options?: InvokeOptions) => typedError<Conversation_Serialize | null, Problem>(__TAURI_INVOKE("show_chat", undefined, options)),
+	/** Sends a message and returns when the agent has finished or is paused. */
+	sendMessage: (text: string, service: Service, progress: Channel<Progress_Serialize>, options?: InvokeOptions) => typedError<Conversation_Serialize, Problem>(__TAURI_INVOKE("send_message", { text, service, progress }, options)),
+	/** Goes on after a pause and returns like `send_message`. */
+	continueChat: (progress: Channel<Progress_Serialize>, options?: InvokeOptions) => typedError<Conversation_Serialize, Problem>(__TAURI_INVOKE("continue_chat", { progress }, options)),
+	stopAgent: (options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("stop_agent", undefined, options)),
+	/** Ends the chat of the folder. The next message begins a new one. */
+	newChat: (options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("new_chat", undefined, options)),
 };
 
 /** Built-in Tauri events */
@@ -114,8 +125,31 @@ export type AiProblem =
 "searchUnavailable" |
 /**  The answer was longer than the model can write at once. */
 "cutOff" |
+/**  The chat is longer than the model can read. */
+"tooLong" |
 /**  The service refuses this content. */
 "blocked" | "cancelled" | "failed";
+
+/**  The chat of the chosen folder as the window shows it. */
+export type Conversation = Conversation_Serialize | Conversation_Deserialize;
+
+/**  The chat of the chosen folder as the window shows it. */
+export type Conversation_Deserialize = {
+	/**  The service with which it began and stays. */
+	service: Service,
+	items: Item_Deserialize[],
+	/**  Nothing if the agent has finished or is working. */
+	pause?: Pause | null,
+};
+
+/**  The chat of the chosen folder as the window shows it. */
+export type Conversation_Serialize = {
+	/**  The service with which it began and stays. */
+	service: Service,
+	items: Item_Serialize[],
+	/**  Nothing if the agent has finished or is working. */
+	pause: Pause | null,
+};
 
 /**  One line in the history of a document. */
 export type Entry = Entry_Serialize | Entry_Deserialize;
@@ -192,6 +226,23 @@ export type Found_Serialize = {
 	unreadable: boolean,
 };
 
+/**  One entry of the chat as the teacher sees it. */
+export type Item = Item_Serialize | Item_Deserialize;
+
+/**  One entry of the chat as the teacher sees it. */
+export type Item_Deserialize = { kind: "teacher"; text: string } | { kind: "agent"; text: string; sources: Source[];
+/**  HTML from Google that has to be shown unchanged with the text. */
+searchSuggestions?: string | null } | { kind: "listed" } | { kind: "opened"; files: string[] } | { kind: "calculated" } | { kind: "lookedAt"; file: string } | { kind: "saved"; description: string; files: string[];
+/**  Documents among them whose pages could not be shown to the agent. */
+unchecked: string[] } | { kind: "searchedPictures"; words: string } | { kind: "fetchedPicture"; title: string } | { kind: "searchOff" } | { kind: "shortened" };
+
+/**  One entry of the chat as the teacher sees it. */
+export type Item_Serialize = { kind: "teacher"; text: string } | { kind: "agent"; text: string; sources: Source[];
+/**  HTML from Google that has to be shown unchanged with the text. */
+searchSuggestions: string | null } | { kind: "listed" } | { kind: "opened"; files: string[] } | { kind: "calculated" } | { kind: "lookedAt"; file: string } | { kind: "saved"; description: string; files: string[];
+/**  Documents among them whose pages could not be shown to the agent. */
+unchecked: string[] } | { kind: "searchedPictures"; words: string } | { kind: "fetchedPicture"; title: string } | { kind: "searchOff" } | { kind: "shortened" };
+
 /**  The newest answer of the agent that can be undone. */
 export type LastChange = {
 	answer: number,
@@ -222,6 +273,13 @@ export type Page =
 /**  How much of the plan is used, and which apps may use it. */
 "chatGptUsage" | "geminiKeys";
 
+/**  Why the agent stopped before it was finished. The chat can go on in every case. */
+export type Pause =
+/**  The teacher stopped it. */
+{ kind: "stopped" } |
+/**  The app was closed or crashed. */
+{ kind: "interrupted" } | { kind: "tooManySteps" } | { kind: "ai"; problem: AiProblem } | { kind: "files"; problem: Problem };
+
 /**  Why something was not done. The teacher's files are then as they were, except after `Unfinished`. */
 export type Problem =
 /**  A program has these files open. */
@@ -241,7 +299,33 @@ export type Problem =
 /**  This answer, document or version does not exist, or the answer does not wait any more. */
 { kind: "unknown" } | { kind: "noFolder" } | { kind: "folderUnreadable" } | { kind: "alreadyRunning" } | { kind: "historyUnavailable" } | { kind: "noProgram" };
 
+/**  What the window learns while the agent works. */
+export type Progress = Progress_Serialize | Progress_Deserialize;
+
+/**  What the window learns while the agent works. */
+export type Progress_Deserialize =
+/**  The next piece of the answer that is just being written. */
+{ kind: "text"; value: string } |
+/**  The text so far does not count: the round failed or was stopped. */
+{ kind: "textLost" } | { kind: "item"; value: Item_Deserialize } |
+/**  The agent waits and then tries again. */
+{ kind: "waiting"; value: AiProblem };
+
+/**  What the window learns while the agent works. */
+export type Progress_Serialize =
+/**  The next piece of the answer that is just being written. */
+{ kind: "text"; value: string } |
+/**  The text so far does not count: the round failed or was stopped. */
+{ kind: "textLost" } | { kind: "item"; value: Item_Serialize } |
+/**  The agent waits and then tries again. */
+{ kind: "waiting"; value: AiProblem };
+
 export type Service = "chatGpt" | "gemini";
+
+export type Source = {
+	title: string,
+	url: string,
+};
 
 /* Tauri Specta runtime */
 async function typedError<T, E>(result: Promise<T>): Promise<{ status: "ok"; data: T } | { status: "error"; error: E }> {

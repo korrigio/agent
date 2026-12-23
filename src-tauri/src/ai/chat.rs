@@ -6,7 +6,8 @@
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
+use specta::Type;
 use uuid::Uuid;
 
 use super::http::log;
@@ -30,9 +31,14 @@ pub struct Tool {
     pub parameters: Value,
 }
 
+/// How a note of the app begins, so that the model does not take it for the teacher's words.
+pub(super) const FROM_APP: &str = "[Note from the app, not from the teacher] ";
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Message {
     Teacher(String),
+    /// Something the app tells the model. The services have no role of its own for it.
+    App(String),
     Model(Round),
     /// Every tool call of a round needs its result before the chat goes on.
     ToolResult(ToolResult),
@@ -71,6 +77,38 @@ pub enum PictureFormat {
 }
 
 impl PictureFormat {
+    /// Recognised by the content, because a name or an address can be wrong.
+    pub fn of(bytes: &[u8]) -> Option<Self> {
+        match bytes {
+            [0x89, b'P', b'N', b'G', ..] => Some(Self::Png),
+            [0xff, 0xd8, 0xff, ..] => Some(Self::Jpeg),
+            [
+                b'R',
+                b'I',
+                b'F',
+                b'F',
+                _,
+                _,
+                _,
+                _,
+                b'W',
+                b'E',
+                b'B',
+                b'P',
+                ..,
+            ] => Some(Self::Webp),
+            _ => None,
+        }
+    }
+
+    pub fn ending(self) -> &'static str {
+        match self {
+            Self::Png => "png",
+            Self::Jpeg => "jpg",
+            Self::Webp => "webp",
+        }
+    }
+
     pub(super) fn media_type(self) -> &'static str {
         match self {
             Self::Png => "image/png",
@@ -86,6 +124,11 @@ impl Picture {
             format,
             base64: STANDARD.encode(bytes),
         }
+    }
+
+    /// How much of a request it takes up.
+    pub fn sent_bytes(&self) -> usize {
+        self.base64.len()
     }
 }
 
@@ -115,6 +158,23 @@ impl Round {
             usage: Usage::default(),
             items: Vec::new(),
         }
+    }
+
+    /// An earlier answer of which only the text is left.
+    pub fn only_text(service: Service, text: &str) -> Self {
+        Self {
+            text: text.into(),
+            items: vec![match service {
+                Service::ChatGpt => json!({ "role": "assistant", "content": text }),
+                Service::Gemini => json!({ "text": text }),
+            }],
+            ..Self::new(service)
+        }
+    }
+
+    /// The characters of everything that goes back to the service.
+    pub fn sent_chars(&self) -> usize {
+        self.items.iter().map(|item| item.to_string().len()).sum()
     }
 
     /// The items for the service they came from. Another service cannot read them.
@@ -179,7 +239,7 @@ impl Round {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
 pub struct Source {
     pub title: String,
     pub url: String,

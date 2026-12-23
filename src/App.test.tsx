@@ -48,7 +48,9 @@ type Command =
   | "show_history"
   | "restore_version"
   | "undo_change"
-  | "open_file";
+  | "open_file"
+  | "show_chat"
+  | "send_message";
 
 let calls: [string, unknown][];
 let answers: Record<Command, () => unknown>;
@@ -63,6 +65,8 @@ beforeEach(() => {
     restore_version: () => null,
     undo_change: () => null,
     open_file: () => null,
+    show_chat: () => null,
+    send_message: () => null,
   };
   mockIPC((command, input) => {
     calls.push([command, input]);
@@ -258,10 +262,22 @@ test("explains every refusal", () => {
   expect(explain({ kind: "unfinished" })).toMatch(/noch nicht abgeschlossen/);
 });
 
-test("explains why nothing can be written yet", async () => {
+test("the chat belongs to the folder, which stays while the agent works", async () => {
+  const asked = { kind: "teacher", text: "Plane eine Stunde." };
+  let finish = (_: unknown) => {};
+  answers.show_chat = () => ({ service: "chatGpt", items: [asked], pause: null });
+  answers.send_message = () => new Promise((resolve) => finish = resolve);
   await start();
-  const input = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Nachricht" });
-  expect(input.disabled).toBe(true);
-  const reason = document.getElementById(input.getAttribute("aria-describedby")!);
-  expect(reason?.textContent).toMatch(/Den Agenten gibt es in dieser Version noch nicht/);
+  await screen.findByText(asked.text);
+  expect(called("show_chat").length).toBe(1);
+  fireEvent.change(screen.getByLabelText("Nachricht"), { target: { value: "Weiter." } });
+  fireEvent.click(screen.getByRole("button", { name: "Senden" }));
+  const choose = screen.getByRole<HTMLButtonElement>("button", { name: /auswählen/ });
+  await vi.waitFor(() => expect(choose.disabled).toBe(true));
+  finish({ service: "chatGpt", items: [asked], pause: null });
+  await vi.waitFor(() => expect(choose.disabled).toBe(false));
+  answers.show_chat = () => null;
+  await click(/auswählen/);
+  await screen.findByText("Was möchtest du vorbereiten?");
+  expect(screen.queryByText(asked.text)).toBeNull();
 });

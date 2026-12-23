@@ -66,6 +66,8 @@ pub enum Problem {
     SearchUnavailable,
     /// The answer was longer than the model can write at once.
     CutOff,
+    /// The chat is longer than the model can read.
+    TooLong,
     /// The service refuses this content.
     Blocked,
     Cancelled,
@@ -117,9 +119,24 @@ impl Default for Endpoints {
     }
 }
 
+impl Endpoints {
+    /// Simulated services on this computer.
+    fn at(origin: &str) -> Self {
+        Self {
+            chatgpt: chatgpt::Endpoints::at(origin),
+            gemini: origin.into(),
+        }
+    }
+}
+
 impl Ai {
     pub fn new(keys: impl KeyStore) -> Self {
         Self::with(Arc::new(keys), Endpoints::default(), Limits::default())
+    }
+
+    /// For tests: both services are simulated at this address.
+    pub fn simulated(keys: impl KeyStore, origin: &str) -> Self {
+        Self::with(Arc::new(keys), Endpoints::at(origin), Limits::default())
     }
 
     fn with(keys: Arc<dyn KeyStore>, endpoints: Endpoints, limits: Limits) -> Self {

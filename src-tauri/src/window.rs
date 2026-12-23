@@ -1,16 +1,19 @@
 //! What the window can ask for. It only knows paths inside the folder, never where the folder is.
 
 use std::path::Path;
-use std::sync::{Mutex, PoisonError};
+use std::sync::Arc;
 
 use serde::Deserialize;
 use specta::Type;
+use tauri::State;
 use tauri::ipc::Channel;
-use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
+use crate::agent::{Agent, Conversation, Progress};
 use crate::ai::{self, Accounts, Ai};
-use crate::files::{Entry, Files, Folder, Problem};
+use crate::files::{Entry, FileService, Files, Folder, Problem};
+
+type Service<'a> = State<'a, Arc<FileService>>;
 
 /// Files that a click opens in their program. Everything else is shown in the file manager instead, because
 /// the agent can create files of any kind, and a click must not start a program.
@@ -20,43 +23,13 @@ const DOCUMENTS: &[&str] = &[
     "wav", "m4a", "ogg", "mp4", "mov", "webm", "ggb",
 ];
 
-/// The file service, opened at the first call. One call after the other uses it.
-#[derive(Default)]
-pub struct Service(Mutex<Option<Files>>);
-
-/// Works with the file service outside the window's own thread.
-async fn with_files<T: Send + 'static>(
-    app: AppHandle,
-    work: impl FnOnce(&mut Files) -> Result<T, Problem> + Send + 'static,
-) -> Result<T, Problem> {
-    let work = move || {
-        let service = app.state::<Service>();
-        // Each operation settles what an earlier one left behind, also after a panic.
-        let mut files = service.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let files = match &mut *files {
-            Some(files) => files,
-            closed => {
-                let data = app.path().app_local_data_dir().map_err(|error| {
-                    eprintln!("there is no folder for the app's data: {error}");
-                    Problem::HistoryUnavailable
-                })?;
-                closed.insert(Files::open(&data)?)
-            }
-        };
-        work(files)
-    };
-    tauri::async_runtime::spawn_blocking(work)
-        .await
-        .map_err(|error| {
-            eprintln!("an operation was interrupted: {error}");
-            Problem::Failed
-        })?
-}
-
 /// Lets the teacher choose a folder. Returns nothing when they cancel.
 #[tauri::command]
-pub async fn choose_folder(window: tauri::Window) -> Result<Option<Folder>, Problem> {
-    let app = window.app_handle().clone();
+pub async fn choose_folder(
+    window: tauri::Window,
+    files: Service<'_>,
+    agent: State<'_, Agent>,
+) -> Result<Option<Folder>, Problem> {
     let choose = move || {
         let dialog = window.dialog().file().set_title("Ordner auswählen");
         dialog.set_parent(&window).blocking_pick_folder()
@@ -66,52 +39,57 @@ pub async fn choose_folder(window: tauri::Window) -> Result<Option<Folder>, Prob
         return Ok(None);
     };
     let folder = chosen.into_path().map_err(|_| Problem::FolderUnreadable)?;
-    with_files(app, move |files| {
+    // The window does not offer it then.
+    if agent.is_working() {
+        return Err(Problem::Failed);
+    }
+    let choose = move |files: &mut Files| {
         files.choose(&folder)?;
         files.list()
-    })
-    .await
+    };
+    files.with(choose).await
 }
 
 /// The files of the chosen folder. Returns nothing if none was chosen yet.
 #[tauri::command]
-pub async fn list_files(app: AppHandle) -> Result<Option<Folder>, Problem> {
-    with_files(app, Files::list).await
+pub async fn list_files(files: Service<'_>) -> Result<Option<Folder>, Problem> {
+    files.with(Files::list).await
 }
 
 /// All versions of a document, the newest first.
 #[tauri::command]
-pub async fn show_history(app: AppHandle, document: u32) -> Result<Vec<Entry>, Problem> {
-    with_files(app, move |files| files.entries(document)).await
+pub async fn show_history(files: Service<'_>, document: u32) -> Result<Vec<Entry>, Problem> {
+    files.with(move |files| files.entries(document)).await
 }
 
 #[tauri::command]
-pub async fn restore_version(app: AppHandle, entry: u32) -> Result<(), Problem> {
-    with_files(app, move |files| files.restore(entry)).await
+pub async fn restore_version(files: Service<'_>, entry: u32) -> Result<(), Problem> {
+    files.with(move |files| files.restore(entry)).await
 }
 
 #[tauri::command]
-pub async fn undo_change(app: AppHandle, answer: u32) -> Result<(), Problem> {
-    with_files(app, move |files| files.undo(answer)).await
+pub async fn undo_change(files: Service<'_>, answer: u32) -> Result<(), Problem> {
+    files.with(move |files| files.undo(answer)).await
 }
 
 /// Opens a document in its program, or shows any other file in the file manager.
 #[tauri::command]
-pub async fn open_file(app: AppHandle, path: String) -> Result<(), Problem> {
-    with_files(app, move |files| {
-        let file = files.locate(&path)?;
-        let file = dunce::simplified(&file);
-        let opened = if is_document(file) {
-            tauri_plugin_opener::open_path(file, None::<&str>)
-        } else {
-            tauri_plugin_opener::reveal_item_in_dir(file)
-        };
-        opened.map_err(|error| {
-            eprintln!("{path} could not be opened: {error}");
-            Problem::NoProgram
+pub async fn open_file(files: Service<'_>, path: String) -> Result<(), Problem> {
+    files
+        .with(move |files| {
+            let file = files.locate(&path)?;
+            let file = dunce::simplified(&file);
+            let opened = if is_document(file) {
+                tauri_plugin_opener::open_path(file, None::<&str>)
+            } else {
+                tauri_plugin_opener::reveal_item_in_dir(file)
+            };
+            opened.map_err(|error| {
+                eprintln!("{path} could not be opened: {error}");
+                Problem::NoProgram
+            })
         })
-    })
-    .await
+        .await
 }
 
 fn is_document(file: &Path) -> bool {
@@ -120,7 +98,7 @@ fn is_document(file: &Path) -> bool {
 }
 
 #[tauri::command]
-pub async fn ai_accounts(ai: State<'_, Ai>) -> Result<Accounts, ai::Problem> {
+pub async fn ai_accounts(ai: State<'_, Arc<Ai>>) -> Result<Accounts, ai::Problem> {
     Ok(ai.accounts().await)
 }
 
@@ -128,7 +106,7 @@ pub async fn ai_accounts(ai: State<'_, Ai>) -> Result<Accounts, ai::Problem> {
 /// on Linux nobody learns whether a browser has opened.
 #[tauri::command]
 pub async fn sign_in_chatgpt(
-    ai: State<'_, Ai>,
+    ai: State<'_, Arc<Ai>>,
     address: Channel<String>,
 ) -> Result<(), ai::Problem> {
     let show = |url: &str| {
@@ -142,19 +120,22 @@ pub async fn sign_in_chatgpt(
 }
 
 #[tauri::command]
-pub async fn cancel_sign_in(ai: State<'_, Ai>) -> Result<(), ai::Problem> {
+pub async fn cancel_sign_in(ai: State<'_, Arc<Ai>>) -> Result<(), ai::Problem> {
     ai.cancel_sign_in();
     Ok(())
 }
 
 #[tauri::command]
-pub async fn connect_gemini(ai: State<'_, Ai>, key: String) -> Result<(), ai::Problem> {
+pub async fn connect_gemini(ai: State<'_, Arc<Ai>>, key: String) -> Result<(), ai::Problem> {
     ai.connect_gemini(&key).await
 }
 
 /// Returns false if the sign-in could not be ended at the service as well.
 #[tauri::command]
-pub async fn disconnect_ai(ai: State<'_, Ai>, service: ai::Service) -> Result<bool, ai::Problem> {
+pub async fn disconnect_ai(
+    ai: State<'_, Arc<Ai>>,
+    service: ai::Service,
+) -> Result<bool, ai::Problem> {
     ai.disconnect(service).await
 }
 
@@ -175,7 +156,64 @@ pub async fn open_page(page: Page) -> Result<(), ai::Problem> {
     })
 }
 
-fn open_in_browser(url: &str) -> Result<(), ai::Problem> {
+/// Opens the address of a source. The window only offers addresses that the AI service named as sources.
+#[tauri::command]
+pub async fn open_link(address: String) -> Result<(), ai::Problem> {
+    open_in_browser(&address)
+}
+
+/// The chat of the chosen folder. Returns nothing if there is none yet.
+#[tauri::command]
+pub async fn show_chat(agent: State<'_, Agent>) -> Result<Option<Conversation>, Problem> {
+    agent.conversation().await
+}
+
+/// Sends a message and returns when the agent has finished or is paused.
+#[tauri::command]
+pub async fn send_message(
+    agent: State<'_, Agent>,
+    text: String,
+    service: ai::Service,
+    progress: Channel<Progress>,
+) -> Result<Conversation, Problem> {
+    agent.send(&text, service, &mut pass_on(&progress)).await
+}
+
+/// Goes on after a pause and returns like `send_message`.
+#[tauri::command]
+pub async fn continue_chat(
+    agent: State<'_, Agent>,
+    progress: Channel<Progress>,
+) -> Result<Conversation, Problem> {
+    agent.resume(&mut pass_on(&progress)).await
+}
+
+/// The window can be gone, and the agent works on without it.
+fn pass_on(progress: &Channel<Progress>) -> impl FnMut(Progress) + Send + '_ {
+    |step| {
+        if let Err(error) = progress.send(step) {
+            eprintln!("the window did not learn about a step: {error}");
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn stop_agent(agent: State<'_, Agent>) -> Result<(), Problem> {
+    agent.stop();
+    Ok(())
+}
+
+/// Ends the chat of the folder. The next message begins a new one.
+#[tauri::command]
+pub async fn new_chat(agent: State<'_, Agent>) -> Result<(), Problem> {
+    agent.close().await
+}
+
+/// Opens a web page. Nothing else: an address can also start a program.
+pub(crate) fn open_in_browser(url: &str) -> Result<(), ai::Problem> {
+    if !url.starts_with("https://") && !url.starts_with("http://") {
+        return Err(ai::Problem::Failed);
+    }
     tauri_plugin_opener::open_url(url, None::<&str>).map_err(|error| {
         eprintln!("the browser could not be opened: {error}");
         ai::Problem::NoBrowser
@@ -185,6 +223,23 @@ fn open_in_browser(url: &str) -> Result<(), ai::Problem> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn opens_only_web_pages() {
+        for address in [
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "/bin/ls",
+            "httpx:a",
+            "",
+        ] {
+            assert_eq!(
+                open_in_browser(address),
+                Err(ai::Problem::Failed),
+                "{address}"
+            );
+        }
+    }
 
     #[test]
     fn a_click_opens_documents_and_never_starts_a_program() {

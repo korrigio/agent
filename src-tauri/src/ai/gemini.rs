@@ -8,7 +8,7 @@ use reqwest::header::HeaderValue;
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
-use super::chat::{Message, OnText, Request, Round, Text, ToolResult};
+use super::chat::{FROM_APP, Message, OnText, Request, Round, Text, ToolResult};
 use super::http::{Http, Refusal, log, send, send_short, unless_cancelled};
 use super::key_store::Keys;
 use super::sse::Events;
@@ -146,6 +146,10 @@ fn body(request: &Request<'_>) -> Result<Value, Problem> {
                 json!({ "role": "model", "parts": round.items_for(Service::Gemini)? })
             }
             Message::Teacher(text) => json!({ "role": "user", "parts": [{ "text": text }] }),
+            Message::App(note) => {
+                let text = format!("{FROM_APP}{note}");
+                json!({ "role": "user", "parts": [{ "text": text }] })
+            }
         };
         // Gemini wants the results of all calls of a round together.
         if !results.is_empty() {
@@ -305,6 +309,8 @@ fn classify(refusal: &Refusal, web_search: bool) -> Problem {
         429 if says(&["per_day", "perday", "per day", "daily"]) => Problem::LimitReached,
         429 => Problem::RateLimited,
         402 => Problem::CreditsUsedUp,
+        413 => Problem::TooLong,
+        400 if says(&["token count"]) && says(&["exceeds"]) => Problem::TooLong,
         400 if says(&["api_key_invalid", "api key"]) => Problem::KeyRejected,
         400 | 403 if free || says(&["billing"]) => Problem::BillingNeeded,
         401 | 403 => Problem::KeyRejected,

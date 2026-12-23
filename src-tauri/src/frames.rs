@@ -78,7 +78,7 @@ pub fn decode(frame: &[u8]) -> Result<Finished, InvalidFrame> {
 }
 
 /// Whether the name leads to a place below the working folder.
-fn is_plain_path(name: &str) -> bool {
+pub(crate) fn is_plain_path(name: &str) -> bool {
     let plain = |part: &str| !matches!(part, "" | "." | "..") && !part.contains('\0');
     name.split('/').all(plain)
 }

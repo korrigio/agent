@@ -1,7 +1,8 @@
 # Product concept
 
 Status: 23 December 2026. The closed workspace, the app's window, the file service with
-history and undo, the connections to ChatGPT and Gemini, and the page images exist, the agent does not yet. Items under "Still to settle" are open.
+history and undo, the connections to ChatGPT and Gemini, the page images and the agent with its tools exist. How it plans
+lessons follows. Items under "Still to settle" are open.
 
 ## Problem
 

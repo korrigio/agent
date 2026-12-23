@@ -1,4 +1,4 @@
-import type { AiProblem, Problem } from "./bindings.ts";
+import type { AiProblem, Pause, Problem } from "./bindings.ts";
 
 type Answer<T, P> = Promise<{ status: "ok"; data: T } | { status: "error"; error: P }>;
 
@@ -87,6 +87,7 @@ const AI_PROBLEMS: Record<AiProblem, string> = {
   modelUnavailable: "Dein KI-Zugang enthält das Modell nicht, das Korrigio Agent benutzt.",
   searchUnavailable: "Die Suche im Internet ist mit deinem KI-Zugang nicht verfügbar.",
   cutOff: "Die Antwort ist zu lang geworden und bricht ab.",
+  tooLong: "Dieser Chat ist für die KI zu lang geworden. Beginne einen neuen Chat.",
   blocked: "Der KI-Dienst lehnt diese Anfrage wegen ihres Inhalts ab.",
   // The teacher stopped it and needs no explanation.
   cancelled: "",
@@ -97,4 +98,21 @@ const AI_PROBLEMS: Record<AiProblem, string> = {
 export function explainAi(problem: AiProblem): string {
   // Tauri itself can refuse with something else.
   return AI_PROBLEMS[problem] ?? FAILED;
+}
+
+/** What the teacher reads when the agent stopped before it was finished. */
+export function explainPause(pause: Pause): string {
+  switch (pause.kind) {
+    case "stopped":
+      return "Angehalten. Lass den Agenten weitermachen oder schreib ihm etwas Neues.";
+    case "interrupted":
+      return "Die App war geschlossen, bevor der Agent fertig war. Seine Arbeit ist noch da.";
+    case "tooManySteps":
+      return "Der Agent arbeitet schon sehr lange an dieser Aufgabe. Lass ihn weitermachen oder " +
+        "schreib ihm, was du anders möchtest.";
+    case "ai":
+      return explainAi(pause.problem);
+    case "files":
+      return explain(pause.problem);
+  }
 }

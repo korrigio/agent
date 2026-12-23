@@ -1,5 +1,6 @@
 //! The app around the agent: its window, and the closed workspace in which the agent's code runs.
 
+pub mod agent;
 pub mod ai;
 mod child;
 pub mod files;
@@ -11,13 +12,17 @@ pub mod workspace;
 use std::error::Error;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use tauri::utils::platform::{external_bin_dir, resource_dir};
-use tauri::{Env, PackageInfo};
+use tauri::webview::{NewWindowResponse, WebviewWindowBuilder};
+use tauri::{App, Env, Manager, PackageInfo};
 use tauri_specta::{Builder, ErrorHandlingMode, collect_commands};
 
+use agent::{Agent, Commons};
 use ai::{Ai, SystemKeyStore};
-use pages::{Converter, Pages};
+use files::FileService;
+use pages::{Converter, Pages, find_libre_office};
 use workspace::{Limits, Outcome, Workspace};
 
 /// Starts the app. With `--check-workspace` it only checks, without a window, that the supplied workspace and
@@ -42,14 +47,42 @@ pub fn main() -> ExitCode {
     }
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .manage(window::Service::default())
-        .manage(Ai::new(SystemKeyStore {
-            app: context.config().identifier.clone(),
-        }))
+        .setup(|app| set_up(app))
         .invoke_handler(commands().invoke_handler())
         .run(context)
         .expect("the window could not be started");
     ExitCode::SUCCESS
+}
+
+/// Makes the parts of the app and then its window.
+fn set_up(app: &mut App) -> Result<(), Box<dyn Error>> {
+    let data = app.path().app_local_data_dir()?;
+    let ai = Arc::new(Ai::new(SystemKeyStore {
+        app: app.config().identifier.clone(),
+    }));
+    let files = Arc::new(FileService::new(data.clone()));
+    app.manage(Agent {
+        ai: ai.clone(),
+        files: files.clone(),
+        workspace: supplied_workspace(app.package_info())?,
+        pages: supplied_pages(app.package_info(), find_libre_office())?,
+        commons: Commons::default(),
+        data,
+        limits: agent::Limits::default(),
+        state: agent::State::default(),
+    });
+    app.manage(ai);
+    app.manage(files);
+    let window = app.config().app.windows.first().cloned();
+    let window = window.ok_or("the configuration has no window")?;
+    WebviewWindowBuilder::from_config(app, &window)?
+        // The links in the search suggestions of Google want a new window.
+        .on_new_window(|address, _| {
+            let _ = window::open_in_browser(address.as_str());
+            NewWindowResponse::Deny
+        })
+        .build()?;
+    Ok(())
 }
 
 /// Everything the window can ask of the app. `src/bindings.ts` is generated from it.
@@ -68,6 +101,12 @@ fn commands() -> Builder<tauri::Wry> {
             window::connect_gemini,
             window::disconnect_ai,
             window::open_page,
+            window::open_link,
+            window::show_chat,
+            window::send_message,
+            window::continue_chat,
+            window::stop_agent,
+            window::new_chat,
         ])
         .error_handling(ErrorHandlingMode::Result)
 }

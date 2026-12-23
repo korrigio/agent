@@ -7,7 +7,8 @@ The teacher chooses a class, describes a task and gets finished files back, such
 presentation with a matching worksheet, built from their own material.
 
 > **Status:** in development. The app has a window, the closed workspace for the agent's code, a file history
-> with undo, and the connections to ChatGPT and Gemini, but no agent yet. There is nothing to download.
+> with undo, the connections to ChatGPT and Gemini, and an agent that works with the files. It does not plan lessons yet, and
+> there is nothing to download.
 
 ## The idea
 

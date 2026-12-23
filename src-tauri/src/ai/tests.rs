@@ -203,16 +203,7 @@ impl Simulated {
             .with_state(script.clone());
         let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
         let keys = Arc::new(Memory::default());
-        let endpoints = Endpoints {
-            chatgpt: chatgpt::Endpoints {
-                token: format!("{origin}{TOKEN}"),
-                revoke: format!("{origin}{REVOKE}"),
-                responses: format!("{origin}{RESPONSES}"),
-                ports: &[0],
-                ..chatgpt::Endpoints::default()
-            },
-            gemini: origin,
-        };
+        let endpoints = Endpoints::at(&origin);
         Self {
             ai: Arc::new(Ai::with(keys.clone(), endpoints, limits)),
             keys,
@@ -856,6 +847,12 @@ async fn refusals_of_chatgpt_are_told_apart() {
             Problem::ModelUnavailable,
         ),
         (400, openai("invalid_request", "input"), Problem::Failed),
+        (
+            400,
+            openai("context_length_exceeded", "input"),
+            Problem::TooLong,
+        ),
+        (413, json!("too large"), Problem::TooLong),
     ] {
         simulated.plan(RESPONSES, Answer::Json(status, body.clone()));
         let (round, _) = simulated.ask(Service::ChatGpt, &question()).await;
@@ -938,6 +935,16 @@ async fn refusals_of_gemini_are_told_apart() {
             google("INVALID_ARGUMENT", "Bad field.", ""),
             Problem::Failed,
         ),
+        (
+            400,
+            google(
+                "INVALID_ARGUMENT",
+                "The input token count (9) exceeds the maximum number of tokens allowed (8).",
+                "",
+            ),
+            Problem::TooLong,
+        ),
+        (413, google("", "Too large.", ""), Problem::TooLong),
         (
             403,
             google("PERMISSION_DENIED", "Key was reported as leaked.", ""),

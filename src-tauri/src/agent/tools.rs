@@ -1,0 +1,683 @@
+//! The tools of the agent. What the model writes is not trusted: wrong arguments and refusals are results that it can
+//! correct. Only what the teacher has to solve pauses the chat.
+
+use std::collections::BTreeSet;
+use std::fmt::Write;
+use std::time::Duration;
+
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+use tokio_util::sync::CancellationToken;
+
+use super::store::{Chat, Work, WorkFile};
+use super::{Agent, Item, Pause, shorten, unless_stopped};
+use crate::ai::{Picture, PictureFormat, Tool, ToolCall};
+use crate::files::Problem;
+use crate::frames::is_plain_path;
+use crate::pages::{PAGES_AT_ONCE, PagesError};
+use crate::workspace::{self, File, Outcome, WorkspaceError};
+
+/// More would not fit into the memory of the workspace.
+const MAX_WORK_BYTES: u64 = 200 * 1024 * 1024;
+const MAX_WORK_FILES: usize = 500;
+const MAX_LISTED: usize = 1_000;
+const MAX_OPENED: usize = 20;
+/// Characters of all texts of one call together, and at least of each.
+const TEXTS: usize = 60_000;
+const SHORTEST_TEXT: usize = 3_000;
+/// Characters of what a program printed: from the beginning and from the end.
+const PRINTED: (usize, usize) = (20_000, 8_000);
+const ERROR: (usize, usize) = (500, 4_000);
+/// A larger picture would fill the request.
+const MAX_SHOWN_PICTURE: u64 = 4 * 1024 * 1024;
+const PYTHON_TIME: Duration = Duration::from_secs(120);
+const FULL: &str = "your working folder would be too full (at most 500 files and 200 MB). Delete files there that \
+you no longer need.";
+/// Where an unsaved version goes when the teacher's version is opened again.
+const EARLIER: &str = "vorher";
+
+/// What a tool did.
+pub struct Done {
+    pub text: String,
+    pub pictures: Vec<Picture>,
+    pub item: Option<Item>,
+    /// The working folder after it, if it changed.
+    pub work: Option<Work>,
+}
+
+impl Done {
+    /// A result that only says something, for example why nothing was done.
+    pub fn only(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            pictures: Vec::new(),
+            item: None,
+            work: None,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct ListFiles {
+    search: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct OpenFiles {
+    paths: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct RunPython {
+    code: String,
+}
+
+#[derive(Deserialize)]
+struct LookAtPages {
+    file: String,
+    first: Option<usize>,
+    last: Option<usize>,
+}
+
+#[derive(Deserialize)]
+pub struct Save {
+    pub description: String,
+    #[serde(default)]
+    pub files: Vec<String>,
+    #[serde(default)]
+    pub moves: Vec<Move>,
+}
+
+#[derive(Deserialize)]
+pub struct Move {
+    pub from: String,
+    pub to: String,
+}
+
+#[derive(Deserialize)]
+struct FindPictures {
+    words: String,
+}
+
+#[derive(Deserialize)]
+struct FetchPicture {
+    title: String,
+    file: String,
+}
+
+/// The tools as the model gets them.
+pub fn tools() -> Vec<Tool> {
+    let tool = |name: &str, description: &str, properties: Value, required: &[&str]| Tool {
+        name: name.into(),
+        description: description.into(),
+        parameters: json!({
+            "type": "object", "properties": properties, "required": required, "additionalProperties": false,
+        }),
+    };
+    let text = |about: &str| json!({ "type": "string", "description": about });
+    let texts = |about: &str| json!({ "type": "array", "items": { "type": "string" }, "description": about });
+    let number = |about: &str| json!({ "type": "integer", "minimum": 1, "description": about });
+    vec![
+        tool(
+            "list_files",
+            "Lists the files in the teacher's folder and all its subfolders, and the files in your working folder.",
+            json!({ "search": text("Only files whose path contains all these words.") }),
+            &[],
+        ),
+        tool(
+            "open_files",
+            "Copies files from the teacher's folder into your working folder, under the same path, and returns their \
+             text. Always gives you the current version. An unsaved version of yours moves to \"vorher/\".",
+            json!({ "paths": texts("Paths as list_files shows them, at most 20.") }),
+            &["paths"],
+        ),
+        tool(
+            "run_python",
+            "Runs Python in your working folder and returns what it prints. Every file it writes, changes or deletes \
+             there stays that way. Every call starts a new Python. At most 2 minutes, no internet.",
+            json!({ "code": text("The program. Print what you want to see.") }),
+            &["code"],
+        ),
+        tool(
+            "look_at_pages",
+            "Shows you pages of a document in your working folder as pictures (docx, pptx, ppsx, odt, doc, ppt, pdf), \
+             or a picture (png, jpg, webp). At most 20 pages in one call.",
+            json!({
+                "file": text("Path in your working folder."),
+                "first": number("First page, 1 if left out."),
+                "last": number("Last page, the last possible one if left out."),
+            }),
+            &["file"],
+        ),
+        tool(
+            "save",
+            "Saves files from your working folder into the teacher's folder under the same path, all of them or none. \
+             The teacher can undo it with one click. Look at the pages of documents first.",
+            json!({
+                "description": text("What the teacher reads in the history: one short German sentence."),
+                "files": texts("Paths of new and changed files in your working folder."),
+                "moves": {
+                    "type": "array",
+                    "description": "Files of the teacher that get another name or folder. Open them first.",
+                    "items": {
+                        "type": "object",
+                        "properties": { "from": { "type": "string" }, "to": { "type": "string" } },
+                        "required": ["from", "to"],
+                        "additionalProperties": false,
+                    },
+                },
+            }),
+            &["description"],
+        ),
+        tool(
+            "find_pictures",
+            "Searches Wikimedia Commons for pictures with a free licence and shows you up to 6 of them.",
+            json!({ "words": text("Few words, English ones find the most.") }),
+            &["words"],
+        ),
+        tool(
+            "fetch_picture",
+            "Copies a picture from Wikimedia Commons into your working folder and returns the source line for the \
+             document.",
+            json!({
+                "title": text("The title as find_pictures shows it, beginning with \"File:\"."),
+                "file": text("The path for it in your working folder. The ending is set for you."),
+            }),
+            &["title", "file"],
+        ),
+    ]
+}
+
+/// The arguments, or what is wrong with them.
+fn read<T: DeserializeOwned>(call: &ToolCall) -> Result<T, String> {
+    serde_json::from_str(&call.arguments)
+        .map_err(|error| format!("The arguments are wrong: {error}. Nothing was done."))
+}
+
+/// What the model can solve itself, as it reads it. Everything else the teacher has to know.
+pub fn explain(problem: Problem) -> Result<String, Pause> {
+    let list = |files: Vec<String>| files.join(", ");
+    Ok(match problem {
+        Problem::Changed(files) => format!(
+            "The teacher has changed {} in the meantime. Nothing was saved. Open it again and put your changes into \
+             the new version.",
+            list(files)
+        ),
+        Problem::NameTaken(files) => format!(
+            "{} already exists in the teacher's folder. Nothing was saved. Open it if you want to change it, or take \
+             another name.",
+            list(files)
+        ),
+        Problem::Missing(files) => format!("{} is not in the teacher's folder.", list(files)),
+        Problem::NotAllowed(files) => format!(
+            "{} is not allowed. Paths are relative to the teacher's folder, with \"/\" between the parts. Names must \
+             work on Windows, macOS and Linux and must not begin with a dot.",
+            list(files)
+        ),
+        Problem::TooLarge(files) => format!("{} is too large to be opened.", list(files)),
+        problem => return Err(Pause::Files(problem)),
+    })
+}
+
+impl Agent {
+    /// Does what the model asks for.
+    pub(super) async fn use_tool(
+        &self,
+        chat: &Chat,
+        call: &ToolCall,
+        stop: &CancellationToken,
+    ) -> Result<Done, Pause> {
+        if stop.is_cancelled() {
+            return Err(Pause::Stopped);
+        }
+        macro_rules! with {
+            ($arguments:ident => $done:expr) => {
+                match read(call) {
+                    Ok($arguments) => $done.await,
+                    Err(wrong) => Ok(Done::only(wrong)),
+                }
+            };
+        }
+        match call.name.as_str() {
+            "list_files" => with!(arguments => self.list_files(chat, arguments)),
+            "open_files" => with!(arguments => self.open_files(chat, arguments, stop)),
+            "run_python" => with!(arguments => self.run_python(chat, arguments, stop)),
+            "look_at_pages" => with!(arguments => self.look_at_pages(chat, arguments, stop)),
+            "save" => with!(arguments => self.save(chat, arguments, stop)),
+            "find_pictures" => with!(arguments => self.find_pictures(arguments, stop)),
+            "fetch_picture" => with!(arguments => self.fetch_picture(chat, arguments, stop)),
+            name => Ok(Done::only(format!("There is no tool \"{name}\"."))),
+        }
+    }
+
+    async fn list_files(&self, chat: &Chat, arguments: ListFiles) -> Result<Done, Pause> {
+        let words = arguments.search.unwrap_or_default();
+        let found = self
+            .with_files(chat, move |files| files.search(&words))
+            .await?;
+        let mut paths: Vec<String> = (found.files.iter())
+            .map(|file| match file.folder.as_str() {
+                "" => file.name.clone(),
+                folder => format!("{folder}/{}", file.name),
+            })
+            .collect();
+        paths.sort();
+        let mut text = format!("The teacher's folder, {} files:\n", paths.len());
+        for path in paths.iter().take(MAX_LISTED) {
+            let _ = writeln!(text, "{path}");
+        }
+        if paths.len() > MAX_LISTED {
+            let _ = writeln!(
+                text,
+                "… and {} more. Search with words.",
+                paths.len() - MAX_LISTED
+            );
+        }
+        if found.truncated {
+            text += "The folder is so large that not all of it was searched.\n";
+        }
+        if found.unreadable {
+            text += "Some folders or files cannot be read.\n";
+        }
+        let _ = write!(
+            text,
+            "\nYour working folder:\n{}",
+            shorten::describe(&chat.work)
+        );
+        Ok(Done {
+            item: Some(Item::Listed),
+            ..Done::only(text)
+        })
+    }
+
+    async fn open_files(
+        &self,
+        chat: &Chat,
+        arguments: OpenFiles,
+        stop: &CancellationToken,
+    ) -> Result<Done, Pause> {
+        if arguments.paths.len() > MAX_OPENED {
+            return Ok(Done::only(format!(
+                "Open at most {MAX_OPENED} files in one call."
+            )));
+        }
+        let mut work = chat.work.clone();
+        let mut text = String::new();
+        let mut opened: Vec<File> = Vec::new();
+        for path in arguments.paths.into_iter().collect::<BTreeSet<_>>() {
+            let file = match self.open(chat, &path).await {
+                Ok(file) => file,
+                Err(problem) => {
+                    let _ = writeln!(text, "{}", explain(problem)?);
+                    continue;
+                }
+            };
+            let content = self.store(|store| store.put(chat, &file.file.bytes))?;
+            let size = file.file.bytes.len() as u64;
+            let mut next = work.clone();
+            let current = WorkFile::new(content.clone(), size, Some(content.clone()));
+            let mut earlier = None;
+            match next.get_mut(&file.path) {
+                Some(known) if known.content == content => known.base = Some(content),
+                _ => {
+                    if let Some(own) = next.insert(file.path.clone(), current)
+                        && !own.is_saved()
+                    {
+                        let path = format!("{EARLIER}/{}", file.path);
+                        next.insert(path.clone(), WorkFile { base: None, ..own });
+                        earlier = Some(path);
+                    }
+                }
+            }
+            if !fits(&next) {
+                let _ = writeln!(text, "{} was not opened: {FULL}", file.path);
+                continue;
+            }
+            work = next;
+            if let Some(earlier) = earlier {
+                let _ = writeln!(
+                    text,
+                    "Your unsaved version of {} is now {earlier}.",
+                    file.path
+                );
+            }
+            opened.push(File {
+                name: file.path,
+                bytes: file.file.bytes,
+            });
+        }
+        if opened.is_empty() {
+            return Ok(Done::only(text));
+        }
+        let files: Vec<String> = opened.iter().map(|file| file.name.clone()).collect();
+        text += &self.texts(&opened, stop).await?;
+        Ok(Done {
+            item: Some(Item::Opened { files }),
+            work: Some(work),
+            ..Done::only(text)
+        })
+    }
+
+    /// The texts of documents, each with its name. That a text cannot be read is part of the result.
+    async fn texts(&self, files: &[File], stop: &CancellationToken) -> Result<String, Pause> {
+        #[derive(Deserialize)]
+        struct Report {
+            text: String,
+            length: usize,
+            problem: Option<String>,
+        }
+        let limit = (TEXTS / files.len()).max(SHORTEST_TEXT);
+        let paths: Vec<&str> = files.iter().map(|file| file.name.as_str()).collect();
+        // Text in JSON is also a text in Python, so no name can become a part of the program.
+        let paths = json!(json!(paths).to_string());
+        let code =
+            format!("import json, read_text\nread_text.report(json.loads({paths}), {limit})");
+        let limits = workspace::Limits::default();
+        let ran = unless_stopped(stop, self.workspace.run(&code, files, limits)).await?;
+        let reports: Option<Vec<Report>> = match ran {
+            // Libraries can print warnings before it.
+            Ok(Outcome::Finished(ran)) => {
+                (ran.output.lines().last()).and_then(|report| serde_json::from_str(report).ok())
+            }
+            Ok(_) => None,
+            Err(error) => {
+                eprintln!("the texts could not be read: {error}");
+                None
+            }
+        };
+        let Some(reports) = reports.filter(|reports| reports.len() == files.len()) else {
+            let names: Vec<_> = files.iter().map(|file| file.name.as_str()).collect();
+            return Ok(format!(
+                "{} opened, but the text could not be read all at once. Open fewer files or look at the pages.",
+                names.join(", ")
+            ));
+        };
+        let mut text = String::new();
+        for (file, report) in files.iter().zip(reports) {
+            let _ = writeln!(text, "=== {} ===", file.name);
+            match report.problem {
+                Some(problem) => {
+                    let _ = writeln!(text, "(opened, but {problem}. You can look at its pages.)");
+                }
+                None if report.length > limit => {
+                    let _ = writeln!(
+                        text,
+                        "{}\n(The first {limit} of {} characters. Read the rest with run_python: \
+                         `import read_text; print(read_text.text(path)[{limit}:])`.)",
+                        report.text, report.length
+                    );
+                }
+                None => {
+                    let _ = writeln!(text, "{}", report.text);
+                }
+            }
+        }
+        Ok(text)
+    }
+
+    async fn run_python(
+        &self,
+        chat: &Chat,
+        arguments: RunPython,
+        stop: &CancellationToken,
+    ) -> Result<Done, Pause> {
+        let mut files = Vec::new();
+        for (path, file) in &chat.work {
+            files.push(File {
+                name: path.clone(),
+                bytes: self.store(|store| store.content(chat, &file.content))?,
+            });
+        }
+        let limits = workspace::Limits {
+            time: PYTHON_TIME,
+            ..workspace::Limits::default()
+        };
+        let ran = unless_stopped(stop, self.workspace.run(&arguments.code, &files, limits)).await?;
+        let unchanged = "Your working folder is as it was before.";
+        let ran = match ran {
+            Ok(Outcome::Finished(ran)) => ran,
+            Ok(Outcome::TimeOver) => {
+                return Ok(Done::only(format!(
+                    "Stopped after {} seconds. {unchanged}",
+                    PYTHON_TIME.as_secs()
+                )));
+            }
+            Ok(Outcome::OutputTooLarge) => {
+                return Ok(Done::only(format!(
+                    "The files became too large. {unchanged}"
+                )));
+            }
+            Err(error @ WorkspaceError::Start { .. }) => {
+                eprintln!("{error}");
+                return Err(Problem::Failed.into());
+            }
+            Err(error) => {
+                let error = cut(&error.to_string(), ERROR);
+                return Ok(Done::only(format!("Python crashed: {error}\n{unchanged}")));
+            }
+        };
+        let mut work = Work::new();
+        let mut changes = String::new();
+        for file in ran.files {
+            let known = chat.work.get(&file.name);
+            let content = self.store(|store| store.put(chat, &file.bytes))?;
+            let entry = match known {
+                Some(known) if known.content == content => known.clone(),
+                known => {
+                    let word = if known.is_some() { "changed" } else { "new" };
+                    let _ = writeln!(changes, "{word}: {}", file.name);
+                    let base = known.and_then(|known| known.base.clone());
+                    WorkFile::new(content, file.bytes.len() as u64, base)
+                }
+            };
+            work.insert(file.name, entry);
+        }
+        if !fits(&work) {
+            return Ok(Done::only(format!("Nothing was kept: {FULL} {unchanged}")));
+        }
+        for path in chat.work.keys().filter(|path| !work.contains_key(*path)) {
+            let _ = writeln!(changes, "deleted: {path}");
+        }
+        let mut text = cut(&ran.output, PRINTED);
+        if let Some(error) = ran.error {
+            let _ = write!(text, "\nError:\n{}", cut(&error, ERROR));
+        }
+        if !changes.is_empty() {
+            let _ = write!(text, "\nFiles in your working folder:\n{changes}");
+        }
+        if text.is_empty() {
+            text = "It ran, printed nothing and changed no file.".into();
+        }
+        Ok(Done {
+            item: Some(Item::Calculated),
+            work: (work != chat.work).then_some(work),
+            ..Done::only(text)
+        })
+    }
+
+    async fn look_at_pages(
+        &self,
+        chat: &Chat,
+        arguments: LookAtPages,
+        stop: &CancellationToken,
+    ) -> Result<Done, Pause> {
+        let path = arguments.file;
+        let Some(file) = chat.work.get(&path) else {
+            return Ok(Done::only(format!(
+                "{path} is not in your working folder. Open or create it first."
+            )));
+        };
+        let bytes = self.store(|store| store.content(chat, &file.content))?;
+        let item = Some(Item::LookedAt { file: path.clone() });
+        if let Some(format) = PictureFormat::of(&bytes) {
+            if file.size > MAX_SHOWN_PICTURE {
+                let text =
+                    format!("{path} is too large to be shown. Make a smaller copy with Pillow.");
+                return Ok(Done::only(text));
+            }
+            return Ok(Done {
+                pictures: vec![Picture::new(format, &bytes)],
+                item,
+                ..Done::only(path)
+            });
+        }
+        let first = arguments.first.unwrap_or(1).max(1);
+        let last = arguments.last.unwrap_or(usize::MAX).max(first);
+        let document = File {
+            name: path.clone(),
+            bytes,
+        };
+        let seen = match unless_stopped(stop, self.pages.look(&document, first..=last)).await? {
+            Ok(seen) => seen,
+            Err(error) => {
+                if let PagesError::App(reason) = &error {
+                    eprintln!("{reason}");
+                }
+                return Ok(Done::only(format!("{path} cannot be shown: {error}.")));
+            }
+        };
+        let mut work = chat.work.clone();
+        if let Some(file) = work.get_mut(&path) {
+            file.pages = Some(seen.total);
+            file.looked_at
+                .extend(seen.pictures.iter().map(|picture| picture.page));
+        }
+        let shown = first + seen.pictures.len() - 1;
+        let mut text = format!("{path}: pages {first} to {shown} of {}.", seen.total);
+        if shown < seen.total.min(last) {
+            let _ = write!(
+                text,
+                " At most {PAGES_AT_ONCE} in one call: look at the others as well."
+            );
+        }
+        for picture in seen.pictures.iter().filter(|picture| picture.incomplete) {
+            let _ = write!(
+                text,
+                " Something on page {} could not be drawn.",
+                picture.page
+            );
+        }
+        let pictures = seen.pictures.iter();
+        Ok(Done {
+            text,
+            pictures: pictures
+                .map(|page| Picture::new(PictureFormat::Jpeg, &page.jpeg))
+                .collect(),
+            item,
+            work: Some(work),
+        })
+    }
+
+    async fn find_pictures(
+        &self,
+        arguments: FindPictures,
+        stop: &CancellationToken,
+    ) -> Result<Done, Pause> {
+        let words = arguments.words;
+        let found = match unless_stopped(stop, self.commons.find(&words)).await? {
+            Ok(found) => found,
+            Err(refusal) => return Ok(Done::only(format!("No pictures: {refusal}."))),
+        };
+        let mut text = match found.len() {
+            0 => "Nothing with a usable licence was found. Try other words.".into(),
+            count => format!("{count} pictures, shown in this order:\n"),
+        };
+        for (number, one) in found.iter().enumerate() {
+            let _ = writeln!(text, "\n{}. {}", number + 1, one.text);
+        }
+        Ok(Done {
+            text,
+            pictures: found.into_iter().map(|one| one.preview).collect(),
+            item: Some(Item::SearchedPictures { words }),
+            work: None,
+        })
+    }
+
+    async fn fetch_picture(
+        &self,
+        chat: &Chat,
+        arguments: FetchPicture,
+        stop: &CancellationToken,
+    ) -> Result<Done, Pause> {
+        let fetched = match unless_stopped(stop, self.commons.fetch(&arguments.title)).await? {
+            Ok(fetched) => fetched,
+            Err(refusal) => return Ok(Done::only(format!("Nothing was fetched: {refusal}."))),
+        };
+        let ending = fetched.format.ending();
+        let (folder, name) = arguments
+            .file
+            .rsplit_once('/')
+            .map_or(("", &*arguments.file), |(folder, name)| (folder, name));
+        let name = name.rsplit_once('.').map_or(name, |(name, _)| name);
+        let path = match folder {
+            "" => format!("{name}.{ending}"),
+            folder => format!("{folder}/{name}.{ending}"),
+        };
+        if name.is_empty() || !is_plain_path(&path) {
+            return Ok(Done::only(explain(Problem::NotAllowed(vec![
+                arguments.file,
+            ]))?));
+        }
+        if chat.work.contains_key(&path) {
+            return Ok(Done::only(format!(
+                "{path} already exists in your working folder."
+            )));
+        }
+        let content = self.store(|store| store.put(chat, &fetched.bytes))?;
+        let mut work = chat.work.clone();
+        work.insert(
+            path.clone(),
+            WorkFile::new(content, fetched.bytes.len() as u64, None),
+        );
+        if !fits(&work) {
+            return Ok(Done::only(format!("Nothing was fetched: {FULL}")));
+        }
+        Ok(Done {
+            item: Some(Item::FetchedPicture {
+                title: arguments.title,
+            }),
+            work: Some(work),
+            ..Done::only(format!(
+                "Saved as {path} in your working folder. Source line for the document:\n{}",
+                fetched.source
+            ))
+        })
+    }
+}
+
+fn fits(work: &Work) -> bool {
+    let bytes: u64 = work.values().map(|file| file.size).sum();
+    bytes <= MAX_WORK_BYTES && work.len() <= MAX_WORK_FILES
+}
+
+/// The beginning and the end of a long text.
+fn cut(text: &str, (beginning, end): (usize, usize)) -> String {
+    let text = text.trim_end();
+    let length = text.chars().count();
+    if length <= beginning + end {
+        return text.into();
+    }
+    let position = |number| {
+        text.char_indices()
+            .nth(number)
+            .map_or(text.len(), |(position, _)| position)
+    };
+    let missing = length - beginning - end;
+    format!(
+        "{}\n[… {missing} characters left out …]\n{}",
+        &text[..position(beginning)],
+        &text[position(length - end)..]
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keeps_the_beginning_and_the_end_of_a_long_text() {
+        assert_eq!(cut("äöü\n", (1, 2)), "äöü");
+        assert_eq!(cut("äöüß", (1, 2)), "ä\n[… 1 characters left out …]\nüß");
+    }
+}

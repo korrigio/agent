@@ -1,15 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Accounts, NAMES, Notice } from "./Accounts.tsx";
 import {
-  type Accounts_Serialize as AccountsOfTeacher,
   commands,
   type Entry_Serialize as Entry,
   type Folder_Serialize as Folder,
   type LastChange,
   type ListedFile_Serialize as ListedFile,
-  type Service,
 } from "./bindings.ts";
-import { ask, explain, explainAi } from "./problems.ts";
+import { Chat } from "./Chat.tsx";
+import { ask, explain } from "./problems.ts";
 
 type History = { document: number; entries: Entry[] };
 
@@ -17,6 +15,10 @@ export function App() {
   const [folder, setFolder] = useState<Folder | null>(null);
   const [history, setHistory] = useState<History | null>(null);
   const [busy, setBusy] = useState(false);
+  /** The agent works in this folder, so another one cannot be chosen now. */
+  const [agentWorks, setAgentWorks] = useState(false);
+  /** Counts the choices of a folder, because each folder has its own chat. */
+  const [choice, setChoice] = useState(0);
   /** Why the last click had no effect. */
   const [problem, setProblem] = useState<string | null>(null);
   /** Why the list may be out of date. */
@@ -67,6 +69,7 @@ export function App() {
         await showHistory(null);
         setListProblem(null);
         setFolder(result.data);
+        setChoice((count) => count + 1);
       }
       return null;
     });
@@ -81,12 +84,19 @@ export function App() {
     return () => globalThis.removeEventListener("focus", renewUnlessWorking);
   }, [renew]);
 
+  const openFile = (path: string) => change(() => commands.openFile(path));
+
   const message = problem ?? listProblem;
   return (
     <div className="app">
       <aside className="board">
         <h1>{folder?.name ?? "Dein Ordner"}</h1>
-        <button type="button" className="primary" onClick={chooseFolder} disabled={busy}>
+        <button
+          type="button"
+          className="primary"
+          onClick={chooseFolder}
+          disabled={busy || agentWorks}
+        >
           {folder ? "Anderen Ordner auswählen" : "Ordner auswählen"}
         </button>
         {message && <p role="alert">{message}</p>}
@@ -103,95 +113,21 @@ export function App() {
               folder={folder}
               history={history}
               busy={busy}
-              onOpen={(path) => change(() => commands.openFile(path))}
+              onOpen={openFile}
               onShowHistory={showHistory}
               onRestore={(entry) => change(() => commands.restoreVersion(entry))}
             />
           )
           : <p>Wähle den Ordner, in dem dein Unterrichtsmaterial liegt.</p>}
       </aside>
-      <Chat />
+      <Chat
+        key={choice}
+        hasFolder={folder !== null}
+        onWorking={setAgentWorks}
+        onSaved={renew}
+        onOpenFile={openFile}
+      />
     </div>
-  );
-}
-
-const SERVICES: Service[] = ["chatGpt", "gemini"];
-
-/** The right side: the AI accounts first, then the conversation. */
-function Chat() {
-  const [accounts, setAccounts] = useState<AccountsOfTeacher | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-  const [managing, setManaging] = useState(false);
-  const [notice, setNotice] = useState<Service | null>(null);
-
-  const renew = useCallback(async () => {
-    const result = await ask(commands.aiAccounts(), explainAi);
-    if ("message" in result) return setProblem(result.message);
-    setProblem(null);
-    setAccounts(result.data);
-  }, []);
-  useEffect(() => void renew(), [renew]);
-
-  if (!accounts) {
-    return <main className="chat">{problem && <p role="alert">{problem}</p>}</main>;
-  }
-  if (notice) {
-    return (
-      <main className="chat">
-        <Notice service={notice} onClose={() => setNotice(null)} />
-      </main>
-    );
-  }
-  const connected = SERVICES.filter((service) => accounts[service].state === "connected");
-  if (managing || connected.length === 0) {
-    return (
-      <main className="chat">
-        <div className="accounts">
-          <h2>{connected.length > 0 ? "Deine KI-Zugänge" : "Verbinde eine KI"}</h2>
-          {problem && <p role="alert">{problem}</p>}
-          <p>Korrigio Agent arbeitet mit ChatGPT oder mit Google Gemini. Ein Zugang reicht.</p>
-          <Accounts
-            accounts={accounts}
-            onChange={renew}
-            onConnected={(service) => {
-              setNotice(service);
-              setManaging(false);
-            }}
-          />
-          {connected.length > 0 && (
-            <button type="button" onClick={() => setManaging(false)}>
-              Zurück zum Chat
-            </button>
-          )}
-        </div>
-      </main>
-    );
-  }
-  return (
-    <main className="chat">
-      <div className="conversation">
-        <h2>Was möchtest du vorbereiten?</h2>
-        <p>
-          Hier planst du mit dem Agenten deine Stunde: erst das Ziel und die Idee, dann die Dateien.
-        </p>
-      </div>
-      <form className="composer">
-        {problem && <p role="alert">{problem}</p>}
-        <textarea
-          aria-label="Nachricht"
-          aria-describedby="no-agent"
-          placeholder="Nächste Woche beginne ich mit Kapitel 1.8. Was schlägst du vor?"
-          rows={3}
-          disabled
-        />
-        <div className="below">
-          <p id="no-agent">Den Agenten gibt es in dieser Version noch nicht.</p>
-          <button type="button" onClick={() => setManaging(true)}>
-            Verbunden mit {connected.map((service) => NAMES[service]).join(" und ")}
-          </button>
-        </div>
-      </form>
-    </main>
   );
 }
 

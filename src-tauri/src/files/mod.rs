@@ -8,6 +8,7 @@ mod history;
 mod listing;
 mod names;
 mod save;
+mod service;
 #[cfg(test)]
 mod tests;
 
@@ -20,9 +21,11 @@ use serde::Serialize;
 use specta::Type;
 
 use crate::workspace;
+pub(crate) use history::version_of;
 use history::{Answer, AnswerKind, AnswerState, Document, Event, History, Place, Seen, Transition};
 pub use history::{Entry, LastChange, Version};
 pub use listing::{Found, ListedFile};
+pub use service::FileService;
 
 /// Larger files are not opened: they would not fit into the closed workspace.
 const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
@@ -156,6 +159,10 @@ impl Files {
         self.history.set_folder(&folder)?;
         self.folder = Some(folder);
         Ok(())
+    }
+
+    pub fn folder(&self) -> Option<&Path> {
+        self.folder.as_deref()
     }
 
     /// The files of the chosen folder, or nothing if none was chosen yet.

@@ -244,6 +244,7 @@ export function Notice({ service, onClose }: { service: Service; onClose: () => 
           ? "Der Agent verbraucht dabei dein ChatGPT-Abo."
           : "Google berechnet dir, was der Agent verbraucht."}
       </p>
+      <p>Sucht er freie Bilder, gehen die Suchwörter an Wikimedia Commons.</p>
       <button type="button" className="primary" onClick={onClose}>Verstanden</button>
     </section>
   );

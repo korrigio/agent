@@ -1,7 +1,7 @@
 # Step 1: agent and closed workspace
 
 Plan for the first step of the build order in [CONCEPT.md](../CONCEPT.md). Status: 23 December 2026,
-parts A and B, the AI connections of part C and the page images of part D are done.
+parts A to C are done, of part D all but the teaching instructions, and the chat window of part E.
 
 ## Goal
 
@@ -83,7 +83,9 @@ A few general tools instead of many narrow ones, so that nothing the teacher wan
   instruction to the agent and not a lock, because the history keeps every version.
 - web search, where the AI service offers it
 - fetch a picture with a free licence from the web. The app downloads it into the workspace, because the
-  agent's code has no internet access, and the source is named in the document.
+  agent's code has no internet access, and the source is named in the document. The pictures come from Wikimedia
+  Commons, which says for every one what its licence is. The agent cannot name any other address: hidden instructions
+  in a file could use it to send the teacher's files to a stranger.
 
 ### File service
 
@@ -160,6 +162,15 @@ work beside the other tools, it runs as a separate request.
 Google's documentation, web search and the app's own tools work together in one request (a preview for Gemini 3 and 4), so there
 is no separate search request. The models are `gpt-6.2-sol` and `gemini-4-neon`. The Gemini model and Google's search
 need a Google account with billing. Nothing has been tried with a real account yet.
+
+**Result for the agent loop.** It is in `src-tauri/src/agent/`. Every step is stored before the next one, so a chat goes on
+after a stop, a limit or a crash. Each chat has a working folder that mirrors the teacher's folder. The app itself makes sure
+that the agent has looked at every page it made or changed before a document is saved. A chat belongs to a folder and stays
+with the service it began with.
+
+A long chat is shortened without losing the goal, a decision or the state of a file: what the teacher wrote and what the agent
+answered stays word for word. Only the work in between goes, the calls of tools with their results and pictures. In its
+place come notes that the model writes for itself, and the state of the files, which the app takes from its own store.
 
 Tested against a simulated AI service: long tasks, a lost connection, a reached limit, a stop in the
 middle, continuing after a restart. Later, in the lesson planning session, with each real AI service: one task,

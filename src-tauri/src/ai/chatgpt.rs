@@ -17,7 +17,7 @@ use tokio_util::sync::CancellationToken;
 use url::Url;
 use uuid::Uuid;
 
-use super::chat::{Message, OnText, Request, Round, Text, ToolResult};
+use super::chat::{FROM_APP, Message, OnText, Request, Round, Text, ToolResult};
 use super::http::{
     Http, Refusal, log, read_short, send, send_short, unless_cancelled, unreachable,
 };
@@ -78,6 +78,18 @@ impl Default for Endpoints {
             responses: format!("{RESOURCE}/responses"),
             ports: &[1455, 1457, 0],
             patience: Duration::from_secs(300),
+        }
+    }
+}
+
+impl Endpoints {
+    pub(super) fn at(origin: &str) -> Self {
+        Self {
+            token: format!("{origin}/token"),
+            revoke: format!("{origin}/revoke"),
+            responses: format!("{origin}/responses"),
+            ports: &[0],
+            ..Self::default()
         }
     }
 }
@@ -548,6 +560,9 @@ fn body(request: &Request<'_>) -> Result<Value, Problem> {
     for message in request.messages {
         match message {
             Message::Teacher(text) => input.push(json!({ "role": "user", "content": text })),
+            Message::App(note) => {
+                input.push(json!({ "role": "user", "content": format!("{FROM_APP}{note}") }));
+            }
             Message::Model(round) => input.extend_from_slice(round.items_for(Service::ChatGpt)?),
             Message::ToolResult(result) => input.push(tool_result(result)),
         }
@@ -685,6 +700,7 @@ fn by_code(code: &str) -> Option<Problem> {
         | "server_is_overloaded" => Problem::Overloaded,
         "rate_limit_exceeded" => Problem::RateLimited,
         "model_not_found" => Problem::ModelUnavailable,
+        "context_length_exceeded" => Problem::TooLong,
         "content_policy_violation" => Problem::Blocked,
         _ => return None,
     })
@@ -703,6 +719,7 @@ fn classify(refusal: &Refusal, web_search: bool) -> Problem {
         400 | 404 if param == "model" => Problem::ModelUnavailable,
         // With a code it is about the request, without one about the plan, the country or the school's rules.
         403 if refusal.code.is_empty() => Problem::NotEligible,
+        413 => Problem::TooLong,
         429 => Problem::RateLimited,
         408 | 500.. => Problem::Overloaded,
         _ => Problem::Failed,
