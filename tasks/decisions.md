@@ -86,3 +86,13 @@ The contract is in `~/.claude/references/findings-ledger-contract.md`. Product d
 * **Reason:** Google has no request that names the plan of a key. Reversal path: `FREE_MODEL` and the second try in `connect`; the format of the entry is fixed from the first release on.
 * **Decided by:** Claude Code (Opus 5.6), drain session 14820da2-1271-4ffd-af8c-447fd42d27fc, full auto, 2026-12-24 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"5ee65868e61f192f3688605d0301e60c6fe1fd0bb45f3295d7448458d1024fa1","input_sha256":"3524b162ffa38aed996fe57d6e2a12c00da81419d98c932dc0c39de1db864d59","kind":"mutation-receipt","operation":"c3b7f1daf7b794badff46587741168dfcd8f25c7de6b3eca2d55e98f801d8b04","options":{"section":null},"request_id_sha256":null,"results":["d-20261224-02"],"target":"decisions-ledger","v":1} -->
+
+### d-20261224-03 — How are the teaching instructions divided?
+
+* **Question:** f-20261223-13: how are the teaching instructions divided, so that a small correction does not carry all of them and a lesson still gets everything it needs?
+* **Governs:** f-20261223-13, src-tauri/src/agent/teaching.md, src-tauri/src/agent/instructions.md, workspace/office/
+* **Chosen:** What a chat can be about and how teaching is planned is always sent (`teaching.md`, about 1,000 tokens). What matters only while a document is made stays in `workspace/office/` and is read before the first file.
+* **Rejected:** Reading the planning part on demand (the first answer comes before any tool, and shortening a chat removes results of tools). Choosing a part by the kind of chat in the app (needs fixed task types).
+* **Reason:** 1,000 of 200,000 tokens cost little; an agent that forgets to ask for the goal costs the core of the product. Reversal path: one constant in `agent/mod.rs`.
+* **Decided by:** Claude Code (Opus 5.6), drain session 4837b20f-b0c4-456d-9502-a8d138ba08f7, full auto, 2026-12-24 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"6596c31d608282c00e3c59968007e551824ca537e1eb5bf7ff86740aa507181e","input_sha256":"fbf4ab370ea82b1995b39da1be07f425936944393a1ef330337bf4d2bde7c283","kind":"mutation-receipt","operation":"494e144cb1454743157f18f0e9ce6f745c562bc86ac2abe8c3f5c5e71ab9ab47","options":{"section":null},"request_id_sha256":null,"results":["d-20261224-03"],"target":"decisions-ledger","v":1} -->
