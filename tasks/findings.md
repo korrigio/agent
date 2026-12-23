@@ -220,7 +220,7 @@ it and `drain-findings.sh` works through it.
 ## 2026-12-23 — filed through the inbox spool
 
 ### 2026-12-23 — Remove old versions after a set period
-* **ID:** f-20261223-10 · **Status:** open · **Area:** files · **Root:** - · **Entry:** lens · **Blocked:** human-decision
+* **ID:** f-20261223-10 · **Status:** open · **Area:** files · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** 73048ebc-84cf-4efe-b26b-14c604b6b4fa
 
 * **Defect:** the app keeps the content of every version for ever. `docs/CONCEPT.md` ("Changes to files") says that previous versions are removed after a set period, but names no period.
@@ -237,13 +237,14 @@ it and `drain-findings.sh` works through it.
   * **Product impact:** how long the button "Wiederherstellen" is offered for an older version, and how much space the app takes on the teacher's computer.
   * **Recommend:** (a), because teachers repeat a lesson after a year and that is when they want last year's version. Against it: on a small laptop disk several large presentations can take many gigabytes.
   * **Session:** 73048ebc-84cf-4efe-b26b-14c604b6b4fa — `~/.claude/projects/-home-felixb-Projekte-korrigio-agent/73048ebc-84cf-4efe-b26b-14c604b6b4fa.jsonl`
+* **Decision made:** (a) One school year (400 days) — Felix: Felix, 2026-12-23, to the recommendation of one school year because teachers repeat lessons after a year, with the disk space named: "yes, I'm fine with this".
 
 ---
 
 ## 2026-12-23 — filed through the inbox spool
 
 ### 2026-12-23 — Decide what happens with Gemini's free plan
-* **ID:** f-20261223-11 · **Status:** open · **Area:** ai · **Root:** - · **Entry:** lens · **Blocked:** human-decision
+* **ID:** f-20261223-11 · **Status:** open · **Area:** ai · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** d4a03a70-5092-47e2-b3ef-617167dc1076
 
 * **Defect:** `docs/CONCEPT.md` ("First version") offers Gemini's free plan with a note that it may not be enough. Google's terms do not allow that here: "You may use only Paid Services when making API Clients available to users in the European Economic Area, Switzerland, or the United Kingdom" (aistudio.google.com/docs/terms, read on 2026-12-23). The free plan also has neither web search nor the recommended model `gemini-4-neon`.
@@ -261,6 +262,7 @@ it and `drain-findings.sh` works through it.
   * **Product impact:** whether a teacher can try the app with Gemini without paying, or needs a Google account with billing from the first message.
   * **Recommend:** (a), because Google could block the app's users and the free plan lacks the web search that task 1 needs. Against it: without a free way, fewer teachers will try the app.
   * **Session:** d4a03a70-5092-47e2-b3ef-617167dc1076 — `~/.claude/projects/-home-felixb-Projekte-korrigio-agent/d4a03a70-5092-47e2-b3ef-617167dc1076.jsonl`
+* **Decision made:** (b) Yes, with the smaller model gemini-helium for keys without billing — Felix: Felix, 2026-12-23: "it would be very nice for teachers to at least try it with a free account and if they like it then they can sign up for a paid [ChatGPT] account to get more usage", and after hearing that Google's terms are a grey area for apps where each teacher uses their own key: "Then we included Gemini Helium is anyway the best model for this." Correction to the brief by the agent, not Felix: the terms do not mention apps with the user's own key, so "it breaks Google's terms" was too strong. Scope presented to him before his yes: the app says when connecting that the free plan has no web search and a daily limit, that it may not be enough for a whole lesson, and that ChatGPT or paid Gemini gives more; without web search the agent says so and does not guess; at the limit the chat is saved and can go on later. Keys with billing keep gemini-4-neon. docs/CONCEPT.md is updated to match.
 
 ---
 
