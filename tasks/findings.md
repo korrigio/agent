@@ -150,6 +150,10 @@ it and `drain-findings.sh` works through it.
 * **Already seen with the real services, without an account:** Google refuses a wrong key as expected, OpenAI's sign-in accepts the app's address, and its token endpoint answers in the expected form.
 <!-- ledger-meta {"command":"annotate","effect_lines":2,"effect_sha256":"4526cbb361ba09e219fdbb93fdbab4fc346ea69368381636e4f834301fabb4b1","input_sha256":"f31485ee1b5e3dd553f35a62abd830a9aa7c7ab61810ae8fbb87883c0d23ecb9","kind":"mutation-receipt","operation":"263ca5809e7525d939c0871d18edfa503cffcf49e78b03074cef8d8e7bef75f8","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-06"],"target":"f-20261223-06","v":1} -->
 
+* **From f-20261223-05 (2026-12-23):** the agent works, only the planning of lessons is missing. Its instructions are in `src-tauri/src/agent/instructions.md` and say nothing about lessons yet, except that it asks when something important is open; those for Office files are in `workspace/office/`. The first real chat needs only a connected account and a folder.
+* **Only a real account can show, from f-20261223-05:** whether both services accept the request for notes without tools after a chat with tools, an earlier answer as plain text, and a message of the teacher directly after results of tools; how a too long chat is refused (`TooLong` is recognised by `context_length_exceeded`, by Google's text about the token count and by HTTP 413); whether the check before saving costs too many pictures; whether Wikimedia Commons finds good pictures (on 2026-12-23 its search answered "too busy" several times, so only the answers for single titles were seen).
+<!-- ledger-meta {"command":"annotate","effect_lines":2,"effect_sha256":"6a37e7a2776f741b655e5b2cf81848636dbf3ce43861a5f52e7c9ddd0d968790","input_sha256":"67dec7cb4665e61b966355ae3a0ff97f9bf8e077d035f4439fa585826d4ea765","kind":"mutation-receipt","operation":"e8c1e7375338c5ed042aec4b9a5b79c31593a9903642b498f5da6b4016598d0b","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-06"],"target":"f-20261223-06","v":1} -->
+
 ---
 
 ## 2026-12-23 — filed through the inbox spool
