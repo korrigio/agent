@@ -14,7 +14,7 @@ it and `drain-findings.sh` works through it.
 ## 2026-12-23 — filed through the inbox spool
 
 ### 2026-12-23 — Build the app window and its basic structure
-* **ID:** f-20261223-01 · **Status:** open · **Area:** app · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20261223-01 · **Status:** handled · **Area:** app · **Root:** - · **Entry:** build · **Blocked:** none
 
 * **Defect:** there is no app yet, only the closed workspace in `workspace/`. Read `docs/CONCEPT.md` and `docs/plans/step-1-agent-and-workspace.md` first; they are the specification. Every other entry builds on this one.
 * **Where:** new `src-tauri/` and `src/`; `workspace/start.mjs` is the reference for starting the workspace.
@@ -24,6 +24,12 @@ it and `drain-findings.sh` works through it.
 * **Open question:** which parts of ChessRiddle Studio's structure (`~/Projekte/chessfable`: typed bindings, build workflow, single door to native functions) are worth taking over, without its chess code and its large set of checks?
 * **Found by:** plan for step 1, agreed with Felix on 2026-12-23
 * **Impact class:** behaviour
+* **Done (2026-12-23, b61a34b):** Tauri 2 app with a German React window (choose a folder, files grouped by subfolder, the place for the chat, which is disabled until an AI is connected), typed commands with generated `src/bindings.ts`, Deno and the Python runtime supplied with the app, `Workspace::run` in Rust with the shared arguments, a time limit (60 s) and an output limit (512 MiB). Checks on three systems in `checks.yml`, rows in the push skill.
+* **Proof:** `src-tauri/tests/workspace.rs` repeats every attempt from `workspace/attempts.mjs`; with wider permissions it reports 11 of them. In run 51333419511 all Linux and Windows jobs are green: the installed package starts its workspace without Deno there, on Linux also in a local container without network. Screenshots of the real window were looked at.
+* **Open question answered:** d-20261223-01.
+* **Rejected:** logging the discarded causes of folder errors: the app has no log yet.
+* **macOS not proven:** in run 51333419511 GitHub cancelled both macOS jobs in two attempts, because no macOS machine was free; a third attempt was still queued at closing. Neither the tests nor the build of the app have run on macOS. The earlier run 51311593481 proves only the workspace tests from before this change there. Every later push tries macOS again, and a job that runs and fails is repaired first.
+<!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"b4d430ae5b4586bd57f932a9dd54755a7b93ffe82725cfcf7f1f477f1ce62929","header_sha256":"3cf816e182b575ae00d6f24115ee568f57eab31e537913a15bbf97ed91cc0fd0","header_status":"handled","input_sha256":"3a6388af5d19c316b523518bdb43046f232d7b2f3bb13c29e1b6f5812b8a0208","kind":"mutation-receipt","operation":"3405927318a7f39c153019c799155d03085b7edb5debc3cbcb9c6c2598940e94","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-01"],"target":"f-20261223-01","v":1} -->
 
 ---
 
