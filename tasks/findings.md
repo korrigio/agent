@@ -56,3 +56,20 @@ it and `drain-findings.sh` works through it.
 * **Open question:** can Gemini combine web search with the app's own tools in one request, and if not, how does web search run as a separate request?
 * **Found by:** plan for step 1, agreed with Felix on 2026-12-23
 * **Impact class:** behaviour
+
+---
+
+## 2026-12-23 — filed through the inbox spool
+
+### 2026-12-23 — Turn Office files and PDFs into page pictures
+* **ID:** f-20261223-04 · **Status:** open · **Area:** render · **Root:** - · **Entry:** build · **Blocked:** none
+
+* **Defect:** the agent cannot see pages yet, neither its own nor the teacher's. Text alone would miss most real material. Read `docs/CONCEPT.md` and `docs/plans/step-1-agent-and-workspace.md` first; they are the specification. 
+* **Where:** Rust code of the app, outside the closed workspace.
+* **Depends on:** step 1, the app structure. If that is not handled, do not start: set `Blocked` to `waits-for-earlier-step` and pick nothing in its place.
+* **Goal:** convert `.docx`, `.pptx`, `.ppsx`, `.odt`, `.doc`, `.ppt` to PDF with the ONLYOFFICE converter supplied with the app, and every PDF to pictures with the Rust library `hayro`. Free fonts replace missing Microsoft fonts, including Calibri Light. LibreOffice is the fallback if installed, and Microsoft Office on Windows may be used if installed. Files are untrusted: the converter runs as its own process with a time and memory limit.
+* **Known from tests on Linux:** the converter `x2t` works from the command line with an XML task file that names `AllFonts.js` and a font folder; without them it fails with exit 80. Four files took under 3 seconds each. The converter folder has more than 370 MB unpacked, and one worksheet got an extra empty page.
+* **Proof:** automated tests on all three systems with files made for the tests: each format, a scan, formulas, a missing font, a damaged file, and page counts compared with PDFs from Word. The size added to the app is measured and reported.
+* **Open question:** which files of the converter are really needed, may they be supplied under the AGPL as a separate program, and how is its font list created on each system?
+* **Found by:** plan for step 1, agreed with Felix on 2026-12-23
+* **Impact class:** behaviour
