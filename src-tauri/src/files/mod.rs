@@ -1,5 +1,5 @@
 //! The file service: the only part of the app that touches the teacher's folder. It lists and opens files,
-//! saves all files of an answer together, and keeps every version, so that everything can be undone.
+//! saves all files of an answer together, and keeps the versions for a school year, so that everything can be undone.
 //!
 //! Whatever lists, opens or changes files first settles what was left unfinished, for example by a crash.
 
@@ -125,7 +125,8 @@ pub enum Change {
 }
 
 impl Files {
-    /// `data` is the app's own folder. Takes back what a crash left half saved.
+    /// `data` is the app's own folder. Takes back what a crash left half saved, and removes versions that are
+    /// too old.
     pub fn open(data: &Path) -> Result<Self, Problem> {
         let unavailable = |cause: io::Error| {
             eprintln!("{} cannot be used: {cause}", data.display());
@@ -145,6 +146,10 @@ impl Files {
             _lock: lock,
         };
         files.settle()?;
+        if let Err(problem) = files.history.forget_old() {
+            // It only takes up space until the next start.
+            eprintln!("old versions could not be removed: {problem:?}");
+        }
         Ok(files)
     }
 

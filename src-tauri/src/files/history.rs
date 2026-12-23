@@ -1,6 +1,7 @@
 //! What the app remembers: the chosen folder, the contents of all versions, what happened to each document,
 //! and the answers of the agent, whether they are saved or still wait.
 
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -36,6 +37,10 @@ CREATE INDEX entries_of_answer ON entries (answer);
 PRAGMA user_version = 1;
 COMMIT;
 ";
+
+/// How long a version can be restored after another one replaced it: one school year, so that it is still there when
+/// the class comes to the topic again.
+const KEPT_SECONDS: u32 = 400 * 24 * 60 * 60;
 
 pub struct History {
     database: Connection,
@@ -102,6 +107,8 @@ pub enum Event {
     Moved,
     /// Changed by the teacher, or by somebody else in a shared folder.
     Outside,
+    /// Also from outside, but the app took it aside, and it never replaced the version in the folder.
+    Kept,
     Restored,
     Undone,
 }
@@ -126,6 +133,8 @@ pub enum AnswerState {
     /// Recorded. Only the replaced files still lie beside the new ones.
     Tidying,
     Saved,
+    /// Saved so long ago that it can no longer be undone: the versions from before it may be gone.
+    Expired,
 }
 stored_as_text!(AnswerState);
 
@@ -228,7 +237,7 @@ impl History {
         Ok(change.commit()?)
     }
 
-    /// Stores a content for good. It is only there under its name once it is complete.
+    /// Stores a content until nothing needs it any more. It is only there under its name once it is complete.
     pub fn store(&self, bytes: &[u8]) -> Result<Version, Problem> {
         let version = version_of(bytes);
         let stored = self.versions.join(&version);
@@ -259,6 +268,63 @@ impl History {
             return Err(Problem::Failed);
         }
         Ok(bytes)
+    }
+
+    /// Forgets the versions that were replaced longer ago than `KEPT_SECONDS`, and deletes every content that nothing
+    /// needs any more. The version in the folder and the newest one of every document stay.
+    pub fn forget_old(&mut self) -> Result<(), Problem> {
+        let start = now().saturating_sub(KEPT_SECONDS);
+        disk::point();
+        let change = self.database.transaction()?;
+        change.execute(
+            "UPDATE answers SET state = ? WHERE state = ? AND NOT EXISTS (
+                 SELECT 1 FROM entries WHERE answer = answers.id AND at >= ?
+             )",
+            params![AnswerState::Expired, AnswerState::Saved, start],
+        )?;
+        // What counts is when a version was replaced. The last one before a recent change is still needed to undo that,
+        // however old it is. An answer that is not expired needs its entries for all of its documents.
+        change.execute(
+            "DELETE FROM entries WHERE EXISTS (
+                 SELECT 1 FROM entries AS later
+                 WHERE later.document = entries.document AND later.id > entries.id
+                 AND later.kind <> ?1 AND later.at < ?2
+             )
+             AND at < ?2
+             AND id NOT IN (
+                 SELECT max(id) FROM entries WHERE version IS NOT NULL GROUP BY document
+             )
+             AND NOT EXISTS (SELECT 1 FROM answers WHERE id = answer AND state <> ?3)",
+            params![Event::Kept, start, AnswerState::Expired],
+        )?;
+        change.commit()?;
+        // Only now: a content must not be gone while an entry still offers it.
+        let needed = self.needed_versions()?;
+        for file in fs::read_dir(&self.versions)? {
+            let file = file?;
+            let needed = (file.file_name().to_str()).is_some_and(|name| needed.contains(name));
+            if !needed && let Err(cause) = disk::remove(&file.path()) {
+                eprintln!("{} could not be deleted: {cause}", file.path().display());
+            }
+        }
+        Ok(())
+    }
+
+    /// The versions that can be restored, are in the folder or belong to an answer that can still be saved, taken back
+    /// or undone.
+    fn needed_versions(&self) -> Result<HashSet<Version>, Problem> {
+        let query = "SELECT version FROM entries WHERE version IS NOT NULL
+                     UNION SELECT version FROM documents WHERE version IS NOT NULL";
+        let mut query = self.database.prepare(query)?;
+        let versions = query.query_map([], |row| row.get(0))?;
+        let mut needed = versions.collect::<Result<HashSet<_>, _>>()?;
+        let query = format!("{SELECT_ANSWER} WHERE state <> ?");
+        let mut query = self.database.prepare(&query)?;
+        for answer in query.query_map([AnswerState::Expired], answer)? {
+            let places = (answer?.plan.into_iter()).flat_map(|one| [one.from, one.to]);
+            needed.extend(places.flatten().map(|place| place.version));
+        }
+        Ok(needed)
     }
 
     pub fn documents(&self) -> Result<Vec<Document>, Problem> {
@@ -327,7 +393,7 @@ impl History {
         let known = self.document_at(path)?;
         let change = self.database.transaction()?;
         let (document, event) = match known {
-            Some(known) => (known.id, Event::Outside),
+            Some(known) => (known.id, Event::Kept),
             None => (add_document(&change, path)?, Event::Original),
         };
         add_entry(&change, document, None, event, Some(version))?;
@@ -464,9 +530,9 @@ impl History {
     pub fn last_change(&self, folder: &Path) -> Result<Option<LastChange>, Problem> {
         let query = "SELECT answers.id, description, max(entries.at) FROM answers
                      JOIN entries ON entries.answer = answers.id
-                     WHERE answers.kind = ? AND folder = ? AND NOT undone
+                     WHERE answers.kind = ? AND folder = ? AND NOT undone AND state <> ?
                      GROUP BY answers.id ORDER BY max(entries.id) DESC LIMIT 1";
-        let values = params![AnswerKind::Agent, text(folder)?];
+        let values = params![AnswerKind::Agent, text(folder)?, AnswerState::Expired];
         let last = self.database.query_row(query, values, |row| {
             Ok(LastChange {
                 answer: row.get(0)?,
@@ -539,13 +605,17 @@ fn add_entry(
     event: Event,
     version: Option<&str>,
 ) -> Result<(), Problem> {
-    let now = SystemTime::now().duration_since(UNIX_EPOCH);
-    let now = u32::try_from(now.unwrap_or_default().as_secs()).unwrap_or(u32::MAX);
     database.execute(
         "INSERT INTO entries (document, answer, kind, version, at) VALUES (?, ?, ?, ?, ?)",
-        params![document, answer, event, version, now],
+        params![document, answer, event, version, now()],
     )?;
     Ok(())
+}
+
+/// Seconds since 1970.
+fn now() -> u32 {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    u32::try_from(now.unwrap_or_default().as_secs()).unwrap_or(u32::MAX)
 }
 
 fn to_json(plan: &[Transition]) -> String {

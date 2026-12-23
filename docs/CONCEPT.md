@@ -119,8 +119,8 @@ document, and the app shows where it is and what happened to it.
   creates a new file in the lesson folder. From then on, that is the file both work in.
 - **Older versions are in the app, not in the folder.** Each file has a history: created by the agent,
   edited by the teacher, edited by the agent, each with the time and a short description. Any version
-  can be restored. The app cannot know who changed a file outside it, so in shared folders it says
-  "edited outside the app".
+  can be restored for one school year. The app cannot know who changed a file outside it, so in shared
+  folders it says "edited outside the app".
 - **Nothing is overwritten unnoticed.** If the file changed while the agent was working, the agent
   applies its work to the new version. If the file is open in Office, the app asks the teacher to save
   and close it, and then continues. It does not save a second copy.
@@ -191,7 +191,9 @@ environment. Automated tests try the ways out on every system.
 
 **Changes to files.** The agent's code works on a copy of the files. The app then transfers all
 changes of one answer together, so that they can also be undone together. It compares each file with
-the version the agent started from before it writes. Previous versions are removed after a set period.
+the version the agent started from before it writes. A previous version can be restored for one school
+year (400 days) after it was replaced. Then the app removes it at its next start. The newest version of
+every document stays.
 
 **Text from outside.** Web pages and files can contain hidden instructions to the AI. The agent treats
 their text as material, and the closed workspace limits what such instructions could do.

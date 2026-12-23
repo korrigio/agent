@@ -245,6 +245,7 @@ const EVENTS: Record<Entry["event"], string> = {
   edited: "Vom Agenten bearbeitet",
   moved: "Vom Agenten verschoben oder umbenannt",
   outside: "Außerhalb der App bearbeitet",
+  kept: "Außerhalb der App bearbeitet",
   restored: "Wiederhergestellt",
   undone: "Rückgängig gemacht",
 };

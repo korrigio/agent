@@ -189,7 +189,9 @@ export type Event =
 /**  The teacher's file before the first change by the app. */
 "original" | "created" | "edited" | "moved" |
 /**  Changed by the teacher, or by somebody else in a shared folder. */
-"outside" | "restored" | "undone";
+"outside" |
+/**  Also from outside, but the app took it aside, and it never replaced the version in the folder. */
+"kept" | "restored" | "undone";
 
 /**  The chosen folder as the window shows it. */
 export type Folder = Folder_Serialize | Folder_Deserialize;

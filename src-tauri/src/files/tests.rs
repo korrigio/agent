@@ -743,7 +743,7 @@ fn survives_a_crash_everywhere(scenario: &Scenario, without_swap: bool) {
         let folder = files.list().unwrap().unwrap();
         for file in folder.found.files.iter().chain(&folder.gone) {
             let events = file.document.map(|_| history(&mut files, &file.name));
-            let outside = |(event, _): &(Event, _)| *event == Event::Outside;
+            let outside = |(event, _): &(Event, _)| matches!(event, Event::Outside | Event::Kept);
             assert!(!events.iter().flatten().any(outside), "{events:?}");
         }
         if !crashed {
@@ -1088,9 +1088,224 @@ fn tries_again_when_repairing_fails() {
         assert_eq!(desk.all().len(), 2, "{:?}", desk.all());
         let events = history(&mut files, "a");
         assert!(
-            events.iter().all(|(event, _)| *event != Event::Outside),
+            events
+                .iter()
+                .all(|(event, _)| !matches!(event, Event::Outside | Event::Kept)),
             "{events:?}"
         );
     }
     assert_eq!(seen, [true, true]);
+}
+
+/// Lets time pass for everything in the history so far.
+fn wait_days(desk: &Desk, days: u32) {
+    let database = rusqlite::Connection::open(desk.data.path().join("history.db")).unwrap();
+    let query = "UPDATE entries SET at = at - ?";
+    database.execute(query, [days * 24 * 60 * 60]).unwrap();
+}
+
+fn restart(desk: &Desk, files: Files) -> Files {
+    drop(files);
+    desk.open().unwrap()
+}
+
+/// The contents that the app keeps, in the order of the alphabet.
+fn kept(desk: &Desk) -> Vec<String> {
+    let versions = fs::read_dir(desk.data.path().join("versions")).unwrap();
+    let mut kept: Vec<_> = versions
+        .map(|file| fs::read_to_string(file.unwrap().path()).unwrap())
+        .collect();
+    kept.sort();
+    kept
+}
+
+#[test]
+fn forgets_versions_a_school_year_after_they_were_replaced() {
+    let (desk, mut files) = Desk::new(&[("a", "1")]);
+    let old = save(&mut files, vec![edit("a", "1", "2")]).unwrap();
+    save(&mut files, vec![edit("a", "2", "3")]).unwrap();
+    wait_days(&desk, 399);
+    let mut files = restart(&desk, files);
+    assert_eq!(history(&mut files, "a").len(), 3);
+    assert_eq!(kept(&desk), ["1", "2", "3"]);
+
+    wait_days(&desk, 2);
+    let recent = save(&mut files, vec![edit("a", "3", "4")]).unwrap();
+    let mut files = restart(&desk, files);
+    // "3" is as old as "2", but was only replaced now.
+    let expected = [some(Event::Edited, "4"), some(Event::Edited, "3")];
+    assert_eq!(history(&mut files, "a"), expected);
+    assert_eq!(kept(&desk), ["3", "4"]);
+    files.undo(recent).unwrap();
+    assert_eq!(desk.read("a"), "3");
+    assert!(files.list().unwrap().unwrap().last_change.is_none());
+    assert_eq!(files.undo(old), Err(Problem::Unknown));
+}
+
+#[test]
+fn keeps_the_newest_version_of_every_document() {
+    let (desk, mut files) = Desk::new(&[("a", "a1"), ("b", "b1")]);
+    save(
+        &mut files,
+        vec![edit("a", "a1", "a2"), edit("b", "b1", "b2")],
+    )
+    .unwrap();
+    let created = save(&mut files, vec![create("c", "c1")]).unwrap();
+    files.undo(created).unwrap();
+    desk.delete("a");
+    wait_days(&desk, 1000);
+    let mut files = restart(&desk, files);
+    assert_eq!(kept(&desk), ["a2", "b2", "c1"]);
+    for (name, text) in [("a", "a2"), ("c", "c1")] {
+        restore(&mut files, name, text).unwrap();
+        assert_eq!(desk.read(name), text);
+    }
+}
+
+/// The app can take a content aside that never replaced the version in the folder, see `History::keep`.
+#[test]
+fn keeps_the_version_in_the_folder_when_a_newer_one_was_taken_aside() {
+    let (desk, mut files) = Desk::new(&[("a", "1")]);
+    save(&mut files, vec![edit("a", "1", "2")]).unwrap();
+    let aside = files.history.store(b"Lehrkraft").unwrap();
+    let path = files.root().unwrap().join("a");
+    files.history.keep(&path, &aside).unwrap();
+    wait_days(&desk, 1000);
+    let mut files = restart(&desk, files);
+    let before = [some(Event::Kept, "Lehrkraft"), some(Event::Edited, "2")];
+    assert_eq!(history(&mut files, "a"), before);
+    // The teacher replaces the version in the folder only now, so it stays for another year.
+    desk.write("a", "3");
+    files.list().unwrap();
+    let mut files = restart(&desk, files);
+    assert_eq!(history(&mut files, "a")[0], some(Event::Outside, "3"));
+    assert_eq!(history(&mut files, "a")[1..], before);
+    restore(&mut files, "a", "2").unwrap();
+    assert_eq!(desk.read("a"), "2");
+}
+
+/// The folder is on a drive that is not there at the start.
+#[test]
+fn keeps_what_an_unfinished_answer_needs() {
+    for point in 0.. {
+        let (desk, mut files) = Desk::new(&[("a", "1")]);
+        let answer = files.prepare("", vec![edit("a", "1", "2")]).unwrap();
+        let crashed = crash_at(point, || files.save(answer).unwrap());
+        drop(files);
+        wait_days(&desk, 1000);
+        let away = desk.data.path().join("weg");
+        fs::rename(desk.folder.path(), &away).unwrap();
+        drop(desk.open().unwrap());
+        fs::rename(&away, desk.folder.path()).unwrap();
+        let mut files = desk.open().unwrap();
+        if desk.read("a") == "1" {
+            files.save(answer).unwrap();
+        }
+        assert_eq!(desk.read("a"), "2", "point {point}");
+        assert_eq!(desk.all().len(), 1, "point {point}");
+        if !crashed {
+            return;
+        }
+    }
+}
+
+#[test]
+fn keeps_all_entries_of_an_answer_that_is_not_tidied_up() {
+    use super::history::AnswerState;
+    let (desk, mut files) = Desk::new(&[("a", "a1"), ("b", "b1")]);
+    let changes = vec![edit("a", "a1", "a2"), edit("b", "b1", "b2")];
+    let answer = save(&mut files, changes).unwrap();
+    desk.write("a", "a3");
+    files.list().unwrap();
+    let state = AnswerState::Tidying;
+    files.history.set_state(answer, state).unwrap();
+    wait_days(&desk, 1000);
+    let away = desk.data.path().join("weg");
+    fs::rename(desk.folder.path(), &away).unwrap();
+    let files = restart(&desk, files);
+    // Undoing matches them with the plan of the answer one by one.
+    assert_eq!(files.history.documents_of(answer).unwrap().len(), 2);
+    fs::rename(&away, desk.folder.path()).unwrap();
+    restart(&desk, files);
+    assert_eq!(kept(&desk), ["a3", "b2"]);
+}
+
+#[test]
+fn starts_when_an_old_content_cannot_be_deleted() {
+    let (desk, mut files) = Desk::new(&[]);
+    let answer = files.prepare("", vec![create("a", "1")]).unwrap();
+    files.discard(answer).unwrap();
+    // A folder cannot be deleted like a file.
+    let stuck = desk.data.path().join("versions/fest");
+    fs::create_dir(&stuck).unwrap();
+    restart(&desk, files);
+    fs::remove_dir(&stuck).unwrap();
+    assert!(kept(&desk).is_empty());
+}
+
+#[test]
+fn keeps_what_a_waiting_answer_needs_until_it_is_given_up() {
+    let (desk, mut files) = Desk::new(&[("a", "1")]);
+    save(&mut files, vec![edit("a", "1", "2")]).unwrap();
+    let saved = files.prepare("", vec![edit("a", "2", "3")]).unwrap();
+    let given_up = files.prepare("", vec![edit("a", "2", "4")]).unwrap();
+    wait_days(&desk, 1000);
+    let mut files = restart(&desk, files);
+    assert_eq!(kept(&desk), ["2", "3", "4"]);
+    files.discard(given_up).unwrap();
+    let mut files = restart(&desk, files);
+    assert_eq!(kept(&desk), ["2", "3"]);
+    files.save(saved).unwrap();
+    assert_eq!(desk.read("a"), "3");
+}
+
+#[test]
+fn keeps_a_content_that_another_document_still_needs() {
+    let (desk, mut files) = Desk::new(&[("a", "gleich"), ("b", "gleich")]);
+    save(&mut files, vec![edit("a", "gleich", "a2")]).unwrap();
+    wait_days(&desk, 1000);
+    save(&mut files, vec![edit("b", "gleich", "b2")]).unwrap();
+    let mut files = restart(&desk, files);
+    assert_eq!(history(&mut files, "a"), [some(Event::Edited, "a2")]);
+    assert_eq!(kept(&desk), ["a2", "b2", "gleich"]);
+    restore(&mut files, "b", "gleich").unwrap();
+    assert_eq!(desk.read("b"), "gleich");
+}
+
+#[test]
+fn survives_a_crash_while_forgetting() {
+    for point in 0.. {
+        let (desk, mut files) = Desk::new(&[("a", "1"), ("b", "1")]);
+        let changes = vec![edit("a", "1", "2"), edit("b", "1", "2")];
+        save(&mut files, changes).unwrap();
+        save(&mut files, vec![edit("a", "2", "3")]).unwrap();
+        wait_days(&desk, 1000);
+        save(&mut files, vec![edit("b", "2", "4")]).unwrap();
+        let waiting = files.prepare("", vec![edit("a", "3", "5")]).unwrap();
+        let given_up = files.prepare("", vec![edit("a", "3", "6")]).unwrap();
+        files.discard(given_up).unwrap();
+        drop(files);
+        let crashed = crash_at(point, || drop(desk.open().unwrap()));
+        // Every version that is still in the history has its content.
+        let database = rusqlite::Connection::open(desk.data.path().join("history.db")).unwrap();
+        let mut offered = database
+            .prepare("SELECT version FROM entries WHERE version IS NOT NULL")
+            .unwrap();
+        for version in offered.query_map([], |row| row.get(0)).unwrap() {
+            let version: String = version.unwrap();
+            let content = desk.data.path().join("versions").join(&version);
+            assert!(content.is_file(), "point {point}: {version}");
+        }
+        let mut files = desk.open().unwrap();
+        assert_eq!(kept(&desk), ["2", "3", "4", "5"], "point {point}");
+        assert_eq!(history(&mut files, "a"), [some(Event::Edited, "3")]);
+        let expected = [some(Event::Edited, "4"), some(Event::Edited, "2")];
+        assert_eq!(history(&mut files, "b"), expected);
+        files.save(waiting).unwrap();
+        assert_eq!(desk.read("a"), "5");
+        if !crashed {
+            assert!(point > 2, "{point}");
+            return;
+        }
+    }
 }
