@@ -40,3 +40,19 @@ it and `drain-findings.sh` works through it.
 * **Open question:** how is a file replaced safely on each system when the app's data and the teacher's folder are on different drives, including OneDrive and Nextcloud folders?
 * **Found by:** plan for step 1, agreed with Felix on 2026-12-23
 * **Impact class:** behaviour
+
+---
+
+## 2026-12-23 — filed through the inbox spool
+
+### 2026-12-23 — Connect ChatGPT and Gemini
+* **ID:** f-20261223-03 · **Status:** open · **Area:** ai · **Root:** - · **Entry:** build · **Blocked:** none
+
+* **Defect:** the app cannot talk to an AI yet. Read `docs/CONCEPT.md` and `docs/plans/step-1-agent-and-workspace.md` first; they are the specification. 
+* **Where:** Rust code of the app. Source: `~/Projekte/chessfable/src-tauri/src/coach/` (`chatgpt.rs`, `responses.rs`, `connections.rs`, `http.rs`, `sse.rs`, `backend.rs`) and `oauth_pkce.rs`, GPL-3.0.
+* **Depends on:** step 1, the app structure. If that is not handled, do not start: set `Blocked` to `waits-for-earlier-step` and pick nothing in its place.
+* **Goal:** sign in with ChatGPT and connect Gemini with an API key; secrets only in the system's key store and never in a log; one recommended model per service. Added compared with Studio: pictures in tool results, web search, long programs from the model. Gemini uses its own interface `generateContent`. The code is copied and separated from chess; a shared library comes later. The one-time notice says that content and web searches go to the service. No Grok.
+* **Proof:** tests against a simulated service for streaming, tool calls, pictures from tools, web search, a lost connection, a reached limit, cancelling and an expired sign-in. The current official documentation of both services is read before the formats are written. What only a real account can show is listed in the report for step 6, not claimed as proven.
+* **Open question:** can Gemini combine web search with the app's own tools in one request, and if not, how does web search run as a separate request?
+* **Found by:** plan for step 1, agreed with Felix on 2026-12-23
+* **Impact class:** behaviour
