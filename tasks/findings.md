@@ -196,7 +196,7 @@ it and `drain-findings.sh` works through it.
 * **Impact class:** tooling
 
 ### 2026-12-23 — Supply the licence texts of Deno, Python and the libraries with the app
-* **ID:** f-20261223-09 · **Status:** open · **Area:** workflow · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261223-09 · **Status:** handled · **Area:** workflow · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** 9e7d1588-bd3f-4bf1-9aa4-e3337893c964
 
 * **Defect:** the installers now contain Deno, Pyodide with Python and the wheels in `workspace/runtime-lock.json`, but the app does not show their licences and copyright notices. Most of these licences ask for that as soon as the app is passed on.
@@ -206,6 +206,14 @@ it and `drain-findings.sh` works through it.
 * **Proof:** the generated file names every pinned wheel, Deno and Pyodide, and a new wheel without a notice makes the check fail.
 * **Found by:** f-20261223-01, when the runtime was added to the package. Needed before the first distribution, not for development.
 * **Impact class:** behaviour
+* **Done (2026-12-23):** `notices/Lizenzen.txt` names about 1,500 parts with licence, source address and 786 texts: the Rust crates of the app on all three systems, the packages in the window, every wheel, Pyodide with the libraries in it, Deno with its crates and V8, the scripts of Hermes, and the converter with its fonts, hyphenation files and readable scripts. It is supplied with the app, and the button "Lizenzen" at the bottom left opens it. `python3 notices/generate.py` writes it in about 20 seconds.
+* **Commits:** b086497, c3ee7f2 (a step of the macOS job used options that the `du` of macOS does not have; it had never been reached before). **Decision:** d-20261223-06.
+* **Proof:** `deno task test` fails for a new wheel until the file is written again, and the script stops for a wheel without a notice, for a compiled wheel that `notices/inside.json` does not describe, and for an entry of another version. All these cases were seen to fail. `--check-workspace` fails without the file; the installed app passes it on Linux and Windows.
+* **CI:** run 51440014910 is green on Linux and Windows. macOS not proven: both attempts were cancelled because no machine was free. In run 51436002797 the checks and tests before the packaging step were green on macOS.
+* **Not tried:** a click on "Lizenzen" in the real app. The button was checked in a browser with sample data and in the tests.
+* **Rejected:** see d-20261223-06.
+* **Left for its own finding:** the libraries compiled into the ONLYOFFICE converter ("Name the libraries inside the ONLYOFFICE converter with their licences", filed on 2026-12-23). There also: the address of noble-hashes, which is only named together with noble-curves.
+<!-- ledger-meta {"command":"close","effect_lines":7,"effect_sha256":"8c55ec84fe260081a09da41023a87e2f082ffc119f7ec0fbca5cb45a22d7b4f8","header_sha256":"085bc487d89d497856050bccaee78414f2fead1708edfa48a2d4a2d7dd246d28","header_status":"handled","input_sha256":"be8c25b939cfc4ac32d6f93076c5e632f3ebc9ac6599956e7ec72055135563b7","kind":"mutation-receipt","operation":"4f2cdf5ded68dbe1b93292476136b823ed8d36364a4ef548aced86645c82dd30","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-09"],"target":"f-20261223-09","v":1} -->
 
 ---
 
