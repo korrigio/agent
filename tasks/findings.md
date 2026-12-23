@@ -61,7 +61,7 @@ it and `drain-findings.sh` works through it.
 ## 2026-12-23 — filed through the inbox spool
 
 ### 2026-12-23 — Connect ChatGPT and Gemini
-* **ID:** f-20261223-03 · **Status:** open · **Area:** ai · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20261223-03 · **Status:** handled · **Area:** ai · **Root:** - · **Entry:** build · **Blocked:** none
 
 * **Defect:** the app cannot talk to an AI yet. Read `docs/CONCEPT.md` and `docs/plans/step-1-agent-and-workspace.md` first; they are the specification.
 * **Where:** Rust code of the app and `src/` for the window. Source: `~/Projekte/chessfable/src-tauri/src/coach/` (`chatgpt.rs`, `responses.rs`, `connections.rs`, `http.rs`, `sse.rs`, `backend.rs`) and `oauth_pkce.rs`, GPL-3.0.
@@ -71,6 +71,12 @@ it and `drain-findings.sh` works through it.
 * **Open question:** can Gemini combine web search with the app's own tools in one request, and if not, how does web search run as a separate request?
 * **Found by:** plan for step 1, agreed with Felix on 2026-12-23
 * **Impact class:** behaviour
+* **Done (2026-12-23, 892b3d8):** `src-tauri/src/ai/` signs in with ChatGPT, checks and stores a Gemini key, and runs one streamed round with either service: text, tool calls, programs of several MiB, pictures in tool results, web search with its sources. Secrets are only in the system's key store. The window connects, signs in again after an expired sign-in, disconnects, and says once where the content goes.
+* **Proof:** run 51369660075 is green with all six jobs on Windows, macOS and Linux. Simulated services over HTTP cover every point of the proof list, also two rounds at once with one refused token and a round cancelled during a refresh. Breaking ten safeguards one by one turned tests red; two gaps found that way were closed. The real key store is tested on Windows and macOS by every run, and was on KWallet by hand. The real services refused a wrong key and a wrong token as expected. The real window was looked at in its first state, seven other states in Chrome with simulated answers.
+* **Open question answered:** yes, Gemini combines web search with the app's own tools in one request (preview for Gemini 3 and 4), see d-20261223-03.
+* **Not proven:** everything that needs a real account; it is listed in f-20261223-06. Keys without billing are refused, although the concept offers the free plan: f-20261223-11.
+* **Rejected:** see d-20261223-03.
+<!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"81dc3ee875102a7bac2ee0221b1d3ea561a3cb7a25167ccc346a963f3e8a2a20","header_sha256":"35a2de63d7d7abff598616ce1bac7fbff824cb38d247feb0bf06b6d50a19f2d0","header_status":"handled","input_sha256":"dc5b299369395d5ad913593372f9af75c673770cf8318913d3b40b4d2f145ff6","kind":"mutation-receipt","operation":"4d2f0cbe1206751e12cac684d6d4d99efc71241c543e9e1900d2374800d09cef","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-03"],"target":"f-20261223-03","v":1} -->
 
 ---
 
