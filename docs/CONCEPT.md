@@ -58,21 +58,60 @@ classes.
 The agent keeps this memory up to date. The teacher can read, change and delete all of it at any
 time.
 
+## Files and versions
+
+Teachers lose track when an agent keeps saving new copies. So there is one current file for each
+document, and the app shows where it is and what happened to it.
+
+- **The agent continues in the same file.** Before every change it reads the current version, so it
+  builds on what the teacher edited. It creates a new file only for a new document or when the teacher
+  asks for a variant.
+- **Old material stays as it is.** When the agent reworks something from the material folder, it
+  creates a new file in the lesson folder. From then on, that is the file both work in.
+- **Older versions are in the app, not in the folder.** Each file has a history: created by the agent,
+  edited by the teacher, edited by the agent, each with the time and a short description. Any version
+  can be restored. The app cannot know who changed a file outside it, so in shared folders it says
+  "edited outside the app".
+- **Nothing is overwritten unnoticed.** If the file changed while the agent was working, the agent
+  applies its work to the new version. If the file is open in Office, the app asks the teacher to save
+  and close it, and then continues. It does not save a second copy.
+- **Every lesson has its place.** The app shows each lesson with its files and opens them with one
+  click. The agent's working files never appear in the class folder. Only a hidden file needed to
+  replace a document safely exists there for a moment while saving.
+
+```text
+8b Geografie/
+  Globus/
+    Material/
+    01 Längen- und Breitengrade/
+      Längengrade Präsentation.pptx
+      Längengrade Arbeitsblatt.docx
+  Prüfungen/
+```
+
+This is the order for new classes. In an existing folder, the agent follows the teacher's own order
+and naming, for example `3.7_Beschleunigung.pptx` beside `3.7_AB Beschleunigung.docx`. If a PDF copy
+of a changed document lies beside it, the app offers to renew it.
+
+Existing folders stay as they are. The agent can suggest a better order and carries it out only when
+the teacher agrees. This can be undone as well.
+
 ## First version
 
-- Overview of all classes, each linked to a folder on the computer
+- Overview of all classes, each linked to one or more folders on the computer. The teacher can allow
+  the folder with the lessons without the folders for class lists and exams beside it.
 - Chats for each class, with the context loaded automatically
 - Creating and editing PowerPoint and Word files
 - Reading PDF files, including scanned pages, which the AI reads as pictures
-- Old formats such as `.doc` and `.ppt` where LibreOffice or Microsoft Office can convert them,
-  otherwise a clear message
+- Reading other formats such as `.odt`, `.doc` and `.ppt` where LibreOffice or Microsoft Office can
+  convert them, otherwise a clear message
 - Web search where the connected AI service supports it, without a second account. Otherwise the app
   says that web search is not available.
 - Visible, editable memory
 - Exam dates and a calendar
+- One current file per document, with a history of its versions (see "Files and versions")
 - Undo for every change to a file
-- AI accounts: sign-in with ChatGPT or Grok, or Google Gemini with an API key. Paid accounts are the
-  main case. The Grok sign-in is unofficial and may stop working, so an API key is the alternative.
+- AI accounts: sign-in with ChatGPT, or Google Gemini with an API key. Paid accounts are the main case.
   Gemini's free plan is offered with a clear note that it may not be enough for a whole lesson.
 - When a limit or an error interrupts a task, the files and the progress stay and the chat can
   continue later
@@ -99,9 +138,8 @@ connections could not be used directly.
 cannot start other programs on the computer. It runs separately from the interface.
 
 **Changes to files.** The agent's code works on a copy of the files. The app then transfers all
-changes of one answer together, so that they can also be undone together. Previous versions are
-removed after a set period. If a file is open in Office or was
-changed in the meantime, the app does not overwrite it and saves the result beside it.
+changes of one answer together, so that they can also be undone together. It compares each file with
+the version the agent started from before it writes. Previous versions are removed after a set period.
 
 **Text from outside.** Web pages and files can contain hidden instructions to the AI. The agent treats
 their text as material, and the closed workspace limits what such instructions could do.
@@ -136,7 +174,7 @@ that comes from there.
 ## Build order
 
 1. **Agent and closed workspace.** From a request in a plain chat window to a finished presentation
-   and worksheet about the globe, with undo and the visual check. The closed workspace is proven on
+   and worksheet, with file history, undo and the visual check. The closed workspace is proven on
    Windows, macOS and Linux first, because everything else depends on it.
 2. **Classes, chats and visible memory.**
 3. **Simple setup and installation.** From the download to the first chat without help.
@@ -157,6 +195,6 @@ the teacher describes the mistakes in the chat.
 - Which technique provides the closed workspace? Python in WebAssembly (Pyodide) has
   passed a first test on Linux. It is chosen only if the Word and PowerPoint libraries work on all
   three systems. The alternative is normal Python locked in by the operating system.
-- Does web search work with every AI connection, including Gemini with an API key?
+- Does web search work reliably with both AI connections? This is tried with the real services.
 - How are the installers signed, so that Windows and macOS open them without a frightening message?
   This is settled before step 3.

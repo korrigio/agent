@@ -16,7 +16,8 @@ presentation with a matching worksheet, built from their own material.
 - **Knows your class.** Every chat starts with the right context: you, the subject and this class. You
   can see and change everything the agent remembers.
 - **Simple.** No switching between profiles and no long settings pages.
-- **Your own AI account.** Planned are sign-in with ChatGPT or Grok, and Google Gemini with an API key.
+- **One current file.** You and the agent work in the same file. Older versions are kept in the app.
+- **Your own AI account.** Planned are sign-in with ChatGPT, and Google Gemini with an API key.
 - **Pupils' work stays out.** The agent cannot open folders you have not allowed.
 
 The full product concept is in [docs/CONCEPT.md](docs/CONCEPT.md).
