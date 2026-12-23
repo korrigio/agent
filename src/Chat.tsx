@@ -66,6 +66,7 @@ export function Chat({ hasFolder, ...actions }: { hasFolder: boolean } & Convers
       <Conversation
         hasFolder={hasFolder}
         connected={connected}
+        freeGemini={accounts.gemini.state === "connected" && accounts.gemini.free}
         accountsButton={(disabled) => (
           <button
             type="button"

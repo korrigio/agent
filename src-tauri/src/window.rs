@@ -157,12 +157,12 @@ pub async fn disconnect_ai(
     ai.disconnect(service).await
 }
 
-/// The web pages that the window can open.
+/// The web pages that the window can open. ChatGPT shows on its page about the usage also which apps may use the plan.
 #[derive(Clone, Copy, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum Page {
-    /// How much of the plan is used, and which apps may use it.
     ChatGptUsage,
+    GeminiUsage,
     GeminiKeys,
 }
 
@@ -170,6 +170,7 @@ pub enum Page {
 pub async fn open_page(page: Page) -> Result<(), ai::Problem> {
     open_in_browser(match page {
         Page::ChatGptUsage => "https://chatgpt.com/settings/usage",
+        Page::GeminiUsage => "https://aistudio.google.com/usage",
         Page::GeminiKeys => "https://aistudio.google.com/apikey",
     })
 }

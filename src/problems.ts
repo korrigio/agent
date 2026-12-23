@@ -68,7 +68,7 @@ const AI_PROBLEMS: Record<AiProblem, string> = {
     "noch einmal.",
   rateLimited: "Das waren zu viele Anfragen in kurzer Zeit. Versuche es in ein paar Minuten noch " +
     "einmal.",
-  limitReached: "Das Limit deines KI-Zugangs ist erreicht. Später geht es weiter.",
+  limitReached: "Das Limit deines KI-Zugangs ist erreicht.",
   creditsUsedUp: "Dein Guthaben bei Google ist aufgebraucht. Lade es auf und versuche es dann " +
     "noch einmal.",
   keyRejected: "Google nimmt diesen Schlüssel nicht an. Kopiere ihn noch einmal oder erstelle " +
@@ -113,7 +113,10 @@ export function explainPause(pause: Pause): string {
         "schreib ihm, was du anders möchtest.";
     case "ai":
       return explainAi(pause.problem) +
-        (pause.problem === "limitReached" ? " Der Chat und deine Dateien sind gespeichert." : "");
+        (pause.problem === "limitReached"
+          ? " Was noch übrig ist, siehst du beim KI-Dienst. Der Chat und deine Dateien sind " +
+            "gespeichert."
+          : "");
     case "files":
       return explain(pause.problem);
   }

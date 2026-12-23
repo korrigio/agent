@@ -68,6 +68,7 @@ test("asks for an AI first and says once where the content goes", async () => {
 
   click("Verstanden");
   await heading("Was möchtest du vorbereiten?");
+  expect(screen.getByText(/^Dieser Chat nutzt dein Google-Konto mit Abrechnung/)).toBeDefined();
   click("Verbunden mit Google Gemini");
   await heading("Deine KI-Zugänge");
   expect(card("Google Gemini").getByText("Verbunden.")).toBeDefined();
@@ -95,6 +96,7 @@ test("says what the free plan of Google cannot do", async () => {
   expect(notice).not.toContain("berechnet");
   click("Verstanden");
   await heading("Was möchtest du vorbereiten?");
+  expect(screen.getByText(/^Dieser Chat nutzt deinen kostenlosen Zugang/)).toBeDefined();
   click("Verbunden mit Google Gemini");
   await heading("Deine KI-Zugänge");
   expect(card("Google Gemini").getByText(/kostenlosen Zugang/)).toBeDefined();
@@ -170,8 +172,13 @@ test("disconnects and says when OpenAI did not confirm it", async () => {
   fireEvent.click(
     await screen.findByRole("button", { name: "Verbunden mit ChatGPT und Google Gemini" }),
   );
-  click("Verbrauch ansehen");
-  expect(called("open_page")).toEqual([["open_page", { page: "chatGptUsage" }]]);
+  for (const name of ["ChatGPT", "Google Gemini"]) {
+    fireEvent.click(card(name).getByRole("button", { name: "Verbrauch ansehen" }));
+  }
+  expect(called("open_page").map(([, input]) => input)).toEqual([
+    { page: "chatGptUsage" },
+    { page: "geminiUsage" },
+  ]);
   answers.disconnect_ai = () => {
     accounts.chatGpt = NONE;
     return false;
@@ -180,7 +187,7 @@ test("disconnects and says when OpenAI did not confirm it", async () => {
   expect(await message()).toContain("OpenAI hat das nicht bestätigt");
   expect(called("disconnect_ai")).toEqual([["disconnect_ai", { service: "chatGpt" }]]);
   click("Einstellungen öffnen");
-  expect(called("open_page")).toHaveLength(2);
+  expect(called("open_page")).toHaveLength(3);
 
   answers.disconnect_ai = () => {
     accounts.gemini = NONE;

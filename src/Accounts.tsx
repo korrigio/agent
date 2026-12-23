@@ -12,6 +12,9 @@ import { ask, explainAi } from "./problems.ts";
 
 export const NAMES: Record<Service, string> = { chatGpt: "ChatGPT", gemini: "Google Gemini" };
 
+/** Where the service shows how much is left, because it does not tell the app. ChatGPT has the settings for apps there too. */
+export const USAGE: Record<Service, Page> = { chatGpt: "chatGptUsage", gemini: "geminiUsage" };
+
 /** What the teacher reads below one service. */
 type Message = { service: Service; text: string; settings?: boolean };
 
@@ -79,15 +82,17 @@ export function Accounts({ accounts, onChange, onConnected }: {
     if ("message" in result) setMessage({ service, text: result.message });
   };
 
-  const card = (service: Service, whenNotConnected: ReactNode, whenConnected?: ReactNode) => (
+  const card = (service: Service, whenNotConnected: ReactNode) => (
     <section className="account" aria-label={NAMES[service]}>
       <h3>{NAMES[service]}</h3>
       <State
         account={accounts[service]}
         busy={busy}
         whenNotConnected={whenNotConnected}
-        whenConnected={whenConnected}
-        onDisconnect={() => disconnect(service)}
+        onShowUsage={() =>
+          openPage(service, USAGE[service])}
+        onDisconnect={() =>
+          disconnect(service)}
         onRetry={() => run(service, () => Promise.resolve(null))}
       />
       {message?.service === service && (
@@ -96,7 +101,7 @@ export function Accounts({ accounts, onChange, onConnected }: {
           {message.settings && (
             <button
               type="button"
-              onClick={() => openPage("chatGpt", "chatGptUsage")}
+              onClick={() => openPage("chatGpt", USAGE.chatGpt)}
             >
               Einstellungen öffnen
             </button>
@@ -146,9 +151,6 @@ export function Accounts({ accounts, onChange, onConnected }: {
               </button>
             </>
           ),
-        <button type="button" onClick={() => openPage("chatGpt", "chatGptUsage")}>
-          Verbrauch ansehen
-        </button>,
       )}
       {card(
         "gemini",
@@ -185,11 +187,11 @@ export function Accounts({ accounts, onChange, onConnected }: {
 }
 
 /** Tells how it is with one account and offers what can be done. */
-function State({ account, busy, whenNotConnected, whenConnected, onDisconnect, onRetry }: {
+function State({ account, busy, whenNotConnected, onShowUsage, onDisconnect, onRetry }: {
   account: Account;
   busy: boolean;
   whenNotConnected: ReactNode;
-  whenConnected: ReactNode;
+  onShowUsage: () => void;
   onDisconnect: () => void;
   onRetry: () => void;
 }) {
@@ -211,7 +213,7 @@ function State({ account, busy, whenNotConnected, whenConnected, onDisconnect, o
             </p>
           )}
           <div className="actions">
-            {whenConnected}
+            <button type="button" onClick={onShowUsage}>Verbrauch ansehen</button>
             {disconnect("Trennen")}
           </div>
         </>

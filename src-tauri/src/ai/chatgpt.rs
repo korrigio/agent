@@ -19,7 +19,7 @@ use uuid::Uuid;
 
 use super::chat::{FROM_APP, Message, OnText, Request, Round, Text, ToolResult};
 use super::http::{
-    Http, Refusal, log, read_short, send, send_short, unless_cancelled, unreachable,
+    Http, Refusal, log, log_usage, read_short, send, send_short, unless_cancelled, unreachable,
 };
 use super::key_store::Keys;
 use super::sign_in::{Attempt, identity};
@@ -367,6 +367,7 @@ impl ChatGpt {
                 .bearer_auth(&access.token)
                 .json(body);
             let response = send(post, cancellation).await?;
+            log_usage("ChatGPT", response.headers(), &[&access.token]);
             if response.status().is_success() {
                 return Ok((response, access.token));
             }

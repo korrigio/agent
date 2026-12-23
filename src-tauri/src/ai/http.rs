@@ -194,6 +194,20 @@ fn request_id(headers: &HeaderMap) -> String {
     id.unwrap_or("without id").to_owned()
 }
 
+/// Words in the names of headers that could say how much of a plan is left. "used" is for names like `used-percent`.
+const ABOUT_USAGE: [&str; 4] = ["limit", "usage", "used", "reset"];
+
+/// Logs such headers of an answer. OpenAI does not document any; this shows whether it sends them.
+pub(super) fn log_usage(service: &str, headers: &HeaderMap, secrets: &[&str]) {
+    for (name, value) in headers {
+        let is_usage = ABOUT_USAGE.iter().any(|word| name.as_str().contains(word));
+        if is_usage {
+            let value = String::from_utf8_lossy(value.as_bytes());
+            log(&format!("{service} answered with {name}: {value}"), secrets);
+        }
+    }
+}
+
 /// Writes one line of limited length to the log. The secrets are removed before it is cut.
 pub(super) fn log(text: &str, secrets: &[&str]) {
     let mut text = text.to_owned();

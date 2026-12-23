@@ -276,10 +276,8 @@ export type ListedFile_Serialize = {
 	document: number | null,
 };
 
-/**  The web pages that the window can open. */
-export type Page =
-/**  How much of the plan is used, and which apps may use it. */
-"chatGptUsage" | "geminiKeys";
+/**  The web pages that the window can open. ChatGPT shows on its page about the usage also which apps may use the plan. */
+export type Page = "chatGptUsage" | "geminiUsage" | "geminiKeys";
 
 /**  Why the agent stopped before it was finished. The chat can go on in every case. */
 export type Pause =

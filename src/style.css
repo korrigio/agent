@@ -381,6 +381,10 @@
   gap: 0.5rem 1rem;
   align-items: center;
   justify-content: space-between;
+}
+
+.composer .below,
+.composer .plan {
   margin-top: 0.5rem;
   font-size: 0.875rem;
   color: var(--ink-soft);

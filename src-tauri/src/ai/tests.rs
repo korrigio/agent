@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use axum::body::{Body, Bytes};
 use axum::extract::State;
-use axum::http::{HeaderMap, StatusCode, Uri};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri};
 use axum::response::Response;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -76,6 +76,8 @@ enum Answer {
     SilentRefusal,
     /// Answers only after this was notified.
     After(Arc<Notify>, Box<Answer>),
+    /// With these headers.
+    With(Vec<(&'static str, &'static str)>, Box<Answer>),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -145,7 +147,12 @@ async fn answer(script: State<Arc<Script>>, uri: Uri, headers: HeaderMap, body: 
         notify.notified().await;
         next = *answer;
     }
-    match next {
+    let mut more = Vec::new();
+    if let Answer::With(headers, answer) = next {
+        more = headers;
+        next = *answer;
+    }
+    let mut response = match next {
         Answer::Json(status, body) => Response::builder()
             .status(StatusCode::from_u16(status).unwrap())
             .header("x-request-id", "request-7")
@@ -178,8 +185,13 @@ async fn answer(script: State<Arc<Script>>, uri: Uri, headers: HeaderMap, body: 
             *response.status_mut() = StatusCode::FORBIDDEN;
             response
         }
-        Answer::After(..) => unreachable!("only one wait"),
+        Answer::After(..) | Answer::With(..) => unreachable!("first After, then With, each once"),
+    };
+    for (name, value) in more {
+        let value = HeaderValue::from_static(value);
+        response.headers_mut().insert(name, value);
     }
+    response
 }
 
 const TOKEN: &str = "/token";
@@ -1635,6 +1647,43 @@ async fn a_key_store_that_cannot_be_read_never_looks_like_no_account() {
     assert_eq!(
         simulated.ai.accounts().await.chat_gpt,
         Account::NotConnected
+    );
+}
+
+#[tokio::test]
+async fn logs_what_chatgpt_says_about_the_plan() {
+    let simulated = Simulated::connected().await;
+    let with = |headers: &[(&'static str, &'static str)], answer| {
+        Answer::With(headers.to_vec(), Box::new(answer))
+    };
+    let answered = [
+        ("x-codex-primary-used-percent", "plan-41"),
+        ("X-RateLimit-Remaining", "plan-42 access-1"),
+        ("openai-model", "plan-43"),
+    ];
+    let whole = whole(Service::ChatGpt, "Ja.");
+    simulated.plan(RESPONSES, with(&answered, whole));
+    let refused = [("x-primary-reset-at", "plan-44"), ("x-usage", "plan-45")];
+    let refusal = Answer::Json(429, openai("usage_limit_reached", ""));
+    simulated.plan(RESPONSES, with(&refused, refusal));
+    for finished in [true, false] {
+        let (round, _) = simulated.ask(Service::ChatGpt, &question()).await;
+        assert_eq!(round.is_ok(), finished);
+    }
+    let logged = LOGGED.lock().unwrap();
+    let mut lines: Vec<_> = logged
+        .iter()
+        .filter(|line| line.contains("plan-4"))
+        .collect();
+    lines.sort();
+    assert_eq!(
+        lines,
+        [
+            "ChatGPT answered with x-codex-primary-used-percent: plan-41",
+            "ChatGPT answered with x-primary-reset-at: plan-44",
+            "ChatGPT answered with x-ratelimit-remaining: plan-42 [secret]",
+            "ChatGPT answered with x-usage: plan-45",
+        ]
     );
 }
 

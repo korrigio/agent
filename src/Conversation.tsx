@@ -7,7 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { NAMES } from "./Accounts.tsx";
+import { NAMES, USAGE } from "./Accounts.tsx";
 import {
   commands,
   type Conversation_Serialize as Talk,
@@ -29,15 +29,24 @@ export type ConversationActions = {
 type Live = { text: string; waiting: boolean };
 const NOTHING: Live = { text: "", waiting: false };
 
+/** The plan or account that a chat uses, as part of a sentence. */
+const PLANS: Record<Service | "free", string> = {
+  chatGpt: "dein ChatGPT-Abo",
+  gemini: "dein Google-Konto mit Abrechnung",
+  free: "deinen kostenlosen Zugang bei Google",
+};
+
 /** Nearer to the end than this, the text scrolls along. */
 const NEAR_END = 80;
 
 /** The chat of the chosen folder. */
 export function Conversation(
-  { hasFolder, connected, accountsButton, onWorking, onSaved, onOpenFile }: {
+  { hasFolder, connected, freeGemini, accountsButton, onWorking, onSaved, onOpenFile }: {
     hasFolder: boolean;
     /** The services that can be used, at least one. */
     connected: Service[];
+    /** Gemini is used with Google's free plan. */
+    freeGemini: boolean;
     accountsButton: (disabled: boolean) => ReactNode;
   } & ConversationActions,
 ) {
@@ -125,10 +134,20 @@ export function Conversation(
     void send();
   };
 
-  const openLink = async (address: string) => {
-    const result = await ask(commands.openLink(address), explainAi);
+  const openInBrowser = async (answer: ReturnType<typeof commands.openLink>) => {
+    const result = await ask(answer, explainAi);
     setProblem("message" in result ? result.message : null);
   };
+  const openLink = (address: string) => openInBrowser(commands.openLink(address));
+  const usageLink = (
+    <button
+      type="button"
+      className="link"
+      onClick={() => openInBrowser(commands.openPage(USAGE[service]))}
+    >
+      Verbrauch ansehen
+    </button>
+  );
 
   const startNew = async () => {
     const result = await ask(commands.newChat(), explain);
@@ -170,7 +189,10 @@ export function Conversation(
         )}
         {!working && talk?.pause && (
           <div role="alert" className="pause">
-            <p>{explainPause(talk.pause)}</p>
+            <p>
+              {explainPause(talk.pause)}{" "}
+              {talk.pause.kind === "ai" && talk.pause.problem === "limitReached" && usageLink}
+            </p>
             <button
               type="button"
               className="primary"
@@ -244,6 +266,12 @@ export function Conversation(
               </button>
             )}
         </div>
+        {!lost && (
+          <p className="plan">
+            Dieser Chat nutzt {PLANS[service === "gemini" && freeGemini ? "free" : service]}.{" "}
+            {usageLink}
+          </p>
+        )}
       </form>
     </>
   );

@@ -75,11 +75,12 @@ const button = (name: string) => screen.getByRole<HTMLButtonElement>("button", {
 const log = () => screen.getByRole("log").textContent;
 const alert = () => screen.queryByRole("alert")?.textContent;
 
-async function show(connected: Service[] = ["chatGpt"], hasFolder = true) {
+async function show(connected: Service[] = ["chatGpt"], hasFolder = true, freeGemini = false) {
   render(
     <Conversation
       hasFolder={hasFolder}
       connected={connected}
+      freeGemini={freeGemini}
       accountsButton={(disabled) => <button type="button" disabled={disabled}>KI</button>}
       {...events}
     />,
@@ -163,6 +164,42 @@ test("stops, says why the agent paused, and goes on", async () => {
     await vi.waitFor(() => expect(called("continue_chat").length).toBe(index + 1));
     expect(alert()).toBeUndefined();
   }
+});
+
+test("says which plan the chat uses and where the rest of it can be seen", async () => {
+  const plans: [Service, boolean, string, string][] = [
+    ["chatGpt", false, "Dieser Chat nutzt dein ChatGPT-Abo.", "chatGptUsage"],
+    // The other account has the free plan.
+    ["chatGpt", true, "Dieser Chat nutzt dein ChatGPT-Abo.", "chatGptUsage"],
+    ["gemini", false, "Dieser Chat nutzt dein Google-Konto mit Abrechnung.", "geminiUsage"],
+    ["gemini", true, "Dieser Chat nutzt deinen kostenlosen Zugang bei Google.", "geminiUsage"],
+  ];
+  for (const [service, free, text, page] of plans) {
+    calls = [];
+    stored = { ...talk([QUESTION], { kind: "ai", problem: "limitReached" }), service };
+    await show(["chatGpt", "gemini"], true, free);
+    await screen.findByText(text);
+    // The message about the limit offers the same page and does not say when it goes on.
+    expect(alert()).toMatch(/Limit deines KI-Zugangs ist erreicht. Was noch übrig ist, siehst du/);
+    expect(alert()).not.toMatch(/später|Uhr|Stunde/i);
+    const buttons = screen.getAllByRole("button", { name: "Verbrauch ansehen" });
+    expect(buttons.length).toBe(2);
+    buttons.forEach((button) => fireEvent.click(button));
+    expect(called("open_page").map(([, input]) => input)).toEqual([{ page }, { page }]);
+    cleanup();
+  }
+  // Another problem has nothing to do with the usage.
+  stored = talk([QUESTION], { kind: "ai", problem: "overloaded" });
+  await show();
+  await vi.waitFor(() => expect(alert()).toMatch(/überlastet/));
+  expect(alert()).not.toContain("Verbrauch ansehen");
+  cleanup();
+  // The service of this chat is not connected any more.
+  stored = talk([QUESTION], { kind: "stopped" });
+  await show(["gemini"]);
+  await screen.findByText(/Verbinde ChatGPT wieder/);
+  expect(screen.queryByText(/Dieser Chat nutzt/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Verbrauch ansehen" })).toBeNull();
 });
 
 test("gives the text back when it could not be sent", async () => {
@@ -271,7 +308,7 @@ test("opens only sources and never shows foreign HTML or pictures", async () => 
   await screen.findByRole("table");
   expect(log()).toContain("hier (https://evil.example/?d=8b) https://plain.example Karte");
   expect(document.querySelector("a, img, b")).toBeNull();
-  const links = [...document.querySelectorAll(".link")];
+  const links = [...screen.getByRole("log").querySelectorAll(".link")];
   expect(links.map((link) => link.textContent)).toEqual(["Lehrplan", "LehrplanPLUS"]);
   links.forEach((link) => fireEvent.click(link));
   expect(called("open_link").map(([, input]) => input)).toEqual([{ address: url }, {
