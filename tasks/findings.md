@@ -248,6 +248,9 @@ it and `drain-findings.sh` works through it.
 * **Proof:** ten tests in `src-tauri/src/files/tests.rs`, among them an end of the app at every point of the clean-up; removing any one of the conditions turns at least one of them red.
 <!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"45d90a686b32f3b4a966f085443369521745b8fae2566d7d1364e856c60ae273","header_sha256":"78a5c6ce14239dec5c83116b45ee5789de54f9efacd278459c9ac917ce847873","header_status":"handled","input_sha256":"e4e68021411a7cc61ab3a92eb8cef17c61535f60fe9a02364d70afcc901d1c32","kind":"mutation-receipt","operation":"da732964a16fa1ba5c52a8ae0259143013040889f7ebdb6305656668d6e05aeb","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-10"],"target":"f-20261223-10","v":1} -->
 
+* **Commit after the push:** e657240 releases the lock of the app's data explicitly; on macOS a program that was just being started still held it, and two of the new tests failed.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"ccb7a7874c99e2183a452a78469b9a6cea77c81f768a7f005c91b34f4543a6dd","input_sha256":"6aa3ed809de4297657ac87993cbb1060625b4d09f5f5caec55e9ebcaf8ba0482","kind":"mutation-receipt","operation":"0d1dabd4ab73361f3be08b252ebb2bb4021078f64afddeb3c2f3fa7e6cb466a9","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-10"],"target":"f-20261223-10","v":1} -->
+
 ---
 
 ## 2026-12-23 — filed through the inbox spool
