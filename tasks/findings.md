@@ -250,7 +250,7 @@ it and `drain-findings.sh` works through it.
 ## 2026-12-23 — filed through the inbox spool
 
 ### 2026-12-23 — Decide what happens with Gemini's free plan
-* **ID:** f-20261223-11 · **Status:** open · **Area:** ai · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261223-11 · **Status:** handled · **Area:** ai · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** d4a03a70-5092-47e2-b3ef-617167dc1076
 
 * **Defect:** `docs/CONCEPT.md` ("First version") offers Gemini's free plan with a note that it may not be enough. Google's terms do not allow that here: "You may use only Paid Services when making API Clients available to users in the European Economic Area, Switzerland, or the United Kingdom" (aistudio.google.com/docs/terms, read on 2026-12-23). The free plan also has neither web search nor the recommended model `gemini-4-neon`.
@@ -269,6 +269,12 @@ it and `drain-findings.sh` works through it.
   * **Recommend:** (a), because Google could block the app's users and the free plan lacks the web search that task 1 needs. Against it: without a free way, fewer teachers will try the app.
   * **Session:** d4a03a70-5092-47e2-b3ef-617167dc1076 — `~/.claude/projects/-home-felixb-Projekte-korrigio-agent/d4a03a70-5092-47e2-b3ef-617167dc1076.jsonl`
 * **Decision made:** (b) Yes, with the smaller model gemini-helium for keys without billing — Felix: Felix, 2026-12-23: "it would be very nice for teachers to at least try it with a free account and if they like it then they can sign up for a paid [ChatGPT] account to get more usage", and after hearing that Google's terms are a grey area for apps where each teacher uses their own key: "Then we included Gemini Helium is anyway the best model for this." Correction to the brief by the agent, not Felix: the terms do not mention apps with the user's own key, so "it breaks Google's terms" was too strong. Scope presented to him before his yes: the app says when connecting that the free plan has no web search and a daily limit, that it may not be enough for a whole lesson, and that ChatGPT or paid Gemini gives more; without web search the agent says so and does not guess; at the limit the chat is saved and can go on later. Keys with billing keep gemini-4-neon. docs/CONCEPT.md is updated to match.
+* **Done (2026-12-24):** a key without billing is accepted and uses `gemini-helium` without web search; keys with billing keep `gemini-4-neon`. The plan is found when the key is connected and stored with it. The window names the missing web search, the daily limit and that it may not be enough for a whole lesson, and points to ChatGPT or billing. At a limit the chat pauses and says that everything is saved. `docs/CONCEPT.md` says the same.
+* **Commits:** 3c4632d.
+* **Rejected:** trying `gemini-4-neon` first with every request (one refused request each time); asking the teacher which plan the key has (Google's answer shows it).
+* **Google's documentation, read on 2026-12-23:** `gemini-4-neon` and the search are not in the free plan, `gemini-helium` is. In the EEA the data rules of the paid services also apply to the free plan, so the app gives no extra notice about data.
+* **Not proven:** how Google really refuses a free key; this needs a real key and is noted in f-20261223-06.
+<!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"b880fa78cb797a59d7d98e378faeecc90f977f7fb20147868743d45e9ad54469","header_sha256":"0a58399f670c431fe85b190b0acbb0421f93dd6f61ee0f38c6a9680b37667b95","header_status":"handled","input_sha256":"22ee597745491485c8496389dd19640445c7ef43a040f127f35c693a59712aca","kind":"mutation-receipt","operation":"d3e6f793da5657c3dd9d0359e0637be87f7f9f1148e9896531445fbf80e5813f","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-11"],"target":"f-20261223-11","v":1} -->
 
 ---
 
