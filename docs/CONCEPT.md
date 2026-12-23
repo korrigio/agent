@@ -1,6 +1,6 @@
 # Product concept
 
-Status: 23 December 2026. Nothing is built yet. Items under "Still to settle" are open.
+Status: 23 December 2026. The closed workspace exists, the app does not yet. Items under "Still to settle" are open.
 
 ## Problem
 
@@ -183,7 +183,9 @@ connections could not be used directly.
 
 **Closed workspace.** The agent's code sees only copies of the files opened from the allowed
 folders, cannot reach the internet and
-cannot start other programs on the computer. It runs separately from the interface.
+cannot start other programs on the computer. It runs separately from the interface. It is
+Python in WebAssembly (Pyodide) in its own Deno process without rights to network, writing, programs or
+environment. Automated tests try the ways out on every system.
 
 **Changes to files.** The agent's code works on a copy of the files. The app then transfers all
 changes of one answer together, so that they can also be undone together. It compares each file with
@@ -243,9 +245,6 @@ the teacher describes the mistakes in the chat.
 
 ## Still to settle
 
-- Which technique provides the closed workspace? Python in WebAssembly (Pyodide) has
-  passed a first test on Linux. It is chosen only if the Word and PowerPoint libraries work on all
-  three systems. The alternative is normal Python locked in by the operating system.
 - Do publishers allow the use of their books with AI, or offer a licence for it? If so, the
   teacher can add the book under those terms.
 - Can the ONLYOFFICE converter be supplied with the app on all three systems, and how small can it

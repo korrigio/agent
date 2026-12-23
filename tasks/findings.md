@@ -16,7 +16,7 @@ it and `drain-findings.sh` works through it.
 ### 2026-12-23 — Build the app window and its basic structure
 * **ID:** f-20261223-01 · **Status:** open · **Area:** app · **Root:** - · **Entry:** build · **Blocked:** none
 
-* **Defect:** there is no app yet, only the closed workspace in `workspace/`. Read `docs/CONCEPT.md` and `docs/plans/step-1-agent-and-workspace.md` first; they are the specification. This is step 1 of 7 and everything else builds on it.
+* **Defect:** there is no app yet, only the closed workspace in `workspace/`. Read `docs/CONCEPT.md` and `docs/plans/step-1-agent-and-workspace.md` first; they are the specification. Every other entry builds on this one.
 * **Where:** new `src-tauri/` and `src/`; `workspace/start.mjs` is the reference for starting the workspace.
 * **Goal:** (1) a Tauri 2 app with a React and TypeScript window: choose a folder, a plain chat area, a list of files; German texts. (2) Typed commands between Rust and the window. (3) Deno and the Python runtime are supplied with the app, and Rust starts the workspace with exactly the permissions of `workspace/start.mjs`, the memory limit, a time limit and a limit on the size of its output. (4) Builds and tests on Windows, macOS and Linux in `.github/workflows/checks.yml`; the rows for the new commands are added to the push skill.
 * **Not part of it:** AI, saving into folders, classes, memory, calendar, signing, release.
@@ -33,9 +33,9 @@ it and `drain-findings.sh` works through it.
 * **ID:** f-20261223-02 · **Status:** open · **Area:** files · **Root:** - · **Entry:** build · **Blocked:** none
 
 * **Defect:** nothing can read or save files in the teacher's folders yet. Read `docs/CONCEPT.md` and `docs/plans/step-1-agent-and-workspace.md` first; they are the specification. The section "File service" lists the eight rules it must keep.
-* **Where:** Rust code of the app; the only part that touches the teacher's folders.
-* **Depends on:** step 1, the app structure. If that is not handled, do not start: set `Blocked` to `waits-for-earlier-step` and pick nothing in its place.
-* **Goal:** list and search the allowed folders without copying them; hand opened files to the workspace; save all files of one answer together; one current file per document; history with "created", "edited by the agent" and "edited outside the app"; restore any version; undo a whole answer. A file that changed or is open in Office or LibreOffice is never overwritten, and no second copy is saved. File names that come back from the workspace are untrusted.
+* **Where:** Rust code of the app, the only part that touches the teacher's folders, and `src/` for the window.
+* **Depends on:** f-20261223-01. If that is not handled, do not start: set `Blocked` to `waits-for-earlier-step` and pick nothing in its place.
+* **Goal:** list and search the allowed folders without copying them; hand opened files to the workspace; save all files of one answer together; one current file per document; history with "created", "edited by the agent" and "edited outside the app"; restore any version; undo a whole answer. The window shows the files with their history and offers restoring, undoing and opening. A file that changed or is open in Office or LibreOffice is never overwritten, and no second copy is saved. File names that come back from the workspace are untrusted.
 * **Proof:** automated tests on all three systems for: a change during the work, a file open in another program, two files of which one is open or changed, edits saved while finished work waits, undo after a later edit, links that lead out of the folder, new names that already exist, and a crash at every point of saving. No teacher file is ever lost in any of them.
 * **Open question:** how is a file replaced safely on each system when the app's data and the teacher's folder are on different drives, including OneDrive and Nextcloud folders?
 * **Found by:** plan for step 1, agreed with Felix on 2026-12-23
@@ -48,11 +48,11 @@ it and `drain-findings.sh` works through it.
 ### 2026-12-23 — Connect ChatGPT and Gemini
 * **ID:** f-20261223-03 · **Status:** open · **Area:** ai · **Root:** - · **Entry:** build · **Blocked:** none
 
-* **Defect:** the app cannot talk to an AI yet. Read `docs/CONCEPT.md` and `docs/plans/step-1-agent-and-workspace.md` first; they are the specification. 
-* **Where:** Rust code of the app. Source: `~/Projekte/chessfable/src-tauri/src/coach/` (`chatgpt.rs`, `responses.rs`, `connections.rs`, `http.rs`, `sse.rs`, `backend.rs`) and `oauth_pkce.rs`, GPL-3.0.
-* **Depends on:** step 1, the app structure. If that is not handled, do not start: set `Blocked` to `waits-for-earlier-step` and pick nothing in its place.
-* **Goal:** sign in with ChatGPT and connect Gemini with an API key; secrets only in the system's key store and never in a log; one recommended model per service. Added compared with Studio: pictures in tool results, web search, long programs from the model. Gemini uses its own interface `generateContent`. The code is copied and separated from chess; a shared library comes later. The one-time notice says that content and web searches go to the service. No Grok.
-* **Proof:** tests against a simulated service for streaming, tool calls, pictures from tools, web search, a lost connection, a reached limit, cancelling and an expired sign-in. The current official documentation of both services is read before the formats are written. What only a real account can show is listed in the report for step 6, not claimed as proven.
+* **Defect:** the app cannot talk to an AI yet. Read `docs/CONCEPT.md` and `docs/plans/step-1-agent-and-workspace.md` first; they are the specification.
+* **Where:** Rust code of the app and `src/` for the window. Source: `~/Projekte/chessfable/src-tauri/src/coach/` (`chatgpt.rs`, `responses.rs`, `connections.rs`, `http.rs`, `sse.rs`, `backend.rs`) and `oauth_pkce.rs`, GPL-3.0.
+* **Depends on:** f-20261223-01. If that is not handled, do not start: set `Blocked` to `waits-for-earlier-step` and pick nothing in its place.
+* **Goal:** sign in with ChatGPT and connect Gemini with an API key; secrets only in the system's key store and never in a log; one recommended model per service. Added compared with Studio: pictures in tool results, web search, long programs from the model. Gemini uses its own interface `generateContent`. The code is copied and separated from chess; a shared library comes later. The window has the sign-in, the field for the Gemini key, disconnecting and the one-time notice, which says that content and web searches go to the service. No Grok.
+* **Proof:** tests against a simulated service for streaming, tool calls, pictures from tools, web search, a lost connection, a reached limit, cancelling and an expired sign-in. The current official documentation of both services is read before the formats are written. What only a real account can show is added to f-20261223-06 as an annotation, not claimed as proven.
 * **Open question:** can Gemini combine web search with the app's own tools in one request, and if not, how does web search run as a separate request?
 * **Found by:** plan for step 1, agreed with Felix on 2026-12-23
 * **Impact class:** behaviour
@@ -64,9 +64,9 @@ it and `drain-findings.sh` works through it.
 ### 2026-12-23 — Turn Office files and PDFs into page pictures
 * **ID:** f-20261223-04 · **Status:** open · **Area:** render · **Root:** - · **Entry:** build · **Blocked:** none
 
-* **Defect:** the agent cannot see pages yet, neither its own nor the teacher's. Text alone would miss most real material. Read `docs/CONCEPT.md` and `docs/plans/step-1-agent-and-workspace.md` first; they are the specification. 
+* **Defect:** the agent cannot see pages yet, neither its own nor the teacher's. Text alone would miss most real material. Read `docs/CONCEPT.md` and `docs/plans/step-1-agent-and-workspace.md` first; they are the specification.
 * **Where:** Rust code of the app, outside the closed workspace.
-* **Depends on:** step 1, the app structure. If that is not handled, do not start: set `Blocked` to `waits-for-earlier-step` and pick nothing in its place.
+* **Depends on:** f-20261223-01. If that is not handled, do not start: set `Blocked` to `waits-for-earlier-step` and pick nothing in its place.
 * **Goal:** convert `.docx`, `.pptx`, `.ppsx`, `.odt`, `.doc`, `.ppt` to PDF with the ONLYOFFICE converter supplied with the app, and every PDF to pictures with the Rust library `hayro`. Free fonts replace missing Microsoft fonts, including Calibri Light. LibreOffice is the fallback if installed, and Microsoft Office on Windows may be used if installed. Files are untrusted: the converter runs as its own process with a time and memory limit.
 * **Known from tests on Linux:** the converter `x2t` works from the command line with an XML task file that names `AllFonts.js` and a font folder; without them it fails with exit 80. Four files took under 3 seconds each. The converter folder has more than 370 MB unpacked, and one worksheet got an extra empty page.
 * **Proof:** automated tests on all three systems with files made for the tests: each format, a scan, formulas, a missing font, a damaged file, and page counts compared with PDFs from Word. The size added to the app is measured and reported.
@@ -81,9 +81,9 @@ it and `drain-findings.sh` works through it.
 ### 2026-12-23 — Build the agent and its tools
 * **ID:** f-20261223-05 · **Status:** open · **Area:** agent · **Root:** - · **Entry:** build · **Blocked:** none
 
-* **Defect:** the parts exist separately, but no agent uses them. Read `docs/CONCEPT.md` and `docs/plans/step-1-agent-and-workspace.md` first; they are the specification. 
+* **Defect:** the parts exist separately, but no agent uses them. Read `docs/CONCEPT.md` and `docs/plans/step-1-agent-and-workspace.md` first; they are the specification.
 * **Where:** Rust code of the app and the chat window. Models to learn from: the agent loop of Hermes (`~/.hermes/hermes-agent`, MIT) and its `skills/productivity/microsoft-office` scripts and instructions. The proprietary `powerpoint` skill must not be opened or used.
-* **Depends on:** steps 1 to 4. If that is not handled, do not start: set `Blocked` to `waits-for-earlier-step` and pick nothing in its place.
+* **Depends on:** f-20261223-01 to f-20261223-04. If that is not handled, do not start: set `Blocked` to `waits-for-earlier-step` and pick nothing in its place.
 * **Goal:** the tools of the plan: list and search, read as text or pictures, run Python, look at pages, save, web search, fetch a picture with a free licence. A loop for long tasks: many rounds, retry after errors, shortening of long chats, stop, continue after a limit or a restart. The agent looks at every finished page and corrects it before it hands it over. It keeps working in the file the teacher edited. The Office scripts and the instructions for them are supplied in the workspace, which also gets subfolders if they need them.
 * **Proof:** with a simulated AI service, complete runs that create, check, correct and save a presentation and a worksheet; a stop, a reached limit and a restart in the middle without lost work; a second request that builds on a change made in the file in between; a web page and a file with hidden instructions that cannot reach anything outside the allowed folders.
 * **Open question:** how is a long chat shortened so that the goal, the decisions of the teacher and the state of the files are never lost?
@@ -99,9 +99,9 @@ it and `drain-findings.sh` works through it.
 
 * **Defect:** the agent can work with files but does not plan lessons yet. Read `docs/CONCEPT.md` and `docs/plans/step-1-agent-and-workspace.md` first; they are the specification. The section "Planning a lesson" is the core of the product.
 * **Where:** instructions and templates supplied with the app.
-* **Depends on:** step 5. If that is not handled, do not start: set `Blocked` to `waits-for-earlier-step` and pick nothing in its place.
+* **Depends on:** f-20261223-05. If that is not handled, do not start: set `Blocked` to `waits-for-earlier-step` and pick nothing in its place.
 * **Goal:** for a new lesson the agent first asks for the goal, suggests clearly different concepts, discusses them and creates files only after the decision. It uses the curriculum, web search and its own diagrams, needs no material, follows a book by chapter and page, and does small corrections directly. Clear slides, tasks that match, correct solutions, real formulas.
-* **Proof:** Felix signs in with a real ChatGPT account and judges real lessons in a session with the agent.
+* **Proof:** Felix connects a real ChatGPT account and a real Gemini key; pictures from tools and web search work with both, including everything f-20261223-03 left open. Then he judges real lessons in a session with the agent.
 * **Open question:** which instructions lead to lessons that Felix would use in class after small changes?
 * **Found by:** plan for step 1, agreed with Felix on 2026-12-23
 * **Impact class:** behaviour
@@ -113,11 +113,11 @@ it and `drain-findings.sh` works through it.
 ### 2026-12-23 — Run the four test tasks from start to finish
 * **ID:** f-20261223-07 · **Status:** open · **Area:** lessons · **Root:** - · **Entry:** build · **Blocked:** human-lesson-review
 
-* **Defect:** step 1 is not proven as a whole. Read `docs/CONCEPT.md` and `docs/plans/step-1-agent-and-workspace.md` first; they are the specification. 
+* **Defect:** the plan's first step is not proven as a whole. Read `docs/CONCEPT.md` and `docs/plans/step-1-agent-and-workspace.md` first; they are the specification.
 * **Where:** the four tasks under "Goal" and the list "Done when" in the plan.
-* **Depends on:** step 6. If that is not handled, do not start: set `Blocked` to `waits-for-earlier-step` and pick nothing in its place.
-* **Goal:** all four tasks work with ChatGPT and Gemini on Linux and on a real Windows computer with a user without admin rights. Copies of the folders without schoolbook content are used.
+* **Depends on:** f-20261223-06. If that is not handled, do not start: set `Blocked` to `waits-for-earlier-step` and pick nothing in its place.
+* **Goal:** all four tasks work with ChatGPT and Gemini on Linux and on a real Windows computer with a user without admin rights. Copies of the folders without schoolbook content are used. On that Windows computer the closed workspace also starts and creates a file while the internet is switched off.
 * **Proof:** every point under "Done when" is checked with Felix.
-* **Open question:** what do the first real lessons show that has to change before step 2 of the build order?
+* **Open question:** what do the first real lessons show that has to change before part 2 of the build order in the concept?
 * **Found by:** plan for step 1, agreed with Felix on 2026-12-23
 * **Impact class:** behaviour

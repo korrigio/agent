@@ -1,7 +1,7 @@
 # Step 1: agent and closed workspace
 
 Plan for the first step of the build order in [CONCEPT.md](../CONCEPT.md). Status: 23 December 2026,
-not started.
+part A is done.
 
 ## Goal
 
@@ -129,8 +129,18 @@ Both run the same checks:
 - stop endless code and code that uses too much memory
 - start without administrator rights, without anything else installed and without internet
 
-The candidate that passes everything on all three systems is chosen. If both pass, Pyodide is chosen,
-because it behaves the same everywhere. The result is recorded in the concept.
+**Result.** Pyodide in Deno 2.9.10 is chosen. The code and its tests are in `workspace/`. The second
+candidate was not built, because the first one passes and behaves the same everywhere. Not yet tested: a
+computer that is really offline and a Windows user without administrator rights. Both belong to the
+complete run.
+
+### How the rest is worked on
+
+The remaining parts are entries in `tasks/findings.md`, one session each, in this order: app window and
+structure, file service, AI connections, page images, agent. The lesson planning and the complete run
+follow in sessions with the author, who judges the lessons.
+This order applies, not the order of the letters below. What needs a real AI account is tried in the
+lesson planning session, because only the author can sign in.
 
 ### B. File service
 
@@ -143,11 +153,11 @@ several files, links that lead out, a crash at every point of saving.
 The code from Studio cannot do three things yet: return pictures from a tool, search the web and
 accept long programs from the model. These are added. For Gemini, its own interface
 (`generateContent`) replaces the OpenAI-compatible one completely. Whether pictures from tools, web
-search and the other tools work together is tried first with the real service. If web search does not
+search and the other tools work together is shown by the test with the real service. If web search does not
 work beside the other tools, it runs as a separate request.
 
 Tested against a simulated AI service: long tasks, a lost connection, a reached limit, a stop in the
-middle, continuing after a restart. Then with each real AI service: one task,
+middle, continuing after a restart. Later, in the lesson planning session, with each real AI service: one task,
 pictures from a tool, and web search.
 
 ### D. Documents and page images
