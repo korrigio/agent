@@ -10,9 +10,9 @@ many settings overwhelm people who are not technical.
 
 ## Product
 
-A free, open-source desktop app for teachers at German secondary schools. The teacher opens a class,
-starts a chat and says what they need. The agent works in the class folder and returns finished
-files.
+A free, open-source desktop app for teachers at German secondary schools. It is the place where the
+teacher thinks a lesson through: they discuss the goal and the idea with the agent, decide on a
+concept, and the agent then creates the files in the class folder.
 
 One chat can cover a whole lesson from the first idea to the last file. There are no fixed task
 types and no start buttons to choose from.
@@ -25,19 +25,40 @@ Typical tasks:
 - Find a good exam task or prepare a whole exam.
 - Make a worksheet about the most common mistakes after an exam.
 
+## Planning a lesson
+
+For every new lesson, the first question is not how to improve the old slides. It is: **What is the
+main goal of this lesson, and what is the best way to reach it?**
+
+1. **Goal.** The agent asks what the pupils should understand or be able to do at the end. It uses what
+   it already knows about the class and does not ask for it again.
+2. **Ideas.** It suggests a few clearly different ways to reach the goal, including more creative ones
+   and ones that do not use the old material. It says openly when the old concept is weak.
+3. **Decision.** The teacher discusses, changes and decides. A completely new concept is as welcome as
+   the old one.
+4. **Files.** Only then does the agent create the presentation, the worksheet and whatever else the
+   concept needs. This can also be an experiment or a discussion without slides.
+
+Old material is something the teacher adds. It can help, but it does not have to be used, and it does
+not decide what the lesson looks like.
+
+Small tasks, such as correcting a mistake or making a worksheet easier, are done directly. If the
+teacher already has a clear concept or wants to go straight to the files, the agent follows that.
+
 ## Principles
 
-1. **Quality first.** The results must be at least as good as those of a general agent such as
+1. **The lesson comes before the files.** See "Planning a lesson".
+2. **Quality first.** The results must be at least as good as those of a general agent such as
    Hermes. Otherwise teachers have no reason to use the app.
-2. **Wide access, few limits.** The agent can do what the teacher can do in the app, and it can write
+3. **Wide access, few limits.** The agent can do what the teacher can do in the app, and it can write
    and run its own code. Every feature is available to the agent from the start. A limit needs a
    concrete reason of safety or law.
-3. **Limits on where, not on what.** The agent works only in the folders the teacher allows. The app
+4. **Limits on where, not on what.** The agent works only in the folders the teacher allows. The app
    enforces this technically. It is not just a request to the model.
-4. **Every file change can be undone.** The agent may edit existing files. The app keeps a copy before
+5. **Every file change can be undone.** The agent may edit existing files. The app keeps a copy before
    every change.
-5. **Simple.** A teacher can start without learning about models, profiles or context.
-6. **The teacher is responsible for the content.** Pupils' work stays in folders the agent cannot
+6. **Simple.** A teacher can start without learning about models, profiles or context.
+7. **The teacher is responsible for the content.** Pupils' work stays in folders the agent cannot
    open. Teachers know that pupils' data does not belong in lesson material, so the app does not
    search files for names. When an AI account is connected, the app says once that the content needed
    for a task, including web searches, goes to that service.
@@ -103,8 +124,8 @@ the teacher agrees. This can be undone as well.
 - Chats for each class, with the context loaded automatically
 - Creating and editing PowerPoint and Word files
 - Reading PDF files, including scanned pages, which the AI reads as pictures
-- Reading other formats such as `.odt`, `.doc` and `.ppt` where LibreOffice or Microsoft Office can
-  convert them, otherwise a clear message
+- Reading other formats such as `.odt`, `.doc` and `.ppt` where the converter can open them, otherwise a
+  clear message
 - Web search where the connected AI service supports it, without a second account. Otherwise the app
   says that web search is not available.
 - Visible, editable memory
@@ -134,7 +155,8 @@ Later: school computers with restricted rights.
 app. It would also need its own lock on files and network, and the existing Rust code for the AI
 connections could not be used directly.
 
-**Closed workspace.** The agent's code sees only the allowed folders, cannot reach the internet and
+**Closed workspace.** The agent's code sees only copies of the files opened from the allowed
+folders, cannot reach the internet and
 cannot start other programs on the computer. It runs separately from the interface.
 
 **Changes to files.** The agent's code works on a copy of the files. The app then transfers all
@@ -148,9 +170,11 @@ their text as material, and the closed workspace limits what such instructions c
 and checks its own results. This part is written new, with Hermes as the model.
 
 **Checking slides.** The agent looks at the finished pages and corrects them before it hands them
-over. The app itself creates the page images, outside the closed workspace, with LibreOffice or
-Microsoft Office if one is installed. Otherwise it offers LibreOffice as an optional download. Without
-either, the app says that the layout was not checked visually.
+over. The app itself creates the page images, outside the closed workspace. The preferred tool is the
+converter from ONLYOFFICE, supplied with the app, so that the teacher installs nothing. In a first
+comparison on Linux it kept the layout of older Word and PowerPoint files better than LibreOffice in
+two of four files, equally well in one, and worse in one, where it added an empty page. On Windows, the
+app can use Microsoft Office for an exact picture if it is installed. If no tool works for a file, the app says that the layout was not checked visually.
 
 ## Building blocks
 
@@ -158,6 +182,7 @@ either, the app says that the layout was not checked visually.
 | --- | --- | --- |
 | [ChessRiddle Studio](https://github.com/felixabeck/chessriddle-studio) | AI sign-in and connections, document reading, patterns for memory and calendar | GPL-3.0 |
 | [Hermes Agent](https://github.com/NousResearch/hermes-agent) | the `microsoft-office` scripts and instructions, and the agent loop as a model | MIT |
+| [ONLYOFFICE](https://github.com/ONLYOFFICE) | converter for page images and old formats, as a separate program | AGPL-3.0 |
 | New | agent loop, closed workspace, classes and context, interface, teaching instructions and templates | GPL-3.0 |
 
 The code for the AI connections is first copied and separated from the chess parts. Once step 1 of
@@ -195,6 +220,9 @@ the teacher describes the mistakes in the chat.
 - Which technique provides the closed workspace? Python in WebAssembly (Pyodide) has
   passed a first test on Linux. It is chosen only if the Word and PowerPoint libraries work on all
   three systems. The alternative is normal Python locked in by the operating system.
+- Can the ONLYOFFICE converter be supplied with the app on all three systems, and how small can it
+  be made? On Linux its folder has more than 370 MB unpacked. The alternative is LibreOffice or, on
+  Windows, Microsoft Office on the teacher's computer.
 - Does web search work reliably with both AI connections? This is tried with the real services.
 - How are the installers signed, so that Windows and macOS open them without a frightening message?
   This is settled before step 3.

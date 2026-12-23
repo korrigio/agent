@@ -5,20 +5,22 @@ not started.
 
 ## Goal
 
-In a plain chat window, a teacher allows a folder about electric and magnetic fields and does three
-tasks:
+In a plain chat window, a teacher does four tasks. Tasks 1 to 3 use a folder about electric and magnetic
+fields:
 
-1. "Make a presentation and a worksheet about the capacitor from this." The agent reads the material,
-   creates both files, checks the pages and corrects them.
+1. "I want to plan a lesson about the capacitor." The agent asks for the goal, suggests different
+   concepts and discusses them. After the teacher's decision it creates a presentation and a
+   worksheet, checks the pages and corrects them. It uses the old material only where it helps.
 2. "Finish section 1.4 in my presentation." The agent continues in the existing file. The teacher
    edits it in PowerPoint, asks for another change, and the agent builds on those edits.
-3. "What could be better in this presentation? Improve it." The agent names the weak points, such as
-   small pasted text, crowded slides, missing steps or unfinished sections, and creates an improved
-   new file. The old one stays as it is.
+3. "What could be better in this lesson?" The agent looks at the goal and the concept first, and only
+   then at the slides: small pasted text, crowded pages, unfinished sections. It may suggest a
+   completely different lesson. What the teacher decides on becomes a new file. The old one stays as it is.
 
-A second folder about mechanics, with about 400 files from many sources, tests something else: the agent
-has to find the right pieces, notice copies and near-copies, and leave out what does not fit. Task:
-"Make one coherent lesson about acceleration from this, with a worksheet and a solution."
+Task 4 uses a second folder about mechanics, with about 400 files from many sources:
+
+4. "Help me plan a coherent lesson about acceleration, with a worksheet and a solution." The agent has to
+   find the right pieces, notice copies and near-copies, and leave out what does not fit.
 
 Every version can be restored.
 
@@ -49,7 +51,8 @@ This has consequences:
   teacher's own files.
 - The agent keeps the teacher's structure, numbering, names and marks. It does not copy weaknesses:
   existing files are material to improve, not a standard for quality.
-- An empty or sparse slide can be intended. The agent asks before it removes or fills one.
+- An empty or sparse slide can be intended. When the agent edits an existing presentation, it asks
+  before it removes or fills one.
 - The material is mixed: some files are the teacher's own, others come from colleagues or publishers.
   The agent does not assume that everything in a folder shows the teacher's style.
 
@@ -84,18 +87,19 @@ A few general tools instead of many narrow ones, so that nothing the teacher wan
 2. The agent's code changes only the copy.
 3. All files of one answer are saved together. Before the first one is written, the service checks
    every file: is it unchanged, and does no program have it open? Lock files of Office and LibreOffice
-   count as open.
+   count as open. For a new or moved file, it checks that the name is still free.
 4. If a file has changed, nothing is written. The agent receives the new version and applies its work
    again.
 5. If a file is open, the chat asks the teacher to save and close it. The finished work waits. After
    that, the check in point 3 starts again, because the teacher may have saved changes.
-6. The old versions and a record of the planned changes are stored safely first. Then the files are
+6. The old versions, the finished new files and a record of the planned changes are stored safely first. Then the files are
    replaced one by one. A safe replacement needs a hidden temporary file in the folder for a moment. It is
    removed right after saving. After a crash, the app completes or reverses the change at the next start
    and removes that file.
 7. The whole answer can be undone together. If the teacher has edited a file since then, that state
    is stored as a version first.
-8. When a file differs from its last known version, the history gets the entry "edited outside the
+8. When the app starts, and whenever it lists, opens or saves a file, it compares the file with the last
+   known version. If they differ, the history gets the entry "edited outside the
    app".
 
 Paths are checked after resolving links, so a link inside an allowed folder does not lead out of it.
@@ -134,8 +138,9 @@ several files, links that lead out, a crash at every point of saving.
 
 The code from Studio cannot do three things yet: return pictures from a tool, search the web and
 accept long programs from the model. These are added. For Gemini, its own interface
-(`generateContent`) is used for pictures from tools and for web search. Whether both work together with
-the other tools is tried first with the real service.
+(`generateContent`) replaces the OpenAI-compatible one completely. Whether pictures from tools, web
+search and the other tools work together is tried first with the real service. If web search does not
+work beside the other tools, it runs as a separate request.
 
 Tested against a simulated AI service: long tasks, a lost connection, a reached limit, a stop in the
 middle, continuing after a restart. Then with each real AI service: one task,
@@ -143,17 +148,23 @@ pictures from a tool, and web search.
 
 ### D. Documents and page images
 
-Scripts and instructions from Hermes, with their licence. LibreOffice, or PowerPoint and Word on
-Windows, turns Office files into PDF. The app then turns every PDF into page pictures with the Rust
+Scripts and instructions from Hermes, with their licence. The converter from ONLYOFFICE turns
+Office files into PDF. The first task here is to supply it with the app on all three systems, with its
+list of fonts. If that fails, the app uses LibreOffice if it is installed on the teacher's
+computer. On Windows it can also use an installed PowerPoint and Word. The app then turns every PDF into page pictures with the Rust
 library `hayro`, which Studio already uses. This also makes scans, `.odt` and `.ppsx` readable.
-LibreOffice runs with its own temporary profile, so that it works while the teacher has it open.
+Free fonts with the same or similar widths replace missing Microsoft fonts, including Calibri Light, for
+ONLYOFFICE and LibreOffice. Without that, titles wrap and pages shift. If LibreOffice is used, it runs with its
+own temporary profile, so that it works while the teacher has it open.
 
-Automated tests cover each file type, a scan, formulas, and LibreOffice that is already open. Teaching instructions: clear structure, little text on a slide, large
+Automated tests cover each file type, a scan, formulas, a missing
+font, and page counts compared with PDFs from Word. Teaching instructions: clear structure, little text on a slide, large
 type, tasks that match the presentation, space for answers, solutions on request.
 
 ### E. Chat window and complete run
 
-The plain window connects everything. Then the task from the goal is done from start to finish.
+The plain window connects everything. Then all four tasks from the goal are done from start to
+finish.
 
 ## Done when
 
@@ -161,6 +172,8 @@ The plain window connects everything. Then the task from the goal is done from s
 - The agent continues in a file that the teacher has edited in between, and the edits are still there.
 - Any earlier version can be restored, and no extra copies appear in the folder.
 - The automated checks of A to D pass on all three systems.
+- For a new lesson, the agent discusses goal and concept before it creates files. For a small
+  correction, it does not.
 - The author has judged a presentation and a worksheet from the physics folder as usable in class
   after small changes.
 
@@ -172,5 +185,8 @@ colleagues is published.
 
 ## Project setup
 
-Small from the start: type checks, linting, tests and builds on all three systems. Further checks are
+Every commit is checked by an independent review before it is made, as in the author's other projects.
+The instructions for this and for pushing are the first thing added with the code.
+
+The automated checks stay small from the start: type checks, linting, tests and builds on all three systems. Further checks are
 added only when a real mistake shows that they are needed.
