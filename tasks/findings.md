@@ -220,7 +220,7 @@ it and `drain-findings.sh` works through it.
 ## 2026-12-23 — filed through the inbox spool
 
 ### 2026-12-23 — Remove old versions after a set period
-* **ID:** f-20261223-10 · **Status:** open · **Area:** files · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261223-10 · **Status:** handled · **Area:** files · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** 73048ebc-84cf-4efe-b26b-14c604b6b4fa
 
 * **Defect:** the app keeps the content of every version for ever. `docs/CONCEPT.md` ("Changes to files") says that previous versions are removed after a set period, but names no period.
@@ -238,6 +238,12 @@ it and `drain-findings.sh` works through it.
   * **Recommend:** (a), because teachers repeat a lesson after a year and that is when they want last year's version. Against it: on a small laptop disk several large presentations can take many gigabytes.
   * **Session:** 73048ebc-84cf-4efe-b26b-14c604b6b4fa — `~/.claude/projects/-home-felixb-Projekte-korrigio-agent/73048ebc-84cf-4efe-b26b-14c604b6b4fa.jsonl`
 * **Decision made:** (a) One school year (400 days) — Felix: Felix, 2026-12-23, to the recommendation of one school year because teachers repeat lessons after a year, with the disk space named: "yes, I'm fine with this".
+* **Done (2026-12-23):** at its start the app forgets versions that were replaced more than 400 days ago (`History::forget_old`) and deletes every content that nothing needs any more, also those of answers that were given up. The version in the folder, the newest version of every document and everything that a waiting, unfinished or recent answer needs stay. `docs/CONCEPT.md` names the period.
+* **Commits:** f28df8a.
+* **The period counts from the replacement, not from the creation:** otherwise a change made yesterday to a file from two years ago could not be undone. An answer older than the period gets the state `expired` and is no longer offered for undoing.
+* **Rejected:** counting from the time a version was made (see above); cleaning up while the app runs (a second moment for the same work, not needed).
+* **Proof:** ten tests in `src-tauri/src/files/tests.rs`, among them an end of the app at every point of the clean-up; removing any one of the conditions turns at least one of them red.
+<!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"45d90a686b32f3b4a966f085443369521745b8fae2566d7d1364e856c60ae273","header_sha256":"78a5c6ce14239dec5c83116b45ee5789de54f9efacd278459c9ac917ce847873","header_status":"handled","input_sha256":"e4e68021411a7cc61ab3a92eb8cef17c61535f60fe9a02364d70afcc901d1c32","kind":"mutation-receipt","operation":"da732964a16fa1ba5c52a8ae0259143013040889f7ebdb6305656668d6e05aeb","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-10"],"target":"f-20261223-10","v":1} -->
 
 ---
 
