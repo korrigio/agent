@@ -336,6 +336,13 @@ impl Files {
                 {
                     disk::move_new(&old.path, &helpers.new)?;
                 }
+                if disk::exists(&helpers.new)?
+                    && !has_version(&helpers.new, version)?
+                    && !disk::exists(&old.path)?
+                {
+                    // The teacher saved once more just before the last renaming. That is the newest version.
+                    disk::move_new(&helpers.new, &old.path)?;
+                }
                 self.give_back(&helpers.old, &old.path, version)?;
                 self.remove_kept(&helpers.new, &old.path, version)
             }

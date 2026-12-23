@@ -792,7 +792,7 @@ fn is_in_history(files: &Files, text: &str) -> bool {
 
 /// The teacher saves, replaces or deletes a file at every point of saving and undoing. Nothing they wrote
 /// may be missing afterwards, and the other files have their old or their new content.
-fn survives_the_teacher(scenario: &'static Scenario, undoing: bool, without_swap: bool) {
+fn survives_the_teacher(undoing: bool, without_swap: bool) {
     const TEXT: &str = "von der Lehrkraft";
     let actions: [fn(&Path); 3] = [
         |file| fs::write(file, TEXT).unwrap(),
@@ -805,11 +805,22 @@ fn survives_the_teacher(scenario: &'static Scenario, undoing: bool, without_swap
         |file| drop(fs::remove_file(file)),
     ];
     set_without_swap(without_swap);
-    for name in ["a", "Ordner/b", "Neu/b", "Weiter/c", "e", "Neu/Tief/d"] {
+    // One of each kind of change. Another file is changed before it and has to be taken back with it.
+    for name in ["a", "Neu/Tief/d", "Ordner/b", "Neu/b", "c", "Weiter/c"] {
+        let change = || match name {
+            "a" => edit("a", "a1", "a2"),
+            "Neu/Tief/d" => create("Neu/Tief/d", "d1"),
+            "Ordner/b" | "Neu/b" => rename("Ordner/b", "b1", "Neu/b", None),
+            _ => rename("c", "c1", "Weiter/c", Some("c2")),
+        };
         for (kind, action) in actions.into_iter().enumerate() {
             for point in 0.. {
-                let (desk, mut files) = Desk::new(scenario.files);
-                let input = (scenario.prepare)(&mut files);
+                let (desk, mut files) = Desk::new(SAVE.files);
+                let changes = vec![edit("e", "e1", "e2"), change()];
+                let answer = files.prepare("", changes).unwrap();
+                if undoing {
+                    files.save(answer).unwrap();
+                }
                 let old = desk.all();
                 let file = desk.folder.path().join(name);
                 let passed = Rc::new(Cell::new(0));
@@ -825,7 +836,10 @@ fn survives_the_teacher(scenario: &'static Scenario, undoing: bool, without_swap
                     }
                     counter.set(counter.get() + 1);
                 })));
-                let result = (scenario.run)(&mut files, input);
+                let result = match undoing {
+                    true => files.undo(answer),
+                    false => files.save(answer),
+                };
                 at_every_point(None);
                 let case = format!("{name}, action {kind}, point {point}: {result:?}");
                 assert_ne!(result, Err(Problem::Unfinished), "{case}");
@@ -874,22 +888,22 @@ fn survives_the_teacher(scenario: &'static Scenario, undoing: bool, without_swap
 
 #[test]
 fn survives_the_teacher_while_saving() {
-    survives_the_teacher(&SAVE, false, false);
+    survives_the_teacher(false, false);
 }
 
 #[test]
 fn survives_the_teacher_while_saving_without_swap() {
-    survives_the_teacher(&SAVE, false, true);
+    survives_the_teacher(false, true);
 }
 
 /// The app moves the first text aside, and before it can put it back, the teacher saves a second one.
 #[test]
 fn survives_a_teacher_who_saves_twice() {
-    for (without_swap, gap) in (1..6).flat_map(|gap| [(false, gap), (true, gap)]) {
+    for (without_swap, gap) in (1..12).flat_map(|gap| [(false, gap), (true, gap)]) {
         set_without_swap(without_swap);
         for point in 0.. {
-            let (desk, mut files) = Desk::new(SAVE.files);
-            let answer = (SAVE.prepare)(&mut files);
+            let (desk, mut files) = Desk::new(&[("a", "1")]);
+            let answer = files.prepare("", vec![edit("a", "1", "2")]).unwrap();
             let file = desk.folder.path().join("a");
             let passed = Rc::new(Cell::new(0));
             let overwritten = Rc::new(Cell::new(false));
@@ -924,12 +938,12 @@ fn survives_a_teacher_who_saves_twice() {
 
 #[test]
 fn survives_the_teacher_while_undoing() {
-    survives_the_teacher(&UNDO, true, false);
+    survives_the_teacher(true, false);
 }
 
 #[test]
 fn survives_the_teacher_while_undoing_without_swap() {
-    survives_the_teacher(&UNDO, true, true);
+    survives_the_teacher(true, true);
 }
 
 /// The app ends while saving, and the teacher saves before it is started again. By chance the text can be the
