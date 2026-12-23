@@ -139,13 +139,18 @@ impl Commons {
             .await?;
         pages.sort_by_key(|page| page.index);
         let mut found = Vec::new();
+        let mut last_refusal = None;
         for page in pages {
             let Some(info) = page.imageinfo.first().filter(|info| info.is_free()) else {
                 continue;
             };
             // One picture that cannot be shown does not spoil the others.
-            let Ok((format, bytes)) = self.picture(info).await else {
-                continue;
+            let (format, bytes) = match self.picture(info).await {
+                Ok(picture) => picture,
+                Err(refusal) => {
+                    last_refusal = Some(refusal);
+                    continue;
+                }
             };
             let about: String = info
                 .about("ImageDescription")
@@ -157,7 +162,10 @@ impl Commons {
                 preview: Picture::new(format, &bytes),
             });
         }
-        Ok(found)
+        match last_refusal {
+            Some(refusal) if found.is_empty() => Err(refusal),
+            _ => Ok(found),
+        }
     }
 
     pub async fn fetch(&self, title: &str) -> Result<Fetched, Refusal> {

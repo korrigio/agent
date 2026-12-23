@@ -267,6 +267,8 @@ test("opens only sources and never shows foreign HTML or pictures", async () => 
   }]);
   const frame = screen.getByTitle<HTMLIFrameElement>("Suchvorschläge von Google");
   expect(frame.getAttribute("sandbox")).toBe("allow-popups");
+  // Only a new window reaches the browser.
+  expect(frame.srcdoc).toMatch(/^<base target="_blank">/);
   expect(frame.srcdoc).toContain(
     "<style>a{color:red}</style><a href='https://google.com'>Globus</a>",
   );

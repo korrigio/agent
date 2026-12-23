@@ -22,7 +22,7 @@ use tokio_util::sync::CancellationToken;
 use crate::ai::{self, Ai, Message, Request, Round, Service, Source, ToolResult};
 use crate::files::{FileService, Files, Problem};
 use crate::pages::Pages;
-use crate::workspace::Workspace;
+use crate::workspace::{self, Workspace};
 pub use commons::Commons;
 use store::{Chat, Step, Store, WorkFile};
 
@@ -51,6 +51,8 @@ pub struct Limits {
     pub tokens: u64,
     /// Shortening for less would only cost time.
     pub worth_removing: u64,
+    /// For one Python program.
+    pub python: workspace::Limits,
     /// All pictures of one request, as they are sent.
     pub picture_bytes: usize,
 }
@@ -62,6 +64,10 @@ impl Default for Limits {
             rounds: 100,
             tokens: 200_000,
             worth_removing: 50_000,
+            python: workspace::Limits {
+                time: Duration::from_secs(120),
+                ..workspace::Limits::default()
+            },
             picture_bytes: 12 * 1024 * 1024,
         }
     }
@@ -329,9 +335,13 @@ impl Agent {
         };
         if let Some((end, _)) = text.char_indices().nth(MAX_MESSAGE_CHARS) {
             let mut work = chat.work.clone();
-            let name = (1..).map(|number| format!("Nachricht {number}.txt"));
-            let name = name.into_iter().find(|name| !work.contains_key(name));
-            let name = name.expect("there is always a next number");
+            // Not the name of a file and not that of a folder either.
+            let is_free = |name: &String| {
+                let taken = |path: &String| path.split('/').next() == Some(name.as_str());
+                !work.keys().any(taken)
+            };
+            let mut names = (1..).map(|number| format!("Nachricht {number}.txt"));
+            let name = names.find(is_free).expect("there is always a next number");
             let content = self.store(|store| store.put(chat, text.as_bytes()))?;
             work.insert(
                 name.clone(),

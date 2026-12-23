@@ -7,7 +7,7 @@ use std::path::Path;
 use tokio_util::sync::CancellationToken;
 
 use super::store::{Chat, WorkFile};
-use super::tools::{Done, Move, Save, explain};
+use super::tools::{Done, Move, Save, check, explain};
 use super::{Agent, Item, Pause, unless_stopped};
 use crate::files::{Change, Problem};
 use crate::pages::{PAGES_AT_ONCE, PagesError};
@@ -55,6 +55,23 @@ impl Agent {
             Ok(planned) => planned,
             Err(refusal) => return Ok(Done::only(refusal)),
         };
+        let mut work = chat.work.clone();
+        for one in &planned {
+            work.remove(&one.path);
+        }
+        for one in &planned {
+            let base = Some(one.file.content.clone());
+            work.insert(
+                one.to.clone(),
+                WorkFile {
+                    base,
+                    ..one.file.clone()
+                },
+            );
+        }
+        if let Err(refusal) = check(&work) {
+            return Ok(Done::only(format!("Nothing was saved: {refusal}")));
+        }
         let mut unchecked = Vec::new();
         let mut refusals = Vec::new();
         for one in planned.iter().filter(|one| !one.file.is_saved()) {
@@ -118,20 +135,6 @@ impl Agent {
             }
         }
 
-        let mut work = chat.work.clone();
-        for one in &planned {
-            work.remove(&one.path);
-        }
-        for one in &planned {
-            let base = Some(one.file.content.clone());
-            work.insert(
-                one.to.clone(),
-                WorkFile {
-                    base,
-                    ..one.file.clone()
-                },
-            );
-        }
         let files: Vec<String> = planned.into_iter().map(|one| one.to).collect();
         let mut text = format!("Saved in the teacher's folder: {}.", files.join(", "));
         if !unchecked.is_empty() {

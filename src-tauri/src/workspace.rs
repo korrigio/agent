@@ -9,7 +9,7 @@ use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::process::Command;
 
-use crate::child::{guarded, read_beginning, without_window};
+use crate::child::{NOT_STARTED, guarded, read_beginning, without_window};
 use crate::frames;
 
 const DENO_ARGUMENTS: &str = include_str!("../../workspace/deno-arguments.json");
@@ -145,6 +145,13 @@ impl Workspace {
             Err(_) => return Ok(Outcome::TimeOver),
         };
         // A program that ends early also breaks its input, so its own message comes first.
+        if status.code() == Some(NOT_STARTED.into()) {
+            return Err(WorkspaceError::Start {
+                program: self.program.clone(),
+                folder: self.folder.clone(),
+                cause: io::Error::other(message),
+            });
+        }
         if !status.success() {
             return Err(WorkspaceError::Failed { status, message });
         }

@@ -196,6 +196,10 @@ fn commons(uri: &Uri) -> Response {
     ];
     let wanted = pages.into_iter().filter(|page| {
         let title = page["title"].as_str().unwrap();
+        // One search finds only a picture that cannot be shown.
+        if host.contains("gsrsearch=kaputt") {
+            return title == "File:Umweg.svg";
+        }
         host.contains("generator=search") || host.contains(&title[5..title.len() - 4])
     });
     json!({ "query": { "pages": wanted.collect::<Vec<_>>() } })
@@ -1200,7 +1204,7 @@ async fn takes_only_free_pictures_from_commons() {
     let fetch = |title: &str| {
         call(
             "fetch_picture",
-            json!({ "title": title, "file": "Globus/bild.jpeg" }),
+            json!({ "title": title, "file": "Globus/1.8 bild" }),
         )
     };
     let world = World::new(vec![
@@ -1215,7 +1219,8 @@ async fn takes_only_free_pictures_from_commons() {
             json!({ "title": "File:Globus.svg", "file": "../bild.png" }),
         ),
         fetch("File:Globus.svg"),
-        look("Globus/bild.png"),
+        look("Globus/1.8 bild.png"),
+        call("find_pictures", json!({ "words": "kaputt" })),
         say("Ein Globus."),
     ])
     .await;
@@ -1235,13 +1240,17 @@ async fn takes_only_free_pictures_from_commons() {
         "{results:#?}"
     );
     assert!(
-        results[7].contains("Globus/bild.png"),
+        results[7].contains("Globus/1.8 bild.png"),
         "the ending fits the content"
     );
     assert!(results[7].contains(
         "Bild: „Globus“ von Ada, cc-by-4.0, https://commons.wikimedia.org/wiki/File:Globus.svg"
     ));
     assert_eq!(world.pictures(), 2, "the preview and the picture");
+    assert!(
+        results[9].starts_with("No pictures: Wikimedia Commons answered 307"),
+        "{results:#?}"
+    );
     let others = world.script.others.lock().unwrap();
     assert!(
         others[0].contains("gsrsearch=globe+%26+lines+filetype%3Abitmap%7Cdrawing"),
@@ -1434,4 +1443,99 @@ async fn gives_up_when_trying_again_does_not_help() {
         Some(Pause::Ai(AiProblem::CutOff))
     );
     assert_eq!(world.requests().len(), 5);
+}
+
+/// A file must not have the name of a folder, and no file may come twice: the workspace would refuse everything.
+#[tokio::test]
+async fn never_gives_the_workspace_files_that_it_cannot_hold() {
+    let world = World::new(vec![]).await;
+    std::fs::create_dir(world.path("Globus.png")).unwrap();
+    std::fs::write(world.path("Globus.png/a.txt"), "a").unwrap();
+    std::fs::write(world.path("b.txt"), "b").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("b.txt", world.path("c.txt")).unwrap();
+    let twice = if cfg!(unix) { "c.txt" } else { "B.txt" };
+    world.then(vec![
+        call(
+            "fetch_picture",
+            json!({ "title": "Globus.svg", "file": "Globus.svg" }),
+        ),
+        call("open_files", json!({ "paths": ["Globus.png/a.txt"] })),
+        call("open_files", json!({ "paths": ["b.txt", twice] })),
+        python("open('Ordner', 'w').close()"),
+        call(
+            "save",
+            json!({ "description": "x", "moves": [{ "from": "b.txt", "to": "Ordner/b.txt" }] }),
+        ),
+        python("import os; os.makedirs('Nachricht 1.txt'); open('Nachricht 1.txt/a', 'w').close()"),
+        python("print('läuft')"),
+        say("Fertig."),
+    ]);
+    world.finish("Los.").await;
+    let results = world.results();
+    assert!(results[0].contains("Saved as Globus.png"), "{results:#?}");
+    assert!(
+        results[1].contains("has the name of a folder"),
+        "{results:#?}"
+    );
+    assert_eq!(results[2], "=== b.txt ===\nb\n");
+    assert!(
+        results[4].starts_with("Nothing was saved: a file"),
+        "{results:#?}"
+    );
+    assert_eq!(results[6], "läuft");
+    assert!(world.path("b.txt").exists());
+    world.then(vec![python("print('läuft')"), say("Fertig.")]);
+    world.finish(&"ä".repeat(20_001)).await;
+    assert_eq!(world.results()[7], "läuft");
+}
+
+#[tokio::test]
+async fn a_program_that_fails_leaves_the_files_as_they_were() {
+    let python_limits = korrigio_agent::workspace::Limits {
+        // Enough for a slow computer to start Python.
+        time: Duration::from_secs(15),
+        output_bytes: 1_000_000,
+    };
+    let limits = Limits {
+        python: python_limits,
+        ..small()
+    };
+    let world = World::with(vec![], limits).await;
+    world.then(vec![
+        python("open('a.txt', 'w').write('a')"),
+        python("open('a.txt', 'w').write('b')\nwhile True: pass"),
+        python("open('a.txt', 'w').write('b')\nimport js; js.eval('Deno.exit(1)')"),
+        python("open('a.txt', 'w').write('b' * 2_000_000)"),
+        python("import js; js.eval('Deno.exit(125)')"),
+        python("print(open('a.txt').read())"),
+        say("Fertig."),
+    ]);
+    world.finish("Los.").await;
+    let results = world.results();
+    assert!(
+        results[1].starts_with("Stopped after 15 seconds"),
+        "{results:#?}"
+    );
+    assert!(results[2].starts_with("Python crashed"), "{results:#?}");
+    assert!(
+        results[3].starts_with("The files became too large"),
+        "{results:#?}"
+    );
+    assert!(results[4].starts_with("Python crashed"), "it did start");
+    assert_eq!(results[5], "a");
+}
+
+/// The model cannot help when the app itself is broken.
+#[tokio::test]
+async fn pauses_when_the_workspace_does_not_start() {
+    let mut world = World::new(vec![python("print(1)")]).await;
+    let app = std::env::var_os("CARGO_BIN_EXE_korrigio-agent").unwrap();
+    let missing = Workspace::new(Path::new(&app), Path::new("/missing"), world.root.path());
+    Arc::get_mut(&mut world.agent).unwrap().workspace = missing;
+    std::fs::write(world.path("a.txt"), "a").unwrap();
+    let broken = Some(Pause::Files(Problem::Failed));
+    assert_eq!(world.send("Los.").await.pause, broken);
+    world.then(vec![call("open_files", json!({ "paths": ["a.txt"] }))]);
+    assert_eq!(world.send("Lies a.txt.").await.pause, broken);
 }

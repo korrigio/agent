@@ -237,6 +237,7 @@ async fn reports_why_the_program_ended_without_reading_its_input() {
 async fn names_a_missing_program() {
     let missing = Workspace::new(&app(), Path::new("/missing/program"), &folder());
     let error = missing.run("", &[], Limits::default()).await.unwrap_err();
+    assert!(matches!(error, WorkspaceError::Start { .. }), "{error}");
     assert!(error.to_string().contains("/missing/program"), "{error}");
 }
 

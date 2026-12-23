@@ -17,6 +17,9 @@ const TEXT_BYTES: u64 = 64 * 1024;
 /// The hidden argument of the app, followed by a program and its arguments.
 const GUARD: &str = "--guard";
 
+/// How the guard ends when it could not start the program. What it prints says why.
+pub(crate) const NOT_STARTED: u8 = 125;
+
 /// How often the guard looks whether the program has ended.
 const INTERVAL: Duration = Duration::from_millis(20);
 
@@ -58,8 +61,8 @@ pub(crate) fn guard_if_requested(
     let mut child = match command.as_std_mut().spawn() {
         Ok(child) => child,
         Err(cause) => {
-            eprintln!("{} could not be started: {cause}", program.display());
-            return Some(ExitCode::FAILURE);
+            eprintln!("{cause}");
+            return Some(ExitCode::from(NOT_STARTED));
         }
     };
     let input = child.stdin.take().expect("it is piped");
@@ -85,7 +88,13 @@ pub(crate) fn guard_if_requested(
         }
     };
     // `ExitCode` has only 8 bits, the codes of Windows have more.
-    std::process::exit(status.code().unwrap_or(1));
+    let code = status.code().unwrap_or(1);
+    // The program must not be able to say that it was never started.
+    std::process::exit(if code == i32::from(NOT_STARTED) {
+        1
+    } else {
+        code
+    });
 }
 
 /// Gives the program its input and returns when the app has closed the pipe.

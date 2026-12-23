@@ -3,7 +3,6 @@
 
 use std::collections::BTreeSet;
 use std::fmt::Write;
-use std::time::Duration;
 
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -31,9 +30,10 @@ const PRINTED: (usize, usize) = (20_000, 8_000);
 const ERROR: (usize, usize) = (500, 4_000);
 /// A larger picture would fill the request.
 const MAX_SHOWN_PICTURE: u64 = 4 * 1024 * 1024;
-const PYTHON_TIME: Duration = Duration::from_secs(120);
 const FULL: &str = "your working folder would be too full (at most 500 files and 200 MB). Delete files there that \
 you no longer need.";
+/// Endings that the name for a picture may already have.
+const PICTURES: &[&str] = &["png", "jpg", "jpeg", "webp", "gif", "svg", "tif", "tiff"];
 /// Where an unsaved version goes when the teacher's version is opened again.
 const EARLIER: &str = "vorher";
 
@@ -330,8 +330,8 @@ impl Agent {
                     }
                 }
             }
-            if !fits(&next) {
-                let _ = writeln!(text, "{} was not opened: {FULL}", file.path);
+            if let Err(refusal) = check(&next) {
+                let _ = writeln!(text, "{} was not opened: {refusal}", file.path);
                 continue;
             }
             work = next;
@@ -341,6 +341,10 @@ impl Agent {
                     "Your unsaved version of {} is now {earlier}.",
                     file.path
                 );
+            }
+            // Two paths can lead to the same file: with a link, or where capital letters make no difference.
+            if opened.iter().any(|known| known.name == file.path) {
+                continue;
             }
             opened.push(File {
                 name: file.path,
@@ -375,17 +379,29 @@ impl Agent {
             format!("import json, read_text\nread_text.report(json.loads({paths}), {limit})");
         let limits = workspace::Limits::default();
         let ran = unless_stopped(stop, self.workspace.run(&code, files, limits)).await?;
-        let reports: Option<Vec<Report>> = match ran {
+        let ran = match ran {
+            Err(error @ WorkspaceError::Start { .. }) => {
+                eprintln!("{error}");
+                return Err(Problem::Failed.into());
+            }
+            ran => ran,
+        };
+        let reports: Option<Vec<Report>> = match &ran {
             // Libraries can print warnings before it.
             Ok(Outcome::Finished(ran)) => {
                 (ran.output.lines().last()).and_then(|report| serde_json::from_str(report).ok())
             }
-            Ok(_) => None,
-            Err(error) => {
-                eprintln!("the texts could not be read: {error}");
-                None
-            }
+            _ => None,
         };
+        if reports.is_none() {
+            let reason = match ran {
+                Ok(Outcome::Finished(ran)) => ran.error.unwrap_or_default(),
+                Ok(Outcome::TimeOver) => "it took too long".into(),
+                Ok(Outcome::OutputTooLarge) => "the texts are too long".into(),
+                Err(error) => error.to_string(),
+            };
+            eprintln!("texts could not be read: {}", cut(&reason, ERROR));
+        }
         let Some(reports) = reports.filter(|reports| reports.len() == files.len()) else {
             let names: Vec<_> = files.iter().map(|file| file.name.as_str()).collect();
             return Ok(format!(
@@ -429,10 +445,7 @@ impl Agent {
                 bytes: self.store(|store| store.content(chat, &file.content))?,
             });
         }
-        let limits = workspace::Limits {
-            time: PYTHON_TIME,
-            ..workspace::Limits::default()
-        };
+        let limits = self.limits.python;
         let ran = unless_stopped(stop, self.workspace.run(&arguments.code, &files, limits)).await?;
         let unchanged = "Your working folder is as it was before.";
         let ran = match ran {
@@ -440,7 +453,7 @@ impl Agent {
             Ok(Outcome::TimeOver) => {
                 return Ok(Done::only(format!(
                     "Stopped after {} seconds. {unchanged}",
-                    PYTHON_TIME.as_secs()
+                    self.limits.python.time.as_secs()
                 )));
             }
             Ok(Outcome::OutputTooLarge) => {
@@ -473,8 +486,10 @@ impl Agent {
             };
             work.insert(file.name, entry);
         }
-        if !fits(&work) {
-            return Ok(Done::only(format!("Nothing was kept: {FULL} {unchanged}")));
+        if let Err(refusal) = check(&work) {
+            return Ok(Done::only(format!(
+                "Nothing was kept: {refusal} {unchanged}"
+            )));
         }
         for path in chat.work.keys().filter(|path| !work.contains_key(*path)) {
             let _ = writeln!(changes, "deleted: {path}");
@@ -609,7 +624,11 @@ impl Agent {
             .file
             .rsplit_once('/')
             .map_or(("", &*arguments.file), |(folder, name)| (folder, name));
-        let name = name.rsplit_once('.').map_or(name, |(name, _)| name);
+        let name = match name.rsplit_once('.') {
+            Some((name, ending)) if PICTURES.contains(&ending.to_lowercase().as_str()) => name,
+            // "1.8 Globus" has no ending.
+            _ => name,
+        };
         let path = match folder {
             "" => format!("{name}.{ending}"),
             folder => format!("{folder}/{name}.{ending}"),
@@ -630,8 +649,8 @@ impl Agent {
             path.clone(),
             WorkFile::new(content, fetched.bytes.len() as u64, None),
         );
-        if !fits(&work) {
-            return Ok(Done::only(format!("Nothing was fetched: {FULL}")));
+        if let Err(refusal) = check(&work) {
+            return Ok(Done::only(format!("Nothing was fetched: {refusal}")));
         }
         Ok(Done {
             item: Some(Item::FetchedPicture {
@@ -646,9 +665,22 @@ impl Agent {
     }
 }
 
-fn fits(work: &Work) -> bool {
+/// Whether the workspace can hold these files. Otherwise no program would start any more.
+pub fn check(work: &Work) -> Result<(), &'static str> {
     let bytes: u64 = work.values().map(|file| file.size).sum();
-    bytes <= MAX_WORK_BYTES && work.len() <= MAX_WORK_FILES
+    if bytes > MAX_WORK_BYTES || work.len() > MAX_WORK_FILES {
+        return Err(FULL);
+    }
+    let is_folder = |path: &String| {
+        let mut parts = path.match_indices('/');
+        parts.any(|(position, _)| work.contains_key(&path[..position]))
+    };
+    match work.keys().any(is_folder) {
+        true => Err(
+            "a file in your working folder has the name of a folder it needs. Rename that file.",
+        ),
+        false => Ok(()),
+    }
 }
 
 /// The beginning and the end of a long text.
