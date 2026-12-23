@@ -1,5 +1,6 @@
 //! The app around the agent: its window, and the closed workspace in which the agent's code runs.
 
+pub mod ai;
 pub mod files;
 mod frames;
 mod window;
@@ -11,6 +12,7 @@ use tauri::utils::platform::{external_bin_dir, resource_dir};
 use tauri::{Env, PackageInfo};
 use tauri_specta::{Builder, ErrorHandlingMode, collect_commands};
 
+use ai::{Ai, SystemKeyStore};
 use workspace::{Limits, Outcome, Workspace};
 
 /// Starts the app. With `--check-workspace` it only checks, without a window, that the supplied workspace
@@ -30,6 +32,9 @@ pub fn main() -> ExitCode {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(window::Service::default())
+        .manage(Ai::new(SystemKeyStore {
+            app: context.config().identifier.clone(),
+        }))
         .invoke_handler(commands().invoke_handler())
         .run(context)
         .expect("the window could not be started");
@@ -46,6 +51,12 @@ fn commands() -> Builder<tauri::Wry> {
             window::restore_version,
             window::undo_change,
             window::open_file,
+            window::ai_accounts,
+            window::sign_in_chatgpt,
+            window::cancel_sign_in,
+            window::connect_gemini,
+            window::disconnect_ai,
+            window::open_page,
         ])
         .error_handling(ErrorHandlingMode::Result)
 }

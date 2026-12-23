@@ -1,0 +1,1608 @@
+//! The connections against simulated services on this computer.
+
+use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use axum::body::{Body, Bytes};
+use axum::extract::State;
+use axum::http::{HeaderMap, StatusCode, Uri};
+use axum::response::Response;
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use serde_json::{Value, json};
+use tokio::sync::{Notify, mpsc};
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
+
+use super::http::{LOGGED, Limits};
+use super::*;
+
+/// The key store in memory. It can be made to refuse.
+#[derive(Default)]
+struct Memory {
+    entries: Mutex<HashMap<String, Vec<u8>>>,
+    locked: AtomicBool,
+}
+
+impl Memory {
+    fn open(&self) -> Result<std::sync::MutexGuard<'_, HashMap<String, Vec<u8>>>, Problem> {
+        if self.locked.load(Ordering::SeqCst) {
+            return Err(Problem::KeyStore);
+        }
+        Ok(self.entries.lock().unwrap())
+    }
+
+    fn put(&self, name: &str, entry: &str) {
+        let mut entries = self.entries.lock().unwrap();
+        entries.insert(name.into(), entry.into());
+    }
+
+    fn get(&self, name: &str) -> Option<String> {
+        let entries = self.entries.lock().unwrap();
+        let entry = entries.get(name).cloned();
+        entry.map(|entry| String::from_utf8(entry).unwrap())
+    }
+
+    fn refresh_token(&self) -> Value {
+        let kept = self.get("chatgpt").expect("a stored sign-in");
+        serde_json::from_str::<Value>(&kept).unwrap()["refresh_token"].clone()
+    }
+}
+
+impl KeyStore for Memory {
+    fn read(&self, name: &str) -> Result<Option<Vec<u8>>, Problem> {
+        Ok(self.open()?.get(name).cloned())
+    }
+
+    fn write(&self, name: &str, secret: &[u8]) -> Result<(), Problem> {
+        self.open()?.insert(name.into(), secret.into());
+        Ok(())
+    }
+
+    fn delete(&self, name: &str) -> Result<(), Problem> {
+        self.open()?.remove(name);
+        Ok(())
+    }
+}
+
+#[derive(Clone)]
+enum Answer {
+    Json(u16, Value),
+    /// Pieces of an answer, and how it ends.
+    Stream(Vec<String>, End),
+    /// HTTP 403, but its text never comes.
+    SilentRefusal,
+    /// Answers only after this was notified.
+    After(Arc<Notify>, Box<Answer>),
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum End {
+    Complete,
+    Lost,
+    Silent,
+}
+
+#[derive(Clone, Debug)]
+struct Seen {
+    path: String,
+    headers: HeaderMap,
+    body: String,
+}
+
+impl Seen {
+    fn json(&self) -> Value {
+        serde_json::from_str(&self.body).unwrap()
+    }
+
+    fn form(&self) -> HashMap<String, String> {
+        let form = url::form_urlencoded::parse(self.body.as_bytes());
+        form.into_owned().collect()
+    }
+
+    fn bearer(&self) -> &str {
+        self.headers["authorization"].to_str().unwrap()
+    }
+}
+
+#[derive(Default)]
+struct Script {
+    answers: Mutex<HashMap<String, VecDeque<Answer>>>,
+    seen: Mutex<Vec<Seen>>,
+}
+
+/// Both services on this computer. They answer in the order of the script and note every request.
+struct Simulated {
+    ai: Arc<Ai>,
+    keys: Arc<Memory>,
+    script: Arc<Script>,
+    server: tokio::task::JoinHandle<()>,
+}
+
+impl Drop for Simulated {
+    fn drop(&mut self) {
+        self.server.abort();
+    }
+}
+
+async fn answer(script: State<Arc<Script>>, uri: Uri, headers: HeaderMap, body: Bytes) -> Response {
+    let path = uri.path().to_owned();
+    let body = String::from_utf8(body.to_vec()).unwrap();
+    let seen = Seen {
+        path: uri.to_string(),
+        headers,
+        body,
+    };
+    script.seen.lock().unwrap().push(seen);
+    let next = {
+        let mut answers = script.answers.lock().unwrap();
+        answers.get_mut(&path).and_then(VecDeque::pop_front)
+    };
+    let mut next = next.unwrap_or(Answer::Json(410, json!("nothing planned")));
+    if let Answer::After(notify, answer) = next {
+        notify.notified().await;
+        next = *answer;
+    }
+    match next {
+        Answer::Json(status, body) => Response::builder()
+            .status(StatusCode::from_u16(status).unwrap())
+            .header("x-request-id", "request-7")
+            .body(Body::from(body.to_string()))
+            .unwrap(),
+        Answer::Stream(pieces, end) => {
+            let (sender, receiver) = mpsc::channel::<Result<String, std::io::Error>>(1);
+            tokio::spawn(async move {
+                for piece in pieces {
+                    let _ = sender.send(Ok(piece)).await;
+                }
+                match end {
+                    End::Complete => {}
+                    End::Lost => {
+                        // The pieces before have to arrive first.
+                        tokio::time::sleep(Duration::from_millis(100)).await;
+                        let _ = sender.send(Err(std::io::Error::other("lost"))).await;
+                    }
+                    End::Silent => sender.closed().await,
+                }
+            });
+            let pieces = futures_util::stream::unfold(receiver, async |mut receiver| {
+                Some((receiver.recv().await?, receiver))
+            });
+            Response::new(Body::from_stream(pieces))
+        }
+        Answer::SilentRefusal => {
+            let never = futures_util::stream::pending::<Result<String, std::io::Error>>();
+            let mut response = Response::new(Body::from_stream(never));
+            *response.status_mut() = StatusCode::FORBIDDEN;
+            response
+        }
+        Answer::After(..) => unreachable!("only one wait"),
+    }
+}
+
+const TOKEN: &str = "/token";
+const REVOKE: &str = "/revoke";
+const RESPONSES: &str = "/responses";
+const CONNECT: &str = "/models/gemini-4-neon:generateContent";
+const GEMINI: &str = "/models/gemini-4-neon:streamGenerateContent";
+
+impl Simulated {
+    async fn start() -> Self {
+        Self::with(Limits::default()).await
+    }
+
+    async fn with(limits: Limits) -> Self {
+        let script = Arc::new(Script::default());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let router = axum::Router::new()
+            .fallback(answer)
+            .layer(axum::extract::DefaultBodyLimit::disable())
+            .with_state(script.clone());
+        let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let keys = Arc::new(Memory::default());
+        let endpoints = Endpoints {
+            chatgpt: chatgpt::Endpoints {
+                token: format!("{origin}{TOKEN}"),
+                revoke: format!("{origin}{REVOKE}"),
+                responses: format!("{origin}{RESPONSES}"),
+                ports: &[0],
+                ..chatgpt::Endpoints::default()
+            },
+            gemini: origin,
+        };
+        Self {
+            ai: Arc::new(Ai::with(keys.clone(), endpoints, limits)),
+            keys,
+            script,
+            server,
+        }
+    }
+
+    /// With both accounts. The first round with ChatGPT needs an access token.
+    async fn connected() -> Self {
+        Self::connected_with(Limits::default()).await
+    }
+
+    async fn connected_with(limits: Limits) -> Self {
+        let simulated = Self::with(limits).await;
+        let kept = json!({
+            "client_id": "oaiapp_1",
+            "subject": "user-1",
+            "email": "lehrkraft@example.org",
+            "refresh_token": "refresh-0",
+        });
+        simulated.keys.put("chatgpt", &kept.to_string());
+        simulated.keys.put("gemini", "gemini-key");
+        simulated.plan(TOKEN, tokens(1));
+        simulated
+    }
+
+    fn plan(&self, path: &str, answer: Answer) {
+        let mut answers = self.script.answers.lock().unwrap();
+        answers.entry(path.into()).or_default().push_back(answer);
+    }
+
+    fn seen(&self, path: &str) -> Vec<Seen> {
+        let seen = self.script.seen.lock().unwrap();
+        let matching = seen.iter().filter(|seen| {
+            let end = seen.path.strip_prefix(path);
+            end.is_some_and(|end| end.is_empty() || end.starts_with('?'))
+        });
+        matching.cloned().collect()
+    }
+
+    /// One round with tools and web search. Also returns the text that arrived on the way.
+    async fn ask(
+        &self,
+        service: Service,
+        messages: &[Message],
+    ) -> (Result<Round, Problem>, String) {
+        self.ask_until(service, messages, &CancellationToken::new())
+            .await
+    }
+
+    async fn ask_until(
+        &self,
+        service: Service,
+        messages: &[Message],
+        cancellation: &CancellationToken,
+    ) -> (Result<Round, Problem>, String) {
+        let tools = [run_python()];
+        let request = Request {
+            chat: CHAT,
+            instructions: "Du planst Unterricht.",
+            messages,
+            tools: &tools,
+            web_search: true,
+        };
+        let mut arrived = String::new();
+        let mut on_text = |text: &str| arrived.push_str(text);
+        let round = self
+            .ai
+            .round(service, &request, &mut on_text, cancellation)
+            .await;
+        (round, arrived)
+    }
+}
+
+const CHAT: Uuid = Uuid::from_u128(7);
+const BOTH: [Service; 2] = [Service::ChatGpt, Service::Gemini];
+
+fn path_of(service: Service) -> &'static str {
+    match service {
+        Service::ChatGpt => RESPONSES,
+        Service::Gemini => GEMINI,
+    }
+}
+
+fn run_python() -> Tool {
+    Tool {
+        name: "run_python".into(),
+        description: "Runs Python.".into(),
+        parameters: json!({ "type": "object", "properties": { "code": { "type": "string" } } }),
+    }
+}
+
+fn question() -> Vec<Message> {
+    vec![Message::Teacher("Plane eine Stunde zum Globus.".into())]
+}
+
+fn tokens(number: u32) -> Answer {
+    Answer::Json(
+        200,
+        json!({
+            "access_token": format!("access-{number}"),
+            "refresh_token": format!("refresh-{number}"),
+            "expires_in": 3600,
+            "token_type": "Bearer",
+        }),
+    )
+}
+
+fn event(value: &Value) -> String {
+    format!("data: {value}\n\n")
+}
+
+fn stream(events: &[Value]) -> Answer {
+    Answer::Stream(events.iter().map(event).collect(), End::Complete)
+}
+
+fn delta(text: &str) -> Value {
+    json!({ "type": "response.output_text.delta", "delta": text })
+}
+
+fn done(item: &Value) -> Value {
+    json!({ "type": "response.output_item.done", "item": item })
+}
+
+fn completed() -> Value {
+    let usage = json!({ "input_tokens": 120, "output_tokens": 30 });
+    json!({ "type": "response.completed", "response": { "usage": usage } })
+}
+
+fn candidate(parts: &Value) -> Value {
+    json!({ "candidates": [{ "content": { "role": "model", "parts": parts } }] })
+}
+
+fn stopped(parts: &Value, reason: &str) -> Value {
+    let content = json!({ "role": "model", "parts": parts });
+    json!({ "candidates": [{ "content": content, "finishReason": reason }] })
+}
+
+/// The beginning of an answer, and a whole one.
+fn begin(service: Service, text: &str) -> Value {
+    match service {
+        Service::ChatGpt => delta(text),
+        Service::Gemini => candidate(&json!([{ "text": text }])),
+    }
+}
+
+fn whole(service: Service, text: &str) -> Answer {
+    match service {
+        Service::ChatGpt => stream(&[delta(text), completed()]),
+        Service::Gemini => stream(&[stopped(&json!([{ "text": text }]), "STOP")]),
+    }
+}
+
+/// A program of 2 MiB, longer than Studio's limit of 64 KiB.
+fn long_program() -> String {
+    "print('Längengrad')\n".repeat(110_000)
+}
+
+#[tokio::test]
+async fn chatgpt_searches_calls_a_tool_and_reads_its_picture() {
+    let simulated = Simulated::connected().await;
+    let arguments = json!({ "code": long_program() }).to_string();
+    let reasoning =
+        json!({ "type": "reasoning", "id": "rs_1", "encrypted_content": "e", "summary": [] });
+    let search = json!({ "type": "web_search_call", "id": "ws_1", "action": { "type": "search" } });
+    let message = json!({
+        "type": "message", "id": "msg_1", "role": "assistant",
+        "content": [{ "type": "output_text", "text": "Laut Lehrplan gilt das.", "annotations": [
+            { "type": "url_citation", "url": "https://lehrplan.example/8", "title": "Lehrplan" },
+            { "type": "url_citation", "url": "https://lehrplan.example/8", "title": "Lehrplan" },
+            { "type": "url_citation", "url": "javascript:alert(1)", "title": "Falle" },
+        ] }],
+    });
+    let call = json!({
+        "type": "function_call", "id": "fc_1", "call_id": "call_1", "namespace": "app",
+        "name": "run_python", "arguments": arguments,
+    });
+    let mut finished = message.clone();
+    finished["status"] = "completed".into();
+    let added = json!({ "type": "response.output_item.added", "item": {} });
+    simulated.plan(
+        RESPONSES,
+        stream(&[
+            json!({ "type": "response.created", "response": {} }),
+            added.clone(),
+            delta("Ich suche."),
+            done(&reasoning),
+            done(&search),
+            added,
+            delta("Laut "),
+            delta("Lehrplan."),
+            done(&finished),
+            done(&call),
+            completed(),
+        ]),
+    );
+    let (round, arrived) = simulated.ask(Service::ChatGpt, &question()).await;
+    let round = round.unwrap();
+    assert_eq!(round.text, "Ich suche.\n\nLaut Lehrplan.");
+    assert_eq!(arrived, round.text);
+    let expected = ToolCall {
+        id: "call_1".into(),
+        name: "run_python".into(),
+        arguments,
+    };
+    assert!(round.tool_calls == [expected]);
+    let source = Source {
+        title: "Lehrplan".into(),
+        url: "https://lehrplan.example/8".into(),
+    };
+    assert_eq!(round.sources, [source]);
+    assert_eq!(
+        (round.usage.input, round.usage.output),
+        (Some(120), Some(30))
+    );
+
+    // The chat is stored in between, and the answer goes back with the result of the tool.
+    let result = ToolResult {
+        call: "call_1".into(),
+        tool: "run_python".into(),
+        text: "Seite 1".into(),
+        pictures: vec![Picture::new(PictureFormat::Png, b"png")],
+    };
+    let mut messages = question();
+    messages.extend([Message::Model(round), Message::ToolResult(result)]);
+    let stored = serde_json::to_string(&messages).unwrap();
+    let messages: Vec<Message> = serde_json::from_str(&stored).unwrap();
+    simulated.plan(RESPONSES, whole(Service::ChatGpt, "Fertig."));
+    let (round, _) = simulated.ask(Service::ChatGpt, &messages).await;
+    assert_eq!(round.unwrap().text, "Fertig.");
+
+    let requests = simulated.seen(RESPONSES);
+    let tools = json!([
+        { "type": "web_search" },
+        { "type": "namespace", "name": "app", "description": "Work with the teacher's files.", "tools": [{
+            "type": "function", "name": "run_python", "description": "Runs Python.",
+            "parameters": run_python().parameters, "strict": false,
+        }] },
+    ]);
+    let first = requests[0].json();
+    let instructions = json!({ "role": "developer", "content": "Du planst Unterricht." });
+    let teacher = json!({ "role": "user", "content": "Plane eine Stunde zum Globus." });
+    assert_eq!(
+        first,
+        json!({
+            "model": "gpt-6.2-sol", "input": [instructions, teacher], "store": false, "stream": true,
+            "include": ["reasoning.encrypted_content"], "prompt_cache_key": CHAT, "tools": tools,
+        })
+    );
+    for request in &requests {
+        assert_eq!(request.bearer(), "Bearer access-1");
+        assert_eq!(request.headers["session-id"], CHAT.to_string().as_str());
+        assert_eq!(request.headers["thread-id"], CHAT.to_string().as_str());
+    }
+    let output = json!([
+        { "type": "input_text", "text": "Seite 1" },
+        { "type": "input_image", "image_url": "data:image/png;base64,cG5n" },
+    ]);
+    let output = json!({ "type": "function_call_output", "call_id": "call_1", "output": output });
+    let sent = json!([
+        instructions,
+        teacher,
+        reasoning,
+        search,
+        message,
+        call,
+        output
+    ]);
+    assert!(requests[1].json()["input"] == sent);
+}
+
+#[tokio::test]
+async fn gemini_searches_calls_tools_and_reads_their_pictures() {
+    let simulated = Simulated::connected().await;
+    let code = long_program();
+    let search = json!({ "toolCall": { "toolType": "GOOGLE_SEARCH_WEB", "id": "s1" }, "thoughtSignature": "a" });
+    let found = json!({
+        "toolResponse": { "id": "s1", "response": { "search_suggestions": "<b>Globus</b>" } },
+        "thoughtSignature": "b",
+    });
+    let call = json!({
+        "functionCall": { "id": "c1", "name": "run_python", "args": { "code": code } },
+        "thoughtSignature": "c",
+    });
+    let second = json!({ "functionCall": { "id": "c2", "name": "run_python" } });
+    let mut last = stopped(&json!([{ "text": "", "thoughtSignature": "d" }]), "STOP");
+    last["candidates"][0]["groundingMetadata"] = json!({ "groundingChunks": [
+        { "web": { "uri": "https://lehrplan.example/8", "title": "Lehrplan" } },
+        { "web": { "uri": "file:///etc/passwd", "title": "Falle" } },
+    ] });
+    last["usageMetadata"] = json!({ "promptTokenCount": 90, "candidatesTokenCount": 12 });
+    simulated.plan(
+        GEMINI,
+        stream(&[
+            candidate(&json!([{ "text": "Ich " }])),
+            candidate(&json!([{ "text": "suche." }, { "text": "geheim", "thought": true }])),
+            candidate(&json!([search, found])),
+            candidate(&json!([{ "text": "Gefunden." }, call, second])),
+            last,
+        ]),
+    );
+    let (round, arrived) = simulated.ask(Service::Gemini, &question()).await;
+    let round = round.unwrap();
+    assert_eq!(round.text, "Ich suche.\n\nGefunden.");
+    assert_eq!(arrived, round.text);
+    let calls: Vec<_> = round
+        .tool_calls
+        .iter()
+        .map(|call| (call.id.as_str(), call.arguments.clone()))
+        .collect();
+    assert!(
+        calls
+            == [
+                ("c1", json!({ "code": code }).to_string()),
+                ("c2", "{}".into())
+            ]
+    );
+    assert_eq!(round.search_suggestions.as_deref(), Some("<b>Globus</b>"));
+    assert_eq!(round.sources.len(), 1);
+    assert_eq!(
+        (round.usage.input, round.usage.output),
+        (Some(90), Some(12))
+    );
+
+    let result = |call: &str, pictures| {
+        Message::ToolResult(ToolResult {
+            call: call.into(),
+            tool: "run_python".into(),
+            text: "Seite 1".into(),
+            pictures,
+        })
+    };
+    let picture = Picture::new(PictureFormat::Jpeg, b"jpg");
+    let mut messages = question();
+    messages.extend([
+        Message::Model(round),
+        result("c1", vec![picture]),
+        result("c2", vec![]),
+    ]);
+    messages.push(Message::Teacher("Und kürzer.".into()));
+    simulated.plan(GEMINI, whole(Service::Gemini, "Fertig."));
+    let (round, _) = simulated.ask(Service::Gemini, &messages).await;
+    assert_eq!(round.unwrap().text, "Fertig.");
+
+    let requests = simulated.seen(GEMINI);
+    let teacher = json!({ "role": "user", "parts": [{ "text": "Plane eine Stunde zum Globus." }] });
+    let tools = json!([
+        { "googleSearch": {} },
+        { "functionDeclarations": [{
+            "name": "run_python", "description": "Runs Python.",
+            "parametersJsonSchema": run_python().parameters,
+        }] },
+    ]);
+    assert_eq!(
+        requests[0].json(),
+        json!({
+            "systemInstruction": { "parts": [{ "text": "Du planst Unterricht." }] },
+            "contents": [teacher], "tools": tools,
+            "toolConfig": { "includeServerSideToolInvocations": true },
+        })
+    );
+    assert_eq!(requests[0].path, format!("{GEMINI}?alt=sse"));
+    assert_eq!(requests[0].headers["x-goog-api-key"], "gemini-key");
+    // Everything goes back as it came, and both results lie in one content.
+    let model = json!({ "role": "model", "parts": [
+        { "text": "Ich suche." }, { "text": "geheim", "thought": true }, search, found,
+        { "text": "Gefunden." }, call, second, { "text": "", "thoughtSignature": "d" },
+    ] });
+    let answered =
+        |id: &str| json!({ "id": id, "name": "run_python", "response": { "output": "Seite 1" } });
+    let mut with_picture = answered("c1");
+    with_picture["parts"] = json!([{ "inlineData": { "mimeType": "image/jpeg", "data": "anBn" } }]);
+    let results = json!({ "role": "user", "parts": [
+        { "functionResponse": with_picture }, { "functionResponse": answered("c2") },
+    ] });
+    let shorter = json!({ "role": "user", "parts": [{ "text": "Und kürzer." }] });
+    assert!(requests[1].json()["contents"] == json!([teacher, model, results, shorter]));
+}
+
+#[tokio::test]
+async fn without_tools_and_search_nothing_of_them_is_sent() {
+    let simulated = Simulated::connected().await;
+    for service in BOTH {
+        simulated.plan(path_of(service), whole(service, "Ja."));
+        let messages = question();
+        let request = Request {
+            chat: CHAT,
+            instructions: "Kurz.",
+            messages: &messages,
+            tools: &[],
+            web_search: false,
+        };
+        let cancellation = CancellationToken::new();
+        let round = simulated
+            .ai
+            .round(service, &request, &mut |_| {}, &cancellation)
+            .await;
+        assert_eq!(round.unwrap().text, "Ja.");
+        let sent = simulated.seen(path_of(service))[0].json();
+        assert!(sent.get("tools").is_none() && sent.get("toolConfig").is_none());
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Only {
+    Search,
+    Tool,
+}
+
+/// Asks with either the web search or the app's tool.
+async fn ask_with(simulated: &Simulated, service: Service, with: Only) -> Result<Round, Problem> {
+    let tools = [run_python()];
+    let messages = question();
+    let request = Request {
+        chat: CHAT,
+        instructions: "Kurz.",
+        messages: &messages,
+        tools: if with == Only::Tool { &tools } else { &[] },
+        web_search: with == Only::Search,
+    };
+    let cancellation = CancellationToken::new();
+    let ai = &simulated.ai;
+    ai.round(service, &request, &mut |_| {}, &cancellation)
+        .await
+}
+
+#[tokio::test]
+async fn tools_and_search_also_work_alone() {
+    let simulated = Simulated::connected().await;
+    for service in BOTH {
+        for with in [Only::Search, Only::Tool] {
+            simulated.plan(path_of(service), whole(service, "Ja."));
+            ask_with(&simulated, service, with).await.unwrap();
+        }
+    }
+    let sent = |path: &str| {
+        simulated
+            .seen(path)
+            .iter()
+            .map(Seen::json)
+            .collect::<Vec<_>>()
+    };
+    let chatgpt = sent(RESPONSES);
+    assert_eq!(chatgpt[0]["tools"], json!([{ "type": "web_search" }]));
+    assert_eq!(chatgpt[1]["tools"][0]["type"], "namespace");
+    assert_eq!(chatgpt[1]["tools"].as_array().unwrap().len(), 1);
+    let gemini = sent(GEMINI);
+    assert_eq!(gemini[0]["tools"], json!([{ "googleSearch": {} }]));
+    assert_eq!(
+        gemini[0]["toolConfig"]["includeServerSideToolInvocations"],
+        true
+    );
+    assert_eq!(gemini[1]["tools"].as_array().unwrap().len(), 1);
+    assert!(gemini[1]["tools"][0].get("functionDeclarations").is_some());
+    assert!(gemini[1].get("toolConfig").is_none());
+}
+
+#[tokio::test]
+async fn a_tool_call_without_arguments_has_an_empty_object() {
+    let simulated = Simulated::connected().await;
+    let mut call =
+        json!({ "type": "function_call", "call_id": "c", "name": "list", "arguments": "" });
+    let empty = call.clone();
+    call.as_object_mut().unwrap().remove("arguments");
+    for item in [empty, call] {
+        simulated.plan(RESPONSES, stream(&[done(&item), completed()]));
+        let (round, _) = simulated.ask(Service::ChatGpt, &question()).await;
+        assert_eq!(round.unwrap().tool_calls[0].arguments, "{}");
+    }
+}
+
+#[tokio::test]
+async fn a_refusal_is_about_the_search_only_if_it_was_asked_for() {
+    let simulated = Simulated::connected().await;
+    let tools = openai("subscription_sharing_unsupported_capability", "tools[0]");
+    let search = google("INVALID_ARGUMENT", "search is not supported.", "");
+    for (service, body) in [(Service::ChatGpt, tools), (Service::Gemini, search)] {
+        for (with, problem) in [
+            (Only::Search, Problem::SearchUnavailable),
+            (Only::Tool, Problem::Failed),
+        ] {
+            simulated.plan(path_of(service), Answer::Json(400, body.clone()));
+            assert_eq!(ask_with(&simulated, service, with).await, Err(problem));
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_answer_that_does_not_come_to_its_end_is_no_answer() {
+    let limits = Limits {
+        event: 1000,
+        stream: 3000,
+        silence: Duration::from_millis(700),
+    };
+    let simulated = Simulated::connected_with(limits).await;
+    for service in BOTH {
+        let first = event(&begin(service, "Halb"));
+        let long = event(&begin(service, &"x".repeat(1000)));
+        let many = vec![event(&begin(service, &"x".repeat(500))); 7];
+        for (pieces, end, problem) in [
+            (vec![first.clone()], End::Lost, Problem::Unreachable),
+            (vec![first.clone()], End::Silent, Problem::Unreachable),
+            (vec![first.clone()], End::Complete, Problem::Unreachable),
+            (vec![first.clone(), long], End::Silent, Problem::Failed),
+            (many, End::Silent, Problem::Failed),
+            (vec!["data: {\n\n".into()], End::Silent, Problem::Failed),
+        ] {
+            simulated.plan(path_of(service), Answer::Stream(pieces, end));
+            let (round, arrived) = simulated.ask(service, &question()).await;
+            assert_eq!(round, Err(problem), "{service:?}");
+            assert!(problem == Problem::Failed || arrived == "Halb");
+        }
+    }
+}
+
+#[tokio::test]
+async fn gemini_is_complete_after_its_last_word_even_if_the_connection_is_lost() {
+    let simulated = Simulated::connected().await;
+    let last = event(&stopped(&json!([{ "text": "Ganz." }]), "STOP"));
+    simulated.plan(GEMINI, Answer::Stream(vec![last], End::Lost));
+    let (round, _) = simulated.ask(Service::Gemini, &question()).await;
+    assert_eq!(round.unwrap().text, "Ganz.");
+}
+
+#[tokio::test]
+async fn a_service_that_cannot_be_reached_is_told_apart() {
+    let simulated = Simulated::connected().await;
+    simulated.server.abort();
+    // The port is free again as soon as the server is gone.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    for service in BOTH {
+        let (round, _) = simulated.ask(service, &question()).await;
+        assert_eq!(round, Err(Problem::Unreachable), "{service:?}");
+    }
+    assert_eq!(
+        simulated.ai.connect_gemini("key").await,
+        Err(Problem::Unreachable)
+    );
+    assert_eq!(simulated.keys.get("gemini").as_deref(), Some("gemini-key"));
+}
+
+#[tokio::test]
+async fn cancelling_ends_a_round_at_once() {
+    let simulated = Simulated::connected().await;
+    for service in BOTH {
+        let pieces = vec![event(&begin(service, "Halb"))];
+        for answer in [
+            Answer::Stream(pieces, End::Silent),
+            Answer::SilentRefusal,
+            Answer::After(Arc::default(), Box::new(whole(service, "Nie."))),
+        ] {
+            simulated.plan(path_of(service), answer);
+            let cancellation = CancellationToken::new();
+            let later = cancellation.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(200)).await;
+                later.cancel();
+            });
+            let messages = question();
+            let round = simulated.ask_until(service, &messages, &cancellation);
+            let (round, _) = tokio::time::timeout(Duration::from_secs(5), round)
+                .await
+                .unwrap();
+            assert_eq!(round, Err(Problem::Cancelled), "{service:?}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_round_of_one_service_is_not_sent_to_the_other() {
+    let simulated = Simulated::connected().await;
+    for (from, to) in [
+        (Service::ChatGpt, Service::Gemini),
+        (Service::Gemini, Service::ChatGpt),
+    ] {
+        simulated.plan(path_of(from), whole(from, "Hallo."));
+        let (round, _) = simulated.ask(from, &question()).await;
+        let mut messages = question();
+        messages.push(Message::Model(round.unwrap()));
+        let before = simulated.seen(path_of(to)).len();
+        let (round, _) = simulated.ask(to, &messages).await;
+        assert_eq!(round, Err(Problem::Failed));
+        assert_eq!(simulated.seen(path_of(to)).len(), before);
+    }
+}
+
+fn openai(code: &str, param: &str) -> Value {
+    json!({ "error": { "code": code, "param": param, "message": "No." } })
+}
+
+#[tokio::test]
+async fn refusals_of_chatgpt_are_told_apart() {
+    let simulated = Simulated::connected().await;
+    let unsupported = "subscription_sharing_unsupported_capability";
+    for (status, body, problem) in [
+        (
+            429,
+            openai("subscription_sharing_usage_limit_exceeded", ""),
+            Problem::LimitReached,
+        ),
+        (429, openai("rate_limit_exceeded", ""), Problem::RateLimited),
+        (429, json!({ "detail": "slow down" }), Problem::RateLimited),
+        (
+            403,
+            openai("subscription_sharing_user_not_eligible", ""),
+            Problem::NotEligible,
+        ),
+        (403, json!({ "detail": "region" }), Problem::NotEligible),
+        (
+            403,
+            openai("subscription_sharing_route_not_supported", ""),
+            Problem::Failed,
+        ),
+        (
+            503,
+            openai("subscription_sharing_usage_unavailable", ""),
+            Problem::Overloaded,
+        ),
+        (502, json!("<html>"), Problem::Overloaded),
+        (
+            400,
+            openai(unsupported, "tools[0]"),
+            Problem::SearchUnavailable,
+        ),
+        (
+            400,
+            openai(unsupported, "tools[0].type"),
+            Problem::SearchUnavailable,
+        ),
+        (
+            403,
+            json!({ "error": { "message": "web_search is disabled" } }),
+            Problem::SearchUnavailable,
+        ),
+        (400, openai(unsupported, "tools[1]"), Problem::Failed),
+        (400, openai(unsupported, "model"), Problem::ModelUnavailable),
+        (
+            404,
+            openai("model_not_found", "model"),
+            Problem::ModelUnavailable,
+        ),
+        (400, openai("invalid_request", "input"), Problem::Failed),
+    ] {
+        simulated.plan(RESPONSES, Answer::Json(status, body.clone()));
+        let (round, _) = simulated.ask(Service::ChatGpt, &question()).await;
+        assert_eq!(round, Err(problem), "{status} {body}");
+    }
+    let limit = json!({ "code": "subscription_sharing_usage_limit_exceeded", "message": "No." });
+    let incomplete = |reason: &str| {
+        let details = json!({ "incomplete_details": { "reason": reason } });
+        json!({ "type": "response.incomplete", "response": details })
+    };
+    for (last, problem) in [
+        (
+            json!({ "type": "response.failed", "response": { "error": limit } }),
+            Problem::LimitReached,
+        ),
+        (
+            json!({ "type": "error", "code": "server_error", "message": "No." }),
+            Problem::Overloaded,
+        ),
+        (incomplete("max_output_tokens"), Problem::CutOff),
+        (incomplete("content_filter"), Problem::Blocked),
+        (completed(), Problem::Failed),
+        (
+            done(&json!({ "type": "function_call", "name": "run_python" })),
+            Problem::Failed,
+        ),
+    ] {
+        simulated.plan(RESPONSES, stream(std::slice::from_ref(&last)));
+        let (round, _) = simulated.ask(Service::ChatGpt, &question()).await;
+        assert_eq!(round, Err(problem), "{last}");
+    }
+}
+
+fn google(status: &str, message: &str, detail: &str) -> Value {
+    let details = json!([{ "violations": [{ "quotaMetric": detail }], "reason": detail }]);
+    json!({ "error": { "code": 400, "status": status, "message": message, "details": details } })
+}
+
+#[tokio::test]
+async fn refusals_of_gemini_are_told_apart() {
+    let simulated = Simulated::connected().await;
+    let exhausted = |detail: &str| google("RESOURCE_EXHAUSTED", "Quota exceeded.", detail);
+    let free = "generate_content_free_tier_requests";
+    let searches = "generate_content_search_request_paid";
+    for (status, body, problem) in [
+        (429, exhausted(free), Problem::BillingNeeded),
+        (429, exhausted(searches), Problem::SearchUnavailable),
+        (
+            429,
+            exhausted("GenerateRequestsPerDayPerProject"),
+            Problem::LimitReached,
+        ),
+        (
+            429,
+            exhausted("GenerateRequestsPerMinute"),
+            Problem::RateLimited,
+        ),
+        (
+            402,
+            google("", "Your credits are used up.", ""),
+            Problem::CreditsUsedUp,
+        ),
+        (
+            400,
+            google("INVALID_ARGUMENT", "API key not valid.", "API_KEY_INVALID"),
+            Problem::KeyRejected,
+        ),
+        (
+            400,
+            google("FAILED_PRECONDITION", "Enable billing.", ""),
+            Problem::BillingNeeded,
+        ),
+        (
+            400,
+            google("INVALID_ARGUMENT", "google_search is not supported.", ""),
+            Problem::SearchUnavailable,
+        ),
+        (
+            400,
+            google("INVALID_ARGUMENT", "Bad field.", ""),
+            Problem::Failed,
+        ),
+        (
+            403,
+            google("PERMISSION_DENIED", "Key was reported as leaked.", ""),
+            Problem::KeyRejected,
+        ),
+        (
+            403,
+            google(
+                "PERMISSION_DENIED",
+                "No.",
+                "FREE_TIER_VERIFICATION_REQUIRED",
+            ),
+            Problem::BillingNeeded,
+        ),
+        (
+            404,
+            google("NOT_FOUND", "No model.", ""),
+            Problem::ModelUnavailable,
+        ),
+        (
+            503,
+            google("UNAVAILABLE", "High demand.", ""),
+            Problem::Overloaded,
+        ),
+    ] {
+        simulated.plan(GEMINI, Answer::Json(status, body.clone()));
+        let (round, _) = simulated.ask(Service::Gemini, &question()).await;
+        assert_eq!(round, Err(problem), "{status} {body}");
+    }
+    for (last, problem) in [
+        (
+            stopped(&json!([{ "text": "Halb" }]), "MAX_TOKENS"),
+            Problem::CutOff,
+        ),
+        (stopped(&json!([]), "SAFETY"), Problem::Blocked),
+        (
+            stopped(&json!([]), "MALFORMED_FUNCTION_CALL"),
+            Problem::Failed,
+        ),
+        (stopped(&json!([]), "STOP"), Problem::Failed),
+        (
+            stopped(
+                &json!([{ "functionCall": { "name": "run_python" } }]),
+                "STOP",
+            ),
+            Problem::Failed,
+        ),
+        (
+            json!({ "promptFeedback": { "blockReason": "SAFETY" } }),
+            Problem::Blocked,
+        ),
+        (
+            json!([google("UNAVAILABLE", "High demand.", "")]),
+            Problem::Overloaded,
+        ),
+    ] {
+        simulated.plan(GEMINI, stream(std::slice::from_ref(&last)));
+        let (round, _) = simulated.ask(Service::Gemini, &question()).await;
+        assert_eq!(round, Err(problem), "{last}");
+    }
+}
+
+#[tokio::test]
+async fn a_new_refresh_token_is_stored_before_its_access_token_is_used() {
+    let simulated = Simulated::connected().await;
+    simulated.plan(RESPONSES, whole(Service::ChatGpt, "Ja."));
+    simulated.plan(RESPONSES, whole(Service::ChatGpt, "Ja."));
+    simulated
+        .ask(Service::ChatGpt, &question())
+        .await
+        .0
+        .unwrap();
+    assert_eq!(simulated.keys.refresh_token(), "refresh-1");
+    // The access token is still good for the next round.
+    simulated
+        .ask(Service::ChatGpt, &question())
+        .await
+        .0
+        .unwrap();
+    let exchanges = simulated.seen(TOKEN);
+    assert_eq!(exchanges.len(), 1);
+    let form = exchanges[0].form();
+    assert_eq!(form["grant_type"], "refresh_token");
+    assert_eq!(form["refresh_token"], "refresh-0");
+    assert_eq!(form["client_id"], "oaiapp_1");
+    assert_eq!(form["resource"], "https://api.openai.com/v1");
+}
+
+#[tokio::test]
+async fn a_refresh_token_that_could_not_be_stored_is_stored_later() {
+    let simulated = Simulated::connected().await;
+    assert!(matches!(
+        simulated.ai.accounts().await.chat_gpt,
+        Account::Connected { .. }
+    ));
+    simulated.keys.locked.store(true, Ordering::SeqCst);
+    let (round, _) = simulated.ask(Service::ChatGpt, &question()).await;
+    assert_eq!(round, Err(Problem::KeyStore));
+    assert!(simulated.seen(RESPONSES).is_empty());
+
+    simulated.keys.locked.store(false, Ordering::SeqCst);
+    simulated.plan(RESPONSES, whole(Service::ChatGpt, "Ja."));
+    simulated
+        .ask(Service::ChatGpt, &question())
+        .await
+        .0
+        .unwrap();
+    assert_eq!(simulated.keys.refresh_token(), "refresh-1");
+    assert_eq!(simulated.seen(TOKEN).len(), 1);
+}
+
+#[tokio::test]
+async fn a_refused_access_token_is_replaced_once() {
+    let simulated = Simulated::connected().await;
+    simulated.plan(RESPONSES, Answer::Json(401, json!({ "detail": "expired" })));
+    simulated.plan(RESPONSES, whole(Service::ChatGpt, "Ja."));
+    simulated.plan(TOKEN, tokens(2));
+    simulated
+        .ask(Service::ChatGpt, &question())
+        .await
+        .0
+        .unwrap();
+    let requests = simulated.seen(RESPONSES);
+    assert_eq!(requests[0].bearer(), "Bearer access-1");
+    assert_eq!(requests[1].bearer(), "Bearer access-2");
+
+    // A second refusal is not about the token, and the sign-in stays.
+    simulated.plan(TOKEN, tokens(3));
+    for _ in 0..2 {
+        simulated.plan(RESPONSES, Answer::Json(401, json!({ "detail": "no" })));
+    }
+    let (round, _) = simulated.ask(Service::ChatGpt, &question()).await;
+    assert_eq!(round, Err(Problem::Failed));
+    assert_eq!(simulated.seen(RESPONSES).len(), 4);
+    assert_eq!(simulated.seen(TOKEN).len(), 3);
+    assert_eq!(simulated.keys.refresh_token(), "refresh-3");
+}
+
+#[tokio::test]
+async fn two_rounds_refused_with_the_same_token_refresh_it_once() {
+    let simulated = Simulated::connected().await;
+    let both_sent = Arc::new(Notify::new());
+    for _ in 0..2 {
+        let refusal = Answer::Json(401, json!({ "detail": "expired" }));
+        simulated.plan(
+            RESPONSES,
+            Answer::After(both_sent.clone(), Box::new(refusal)),
+        );
+    }
+    for _ in 0..2 {
+        simulated.plan(RESPONSES, whole(Service::ChatGpt, "Ja."));
+    }
+    simulated.plan(TOKEN, tokens(2));
+    simulated.plan(TOKEN, tokens(3));
+    let messages = question();
+    let release = async {
+        while simulated.seen(RESPONSES).len() < 2 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        both_sent.notify_waiters();
+    };
+    let (first, second, ()) = tokio::join!(
+        simulated.ask(Service::ChatGpt, &messages),
+        simulated.ask(Service::ChatGpt, &messages),
+        release,
+    );
+    assert_eq!(
+        (first.0.unwrap().text, second.0.unwrap().text),
+        ("Ja.".into(), "Ja.".into())
+    );
+    // One for the start and one for both refusals.
+    assert_eq!(simulated.seen(TOKEN).len(), 2);
+}
+
+#[tokio::test]
+async fn a_cancelled_round_does_not_lose_the_new_refresh_token() {
+    let simulated = Simulated::with(Limits::default()).await;
+    simulated.keys.put(
+        "chatgpt",
+        r#"{"client_id":"oaiapp_1","subject":"user-1","email":null,"refresh_token":"refresh-0"}"#,
+    );
+    let answer = Arc::new(Notify::new());
+    simulated.plan(TOKEN, Answer::After(answer.clone(), Box::new(tokens(1))));
+    let cancellation = CancellationToken::new();
+    let messages = question();
+    let cancel = async {
+        while simulated.seen(TOKEN).is_empty() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        cancellation.cancel();
+    };
+    let round = simulated.ask_until(Service::ChatGpt, &messages, &cancellation);
+    let ((round, _), ()) = tokio::join!(round, cancel);
+    assert_eq!(round, Err(Problem::Cancelled));
+    answer.notify_one();
+    // Waits for the exchange, which goes on.
+    simulated.ai.accounts().await;
+    assert_eq!(simulated.keys.refresh_token(), "refresh-1");
+}
+
+#[tokio::test]
+async fn an_expired_sign_in_asks_for_a_new_one_and_other_refusals_do_not() {
+    let simulated = Simulated::with(Limits::default()).await;
+    let kept = r#"{"client_id":"oaiapp_1","subject":"user-1","email":"a@b.de","refresh_token":"refresh-0"}"#;
+    simulated.keys.put("chatgpt", kept);
+    simulated.plan(TOKEN, Answer::Json(500, json!("down")));
+    simulated.plan(
+        TOKEN,
+        Answer::Json(401, json!({ "error": "invalid_client" })),
+    );
+    for problem in [Problem::Overloaded, Problem::Failed] {
+        assert_eq!(
+            simulated.ask(Service::ChatGpt, &question()).await.0,
+            Err(problem)
+        );
+        assert_eq!(simulated.keys.refresh_token(), "refresh-0");
+    }
+    simulated.plan(
+        TOKEN,
+        Answer::Json(400, json!({ "error": { "code": "refresh_token_reused" } })),
+    );
+    for _ in 0..2 {
+        let (round, _) = simulated.ask(Service::ChatGpt, &question()).await;
+        assert_eq!(round, Err(Problem::SignInAgain));
+    }
+    assert_eq!(simulated.seen(TOKEN).len(), 3);
+    assert_eq!(simulated.keys.refresh_token(), Value::Null);
+    let expired = Account::Expired {
+        email: Some("a@b.de".into()),
+    };
+    assert_eq!(simulated.ai.accounts().await.chat_gpt, expired);
+
+    // The same person signs in again and stays the same client. Somebody else has to disconnect first.
+    let other = browser("user-2", None);
+    assert_eq!(
+        sign_in(&simulated, other).await.0,
+        Err(Problem::OtherAccount)
+    );
+    assert_eq!(simulated.ai.accounts().await.chat_gpt, expired);
+    let (signed_in, address) = sign_in(&simulated, browser("user-1", None)).await;
+    signed_in.unwrap();
+    assert_eq!(address["client_id"], "oaiapp_1");
+    assert!(!address.contains_key("agent_name_hint"));
+    assert_eq!(simulated.keys.refresh_token(), "refresh-9");
+}
+
+/// What the browser does with the address: it answers to the app with these fields.
+struct Browser {
+    subject: &'static str,
+    client_id: Option<&'static str>,
+    scope: &'static str,
+    /// Replaces the correct answer of the token endpoint.
+    exchange: Option<Answer>,
+    /// Replaces the correct fields of the way back.
+    query: Option<Vec<(&'static str, &'static str)>>,
+}
+
+fn browser(subject: &'static str, client_id: Option<&'static str>) -> Browser {
+    Browser {
+        subject,
+        client_id,
+        scope: "openid email chatgpt.tokens.use.direct",
+        exchange: None,
+        query: None,
+    }
+}
+
+/// Signs in with this browser. Also returns what the address contained.
+async fn sign_in(
+    simulated: &Simulated,
+    browser: Browser,
+) -> (Result<(), Problem>, HashMap<String, String>) {
+    let mut opened = HashMap::new();
+    let result = simulated
+        .ai
+        .sign_in(|address| {
+            let address = url::Url::parse(address).unwrap();
+            assert_eq!(address.host_str(), Some("auth.openai.com"));
+            let fields: HashMap<String, String> = address.query_pairs().into_owned().collect();
+            opened = fields.clone();
+            let claims = json!({
+                "iss": "https://auth.openai.com",
+                "aud": browser.client_id.unwrap_or("oaiapp_1"),
+                "nonce": fields["nonce"],
+                "sub": browser.subject,
+                "email": "lehrkraft@example.org",
+            });
+            let id_token = format!("e30.{}.x", URL_SAFE_NO_PAD.encode(claims.to_string()));
+            let tokens = json!({
+                "access_token": "access-9", "refresh_token": "refresh-9", "expires_in": 3600,
+                "id_token": id_token, "scope": browser.scope,
+            });
+            simulated.plan(TOKEN, browser.exchange.unwrap_or(Answer::Json(200, tokens)));
+            let mut back = url::Url::parse(&fields["redirect_uri"]).unwrap();
+            if let Some(query) = browser.query {
+                back.query_pairs_mut().extend_pairs(query);
+            } else {
+                back.query_pairs_mut().append_pair("code", "code-9");
+            }
+            if let Some(client_id) = browser.client_id {
+                back.query_pairs_mut().append_pair("client_id", client_id);
+            }
+            tokio::spawn(async move {
+                // Other pages and programs can call the address too, but they do not know the state.
+                let mut strange = url::Url::parse(&fields["redirect_uri"]).unwrap();
+                strange.set_query(Some("code=strange&client_id=oaiapp_1&state=guessed"));
+                let strange = reqwest::get(strange).await.unwrap();
+                assert_eq!(strange.status(), 400);
+                back.query_pairs_mut()
+                    .append_pair("state", &fields["state"]);
+                let page = reqwest::get(back).await.unwrap().text().await.unwrap();
+                assert!(page.contains("Wechsle zurück zu Korrigio Agent."));
+            });
+        })
+        .await;
+    (result, opened)
+}
+
+#[tokio::test]
+async fn the_first_sign_in_registers_the_app_and_keeps_only_what_is_needed() {
+    let simulated = Simulated::start().await;
+    assert_eq!(
+        simulated.ai.accounts().await,
+        Accounts {
+            chat_gpt: Account::NotConnected,
+            gemini: Account::NotConnected,
+        }
+    );
+    for service in BOTH {
+        let (round, _) = simulated.ask(service, &question()).await;
+        assert_eq!(round, Err(Problem::NotConnected));
+    }
+
+    let (result, address) = sign_in(&simulated, browser("user-1", Some("oaiapp_1"))).await;
+    result.unwrap();
+    assert_eq!(address["client_id"], "dynamic_agent_client");
+    assert_eq!(address["agent_name_hint"], "Korrigio Agent");
+    assert_eq!(address["code_challenge_method"], "S256");
+    let host = simulated.keys.get("host").unwrap();
+    assert_eq!(address["ext_agent_host_id"], format!("urn:uuid:{host}"));
+    let form = simulated.seen(TOKEN)[0].form();
+    assert_eq!(form["client_id"], "oaiapp_1");
+    assert_eq!(form["code"], "code-9");
+    assert_eq!(form["redirect_uri"], address["redirect_uri"]);
+    let challenge = {
+        use sha2::Digest;
+        URL_SAFE_NO_PAD.encode(sha2::Sha256::digest(&form["code_verifier"]))
+    };
+    assert_eq!(address["code_challenge"], challenge);
+
+    let connected = Account::Connected {
+        email: Some("lehrkraft@example.org".into()),
+    };
+    assert_eq!(simulated.ai.accounts().await.chat_gpt, connected);
+    let kept = simulated.keys.get("chatgpt").unwrap();
+    assert!(kept.contains("refresh-9") && !kept.contains("access-9"));
+
+    // The tokens of the sign-in are used without another exchange.
+    simulated.plan(RESPONSES, whole(Service::ChatGpt, "Ja."));
+    simulated
+        .ask(Service::ChatGpt, &question())
+        .await
+        .0
+        .unwrap();
+    assert_eq!(simulated.seen(RESPONSES)[0].bearer(), "Bearer access-9");
+    assert_eq!(simulated.seen(TOKEN).len(), 1);
+}
+
+#[tokio::test]
+async fn a_sign_in_that_was_not_completed_leaves_nothing_behind() {
+    let new = || browser("user-1", Some("oaiapp_1"));
+    let refused = |code: &str| Some(Answer::Json(400, json!({ "error": code })));
+    let without_id = json!({
+        "access_token": "a", "refresh_token": "r", "expires_in": 3600,
+        "scope": "chatgpt.tokens.use.direct",
+    });
+    let mut foreign = without_id.clone();
+    let claims = json!({ "iss": "https://auth.openai.com", "aud": "oaiapp_1", "nonce": "other", "sub": "u" });
+    foreign["id_token"] = format!("e30.{}.x", URL_SAFE_NO_PAD.encode(claims.to_string())).into();
+    for (browser, problem) in [
+        (
+            Browser {
+                query: Some(vec![("error", "access_denied")]),
+                ..new()
+            },
+            Problem::SignInFailed,
+        ),
+        (browser("user-1", None), Problem::SignInFailed),
+        (
+            browser("user-1", Some("dynamic_agent_client")),
+            Problem::SignInFailed,
+        ),
+        (
+            Browser {
+                scope: "openid email",
+                ..new()
+            },
+            Problem::NotEligible,
+        ),
+        (
+            Browser {
+                exchange: refused("invalid_grant"),
+                ..new()
+            },
+            Problem::NotEligible,
+        ),
+        (
+            Browser {
+                exchange: refused("invalid_request"),
+                ..new()
+            },
+            Problem::SignInFailed,
+        ),
+        (
+            Browser {
+                exchange: Some(Answer::Json(200, without_id)),
+                ..new()
+            },
+            Problem::SignInFailed,
+        ),
+        (
+            Browser {
+                exchange: Some(Answer::Json(200, foreign)),
+                ..new()
+            },
+            Problem::SignInFailed,
+        ),
+        (
+            Browser {
+                exchange: Some(Answer::Json(503, json!("down"))),
+                ..new()
+            },
+            Problem::Overloaded,
+        ),
+    ] {
+        let simulated = Simulated::start().await;
+        assert_eq!(sign_in(&simulated, browser).await.0, Err(problem));
+        assert_eq!(simulated.keys.get("chatgpt"), None);
+        assert_eq!(
+            simulated.ai.accounts().await.chat_gpt,
+            Account::NotConnected
+        );
+    }
+}
+
+#[test]
+fn an_id_token_has_to_be_for_this_app_and_this_attempt() {
+    let check = |field: &str, value: Value| {
+        let mut claims = json!({ "iss": "issuer", "aud": "app", "nonce": "n", "sub": "user-1" });
+        claims[field] = value;
+        let token = format!("e30.{}.x", URL_SAFE_NO_PAD.encode(claims.to_string()));
+        sign_in::identity(&token, "issuer", "app", "n").map(|who| who.subject)
+    };
+    assert_eq!(check("aud", json!("app")).as_deref(), Ok("user-1"));
+    assert_eq!(
+        check("aud", json!(["other", "app"])).as_deref(),
+        Ok("user-1")
+    );
+    assert_eq!(check("aud", json!(["other"])), Err("audience"));
+    assert_eq!(check("aud", json!("other")), Err("audience"));
+    assert_eq!(check("iss", json!("other")), Err("issuer"));
+    assert_eq!(check("nonce", Value::Null), Err("nonce"));
+    assert_eq!(check("sub", Value::Null), Err("subject"));
+    assert!(sign_in::identity("nonsense", "issuer", "app", "n").is_err());
+}
+
+#[tokio::test]
+async fn a_sign_in_does_not_wait_for_ever() {
+    let endpoints = Endpoints {
+        chatgpt: chatgpt::Endpoints {
+            ports: &[0],
+            patience: Duration::from_millis(100),
+            ..chatgpt::Endpoints::default()
+        },
+        ..Endpoints::default()
+    };
+    let ai = Ai::with(Arc::new(Memory::default()), endpoints, Limits::default());
+    let signed_in = tokio::time::timeout(Duration::from_secs(10), ai.sign_in(|_| {})).await;
+    assert_eq!(signed_in.unwrap(), Err(Problem::SignInFailed));
+}
+
+#[tokio::test]
+async fn a_waiting_sign_in_ends_when_it_is_cancelled_or_started_again() {
+    let simulated = Simulated::start().await;
+    for again in [false, true] {
+        let (sender, opened) = tokio::sync::oneshot::channel();
+        let ai = simulated.ai.clone();
+        let waiting = tokio::spawn(async move {
+            ai.sign_in(|address| sender.send(address.to_owned()).unwrap())
+                .await
+        });
+        opened.await.unwrap();
+        if again {
+            sign_in(&simulated, browser("user-1", Some("oaiapp_1")))
+                .await
+                .0
+                .unwrap();
+        } else {
+            simulated.ai.cancel_sign_in();
+        }
+        assert_eq!(waiting.await.unwrap(), Err(Problem::Cancelled));
+    }
+}
+
+#[tokio::test]
+async fn a_gemini_key_is_stored_only_after_it_has_worked() {
+    let simulated = Simulated::start().await;
+    let free = google("RESOURCE_EXHAUSTED", "Quota exceeded.", "free_tier");
+    let wrong = google("INVALID_ARGUMENT", "API key not valid.", "");
+    for (status, body, problem) in [
+        (400, wrong, Problem::KeyRejected),
+        (429, free, Problem::BillingNeeded),
+        (503, json!("down"), Problem::Overloaded),
+    ] {
+        simulated.plan(CONNECT, Answer::Json(status, body));
+        assert_eq!(simulated.ai.connect_gemini("new-key").await, Err(problem));
+        assert_eq!(simulated.keys.get("gemini"), None);
+    }
+    for nonsense in ["", "  ", "two words", "schlüssel", "line\nline"] {
+        assert_eq!(
+            simulated.ai.connect_gemini(nonsense).await,
+            Err(Problem::KeyRejected)
+        );
+    }
+    assert_eq!(simulated.seen(CONNECT).len(), 3);
+
+    simulated.plan(CONNECT, Answer::Json(200, json!({})));
+    simulated.ai.connect_gemini(" new-key\n").await.unwrap();
+    assert_eq!(
+        simulated.seen(CONNECT)[3].headers["x-goog-api-key"],
+        "new-key"
+    );
+    assert_eq!(simulated.keys.get("gemini").as_deref(), Some("new-key"));
+    let connected = Account::Connected { email: None };
+    assert_eq!(simulated.ai.accounts().await.gemini, connected);
+    assert_eq!(simulated.ai.disconnect(Service::Gemini).await, Ok(true));
+    assert_eq!(simulated.keys.get("gemini"), None);
+}
+
+#[tokio::test]
+async fn disconnecting_deletes_the_sign_in_here_and_ends_it_at_openai() {
+    for (status, confirmed) in [(200, true), (500, false)] {
+        let simulated = Simulated::connected().await;
+        simulated.plan(REVOKE, Answer::Json(status, json!({})));
+        assert_eq!(
+            simulated.ai.disconnect(Service::ChatGpt).await,
+            Ok(confirmed)
+        );
+        assert_eq!(simulated.keys.get("chatgpt"), None);
+        let form = simulated.seen(REVOKE)[0].form();
+        assert_eq!(form["token"], "refresh-0");
+        assert_eq!(form["client_id"], "oaiapp_1");
+        let (round, _) = simulated.ask(Service::ChatGpt, &question()).await;
+        assert_eq!(round, Err(Problem::NotConnected));
+    }
+
+    // An expired sign-in has nothing left to end.
+    let simulated = Simulated::start().await;
+    let expired =
+        r#"{"client_id":"oaiapp_1","subject":"user-1","email":null,"refresh_token":null}"#;
+    simulated.keys.put("chatgpt", expired);
+    assert_eq!(simulated.ai.disconnect(Service::ChatGpt).await, Ok(true));
+    assert_eq!(simulated.keys.get("chatgpt"), None);
+    assert!(simulated.seen(REVOKE).is_empty());
+}
+
+#[tokio::test]
+async fn a_key_store_that_cannot_be_read_never_looks_like_no_account() {
+    let simulated = Simulated::connected().await;
+    simulated.keys.locked.store(true, Ordering::SeqCst);
+    let unreadable = Accounts {
+        chat_gpt: Account::Unreadable,
+        gemini: Account::Unreadable,
+    };
+    assert_eq!(simulated.ai.accounts().await, unreadable);
+    for service in BOTH {
+        let (round, _) = simulated.ask(service, &question()).await;
+        assert_eq!(round, Err(Problem::KeyStore));
+        assert_eq!(
+            simulated.ai.disconnect(service).await,
+            Err(Problem::KeyStore)
+        );
+    }
+    assert_eq!(simulated.ai.sign_in(|_| {}).await, Err(Problem::KeyStore));
+    assert!(simulated.script.seen.lock().unwrap().is_empty());
+
+    // Damaged entries can be removed.
+    simulated.keys.locked.store(false, Ordering::SeqCst);
+    simulated.keys.put("chatgpt", "{}");
+    simulated
+        .keys
+        .entries
+        .lock()
+        .unwrap()
+        .insert("gemini".into(), vec![0xff]);
+    assert_eq!(simulated.ai.accounts().await, unreadable);
+    assert_eq!(simulated.ai.disconnect(Service::ChatGpt).await, Ok(false));
+    assert_eq!(simulated.ai.disconnect(Service::Gemini).await, Ok(true));
+    assert_eq!(
+        simulated.ai.accounts().await.chat_gpt,
+        Account::NotConnected
+    );
+}
+
+#[tokio::test]
+async fn no_secret_reaches_the_log() {
+    let simulated = Simulated::start().await;
+    simulated.keys.put(
+        "chatgpt",
+        r#"{"client_id":"c","subject":"s","email":null,"refresh_token":"SECRET-refresh"}"#,
+    );
+    simulated.keys.put("gemini", "SECRET-gemini");
+    let echo = |status, secret: &str| {
+        let message = format!("not \n accepted: {secret} {}", "x".repeat(2000));
+        Answer::Json(
+            status,
+            json!({ "error": { "code": "echo", "message": message } }),
+        )
+    };
+    let access = json!({ "access_token": "SECRET-access", "expires_in": 3600 });
+    simulated.plan(TOKEN, echo(400, "SECRET-refresh"));
+    simulated.plan(TOKEN, Answer::Json(200, access));
+    simulated.plan(RESPONSES, echo(400, "SECRET-access"));
+    let error = json!({ "type": "error", "code": "echo", "message": "SECRET-access" });
+    simulated.plan(RESPONSES, stream(&[error]));
+    simulated.plan(REVOKE, echo(400, "SECRET-refresh"));
+    simulated.plan(CONNECT, echo(400, "SECRET-new"));
+    simulated.plan(GEMINI, echo(400, "SECRET-gemini"));
+    let error = json!({ "error": { "status": "echo", "message": "SECRET-gemini" } });
+    simulated.plan(GEMINI, stream(&[error]));
+    for service in [BOTH[0], BOTH[0], BOTH[0], BOTH[1], BOTH[1]] {
+        assert_eq!(
+            simulated.ask(service, &question()).await.0,
+            Err(Problem::Failed)
+        );
+    }
+    let _ = simulated.ai.connect_gemini("SECRET-new").await;
+    let _ = simulated.ai.disconnect(Service::ChatGpt).await;
+    let code = Browser {
+        exchange: Some(echo(400, "code-9")),
+        ..browser("user-1", Some("oaiapp_1"))
+    };
+    assert_eq!(
+        sign_in(&simulated, code).await.0,
+        Err(Problem::SignInFailed)
+    );
+
+    let logged = LOGGED.lock().unwrap();
+    let echoed: Vec<_> = logged
+        .iter()
+        .filter(|line| line.contains("code echo"))
+        .collect();
+    // Every refusal above was logged with its request, on one line of limited length.
+    assert_eq!(echoed.len(), 8);
+    for line in echoed {
+        assert!(
+            line.contains("[secret]") && line.chars().count() <= http::MAX_LOGGED_CHARS,
+            "{line}"
+        );
+        assert!(line.contains("request request-7") || line.contains("HTTP 0"));
+        assert!(!line.contains('\n'));
+    }
+    assert!(
+        logged
+            .iter()
+            .all(|line| !line.contains("SECRET") && !line.contains("code-9"))
+    );
+}

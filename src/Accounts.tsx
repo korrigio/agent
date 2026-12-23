@@ -1,0 +1,250 @@
+import { Channel } from "@tauri-apps/api/core";
+import { type FormEvent, type ReactNode, useState } from "react";
+import {
+  type Account_Serialize as Account,
+  type Accounts_Serialize as AccountsOfTeacher,
+  commands,
+  type Page,
+  type Service,
+} from "./bindings.ts";
+import { ask, explainAi } from "./problems.ts";
+
+export const NAMES: Record<Service, string> = { chatGpt: "ChatGPT", gemini: "Google Gemini" };
+
+/** What the teacher reads below one service. */
+type Message = { service: Service; text: string; settings?: boolean };
+
+/** Where the teacher connects and disconnects their AI accounts. */
+export function Accounts({ accounts, onChange, onConnected }: {
+  accounts: AccountsOfTeacher;
+  /** Reads the accounts again. */
+  onChange: () => Promise<void>;
+  /** A service was connected that was not connected before. */
+  onConnected: (service: Service) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<Message | null>(null);
+  /** The address of the sign-in, as long as the app waits for the browser. */
+  const [signIn, setSignIn] = useState<{ address: string | null } | null>(null);
+  const [key, setKey] = useState("");
+
+  async function run(service: Service, action: () => Promise<Omit<Message, "service"> | null>) {
+    setBusy(true);
+    setMessage(null);
+    const problem = await action();
+    await onChange();
+    setMessage(problem && { service, ...problem });
+    setBusy(false);
+  }
+
+  const connect = (service: Service, command: () => ReturnType<typeof commands.connectGemini>) =>
+    run(service, async () => {
+      const result = await ask(command(), explainAi);
+      if ("message" in result) return result.message ? { text: result.message } : null;
+      if (service === "gemini") setKey("");
+      if (accounts[service].state === "notConnected") onConnected(service);
+      return null;
+    });
+
+  const signInWithChatGpt = async () => {
+    setSignIn({ address: null });
+    const channel = new Channel<string>((address) => setSignIn({ address }));
+    await connect("chatGpt", () => commands.signInChatgpt(channel));
+    setSignIn(null);
+  };
+
+  const connectGemini = (event: FormEvent) => {
+    event.preventDefault();
+    void connect("gemini", () => commands.connectGemini(key));
+  };
+
+  const disconnect = (service: Service) =>
+    run(service, async () => {
+      const result = await ask(commands.disconnectAi(service), explainAi);
+      if ("message" in result) return { text: result.message };
+      if (result.data) return null;
+      const text = "Hier ist ChatGPT getrennt, aber OpenAI hat das nicht bestätigt. Entferne " +
+        "Korrigio Agent auch in den Einstellungen von ChatGPT.";
+      return { text, settings: true };
+    });
+
+  const openPage = async (service: Service, page: Page) => {
+    const result = await ask(commands.openPage(page), explainAi);
+    if ("message" in result) setMessage({ service, text: result.message });
+  };
+
+  const card = (service: Service, whenNotConnected: ReactNode, whenConnected?: ReactNode) => (
+    <section className="account" aria-label={NAMES[service]}>
+      <h3>{NAMES[service]}</h3>
+      <State
+        account={accounts[service]}
+        busy={busy}
+        whenNotConnected={whenNotConnected}
+        whenConnected={whenConnected}
+        onDisconnect={() => disconnect(service)}
+        onRetry={() => run(service, () => Promise.resolve(null))}
+      />
+      {message?.service === service && (
+        <div role="alert">
+          <p>{message.text}</p>
+          {message.settings && (
+            <button
+              type="button"
+              onClick={() => openPage("chatGpt", "chatGptUsage")}
+            >
+              Einstellungen öffnen
+            </button>
+          )}
+        </div>
+      )}
+    </section>
+  );
+
+  return (
+    <>
+      {card(
+        "chatGpt",
+        signIn
+          ? (
+            <>
+              <p role="status">
+                Melde dich im Browser an und erlaube Korrigio Agent, dein Abo zu nutzen. Danach geht
+                es hier weiter.
+              </p>
+              {signIn.address && (
+                <label>
+                  Kein Browser offen? Kopiere diese Adresse in deinen Browser.
+                  <input
+                    readOnly
+                    value={signIn.address}
+                    onFocus={(event) => event.target.select()}
+                  />
+                </label>
+              )}
+              <button type="button" onClick={() => commands.cancelSignIn()}>Abbrechen</button>
+            </>
+          )
+          : (
+            <>
+              <p>
+                Du nutzt dein eigenes ChatGPT-Konto. Dafür brauchst du ein bezahltes Abo, zum
+                Beispiel Plus oder Pro.
+              </p>
+              <button
+                type="button"
+                className="primary"
+                onClick={signInWithChatGpt}
+                disabled={busy}
+              >
+                Weiter mit ChatGPT
+              </button>
+            </>
+          ),
+        <button type="button" onClick={() => openPage("chatGpt", "chatGptUsage")}>
+          Verbrauch ansehen
+        </button>,
+      )}
+      {card(
+        "gemini",
+        <form onSubmit={connectGemini}>
+          <p>
+            Du brauchst einen Schlüssel von Google und ein Google-Konto, in dem die Abrechnung
+            eingerichtet ist. Google rechnet nach Verbrauch ab.
+          </p>
+          <label>
+            Gemini-Schlüssel
+            <input
+              type="password"
+              autoComplete="off"
+              value={key}
+              onChange={(event) => setKey(event.target.value)}
+            />
+          </label>
+          <div className="actions">
+            <button type="submit" className="primary" disabled={busy || key.trim() === ""}>
+              Verbinden
+            </button>
+            <button type="button" onClick={() => openPage("gemini", "geminiKeys")}>
+              Schlüssel bei Google erstellen
+            </button>
+          </div>
+        </form>,
+      )}
+    </>
+  );
+}
+
+/** Tells how it is with one account and offers what can be done. */
+function State({ account, busy, whenNotConnected, whenConnected, onDisconnect, onRetry }: {
+  account: Account;
+  busy: boolean;
+  whenNotConnected: ReactNode;
+  whenConnected: ReactNode;
+  onDisconnect: () => void;
+  onRetry: () => void;
+}) {
+  const disconnect = (label: string) => (
+    <button type="button" onClick={onDisconnect} disabled={busy}>{label}</button>
+  );
+  switch (account.state) {
+    case "notConnected":
+      return whenNotConnected;
+    case "connected":
+      return (
+        <>
+          <p>{account.email ? `Verbunden als ${account.email}.` : "Verbunden."}</p>
+          <div className="actions">
+            {whenConnected}
+            {disconnect("Trennen")}
+          </div>
+        </>
+      );
+    case "expired":
+      return (
+        <>
+          <p>
+            Deine Anmeldung{account.email && ` als ${account.email}`}{" "}
+            ist abgelaufen. Melde dich noch einmal an.
+          </p>
+          {whenNotConnected}
+          {disconnect("Trennen")}
+        </>
+      );
+    case "unreadable":
+      return (
+        <>
+          <p>
+            Der gespeicherte Zugang lässt sich nicht lesen. Entsperre den Passwortspeicher deines
+            Computers und versuche es noch einmal. Wenn das nicht hilft, entferne den Zugang und
+            verbinde ihn neu.
+          </p>
+          <div className="actions">
+            <button type="button" onClick={onRetry} disabled={busy}>Noch einmal versuchen</button>
+            {disconnect("Zugang entfernen")}
+          </div>
+        </>
+      );
+  }
+}
+
+const COMPANIES: Record<Service, string> = { chatGpt: "OpenAI", gemini: "Google" };
+
+/** Says once where the teacher's content goes. */
+export function Notice({ service, onClose }: { service: Service; onClose: () => void }) {
+  return (
+    <section className="notice" aria-label="Hinweis">
+      <h2>{NAMES[service]} ist verbunden</h2>
+      <p>
+        Was der Agent für eine Aufgabe braucht, geht an{" "}
+        {COMPANIES[service]}: deine Nachrichten, die Inhalte der Dateien, die er dafür öffnet, und
+        seine Suchanfragen im Internet.
+      </p>
+      <p>
+        {service === "chatGpt"
+          ? "Der Agent verbraucht dabei dein ChatGPT-Abo."
+          : "Google berechnet dir, was der Agent verbraucht."}
+      </p>
+      <button type="button" className="primary" onClick={onClose}>Verstanden</button>
+    </section>
+  );
+}

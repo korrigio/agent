@@ -21,6 +21,11 @@ const folder: Folder = {
   unreadable: false,
 };
 
+const ACCOUNTS = {
+  chatGpt: { state: "connected", email: null },
+  gemini: { state: "notConnected" },
+};
+
 const AT = Date.UTC(2026, 11, 23, 12) / 1000;
 const entry = (id: number, rest: Partial<Entry>): Entry => ({
   id,
@@ -61,6 +66,7 @@ beforeEach(() => {
   };
   mockIPC((command, input) => {
     calls.push([command, input]);
+    if (command === "ai_accounts") return ACCOUNTS;
     return answers[command as Command]();
   });
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -257,5 +263,5 @@ test("explains why nothing can be written yet", async () => {
   const input = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Nachricht" });
   expect(input.disabled).toBe(true);
   const reason = document.getElementById(input.getAttribute("aria-describedby")!);
-  expect(reason?.textContent).toMatch(/sobald eine KI verbunden ist/);
+  expect(reason?.textContent).toMatch(/Den Agenten gibt es in dieser Version noch nicht/);
 });

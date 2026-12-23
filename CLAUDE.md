@@ -12,7 +12,7 @@ the current step is in [docs/plans/](docs/plans/).
 | --- | --- |
 | `docs/` | concept and plans |
 | `workspace/` | the closed workspace: runs the agent's Python code in Deno and Pyodide |
-| `src-tauri/` | the app in Rust: its window, the file service, starting the workspace |
+| `src-tauri/` | the app in Rust: its window, the file service, the AI connections, starting the workspace |
 | `src/` | the window in React; `bindings.ts` is generated from the Rust commands and is its only way to them |
 | `tasks/` | findings, decisions and build ledger |
 | `scripts/findings.py` | vendored from agent-kit; refresh only with `kit sync .` |
@@ -37,6 +37,8 @@ the current step is in [docs/plans/](docs/plans/).
 - Only `src-tauri/src/files/` touches the teacher's folder. Nothing there overwrites or deletes a content that is not
   in the history. Every change of a file passes `disk::point()`, where the tests end the app and let the teacher
   interfere.
+- Secrets of the AI accounts are only in the system's key store (`src-tauri/src/ai/key_store.rs`). What a service
+  says is logged only through `ai/http.rs`, which removes the secrets of the request.
 - `workspace/runtime-lock.json` pins every file of the Python runtime with its hash.
 - Code copied from ChessRiddle Studio (GPL-3.0) or Hermes (MIT) keeps its copyright and licence notice.
   Changed GPL-3.0 files carry a dated note.

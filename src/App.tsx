@@ -1,28 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Accounts, NAMES, Notice } from "./Accounts.tsx";
 import {
+  type Accounts_Serialize as AccountsOfTeacher,
   commands,
   type Entry_Serialize as Entry,
   type Folder_Serialize as Folder,
   type LastChange,
   type ListedFile_Serialize as ListedFile,
-  type Problem,
+  type Service,
 } from "./bindings.ts";
-import { explain, FAILED } from "./problems.ts";
-
-type Answer<T> = Promise<{ status: "ok"; data: T } | { status: "error"; error: Problem }>;
-
-/** The result of a command, or the message for the teacher. */
-async function ask<T>(answer: Answer<T>): Promise<{ data: T } | { message: string }> {
-  try {
-    const result = await answer;
-    if (result.status === "ok") return { data: result.data };
-    console.error(result.error);
-    return { message: explain(result.error) };
-  } catch (error) {
-    console.error(error);
-    return { message: FAILED };
-  }
-}
+import { ask, explain, explainAi } from "./problems.ts";
 
 type History = { document: number; entries: Entry[] };
 
@@ -40,7 +27,7 @@ export function App() {
   const showHistory = useCallback(async (document: number | null) => {
     shown.current = document;
     if (document === null) return setHistory(null);
-    const result = await ask(commands.showHistory(document));
+    const result = await ask(commands.showHistory(document), explain);
     // Another history can have been opened or this one closed in the meantime.
     if (shown.current !== document) return;
     if ("data" in result) setHistory({ document, entries: result.data });
@@ -48,7 +35,7 @@ export function App() {
   }, []);
 
   const renew = useCallback(async () => {
-    const result = await ask(commands.listFiles());
+    const result = await ask(commands.listFiles(), explain);
     if ("message" in result) return setListProblem(result.message);
     setListProblem(null);
     setFolder(result.data);
@@ -65,16 +52,16 @@ export function App() {
     setBusy(false);
   }, []);
 
-  const change = (command: () => Answer<null>) =>
+  const change = (command: () => ReturnType<typeof commands.undoChange>) =>
     run(async () => {
-      const result = await ask(command());
+      const result = await ask(command(), explain);
       await renew();
       return "message" in result ? result.message : null;
     });
 
   const chooseFolder = () =>
     run(async () => {
-      const result = await ask(commands.chooseFolder());
+      const result = await ask(commands.chooseFolder(), explain);
       if ("message" in result) return result.message;
       if (result.data) {
         await showHistory(null);
@@ -123,29 +110,88 @@ export function App() {
           )
           : <p>Wähle den Ordner, in dem dein Unterrichtsmaterial liegt.</p>}
       </aside>
-      <main className="chat">
-        <div className="conversation">
-          <h2>Was möchtest du vorbereiten?</h2>
-          <p>
-            Hier planst du mit dem Agenten deine Stunde: erst das Ziel und die Idee, dann die
-            Dateien.
-          </p>
-        </div>
-        <form className="composer">
-          <textarea
-            aria-label="Nachricht"
-            aria-describedby="not-connected"
-            placeholder="Nächste Woche beginne ich mit Kapitel 1.8. Was schlägst du vor?"
-            rows={3}
-            disabled
-          />
-          <p id="not-connected">
-            Schreiben kannst du, sobald eine KI verbunden ist. Das ist in dieser Version noch nicht
-            möglich.
-          </p>
-        </form>
-      </main>
+      <Chat />
     </div>
+  );
+}
+
+const SERVICES: Service[] = ["chatGpt", "gemini"];
+
+/** The right side: the AI accounts first, then the conversation. */
+function Chat() {
+  const [accounts, setAccounts] = useState<AccountsOfTeacher | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [managing, setManaging] = useState(false);
+  const [notice, setNotice] = useState<Service | null>(null);
+
+  const renew = useCallback(async () => {
+    const result = await ask(commands.aiAccounts(), explainAi);
+    if ("message" in result) return setProblem(result.message);
+    setProblem(null);
+    setAccounts(result.data);
+  }, []);
+  useEffect(() => void renew(), [renew]);
+
+  if (!accounts) {
+    return <main className="chat">{problem && <p role="alert">{problem}</p>}</main>;
+  }
+  if (notice) {
+    return (
+      <main className="chat">
+        <Notice service={notice} onClose={() => setNotice(null)} />
+      </main>
+    );
+  }
+  const connected = SERVICES.filter((service) => accounts[service].state === "connected");
+  if (managing || connected.length === 0) {
+    return (
+      <main className="chat">
+        <div className="accounts">
+          <h2>{connected.length > 0 ? "Deine KI-Zugänge" : "Verbinde eine KI"}</h2>
+          {problem && <p role="alert">{problem}</p>}
+          <p>Korrigio Agent arbeitet mit ChatGPT oder mit Google Gemini. Ein Zugang reicht.</p>
+          <Accounts
+            accounts={accounts}
+            onChange={renew}
+            onConnected={(service) => {
+              setNotice(service);
+              setManaging(false);
+            }}
+          />
+          {connected.length > 0 && (
+            <button type="button" onClick={() => setManaging(false)}>
+              Zurück zum Chat
+            </button>
+          )}
+        </div>
+      </main>
+    );
+  }
+  return (
+    <main className="chat">
+      <div className="conversation">
+        <h2>Was möchtest du vorbereiten?</h2>
+        <p>
+          Hier planst du mit dem Agenten deine Stunde: erst das Ziel und die Idee, dann die Dateien.
+        </p>
+      </div>
+      <form className="composer">
+        {problem && <p role="alert">{problem}</p>}
+        <textarea
+          aria-label="Nachricht"
+          aria-describedby="no-agent"
+          placeholder="Nächste Woche beginne ich mit Kapitel 1.8. Was schlägst du vor?"
+          rows={3}
+          disabled
+        />
+        <div className="below">
+          <p id="no-agent">Den Agenten gibt es in dieser Version noch nicht.</p>
+          <button type="button" onClick={() => setManaging(true)}>
+            Verbunden mit {connected.map((service) => NAMES[service]).join(" und ")}
+          </button>
+        </div>
+      </form>
+    </main>
   );
 }
 

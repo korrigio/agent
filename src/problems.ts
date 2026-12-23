@@ -1,4 +1,22 @@
-import type { Problem } from "./bindings.ts";
+import type { AiProblem, Problem } from "./bindings.ts";
+
+type Answer<T, P> = Promise<{ status: "ok"; data: T } | { status: "error"; error: P }>;
+
+/** The result of a command, or the message for the teacher. */
+export async function ask<T, P>(
+  answer: Answer<T, P>,
+  explain: (problem: P) => string,
+): Promise<{ data: T } | { message: string }> {
+  try {
+    const result = await answer;
+    if (result.status === "ok") return { data: result.data };
+    console.error(result.error);
+    return { message: explain(result.error) };
+  } catch (error) {
+    console.error(error);
+    return { message: FAILED };
+  }
+}
 
 /** What the teacher reads when something was not done. */
 export function explain(problem: Problem): string {
@@ -39,4 +57,44 @@ export const FAILED = "Das hat nicht geklappt. Versuche es noch einmal.";
 function quote(files: string[]): string {
   const names = files.map((file) => `„${file}“`);
   return `${new Intl.ListFormat("de").format(names)} ${files.length === 1 ? "ist" : "sind"}`;
+}
+
+const AI_PROBLEMS: Record<AiProblem, string> = {
+  keyStore: "Der Passwortspeicher deines Computers lässt sich nicht öffnen. Dort bewahrt " +
+    "Korrigio Agent deinen Zugang auf. Entsperre ihn und versuche es noch einmal.",
+  unreachable: "Der KI-Dienst ist nicht erreichbar. Prüfe deine Internetverbindung und versuche " +
+    "es noch einmal.",
+  overloaded: "Der KI-Dienst ist gerade gestört oder überlastet. Versuche es in ein paar Minuten " +
+    "noch einmal.",
+  rateLimited: "Das waren zu viele Anfragen in kurzer Zeit. Versuche es in ein paar Minuten noch " +
+    "einmal.",
+  limitReached: "Das Limit deines KI-Zugangs ist erreicht. Später geht es weiter.",
+  creditsUsedUp: "Dein Guthaben bei Google ist aufgebraucht. Lade es auf und versuche es dann " +
+    "noch einmal.",
+  keyRejected: "Google nimmt diesen Schlüssel nicht an. Kopiere ihn noch einmal oder erstelle " +
+    "einen neuen.",
+  billingNeeded: "Für diesen Schlüssel ist bei Google keine Abrechnung eingerichtet. Richte sie " +
+    "ein und verbinde den Schlüssel dann noch einmal.",
+  notEligible:
+    "Dieses ChatGPT-Konto lässt sich hier nicht nutzen. Du brauchst ein bezahltes Abo, " +
+    "zum Beispiel Plus oder Pro, und musst bei der Anmeldung die Nutzung erlauben.",
+  signInAgain: "Deine Anmeldung bei ChatGPT ist abgelaufen. Melde dich noch einmal an.",
+  signInFailed: "Die Anmeldung ist nicht abgeschlossen. Versuche es noch einmal.",
+  otherAccount: "Das ist ein anderes ChatGPT-Konto als vorher. Trenne zuerst das alte Konto und " +
+    "melde dich dann neu an.",
+  notConnected: "Es ist keine KI verbunden. Verbinde zuerst deinen Zugang.",
+  noBrowser: "Der Browser lässt sich nicht öffnen. Starte ihn selbst und versuche es noch einmal.",
+  modelUnavailable: "Dein KI-Zugang enthält das Modell nicht, das Korrigio Agent benutzt.",
+  searchUnavailable: "Die Suche im Internet ist mit deinem KI-Zugang nicht verfügbar.",
+  cutOff: "Die Antwort ist zu lang geworden und bricht ab.",
+  blocked: "Der KI-Dienst lehnt diese Anfrage wegen ihres Inhalts ab.",
+  // The teacher stopped it and needs no explanation.
+  cancelled: "",
+  failed: FAILED,
+};
+
+/** What the teacher reads when something with an AI service did not work. */
+export function explainAi(problem: AiProblem): string {
+  // Tauri itself can refuse with something else.
+  return AI_PROBLEMS[problem] ?? FAILED;
 }

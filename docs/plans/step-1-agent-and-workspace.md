@@ -1,7 +1,7 @@
 # Step 1: agent and closed workspace
 
 Plan for the first step of the build order in [CONCEPT.md](../CONCEPT.md). Status: 23 December 2026,
-parts A and B are done.
+parts A and B and the AI connections of part C are done.
 
 ## Goal
 
@@ -155,6 +155,11 @@ accept long programs from the model. These are added. For Gemini, its own interf
 (`generateContent`) replaces the OpenAI-compatible one completely. Whether pictures from tools, web
 search and the other tools work together is shown by the test with the real service. If web search does not
 work beside the other tools, it runs as a separate request.
+
+**Result for the connections.** They are in `src-tauri/src/ai/` and tested against simulated services. According to
+Google's documentation, web search and the app's own tools work together in one request (a preview for Gemini 3 and 4), so there
+is no separate search request. The models are `gpt-6.2-sol` and `gemini-4-neon`. The Gemini model and Google's search
+need a Google account with billing. Nothing has been tried with a real account yet.
 
 Tested against a simulated AI service: long tasks, a lost connection, a reached limit, a stop in the
 middle, continuing after a restart. Later, in the lesson planning session, with each real AI service: one task,

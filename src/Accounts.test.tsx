@@ -1,0 +1,213 @@
+import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { App } from "./App.tsx";
+import type { Account_Serialize as Account, AiProblem } from "./bindings.ts";
+import { explainAi } from "./problems.ts";
+
+const NONE: Account = { state: "notConnected" };
+const CHATGPT: Account = { state: "connected", email: "lehrkraft@example.org" };
+const GEMINI: Account = { state: "connected", email: null };
+
+type Command = "ai_accounts" | "sign_in_chatgpt" | "connect_gemini" | "disconnect_ai" | "open_page";
+
+let accounts: { chatGpt: Account; gemini: Account };
+let calls: [string, unknown][];
+let answers: Partial<Record<Command, () => unknown>>;
+const fail = (problem: AiProblem) => () => Promise.reject(problem);
+
+beforeEach(() => {
+  accounts = { chatGpt: NONE, gemini: NONE };
+  calls = [];
+  answers = {};
+  mockIPC((command, input) => {
+    calls.push([command, input]);
+    if (command in answers) return answers[command as Command]?.();
+    return command === "ai_accounts" ? structuredClone(accounts) : null;
+  });
+  vi.spyOn(console, "error").mockImplementation(() => {});
+});
+
+afterEach(() => {
+  cleanup();
+  clearMocks();
+  vi.restoreAllMocks();
+});
+
+const called = (command: string) => calls.filter(([name]) => name === command);
+const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+const card = (name: string) => within(screen.getByRole("region", { name }));
+const heading = (name: string) => screen.findByRole("heading", { level: 2, name });
+const message = () => vi.waitFor(() => screen.getByRole("alert").textContent);
+
+const key = () => screen.getByLabelText<HTMLInputElement>("Gemini-Schlüssel");
+function enterKey(value: string) {
+  fireEvent.change(key(), { target: { value } });
+  click("Verbinden");
+}
+
+test("asks for an AI first and says once where the content goes", async () => {
+  render(<App />);
+  await heading("Verbinde eine KI");
+  expect(screen.queryByRole("textbox", { name: "Nachricht" })).toBeNull();
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Verbinden" }).disabled).toBe(true);
+  expect(key().type).toBe("password");
+
+  answers.connect_gemini = () => {
+    accounts.gemini = GEMINI;
+    return null;
+  };
+  enterKey("new-key");
+  await heading("Google Gemini ist verbunden");
+  expect(called("connect_gemini")).toEqual([["connect_gemini", { key: "new-key" }]]);
+  const notice = screen.getByRole("region", { name: "Hinweis" }).textContent;
+  expect(notice).toContain("geht an Google: deine Nachrichten");
+  expect(notice).toContain("Suchanfragen im Internet");
+
+  click("Verstanden");
+  await heading("Was möchtest du vorbereiten?");
+  click("Verbunden mit Google Gemini");
+  await heading("Deine KI-Zugänge");
+  expect(card("Google Gemini").getByText("Verbunden.")).toBeDefined();
+  click("Zurück zum Chat");
+  await heading("Was möchtest du vorbereiten?");
+});
+
+test("explains why a key was refused and keeps it in the field", async () => {
+  accounts.chatGpt = CHATGPT;
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Verbunden mit ChatGPT" }));
+  answers.connect_gemini = fail("billingNeeded");
+  enterKey("free-key");
+  expect(await message()).toBe(explainAi("billingNeeded"));
+  expect(key().value).toBe("free-key");
+
+  answers.connect_gemini = () => {
+    accounts.gemini = GEMINI;
+    return null;
+  };
+  click("Verbinden");
+  await heading("Google Gemini ist verbunden");
+  click("Verstanden");
+  await screen.findByRole("button", { name: "Verbunden mit ChatGPT und Google Gemini" });
+});
+
+test("waits for the browser, shows the address and can be cancelled", async () => {
+  let finish: (problem: AiProblem) => void = () => {};
+  answers.sign_in_chatgpt = () => new Promise((_, reject) => finish = reject);
+  render(<App />);
+  await heading("Verbinde eine KI");
+  click("Weiter mit ChatGPT");
+  expect(screen.getByRole("status").textContent).toContain("Melde dich im Browser an");
+  const { address } = called("sign_in_chatgpt")[0][1] as { address: { id: number } };
+  // What Tauri does when Rust sends something through the channel.
+  const { __TAURI_INTERNALS__: tauri } = globalThis as unknown as {
+    __TAURI_INTERNALS__: { runCallback: (id: number, data: unknown) => void };
+  };
+  tauri.runCallback(address.id, { index: 0, message: "https://auth.openai.com/x" });
+  const field = await screen.findByLabelText<HTMLInputElement>(/Kein Browser offen/);
+  expect(field.value).toBe("https://auth.openai.com/x");
+
+  click("Abbrechen");
+  expect(called("cancel_sign_in")).toHaveLength(1);
+  finish("cancelled");
+  await screen.findByRole("button", { name: "Weiter mit ChatGPT" });
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("explains why a sign-in failed", async () => {
+  answers.sign_in_chatgpt = fail("notEligible");
+  render(<App />);
+  await heading("Verbinde eine KI");
+  click("Weiter mit ChatGPT");
+  expect(await message()).toBe(explainAi("notEligible"));
+});
+
+test("offers a new sign-in when the old one has expired, without the notice", async () => {
+  accounts.chatGpt = { state: "expired", email: "lehrkraft@example.org" };
+  render(<App />);
+  await heading("Verbinde eine KI");
+  expect(card("ChatGPT").getByText(/als lehrkraft@example.org ist abgelaufen/)).toBeDefined();
+  expect(card("ChatGPT").getByRole("button", { name: "Trennen" })).toBeDefined();
+  answers.sign_in_chatgpt = () => {
+    accounts.chatGpt = CHATGPT;
+    return null;
+  };
+  click("Weiter mit ChatGPT");
+  await heading("Was möchtest du vorbereiten?");
+});
+
+test("disconnects and says when OpenAI did not confirm it", async () => {
+  accounts = { chatGpt: CHATGPT, gemini: GEMINI };
+  render(<App />);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Verbunden mit ChatGPT und Google Gemini" }),
+  );
+  click("Verbrauch ansehen");
+  expect(called("open_page")).toEqual([["open_page", { page: "chatGptUsage" }]]);
+  answers.disconnect_ai = () => {
+    accounts.chatGpt = NONE;
+    return false;
+  };
+  fireEvent.click(card("ChatGPT").getByRole("button", { name: "Trennen" }));
+  expect(await message()).toContain("OpenAI hat das nicht bestätigt");
+  expect(called("disconnect_ai")).toEqual([["disconnect_ai", { service: "chatGpt" }]]);
+  click("Einstellungen öffnen");
+  expect(called("open_page")).toHaveLength(2);
+
+  answers.disconnect_ai = () => {
+    accounts.gemini = NONE;
+    return true;
+  };
+  fireEvent.click(card("Google Gemini").getByRole("button", { name: "Trennen" }));
+  await heading("Verbinde eine KI");
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("never shows an unreadable key store as no account", async () => {
+  accounts = { chatGpt: { state: "unreadable" }, gemini: NONE };
+  render(<App />);
+  await heading("Verbinde eine KI");
+  expect(card("ChatGPT").getByText(/lässt sich nicht lesen/)).toBeDefined();
+  expect(screen.queryByRole("button", { name: "Weiter mit ChatGPT" })).toBeNull();
+  answers.disconnect_ai = fail("keyStore");
+  click("Zugang entfernen");
+  expect(await message()).toBe(explainAi("keyStore"));
+  accounts.chatGpt = CHATGPT;
+  click("Noch einmal versuchen");
+  await heading("Was möchtest du vorbereiten?");
+});
+
+test("says when a page does not open and when the accounts cannot be read again", async () => {
+  answers.open_page = fail("noBrowser");
+  render(<App />);
+  await heading("Verbinde eine KI");
+  click("Schlüssel bei Google erstellen");
+  expect(await message()).toBe(explainAi("noBrowser"));
+  answers.connect_gemini = fail("keyRejected");
+  answers.ai_accounts = fail("failed");
+  enterKey("key");
+  await screen.findByText(explainAi("failed"));
+  await screen.findByText(explainAi("keyRejected"));
+});
+
+test("also says beside the conversation that the accounts cannot be read again", async () => {
+  accounts.chatGpt = CHATGPT;
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Verbunden mit ChatGPT" }));
+  answers.connect_gemini = () => {
+    answers.ai_accounts = fail("failed");
+    return null;
+  };
+  enterKey("new-key");
+  await heading("Google Gemini ist verbunden");
+  click("Verstanden");
+  await heading("Was möchtest du vorbereiten?");
+  expect(await message()).toBe(explainAi("failed"));
+});
+
+test("says so when the accounts cannot be read at all", async () => {
+  answers.ai_accounts = fail("failed");
+  render(<App />);
+  expect(await message()).toBe(explainAi("failed"));
+});

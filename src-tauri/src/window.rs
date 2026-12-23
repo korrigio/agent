@@ -3,9 +3,13 @@
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
-use tauri::{AppHandle, Manager};
+use serde::Deserialize;
+use specta::Type;
+use tauri::ipc::Channel;
+use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
+use crate::ai::{self, Accounts, Ai};
 use crate::files::{Entry, Files, Folder, Problem};
 
 /// Files that a click opens in their program. Everything else is shown in the file manager instead, because
@@ -113,6 +117,69 @@ pub async fn open_file(app: AppHandle, path: String) -> Result<(), Problem> {
 fn is_document(file: &Path) -> bool {
     let ending = file.extension().and_then(|ending| ending.to_str());
     ending.is_some_and(|ending| DOCUMENTS.contains(&ending.to_lowercase().as_str()))
+}
+
+#[tauri::command]
+pub async fn ai_accounts(ai: State<'_, Ai>) -> Result<Accounts, ai::Problem> {
+    Ok(ai.accounts().await)
+}
+
+/// Opens the browser for the sign-in and waits until it is finished. The window also gets the address, because
+/// on Linux nobody learns whether a browser has opened.
+#[tauri::command]
+pub async fn sign_in_chatgpt(
+    ai: State<'_, Ai>,
+    address: Channel<String>,
+) -> Result<(), ai::Problem> {
+    let show = |url: &str| {
+        if let Err(error) = address.send(url.to_owned()) {
+            eprintln!("the window did not get the address of the sign-in: {error}");
+        }
+        // Without a browser the teacher copies the address.
+        let _ = open_in_browser(url);
+    };
+    ai.sign_in(show).await
+}
+
+#[tauri::command]
+pub async fn cancel_sign_in(ai: State<'_, Ai>) -> Result<(), ai::Problem> {
+    ai.cancel_sign_in();
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn connect_gemini(ai: State<'_, Ai>, key: String) -> Result<(), ai::Problem> {
+    ai.connect_gemini(&key).await
+}
+
+/// Returns false if the sign-in could not be ended at the service as well.
+#[tauri::command]
+pub async fn disconnect_ai(ai: State<'_, Ai>, service: ai::Service) -> Result<bool, ai::Problem> {
+    ai.disconnect(service).await
+}
+
+/// The web pages that the window can open.
+#[derive(Clone, Copy, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum Page {
+    /// How much of the plan is used, and which apps may use it.
+    ChatGptUsage,
+    GeminiKeys,
+}
+
+#[tauri::command]
+pub async fn open_page(page: Page) -> Result<(), ai::Problem> {
+    open_in_browser(match page {
+        Page::ChatGptUsage => "https://chatgpt.com/settings/usage",
+        Page::GeminiKeys => "https://aistudio.google.com/apikey",
+    })
+}
+
+fn open_in_browser(url: &str) -> Result<(), ai::Problem> {
+    tauri_plugin_opener::open_url(url, None::<&str>).map_err(|error| {
+        eprintln!("the browser could not be opened: {error}");
+        ai::Problem::NoBrowser
+    })
 }
 
 #[cfg(test)]

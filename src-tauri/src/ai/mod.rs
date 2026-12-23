@@ -1,0 +1,192 @@
+//! The connections to the AI services: the teacher's accounts, and one round of a chat with either service.
+//!
+//! Secrets are only in the key store of the system. They are never shown in the window and never logged.
+
+mod chat;
+mod chatgpt;
+mod gemini;
+mod http;
+mod key_store;
+mod sign_in;
+mod sse;
+#[cfg(test)]
+mod tests;
+
+use std::sync::{Arc, Mutex, PoisonError};
+
+use serde::{Deserialize, Serialize};
+use specta::Type;
+use tokio_util::sync::CancellationToken;
+
+pub use chat::{
+    Message, OnText, Picture, PictureFormat, Request, Round, Source, Tool, ToolCall, ToolResult,
+    Usage,
+};
+use chatgpt::ChatGpt;
+use gemini::Gemini;
+use http::{Http, Limits};
+use key_store::Keys;
+pub use key_store::{KeyStore, SystemKeyStore};
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum Service {
+    ChatGpt,
+    Gemini,
+}
+
+/// Why something with an AI service did not work.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Type)]
+#[serde(rename = "AiProblem", rename_all = "camelCase")]
+pub enum Problem {
+    /// The key store of the system does not open, or an entry in it cannot be understood.
+    KeyStore,
+    /// There is no connection, it was lost, or the service stayed silent for too long.
+    Unreachable,
+    /// The service has a problem that should pass.
+    Overloaded,
+    /// Too many requests in a short time.
+    RateLimited,
+    /// What the plan allows is used up for some time.
+    LimitReached,
+    CreditsUsedUp,
+    KeyRejected,
+    /// The key belongs to an account without billing.
+    BillingNeeded,
+    /// This ChatGPT account may not be used from other apps.
+    NotEligible,
+    SignInAgain,
+    SignInFailed,
+    /// Somebody else signed in than the one whose sign-in expired.
+    OtherAccount,
+    NotConnected,
+    NoBrowser,
+    ModelUnavailable,
+    /// The service refuses to search the web. Without the search the request can work.
+    SearchUnavailable,
+    /// The answer was longer than the model can write at once.
+    CutOff,
+    /// The service refuses this content.
+    Blocked,
+    Cancelled,
+    Failed,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Type)]
+#[serde(rename_all = "camelCase", tag = "state")]
+pub enum Account {
+    NotConnected,
+    Connected {
+        email: Option<String>,
+    },
+    /// The service ended the sign-in. The teacher has to sign in again.
+    Expired {
+        email: Option<String>,
+    },
+    /// The key store does not say whether there is an account.
+    Unreadable,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Accounts {
+    chat_gpt: Account,
+    gemini: Account,
+}
+
+pub struct Ai {
+    chatgpt: ChatGpt,
+    gemini: Gemini,
+    /// Ends the sign-in that is waiting for the browser.
+    signing_in: Mutex<CancellationToken>,
+}
+
+/// Where the services are.
+#[derive(Clone)]
+struct Endpoints {
+    chatgpt: chatgpt::Endpoints,
+    gemini: String,
+}
+
+impl Default for Endpoints {
+    fn default() -> Self {
+        Self {
+            chatgpt: chatgpt::Endpoints::default(),
+            gemini: "https://generativelanguage.googleapis.com/v1beta".into(),
+        }
+    }
+}
+
+impl Ai {
+    pub fn new(keys: impl KeyStore) -> Self {
+        Self::with(Arc::new(keys), Endpoints::default(), Limits::default())
+    }
+
+    fn with(keys: Arc<dyn KeyStore>, endpoints: Endpoints, limits: Limits) -> Self {
+        let http = Arc::new(Http::new(limits));
+        let keys = Keys(keys);
+        Self {
+            chatgpt: ChatGpt::new(http.clone(), endpoints.chatgpt, keys.clone()),
+            gemini: Gemini {
+                http,
+                api: endpoints.gemini,
+                keys,
+            },
+            signing_in: Mutex::default(),
+        }
+    }
+
+    pub async fn accounts(&self) -> Accounts {
+        Accounts {
+            chat_gpt: self.chatgpt.account().await,
+            gemini: self.gemini.account().await,
+        }
+    }
+
+    /// Signs in with ChatGPT in the browser. `show` gets the address to open. Ends a sign-in that is still waiting.
+    pub async fn sign_in(&self, show: impl FnOnce(&str)) -> Result<(), Problem> {
+        let cancellation = CancellationToken::new();
+        self.replace_sign_in(cancellation.clone());
+        self.chatgpt.sign_in(show, &cancellation).await
+    }
+
+    pub fn cancel_sign_in(&self) {
+        self.replace_sign_in(CancellationToken::new());
+    }
+
+    fn replace_sign_in(&self, next: CancellationToken) {
+        let mut current = self
+            .signing_in
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        std::mem::replace(&mut *current, next).cancel();
+    }
+
+    /// Stores a Gemini key after it has worked once.
+    pub async fn connect_gemini(&self, key: &str) -> Result<(), Problem> {
+        self.gemini.connect(key).await
+    }
+
+    /// Forgets an account. Returns false if the sign-in could not be ended at the service as well.
+    pub async fn disconnect(&self, service: Service) -> Result<bool, Problem> {
+        match service {
+            Service::ChatGpt => self.chatgpt.disconnect().await,
+            Service::Gemini => self.gemini.disconnect().await.map(|()| true),
+        }
+    }
+
+    /// Sends the chat and returns the complete answer. `on_text` gets the text while it is written; if there is a
+    /// problem later, that text is not part of the chat.
+    pub async fn round(
+        &self,
+        service: Service,
+        request: &Request<'_>,
+        on_text: &mut OnText<'_>,
+        cancellation: &CancellationToken,
+    ) -> Result<Round, Problem> {
+        match service {
+            Service::ChatGpt => self.chatgpt.round(request, on_text, cancellation).await,
+            Service::Gemini => self.gemini.round(request, on_text, cancellation).await,
+        }
+    }
+}

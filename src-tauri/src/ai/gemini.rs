@@ -1,0 +1,315 @@
+//! Google Gemini with a key of the teacher, through its own interface `generateContent`.
+//! Documentation: <https://ai.google.dev/gemini-api/docs/generate-content/tool-combination>.
+
+use std::sync::Arc;
+
+use reqwest::RequestBuilder;
+use reqwest::header::HeaderValue;
+use serde_json::{Value, json};
+use tokio_util::sync::CancellationToken;
+
+use super::chat::{Message, OnText, Request, Round, Text, ToolResult};
+use super::http::{Http, Refusal, log, send, send_short, unless_cancelled};
+use super::key_store::Keys;
+use super::sse::Events;
+use super::{Account, Problem, Service};
+
+/// Google's model for demanding everyday work. It needs an account with billing, as does the web search.
+const MODEL: &str = "gemini-4-neon";
+/// The entry in the key store.
+const KEY: &str = "gemini";
+/// Google's keys are much shorter. Longer is something else that was pasted.
+const MAX_KEY_CHARS: usize = 512;
+/// Keeps the request that tries a key cheap.
+const TRIAL_TOKENS: u32 = 16;
+
+pub(super) struct Gemini {
+    pub(super) http: Arc<Http>,
+    /// The address of the interface up to the version.
+    pub(super) api: String,
+    pub(super) keys: Keys,
+}
+
+impl Gemini {
+    pub(super) async fn account(&self) -> Account {
+        match self.key().await {
+            Ok(_) => Account::Connected { email: None },
+            Err(Problem::NotConnected) => Account::NotConnected,
+            Err(_) => Account::Unreadable,
+        }
+    }
+
+    async fn key(&self) -> Result<String, Problem> {
+        let key = self.keys.read(KEY).await?.ok_or(Problem::NotConnected)?;
+        String::from_utf8(key).map_err(|_| {
+            log("the stored Gemini key cannot be understood", &[]);
+            Problem::KeyStore
+        })
+    }
+
+    /// Stores the key after a tiny request has worked with it. Google's list of models would also accept a key
+    /// that cannot be used.
+    pub(super) async fn connect(&self, key: &str) -> Result<(), Problem> {
+        let key = key.trim();
+        if key.is_empty()
+            || key.len() > MAX_KEY_CHARS
+            || !key.bytes().all(|byte| byte.is_ascii_graphic())
+        {
+            return Err(Problem::KeyRejected);
+        }
+        let body = json!({
+            "contents": [{ "role": "user", "parts": [{ "text": "Hallo" }] }],
+            "generationConfig": { "maxOutputTokens": TRIAL_TOKENS },
+        });
+        let response = send_short(self.post("generateContent", key, &body)?).await?;
+        if !response.status().is_success() {
+            let refusal = Refusal::read(response).await;
+            refusal.log("the Gemini key", &[key]);
+            return Err(classify(&refusal, false));
+        }
+        self.keys.write(KEY, key.as_bytes().to_vec()).await
+    }
+
+    pub(super) async fn disconnect(&self) -> Result<(), Problem> {
+        self.keys.delete(KEY).await
+    }
+
+    fn post(&self, method: &str, key: &str, body: &Value) -> Result<RequestBuilder, Problem> {
+        // In the address the key would end up in logs.
+        let mut key = HeaderValue::from_str(key).map_err(|_| Problem::KeyRejected)?;
+        key.set_sensitive(true);
+        let address = format!("{}/models/{MODEL}:{method}", self.api);
+        let post = self.http.post(&address)?;
+        Ok(post.header("x-goog-api-key", key).json(body))
+    }
+
+    pub(super) async fn round(
+        &self,
+        request: &Request<'_>,
+        on_text: &mut OnText<'_>,
+        cancellation: &CancellationToken,
+    ) -> Result<Round, Problem> {
+        let body = body(request)?;
+        let key = self.key().await?;
+        let post = self.post("streamGenerateContent?alt=sse", &key, &body)?;
+        let response = send(post, cancellation).await?;
+        if !response.status().is_success() {
+            let refusal = unless_cancelled(cancellation, Refusal::read(response)).await?;
+            refusal.log("a request to Gemini", &[&key]);
+            return Err(classify(&refusal, request.web_search));
+        }
+        let mut events = Events::new(response, self.http.limits);
+        let mut round = Round::new(Service::Gemini);
+        let mut text = Text::new(on_text);
+        let mut complete = false;
+        loop {
+            let event = match events.next(cancellation).await {
+                Ok(Some(event)) => event,
+                Ok(None) => break,
+                // Only sources and counts can still come after the last word.
+                Err(Problem::Unreachable) if complete => break,
+                Err(problem) => return Err(problem),
+            };
+            let event: Value = serde_json::from_str(&event).map_err(|_| {
+                log("Gemini sent an event that is not JSON", &[]);
+                Problem::Failed
+            })?;
+            // Gemini can put an error into a list.
+            if event.get(0).unwrap_or(&event).get("error").is_some() {
+                let refusal = Refusal::from_body(&event);
+                refusal.log("an answer of Gemini", &[&key]);
+                return Err(classify(&refusal, request.web_search));
+            }
+            complete |= accept(&event, &mut round, &mut text)?;
+        }
+        if !complete {
+            log("the answer of Gemini broke off", &[]);
+            return Err(Problem::Unreachable);
+        }
+        round.text = text.written;
+        round.finished()
+    }
+}
+
+/// Web search and the app's tools work together in one request, if Gemini may show its searches in the answer and
+/// gets them back unchanged with the next request.
+fn body(request: &Request<'_>) -> Result<Value, Problem> {
+    let mut contents: Vec<Value> = Vec::new();
+    let mut results: Vec<Value> = Vec::new();
+    for message in request.messages {
+        let content = match message {
+            Message::ToolResult(result) => {
+                results.push(tool_result(result));
+                continue;
+            }
+            Message::Model(round) => {
+                json!({ "role": "model", "parts": round.items_for(Service::Gemini)? })
+            }
+            Message::Teacher(text) => json!({ "role": "user", "parts": [{ "text": text }] }),
+        };
+        // Gemini wants the results of all calls of a round together.
+        if !results.is_empty() {
+            contents.push(json!({ "role": "user", "parts": std::mem::take(&mut results) }));
+        }
+        contents.push(content);
+    }
+    if !results.is_empty() {
+        contents.push(json!({ "role": "user", "parts": results }));
+    }
+    let mut tools = Vec::new();
+    if request.web_search {
+        tools.push(json!({ "googleSearch": {} }));
+    }
+    if !request.tools.is_empty() {
+        let functions: Vec<Value> = request
+            .tools
+            .iter()
+            .map(|tool| {
+                json!({
+                    "name": tool.name,
+                    "description": tool.description,
+                    "parametersJsonSchema": tool.parameters,
+                })
+            })
+            .collect();
+        tools.push(json!({ "functionDeclarations": functions }));
+    }
+    let mut body = json!({
+        "systemInstruction": { "parts": [{ "text": request.instructions }] },
+        "contents": contents,
+    });
+    if !tools.is_empty() {
+        body["tools"] = tools.into();
+    }
+    if request.web_search {
+        body["toolConfig"] = json!({ "includeServerSideToolInvocations": true });
+    }
+    Ok(body)
+}
+
+fn tool_result(result: &ToolResult) -> Value {
+    let mut response = json!({
+        "id": result.call,
+        "name": result.tool,
+        "response": { "output": result.text },
+    });
+    if !result.pictures.is_empty() {
+        let pictures = result.pictures.iter().map(|picture| {
+            let kind = picture.format.media_type();
+            json!({ "inlineData": { "mimeType": kind, "data": picture.base64 } })
+        });
+        response["parts"] = pictures.collect();
+    }
+    json!({ "functionResponse": response })
+}
+
+/// Takes one event. Returns whether the model has finished.
+fn accept(event: &Value, round: &mut Round, text: &mut Text<'_, '_>) -> Result<bool, Problem> {
+    if let Some(reason) = event["promptFeedback"]["blockReason"].as_str() {
+        log(&format!("Gemini refused the question: {reason}"), &[]);
+        return Err(Problem::Blocked);
+    }
+    let usage = &event["usageMetadata"];
+    round.usage.input = usage["promptTokenCount"].as_u64().or(round.usage.input);
+    round.usage.output = usage["candidatesTokenCount"]
+        .as_u64()
+        .or(round.usage.output);
+    let candidate = &event["candidates"][0];
+    for part in candidate["content"]["parts"]
+        .as_array()
+        .into_iter()
+        .flatten()
+    {
+        keep_part(part, round, text)?;
+    }
+    let grounding = &candidate["groundingMetadata"];
+    for chunk in grounding["groundingChunks"]
+        .as_array()
+        .into_iter()
+        .flatten()
+    {
+        round.add_source(chunk["web"].get("title"), chunk["web"].get("uri"));
+    }
+    if let Some(html) = grounding["searchEntryPoint"]["renderedContent"].as_str() {
+        round.search_suggestions = Some(html.to_owned());
+    }
+    let Some(reason) = candidate["finishReason"].as_str() else {
+        return Ok(false);
+    };
+    if reason == "STOP" {
+        return Ok(true);
+    }
+    log(&format!("Gemini stopped early: {reason}"), &[]);
+    Err(match reason {
+        "MAX_TOKENS" | "CONTINUATION" => Problem::CutOff,
+        "SAFETY"
+        | "RECITATION"
+        | "LANGUAGE"
+        | "BLOCKLIST"
+        | "PROHIBITED_CONTENT"
+        | "SPII"
+        | "ESCALATION"
+        | "PUP_LIMITED_DISABLED" => Problem::Blocked,
+        _ => Problem::Failed,
+    })
+}
+
+/// Keeps a part as it came, because its signature belongs to it. Only plain pieces of text are joined.
+fn keep_part(part: &Value, round: &mut Round, text: &mut Text<'_, '_>) -> Result<(), Problem> {
+    if let Some(call) = part.get("functionCall") {
+        let arguments = call.get("args").map_or("{}".into(), Value::to_string);
+        round.add_call(&call["id"], &call["name"], arguments)?;
+    }
+    let search = &part["toolResponse"]["response"]["search_suggestions"];
+    if let Some(html) = search.as_str() {
+        round.search_suggestions = Some(html.to_owned());
+    }
+    let words = part["text"].as_str();
+    match words {
+        Some(words) if part["thought"] != true => text.add(words),
+        Some(_) => {}
+        None => text.interrupted(),
+    }
+    let has_one_field = |part: &Value| part.as_object().is_some_and(|part| part.len() == 1);
+    if let Some(words) = words.filter(|_| has_one_field(part)) {
+        if let Some(last) = round.items.last_mut().filter(|last| has_one_field(last))
+            && let Some(Value::String(before)) = last.get_mut("text")
+        {
+            before.push_str(words);
+            return Ok(());
+        }
+        if words.is_empty() {
+            return Ok(());
+        }
+    }
+    round.items.push(part.clone());
+    Ok(())
+}
+
+fn classify(refusal: &Refusal, web_search: bool) -> Problem {
+    let says = |words: &[&str]| words.iter().any(|word| refusal.all.contains(word));
+    // Within an answer that had begun there is no status, only the word for it.
+    let status = match (refusal.status, refusal.code.as_str()) {
+        (0, "INVALID_ARGUMENT" | "FAILED_PRECONDITION") => 400,
+        (0, "PERMISSION_DENIED") => 403,
+        (0, "RESOURCE_EXHAUSTED") => 429,
+        (0, "INTERNAL" | "UNAVAILABLE" | "DEADLINE_EXCEEDED") => 503,
+        (status, _) => status,
+    };
+    let free = says(&["free_tier", "freetier", "free tier"]);
+    let about_search = web_search && says(&["search"]);
+    match status {
+        // A key without billing has a limit of zero for this model.
+        429 if free => Problem::BillingNeeded,
+        400 | 403 | 429 if about_search => Problem::SearchUnavailable,
+        429 if says(&["per_day", "perday", "per day", "daily"]) => Problem::LimitReached,
+        429 => Problem::RateLimited,
+        402 => Problem::CreditsUsedUp,
+        400 if says(&["api_key_invalid", "api key"]) => Problem::KeyRejected,
+        400 | 403 if free || says(&["billing"]) => Problem::BillingNeeded,
+        401 | 403 => Problem::KeyRejected,
+        404 => Problem::ModelUnavailable,
+        408 | 500.. => Problem::Overloaded,
+        _ => Problem::Failed,
+    }
+}
