@@ -83,7 +83,7 @@ it and `drain-findings.sh` works through it.
 ## 2026-12-23 — filed through the inbox spool
 
 ### 2026-12-23 — Turn Office files and PDFs into page pictures
-* **ID:** f-20261223-04 · **Status:** open · **Area:** render · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20261223-04 · **Status:** handled · **Area:** render · **Root:** - · **Entry:** build · **Blocked:** none
 
 * **Defect:** the agent cannot see pages yet, neither its own nor the teacher's. Text alone would miss most real material. Read `docs/CONCEPT.md` and `docs/plans/step-1-agent-and-workspace.md` first; they are the specification.
 * **Where:** Rust code of the app, outside the closed workspace.
@@ -94,6 +94,17 @@ it and `drain-findings.sh` works through it.
 * **Open question:** which files of the converter are really needed, may they be supplied under the AGPL as a separate program, and how is its font list created on each system?
 * **Found by:** plan for step 1, agreed with Felix on 2026-12-23
 * **Impact class:** behaviour
+* **Done (2026-12-23):** the app turns `.docx`, `.pptx`, `.ppsx`, `.odt`, `.doc`, `.ppt` and `.pdf` into JPEG pictures of single pages. The converter of ONLYOFFICE Document Builder 10.0.5 is prepared by `deno task converter` and supplied with the app; `src-tauri/src/pages/` starts it, LibreOffice as the second try, and the app itself a second time for drawing with `hayro`. For f-20261223-05: `Pages::new` with the app's program, the resource folder `converter` and `find_libre_office()`, then `look(document, pages)`; at most 20 pages at once, `incomplete` marks a page on which something could not be drawn.
+* **Commits:** e8bf117, 2e2f1d0, 4de96f1. **Decision:** d-20261223-04.
+* **Answer to the open question:** needed are `x2t`, all libraries it is linked with, the scripts for text and slides, all common scripts, fonts and dictionaries. They may be supplied as a separate program under the AGPL-3.0 with licence, notice and the place of the source (`converter/NOTICE.txt`). `x2t -create-allfonts` makes the list of fonts, the same way on every system.
+* **Size:** unpacked 220 MB on Linux, 181 MB on Windows, 173 MB on macOS. Compressed about 90 MB of the 169 MB Linux package and about 55 MB of the 110 MB Windows installer.
+* **Found on the way:** the converter fetched pictures that a document links to. A document made in the closed workspace could have sent data out this way. It is switched off, and a test with a web server fails without the switch.
+* **Changes to d-20261223-04 after the first runs on macOS:** the complete `sdkjs/common` is supplied (11 MB more), and on macOS the programs get new signatures without an identity. The original ones are valid only for complete frameworks. When the app is signed before step 3 of the concept, these programs are signed with it.
+* **Proof:** CI run 51401244678 is green on Linux and Windows, there also with the installed app. Tests: each format, a scan, formulas, missing fonts, damaged and locked files, links, time and memory limits, LibreOffice (Linux).
+* **macOS not proven:** in run 51401244678 no machine was free, two attempts were cancelled. Two earlier runs had a machine and showed two real defects, first the signatures, then missing scripts. The first repair was seen to work on macOS, the second only on Linux with the scripts of macOS. The next push tests it; if the job `app (macos-latest)` is red there, that is repaired first.
+* **Compared with Word:** not possible in CI. On the development computer 23 of 24 real Word files had as many pages as the PDF from Word beside them, one had 3 instead of 2. f-20261223-07 repeats this on the Windows computer.
+* **Microsoft Office** is not used. It cannot be tested here.
+<!-- ledger-meta {"command":"close","effect_lines":10,"effect_sha256":"e9e47a3432e3aedd0eb434cbe80d4607a2094647f3345259c65439e325bbcf74","header_sha256":"d390f846f66e8b49ef2b958fccc70817213d11db933866fd9c8702c5c6dca9f0","header_status":"handled","input_sha256":"14f58d8bd4bb6175784ed76f4e89658f095abaaf9fcb8146d50d241c2e3b4dee","kind":"mutation-receipt","operation":"c66d215978c15ccad3208bca0c92614833ea0f90b3e6178564a5dc58fcdcbbbb","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-04"],"target":"f-20261223-04","v":1} -->
 
 ---
 
