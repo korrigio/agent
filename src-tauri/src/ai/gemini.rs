@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use reqwest::RequestBuilder;
 use reqwest::header::HeaderValue;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
@@ -16,12 +17,28 @@ use super::{Account, Problem, Service};
 
 /// Google's model for demanding everyday work. It needs an account with billing, as does the web search.
 const MODEL: &str = "gemini-4-neon";
+/// The best model of Google's free plan, for keys without billing.
+const FREE_MODEL: &str = "gemini-helium";
 /// The entry in the key store.
 const KEY: &str = "gemini";
 /// Google's keys are much shorter. Longer is something else that was pasted.
 const MAX_KEY_CHARS: usize = 512;
 /// Keeps the request that tries a key cheap.
 const TRIAL_TOKENS: u32 = 16;
+
+/// What is kept in the key store.
+#[derive(Serialize, Deserialize)]
+struct Kept {
+    key: String,
+    /// The key had no billing when it was connected.
+    free: bool,
+}
+
+impl Kept {
+    fn model(&self) -> &'static str {
+        if self.free { FREE_MODEL } else { MODEL }
+    }
+}
 
 pub(super) struct Gemini {
     pub(super) http: Arc<Http>,
@@ -32,24 +49,24 @@ pub(super) struct Gemini {
 
 impl Gemini {
     pub(super) async fn account(&self) -> Account {
-        match self.key().await {
-            Ok(_) => Account::Connected { email: None },
+        match self.kept().await {
+            Ok(Kept { free, .. }) => Account::Connected { email: None, free },
             Err(Problem::NotConnected) => Account::NotConnected,
             Err(_) => Account::Unreadable,
         }
     }
 
-    async fn key(&self) -> Result<String, Problem> {
-        let key = self.keys.read(KEY).await?.ok_or(Problem::NotConnected)?;
-        String::from_utf8(key).map_err(|_| {
+    async fn kept(&self) -> Result<Kept, Problem> {
+        let kept = self.keys.read(KEY).await?.ok_or(Problem::NotConnected)?;
+        serde_json::from_slice(&kept).map_err(|_| {
             log("the stored Gemini key cannot be understood", &[]);
             Problem::KeyStore
         })
     }
 
     /// Stores the key after a tiny request has worked with it. Google's list of models would also accept a key
-    /// that cannot be used.
-    pub(super) async fn connect(&self, key: &str) -> Result<(), Problem> {
+    /// that cannot be used. A key without billing is tried with the model of the free plan.
+    pub(super) async fn connect(&self, key: &str) -> Result<Account, Problem> {
         let key = key.trim();
         if key.is_empty()
             || key.len() > MAX_KEY_CHARS
@@ -57,28 +74,48 @@ impl Gemini {
         {
             return Err(Problem::KeyRejected);
         }
+        let mut kept = Kept {
+            key: key.into(),
+            free: false,
+        };
+        match self.try_out(&kept).await {
+            Err(Problem::BillingNeeded) => {
+                kept.free = true;
+                self.try_out(&kept).await?;
+            }
+            tried => tried?,
+        }
+        let entry = serde_json::to_vec(&kept).map_err(|_| Problem::Failed)?;
+        self.keys.write(KEY, entry).await?;
+        Ok(Account::Connected {
+            email: None,
+            free: kept.free,
+        })
+    }
+
+    async fn try_out(&self, kept: &Kept) -> Result<(), Problem> {
         let body = json!({
             "contents": [{ "role": "user", "parts": [{ "text": "Hallo" }] }],
             "generationConfig": { "maxOutputTokens": TRIAL_TOKENS },
         });
-        let response = send_short(self.post("generateContent", key, &body)?).await?;
+        let response = send_short(self.post("generateContent", kept, &body)?).await?;
         if !response.status().is_success() {
             let refusal = Refusal::read(response).await;
-            refusal.log("the Gemini key", &[key]);
-            return Err(classify(&refusal, false));
+            refusal.log(&format!("a key for {}", kept.model()), &[&kept.key]);
+            return Err(classify(&refusal, kept.free, false));
         }
-        self.keys.write(KEY, key.as_bytes().to_vec()).await
+        Ok(())
     }
 
     pub(super) async fn disconnect(&self) -> Result<(), Problem> {
         self.keys.delete(KEY).await
     }
 
-    fn post(&self, method: &str, key: &str, body: &Value) -> Result<RequestBuilder, Problem> {
+    fn post(&self, method: &str, kept: &Kept, body: &Value) -> Result<RequestBuilder, Problem> {
         // In the address the key would end up in logs.
-        let mut key = HeaderValue::from_str(key).map_err(|_| Problem::KeyRejected)?;
+        let mut key = HeaderValue::from_str(&kept.key).map_err(|_| Problem::KeyRejected)?;
         key.set_sensitive(true);
-        let address = format!("{}/models/{MODEL}:{method}", self.api);
+        let address = format!("{}/models/{}:{method}", self.api, kept.model());
         let post = self.http.post(&address)?;
         Ok(post.header("x-goog-api-key", key).json(body))
     }
@@ -89,14 +126,17 @@ impl Gemini {
         on_text: &mut OnText<'_>,
         cancellation: &CancellationToken,
     ) -> Result<Round, Problem> {
+        let kept = self.kept().await?;
+        if kept.free && request.web_search {
+            return Err(Problem::SearchUnavailable);
+        }
         let body = body(request)?;
-        let key = self.key().await?;
-        let post = self.post("streamGenerateContent?alt=sse", &key, &body)?;
+        let post = self.post("streamGenerateContent?alt=sse", &kept, &body)?;
         let response = send(post, cancellation).await?;
         if !response.status().is_success() {
             let refusal = unless_cancelled(cancellation, Refusal::read(response)).await?;
-            refusal.log("a request to Gemini", &[&key]);
-            return Err(classify(&refusal, request.web_search));
+            refusal.log(&format!("a request to {}", kept.model()), &[&kept.key]);
+            return Err(classify(&refusal, kept.free, request.web_search));
         }
         let mut events = Events::new(response, self.http.limits);
         let mut round = Round::new(Service::Gemini);
@@ -117,8 +157,8 @@ impl Gemini {
             // Gemini can put an error into a list.
             if event.get(0).unwrap_or(&event).get("error").is_some() {
                 let refusal = Refusal::from_body(&event);
-                refusal.log("an answer of Gemini", &[&key]);
-                return Err(classify(&refusal, request.web_search));
+                refusal.log(&format!("an answer of {}", kept.model()), &[&kept.key]);
+                return Err(classify(&refusal, kept.free, request.web_search));
             }
             complete |= accept(&event, &mut round, &mut text)?;
         }
@@ -290,7 +330,8 @@ fn keep_part(part: &Value, round: &mut Round, text: &mut Text<'_, '_>) -> Result
     Ok(())
 }
 
-fn classify(refusal: &Refusal, web_search: bool) -> Problem {
+/// `free_plan`: the request went to the model of the free plan, where reaching a limit is normal.
+fn classify(refusal: &Refusal, free_plan: bool, web_search: bool) -> Problem {
     let says = |words: &[&str]| words.iter().any(|word| refusal.all.contains(word));
     // Within an answer that had begun there is no status, only the word for it.
     let status = match (refusal.status, refusal.code.as_str()) {
@@ -303,8 +344,8 @@ fn classify(refusal: &Refusal, web_search: bool) -> Problem {
     let free = says(&["free_tier", "freetier", "free tier"]);
     let about_search = web_search && says(&["search"]);
     match status {
-        // A key without billing has a limit of zero for this model.
-        429 if free => Problem::BillingNeeded,
+        // A key without billing has a limit of zero for a model that is not in the free plan.
+        429 if free && (!free_plan || says(&["limit: 0"])) => Problem::BillingNeeded,
         400 | 403 | 429 if about_search => Problem::SearchUnavailable,
         429 if says(&["per_day", "perday", "per day", "daily"]) => Problem::LimitReached,
         429 => Problem::RateLimited,

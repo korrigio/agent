@@ -37,7 +37,7 @@ const MAX_CUT_OFF: u32 = 2;
 const CUT_OFF: &str = "Your last answer was too long and is lost. Work in smaller steps: write long programs \
 and texts in several parts.";
 const SEARCH_OFF: &str = "Web search is not available with the teacher's account. Go on without it, and say so \
-where it matters.";
+where it matters. Do not guess what you would have looked up.";
 const NOT_DONE: &str = "This was not done. The teacher wrote a new message instead.";
 
 /// How long and how large the work may get. Tests use smaller ones.

@@ -25,7 +25,7 @@ impl KeyStore for Keys {
             json!({ "client_id": "c", "subject": "s", "email": null, "refresh_token": "r" });
         Ok(match name {
             "chatgpt" => Some(chatgpt.to_string().into()),
-            "gemini" => Some("key".into()),
+            "gemini" => Some(json!({ "key": "key", "free": false }).to_string().into()),
             _ => None,
         })
     }

@@ -161,7 +161,7 @@ work beside the other tools, it runs as a separate request.
 **Result for the connections.** They are in `src-tauri/src/ai/` and tested against simulated services. According to
 Google's documentation, web search and the app's own tools work together in one request (a preview for Gemini 3 and 4), so there
 is no separate search request. The models are `gpt-6.2-sol` and `gemini-4-neon`. The Gemini model and Google's search
-need a Google account with billing. Nothing has been tried with a real account yet.
+need a Google account with billing. A key without billing uses `gemini-helium` without web search. Nothing has been tried with a real account yet.
 
 **Result for the agent loop.** It is in `src-tauri/src/agent/`. Every step is stored before the next one, so a chat goes on
 after a stop, a limit or a crash. Each chat has a working folder that mirrors the teacher's folder. The app itself makes sure

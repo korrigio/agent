@@ -161,10 +161,13 @@ the teacher agrees. This can be undone as well.
 - One current file per document, with a history of its versions (see "Files and versions")
 - Undo for every change to a file
 - AI accounts: sign-in with ChatGPT, or Google Gemini with an API key. Paid accounts are the main case.
-  Gemini's free plan is offered with a clear note that it may not be enough for a whole lesson.
+  Gemini's free plan is offered for trying the app out: a key without billing uses a smaller model and
+  has no web search. When it is connected, the app says so, names the daily limit, says that it may not be
+  enough for a whole lesson, and that ChatGPT or Gemini with billing gives more.
 - When a limit or an error interrupts a task, the files and the progress stay and the chat can
   continue later
-- One recommended model for each AI service, so that nobody has to choose
+- One recommended model for each AI service, and one for Gemini's free plan, so that nobody has to
+  choose
 - German user interface
 - Windows, macOS and Linux, on teachers' own computers
 

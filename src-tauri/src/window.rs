@@ -10,7 +10,7 @@ use tauri::{Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::agent::{Agent, Conversation, Progress};
-use crate::ai::{self, Accounts, Ai};
+use crate::ai::{self, Account, Accounts, Ai};
 use crate::files::{Entry, FileService, Files, Folder, Problem};
 
 type Service<'a> = State<'a, Arc<FileService>>;
@@ -144,7 +144,7 @@ pub async fn cancel_sign_in(ai: State<'_, Arc<Ai>>) -> Result<(), ai::Problem> {
 }
 
 #[tauri::command]
-pub async fn connect_gemini(ai: State<'_, Arc<Ai>>, key: String) -> Result<(), ai::Problem> {
+pub async fn connect_gemini(ai: State<'_, Arc<Ai>>, key: String) -> Result<Account, ai::Problem> {
     ai.connect_gemini(&key).await
 }
 

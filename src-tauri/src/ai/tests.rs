@@ -187,6 +187,13 @@ const REVOKE: &str = "/revoke";
 const RESPONSES: &str = "/responses";
 const CONNECT: &str = "/models/gemini-4-neon:generateContent";
 const GEMINI: &str = "/models/gemini-4-neon:streamGenerateContent";
+const CONNECT_FREE: &str = "/models/gemini-helium:generateContent";
+const GEMINI_FREE: &str = "/models/gemini-helium:streamGenerateContent";
+
+/// What the key store has for a Gemini key.
+fn gemini_entry(key: &str, free: bool) -> String {
+    format!(r#"{{"key":"{key}","free":{free}}}"#)
+}
 
 impl Simulated {
     async fn start() -> Self {
@@ -226,7 +233,9 @@ impl Simulated {
             "refresh_token": "refresh-0",
         });
         simulated.keys.put("chatgpt", &kept.to_string());
-        simulated.keys.put("gemini", "gemini-key");
+        simulated
+            .keys
+            .put("gemini", &gemini_entry("gemini-key", false));
         simulated.plan(TOKEN, tokens(1));
         simulated
     }
@@ -743,7 +752,10 @@ async fn a_service_that_cannot_be_reached_is_told_apart() {
         simulated.ai.connect_gemini("key").await,
         Err(Problem::Unreachable)
     );
-    assert_eq!(simulated.keys.get("gemini").as_deref(), Some("gemini-key"));
+    assert_eq!(
+        simulated.keys.get("gemini"),
+        Some(gemini_entry("gemini-key", false))
+    );
 }
 
 #[tokio::test]
@@ -1297,6 +1309,7 @@ async fn the_first_sign_in_registers_the_app_and_keeps_only_what_is_needed() {
 
     let connected = Account::Connected {
         email: Some("lehrkraft@example.org".into()),
+        free: false,
     };
     assert_eq!(simulated.ai.accounts().await.chat_gpt, connected);
     let kept = simulated.keys.get("chatgpt").unwrap();
@@ -1452,11 +1465,9 @@ async fn a_waiting_sign_in_ends_when_it_is_cancelled_or_started_again() {
 #[tokio::test]
 async fn a_gemini_key_is_stored_only_after_it_has_worked() {
     let simulated = Simulated::start().await;
-    let free = google("RESOURCE_EXHAUSTED", "Quota exceeded.", "free_tier");
     let wrong = google("INVALID_ARGUMENT", "API key not valid.", "");
     for (status, body, problem) in [
         (400, wrong, Problem::KeyRejected),
-        (429, free, Problem::BillingNeeded),
         (503, json!("down"), Problem::Overloaded),
     ] {
         simulated.plan(CONNECT, Answer::Json(status, body));
@@ -1469,19 +1480,97 @@ async fn a_gemini_key_is_stored_only_after_it_has_worked() {
             Err(Problem::KeyRejected)
         );
     }
-    assert_eq!(simulated.seen(CONNECT).len(), 3);
+    assert_eq!(simulated.seen(CONNECT).len(), 2);
+    assert!(simulated.seen(CONNECT_FREE).is_empty());
 
     simulated.plan(CONNECT, Answer::Json(200, json!({})));
-    simulated.ai.connect_gemini(" new-key\n").await.unwrap();
+    let connected = Account::Connected {
+        email: None,
+        free: false,
+    };
     assert_eq!(
-        simulated.seen(CONNECT)[3].headers["x-goog-api-key"],
+        simulated.ai.connect_gemini(" new-key\n").await,
+        Ok(connected.clone())
+    );
+    assert_eq!(
+        simulated.seen(CONNECT)[2].headers["x-goog-api-key"],
         "new-key"
     );
-    assert_eq!(simulated.keys.get("gemini").as_deref(), Some("new-key"));
-    let connected = Account::Connected { email: None };
+    assert_eq!(
+        simulated.keys.get("gemini"),
+        Some(gemini_entry("new-key", false))
+    );
     assert_eq!(simulated.ai.accounts().await.gemini, connected);
     assert_eq!(simulated.ai.disconnect(Service::Gemini).await, Ok(true));
     assert_eq!(simulated.keys.get("gemini"), None);
+}
+
+/// How Google refuses a key without billing. The limit is zero for models that are not in the free plan.
+fn free_limit(limit: u32, quota: &str) -> Value {
+    let metric = "generativelanguage.googleapis.com/generate_content_free_tier_requests";
+    let message = format!("Quota exceeded for metric: {metric}, limit: {limit}, model: gemini");
+    google("RESOURCE_EXHAUSTED", &message, quota)
+}
+
+const PER_DAY: &str = "GenerateRequestsPerDayPerProjectPerModel-FreeTier";
+const PER_MINUTE: &str = "GenerateRequestsPerMinutePerProjectPerModel-FreeTier";
+
+#[tokio::test]
+async fn a_key_without_billing_uses_the_free_model_without_web_search() {
+    let simulated = Simulated::start().await;
+    simulated.plan(CONNECT, Answer::Json(429, free_limit(0, PER_DAY)));
+    simulated.plan(CONNECT_FREE, Answer::Json(200, json!({})));
+    let connected = Account::Connected {
+        email: None,
+        free: true,
+    };
+    assert_eq!(
+        simulated.ai.connect_gemini("free-key").await,
+        Ok(connected.clone())
+    );
+    assert_eq!(simulated.ai.accounts().await.gemini, connected);
+    let headers = &simulated.seen(CONNECT_FREE)[0].headers;
+    assert_eq!(headers["x-goog-api-key"], "free-key");
+
+    // The agent then asks again without the search. Google does not have to refuse it first.
+    let searching = ask_with(&simulated, Service::Gemini, Only::Search).await;
+    assert_eq!(searching, Err(Problem::SearchUnavailable));
+    assert!(simulated.seen(GEMINI_FREE).is_empty());
+    simulated.plan(GEMINI_FREE, whole(Service::Gemini, "Ja."));
+    let round = ask_with(&simulated, Service::Gemini, Only::Tool).await;
+    assert_eq!(round.unwrap().text, "Ja.");
+    assert!(simulated.seen(GEMINI).is_empty());
+
+    // Reaching a limit is normal here and does not mean that billing is needed.
+    for (limit, quota, problem) in [
+        (20, PER_DAY, Problem::LimitReached),
+        (5, PER_MINUTE, Problem::RateLimited),
+        (0, PER_DAY, Problem::BillingNeeded),
+    ] {
+        simulated.plan(GEMINI_FREE, Answer::Json(429, free_limit(limit, quota)));
+        let round = ask_with(&simulated, Service::Gemini, Only::Tool).await;
+        assert_eq!(round, Err(problem), "{limit} {quota}");
+    }
+}
+
+#[tokio::test]
+async fn a_key_that_the_free_plan_refuses_as_well_is_not_stored() {
+    let simulated = Simulated::start().await;
+    let refused = google(
+        "PERMISSION_DENIED",
+        "No.",
+        "FREE_TIER_VERIFICATION_REQUIRED",
+    );
+    for (status, body, problem) in [
+        (403, refused, Problem::BillingNeeded),
+        (429, free_limit(20, PER_DAY), Problem::LimitReached),
+    ] {
+        simulated.plan(CONNECT, Answer::Json(429, free_limit(0, PER_DAY)));
+        simulated.plan(CONNECT_FREE, Answer::Json(status, body));
+        let connected = simulated.ai.connect_gemini("free-key").await;
+        assert_eq!(connected, Err(problem));
+        assert_eq!(simulated.keys.get("gemini"), None);
+    }
 }
 
 #[tokio::test]
@@ -1556,7 +1645,9 @@ async fn no_secret_reaches_the_log() {
         "chatgpt",
         r#"{"client_id":"c","subject":"s","email":null,"refresh_token":"SECRET-refresh"}"#,
     );
-    simulated.keys.put("gemini", "SECRET-gemini");
+    simulated
+        .keys
+        .put("gemini", &gemini_entry("SECRET-gemini", false));
     let echo = |status, secret: &str| {
         let message = format!("not \n accepted: {secret} {}", "x".repeat(2000));
         Answer::Json(

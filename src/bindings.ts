@@ -25,7 +25,7 @@ export const commands = {
 	 */
 	signInChatgpt: (address: Channel<string>, options?: InvokeOptions) => typedError<null, AiProblem>(__TAURI_INVOKE("sign_in_chatgpt", { address }, options)),
 	cancelSignIn: (options?: InvokeOptions) => typedError<null, AiProblem>(__TAURI_INVOKE("cancel_sign_in", undefined, options)),
-	connectGemini: (key: string, options?: InvokeOptions) => typedError<null, AiProblem>(__TAURI_INVOKE("connect_gemini", { key }, options)),
+	connectGemini: (key: string, options?: InvokeOptions) => typedError<Account_Serialize, AiProblem>(__TAURI_INVOKE("connect_gemini", { key }, options)),
 	/** Returns false if the sign-in could not be ended at the service as well. */
 	disconnectAi: (service: Service, options?: InvokeOptions) => typedError<boolean, AiProblem>(__TAURI_INVOKE("disconnect_ai", { service }, options)),
 	openPage: (page: Page, options?: InvokeOptions) => typedError<null, AiProblem>(__TAURI_INVOKE("open_page", { page }, options)),
@@ -81,13 +81,17 @@ export const tauriEvents = {
 /* Types */
 export type Account = Account_Serialize | Account_Deserialize;
 
-export type Account_Deserialize = { state: "notConnected" } | { state: "connected"; email?: string | null } |
+export type Account_Deserialize = { state: "notConnected" } | { state: "connected"; email?: string | null;
+/**  Google's free plan: a smaller model with a daily limit and without web search. */
+free: boolean } |
 /**  The service ended the sign-in. The teacher has to sign in again. */
 { state: "expired"; email?: string | null } |
 /**  The key store does not say whether there is an account. */
 { state: "unreadable" };
 
-export type Account_Serialize = { state: "notConnected" } | { state: "connected"; email: string | null } |
+export type Account_Serialize = { state: "notConnected" } | { state: "connected"; email: string | null;
+/**  Google's free plan: a smaller model with a daily limit and without web search. */
+free: boolean } |
 /**  The service ended the sign-in. The teacher has to sign in again. */
 { state: "expired"; email: string | null } |
 /**  The key store does not say whether there is an account. */
@@ -117,7 +121,7 @@ export type AiProblem =
 "rateLimited" |
 /**  What the plan allows is used up for some time. */
 "limitReached" | "creditsUsedUp" | "keyRejected" |
-/**  The key belongs to an account without billing. */
+/**  The key belongs to an account without billing, and the free plan does not work with it either. */
 "billingNeeded" |
 /**  This ChatGPT account may not be used from other apps. */
 "notEligible" | "signInAgain" | "signInFailed" |

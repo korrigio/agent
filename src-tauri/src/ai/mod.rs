@@ -51,7 +51,7 @@ pub enum Problem {
     LimitReached,
     CreditsUsedUp,
     KeyRejected,
-    /// The key belongs to an account without billing.
+    /// The key belongs to an account without billing, and the free plan does not work with it either.
     BillingNeeded,
     /// This ChatGPT account may not be used from other apps.
     NotEligible,
@@ -80,6 +80,8 @@ pub enum Account {
     NotConnected,
     Connected {
         email: Option<String>,
+        /// Google's free plan: a smaller model with a daily limit and without web search.
+        free: bool,
     },
     /// The service ended the sign-in. The teacher has to sign in again.
     Expired {
@@ -180,7 +182,7 @@ impl Ai {
     }
 
     /// Stores a Gemini key after it has worked once.
-    pub async fn connect_gemini(&self, key: &str) -> Result<(), Problem> {
+    pub async fn connect_gemini(&self, key: &str) -> Result<Account, Problem> {
         self.gemini.connect(key).await
     }
 

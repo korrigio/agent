@@ -22,7 +22,7 @@ const folder: Folder = {
 };
 
 const ACCOUNTS = {
-  chatGpt: { state: "connected", email: null },
+  chatGpt: { state: "connected", email: null, free: false },
   gemini: { state: "notConnected" },
 };
 

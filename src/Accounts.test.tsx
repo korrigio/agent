@@ -6,8 +6,9 @@ import type { Account_Serialize as Account, AiProblem } from "./bindings.ts";
 import { explainAi } from "./problems.ts";
 
 const NONE: Account = { state: "notConnected" };
-const CHATGPT: Account = { state: "connected", email: "lehrkraft@example.org" };
-const GEMINI: Account = { state: "connected", email: null };
+const CHATGPT: Account = { state: "connected", email: "lehrkraft@example.org", free: false };
+const GEMINI: Account = { state: "connected", email: null, free: false };
+const FREE: Account = { ...GEMINI, free: true };
 
 type Command = "ai_accounts" | "sign_in_chatgpt" | "connect_gemini" | "disconnect_ai" | "open_page";
 
@@ -55,7 +56,7 @@ test("asks for an AI first and says once where the content goes", async () => {
 
   answers.connect_gemini = () => {
     accounts.gemini = GEMINI;
-    return null;
+    return GEMINI;
   };
   enterKey("new-key");
   await heading("Google Gemini ist verbunden");
@@ -63,14 +64,40 @@ test("asks for an AI first and says once where the content goes", async () => {
   const notice = screen.getByRole("region", { name: "Hinweis" }).textContent;
   expect(notice).toContain("geht an Google: deine Nachrichten");
   expect(notice).toContain("Suchanfragen im Internet");
+  expect(notice).toContain("Google berechnet dir");
 
   click("Verstanden");
   await heading("Was möchtest du vorbereiten?");
   click("Verbunden mit Google Gemini");
   await heading("Deine KI-Zugänge");
   expect(card("Google Gemini").getByText("Verbunden.")).toBeDefined();
+  expect(card("Google Gemini").queryByText(/kostenlosen Zugang/)).toBeNull();
   click("Zurück zum Chat");
   await heading("Was möchtest du vorbereiten?");
+});
+
+test("says what the free plan of Google cannot do", async () => {
+  render(<App />);
+  await heading("Verbinde eine KI");
+  answers.connect_gemini = () => {
+    accounts.gemini = FREE;
+    return FREE;
+  };
+  enterKey("free-key");
+  await heading("Google Gemini ist verbunden");
+  const notice = screen.getByRole("region", { name: "Hinweis" }).textContent;
+  for (
+    const part of ["nicht im Internet suchen", "Tageslimit", "ganze Unterrichtsstunde", "ChatGPT"]
+  ) {
+    expect(notice).toContain(part);
+  }
+  expect(notice).not.toContain("Suchanfragen");
+  expect(notice).not.toContain("berechnet");
+  click("Verstanden");
+  await heading("Was möchtest du vorbereiten?");
+  click("Verbunden mit Google Gemini");
+  await heading("Deine KI-Zugänge");
+  expect(card("Google Gemini").getByText(/kostenlosen Zugang/)).toBeDefined();
 });
 
 test("explains why a key was refused and keeps it in the field", async () => {
@@ -84,7 +111,7 @@ test("explains why a key was refused and keeps it in the field", async () => {
 
   answers.connect_gemini = () => {
     accounts.gemini = GEMINI;
-    return null;
+    return GEMINI;
   };
   click("Verbinden");
   await heading("Google Gemini ist verbunden");
@@ -197,7 +224,7 @@ test("also says beside the conversation that the accounts cannot be read again",
   fireEvent.click(await screen.findByRole("button", { name: "Verbunden mit ChatGPT" }));
   answers.connect_gemini = () => {
     answers.ai_accounts = fail("failed");
-    return null;
+    return GEMINI;
   };
   enterKey("new-key");
   await heading("Google Gemini ist verbunden");

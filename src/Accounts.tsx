@@ -3,6 +3,7 @@ import { type FormEvent, type ReactNode, useState } from "react";
 import {
   type Account_Serialize as Account,
   type Accounts_Serialize as AccountsOfTeacher,
+  type AiProblem,
   commands,
   type Page,
   type Service,
@@ -20,7 +21,7 @@ export function Accounts({ accounts, onChange, onConnected }: {
   /** Reads the accounts again. */
   onChange: () => Promise<void>;
   /** A service was connected that was not connected before. */
-  onConnected: (service: Service) => void;
+  onConnected: (service: Service, free: boolean) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<Message | null>(null);
@@ -37,12 +38,17 @@ export function Accounts({ accounts, onChange, onConnected }: {
     setBusy(false);
   }
 
-  const connect = (service: Service, command: () => ReturnType<typeof commands.connectGemini>) =>
+  const connect = (
+    service: Service,
+    command: () => ReturnType<typeof commands.connectGemini | typeof commands.signInChatgpt>,
+  ) =>
     run(service, async () => {
-      const result = await ask(command(), explainAi);
+      const result = await ask<Account | null, AiProblem>(command(), explainAi);
       if ("message" in result) return result.message ? { text: result.message } : null;
       if (service === "gemini") setKey("");
-      if (accounts[service].state === "notConnected") onConnected(service);
+      if (accounts[service].state === "notConnected") {
+        onConnected(service, result.data?.state === "connected" && result.data.free);
+      }
       return null;
     });
 
@@ -148,8 +154,12 @@ export function Accounts({ accounts, onChange, onConnected }: {
         "gemini",
         <form onSubmit={connectGemini}>
           <p>
-            Du brauchst einen Schlüssel von Google und ein Google-Konto, in dem die Abrechnung
-            eingerichtet ist. Google rechnet nach Verbrauch ab.
+            Du brauchst einen Schlüssel von Google. Zum Ausprobieren reicht ein kostenloser. Damit
+            kann der Agent nicht im Internet suchen, und es gibt ein Tageslimit.
+          </p>
+          <p>
+            Mehr geht mit einem Google-Konto, in dem die Abrechnung eingerichtet ist. Google rechnet
+            dann nach Verbrauch ab.
           </p>
           <label>
             Gemini-Schlüssel
@@ -193,6 +203,13 @@ function State({ account, busy, whenNotConnected, whenConnected, onDisconnect, o
       return (
         <>
           <p>{account.email ? `Verbunden als ${account.email}.` : "Verbunden."}</p>
+          {account.free && (
+            <p>
+              Du nutzt den kostenlosen Zugang, ohne Suche im Internet und mit einem Tageslimit. Hast
+              du bei Google die Abrechnung eingerichtet? Dann trenne den Schlüssel und verbinde ihn
+              noch einmal.
+            </p>
+          )}
           <div className="actions">
             {whenConnected}
             {disconnect("Trennen")}
@@ -230,20 +247,40 @@ function State({ account, busy, whenNotConnected, whenConnected, onDisconnect, o
 const COMPANIES: Record<Service, string> = { chatGpt: "OpenAI", gemini: "Google" };
 
 /** Says once where the teacher's content goes. */
-export function Notice({ service, onClose }: { service: Service; onClose: () => void }) {
+export function Notice({ service, free, onClose }: {
+  service: Service;
+  /** Google's free plan. */
+  free: boolean;
+  onClose: () => void;
+}) {
   return (
     <section className="notice" aria-label="Hinweis">
       <h2>{NAMES[service]} ist verbunden</h2>
       <p>
-        Was der Agent für eine Aufgabe braucht, geht an{" "}
-        {COMPANIES[service]}: deine Nachrichten, die Inhalte der Dateien, die er dafür öffnet, und
-        seine Suchanfragen im Internet.
+        Was der Agent für eine Aufgabe braucht, geht an {COMPANIES[service]}: {free
+          ? "deine Nachrichten und die Inhalte der Dateien, die er dafür öffnet."
+          : "deine Nachrichten, die Inhalte der Dateien, die er dafür öffnet, und seine Suchanfragen im Internet."}
       </p>
-      <p>
-        {service === "chatGpt"
-          ? "Der Agent verbraucht dabei dein ChatGPT-Abo."
-          : "Google berechnet dir, was der Agent verbraucht."}
-      </p>
+      {free
+        ? (
+          <>
+            <p>
+              Du nutzt den kostenlosen Zugang von Google. Damit kann der Agent nicht im Internet
+              suchen, und es gibt ein Tageslimit. Für eine ganze Unterrichtsstunde reicht das
+              vielleicht nicht.
+            </p>
+            <p>
+              Mehr bekommst du mit ChatGPT oder wenn du bei Google die Abrechnung einrichtest.
+            </p>
+          </>
+        )
+        : (
+          <p>
+            {service === "chatGpt"
+              ? "Der Agent verbraucht dabei dein ChatGPT-Abo."
+              : "Google berechnet dir, was der Agent verbraucht."}
+          </p>
+        )}
       <p>Sucht er freie Bilder, gehen die Suchwörter an Wikimedia Commons.</p>
       <button type="button" className="primary" onClick={onClose}>Verstanden</button>
     </section>

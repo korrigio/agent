@@ -187,7 +187,7 @@ impl ChatGpt {
             Ok(signed_in) => {
                 let email = signed_in.kept.email.clone();
                 match signed_in.kept.refresh_token {
-                    Some(_) => Account::Connected { email },
+                    Some(_) => Account::Connected { email, free: false },
                     None => Account::Expired { email },
                 }
             }

@@ -141,7 +141,10 @@ test("stops, says why the agent paused, and goes on", async () => {
     [{ kind: "stopped" }, /^Angehalten/],
     [{ kind: "interrupted" }, /war geschlossen/],
     [{ kind: "tooManySteps" }, /sehr lange/],
-    [{ kind: "ai", problem: "limitReached" }, /Limit deines KI-Zugangs/],
+    [
+      { kind: "ai", problem: "limitReached" },
+      /Limit deines KI-Zugangs.*Der Chat und deine Dateien sind gespeichert/,
+    ],
     [{ kind: "files", problem: { kind: "open", files: ["a.docx"] } }, /„a.docx“ ist noch/],
   ];
   for (const [index, [pause, text]] of pauses.entries()) {

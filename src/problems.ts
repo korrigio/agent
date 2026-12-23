@@ -73,8 +73,9 @@ const AI_PROBLEMS: Record<AiProblem, string> = {
     "noch einmal.",
   keyRejected: "Google nimmt diesen Schlüssel nicht an. Kopiere ihn noch einmal oder erstelle " +
     "einen neuen.",
-  billingNeeded: "Für diesen Schlüssel ist bei Google keine Abrechnung eingerichtet. Richte sie " +
-    "ein und verbinde den Schlüssel dann noch einmal.",
+  billingNeeded:
+    "Google verlangt für diesen Schlüssel eine Abrechnung. Richte sie bei Google ein " +
+    "und verbinde den Schlüssel dann noch einmal.",
   notEligible:
     "Dieses ChatGPT-Konto lässt sich hier nicht nutzen. Du brauchst ein bezahltes Abo, " +
     "zum Beispiel Plus oder Pro, und musst bei der Anmeldung die Nutzung erlauben.",
@@ -111,7 +112,8 @@ export function explainPause(pause: Pause): string {
       return "Der Agent arbeitet schon sehr lange an dieser Aufgabe. Lass ihn weitermachen oder " +
         "schreib ihm, was du anders möchtest.";
     case "ai":
-      return explainAi(pause.problem);
+      return explainAi(pause.problem) +
+        (pause.problem === "limitReached" ? " Der Chat und deine Dateien sind gespeichert." : "");
     case "files":
       return explain(pause.problem);
   }

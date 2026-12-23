@@ -15,7 +15,7 @@ export function Chat({ hasFolder, ...actions }: { hasFolder: boolean } & Convers
   const [accounts, setAccounts] = useState<AccountsOfTeacher | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [managing, setManaging] = useState(false);
-  const [notice, setNotice] = useState<Service | null>(null);
+  const [notice, setNotice] = useState<{ service: Service; free: boolean } | null>(null);
 
   const renew = useCallback(async () => {
     const result = await ask(commands.aiAccounts(), explainAi);
@@ -31,7 +31,7 @@ export function Chat({ hasFolder, ...actions }: { hasFolder: boolean } & Convers
   if (notice) {
     return (
       <main className="chat">
-        <Notice service={notice} onClose={() => setNotice(null)} />
+        <Notice {...notice} onClose={() => setNotice(null)} />
       </main>
     );
   }
@@ -46,8 +46,8 @@ export function Chat({ hasFolder, ...actions }: { hasFolder: boolean } & Convers
           <Accounts
             accounts={accounts}
             onChange={renew}
-            onConnected={(service) => {
-              setNotice(service);
+            onConnected={(service, free) => {
+              setNotice({ service, free });
               setManaging(false);
             }}
           />
