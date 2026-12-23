@@ -64,3 +64,15 @@ The contract is in `~/.claude/references/findings-ledger-contract.md`. Product d
 * **Reason:** One run takes about 20 seconds and gives the same file again. Reversal path: everything is in `notices/`; the app only knows the name of the file.
 * **Decided by:** Claude Code (Opus 5.6), drain session 2b98c821-52ac-4049-bac8-c1c44aab3e43, full auto, 2026-12-23 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"3a816171c465d1b970904dc89d46b5e798984b12be36f738719e875d8b66dafc","input_sha256":"e8cf2e2e1841db9e8b83ce6da5d94c42e1310b23e16c1edb15a30c074ee9095c","kind":"mutation-receipt","operation":"aeb2255a93fe3ba85322b04570687904c4250e67cf99edb81ef4db26da4ae555","options":{"section":null},"request_id_sha256":null,"results":["d-20261223-06"],"target":"decisions-ledger","v":1} -->
+
+## 2026-12-24 — recorded through the decisions lock
+
+### d-20261224-01 — When is an old version removed, and what must stay?
+
+* **Question:** f-20261223-10: from when do the 400 days count, and which old contents are still needed?
+* **Governs:** f-20261223-10, src-tauri/src/files/history.rs, src-tauri/src/files/mod.rs
+* **Chosen:** The period counts from the moment another version replaced it. The clean-up runs once at the start of the app: first the entries in one transaction, then the contents that nothing names any more. An answer that is older gets the state `expired` and cannot be undone. A content that was only taken aside has its own event `kept`, because it replaced nothing.
+* **Rejected:** Counting from the creation of a version (a change of yesterday to an old file could not be undone). A second clean-up while the app runs. A limit by size (Felix's decision is a period).
+* **Reason:** Whatever the window offers has its content at every moment, also after a crash. Reversal path: the period is one constant; removed contents cannot be brought back.
+* **Decided by:** Claude Code (Opus 5.6), drain session 14820da2-1271-4ffd-af8c-447fd42d27fc, full auto, 2026-12-24 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"dfd675973bef3e93f97ad3cd6d36f2451b7387ae5de9bc7e5d79141afe8228a3","input_sha256":"9fac271f20c0dde6077f023fe9687f09560572ecc4f5a2d8c17bce9f1665fd1f","kind":"mutation-receipt","operation":"69bac76aed825e7f164de64c2b17aebea7ddf2bb91478894fc1dd72a0ea641e8","options":{"section":null},"request_id_sha256":null,"results":["d-20261224-01"],"target":"decisions-ledger","v":1} -->
