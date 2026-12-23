@@ -87,6 +87,11 @@
       "sha256": "f0dd8225b5f8e945980b400bd465b4b90cb0498a2eede0d9dbea98372f6110c5"
     },
     {
+      "file": "pypdf-7.4.2-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/22/9e/d1dfa9f3fe72390050fff365c34137aab93f9d46771046fdd33ba0281ada/pypdf-7.4.2-py3-none-any.whl",
+      "sha256": "50c057d2928b337757944aff50d9da4f72666381f9f94f3684f490f1380bd3f7"
+    },
+    {
       "file": "python_dateutil-2.9.0.post0-py2.py3-none-any.whl",
       "url": "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/python_dateutil-2.9.0.post0-py2.py3-none-any.whl",
       "sha256": "9b13365edf9c188f570baf9c540bbb3029ada2a2dacb9694b3659941693ee9e5"

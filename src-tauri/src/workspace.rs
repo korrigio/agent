@@ -9,18 +9,22 @@ use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::process::Command;
 
-use crate::child::{read_beginning, supplied, without_window};
+use crate::child::{guarded, read_beginning, without_window};
 use crate::frames;
 
 const DENO_ARGUMENTS: &str = include_str!("../../workspace/deno-arguments.json");
 
+/// How long the program may take to end after its input was closed.
+const ENDING: Duration = Duration::from_secs(5);
+
 pub struct Workspace {
+    app: PathBuf,
     program: PathBuf,
     folder: PathBuf,
 }
 
-/// A file going into or coming out of the workspace. A name that comes out is untrusted: it is any text and
-/// must be checked before it is used as a path.
+/// A file going into or coming out of the workspace. Its name is a path below the working folder with "/" between
+/// its parts. One that comes out is untrusted: it has no "..", but must be checked before it is used as a path.
 #[derive(Debug)]
 pub struct File {
     pub name: String,
@@ -83,10 +87,11 @@ enum Stop {
 }
 
 impl Workspace {
-    /// `folder` contains `runner.mjs`, `frames.mjs` and `runtime/`.
-    pub fn new(program: &Path, folder: &Path) -> Self {
+    /// `app` is the app's own program, `folder` contains `runner.mjs`, `frames.mjs`, `office/` and `runtime/`.
+    pub fn new(app: &Path, program: &Path, folder: &Path) -> Self {
         // Windows can hand out paths that begin with \\?\, which not every program understands.
         Self {
+            app: dunce::simplified(app).into(),
             program: dunce::simplified(program).into(),
             folder: dunce::simplified(folder).into(),
         }
@@ -104,7 +109,7 @@ impl Workspace {
             .command()
             .spawn()
             .map_err(|cause| WorkspaceError::Start {
-                program: self.program.clone(),
+                program: self.app.clone(),
                 folder: self.folder.clone(),
                 cause,
             })?;
@@ -112,9 +117,12 @@ impl Workspace {
         let stdout = child.stdout.take().expect("stdout is piped");
         let stderr = child.stderr.take().expect("stderr is piped");
 
+        // The guard ends the program as soon as this input is closed, so it stays open until the program has ended.
         let send = async move {
+            stdin.write_all(&(frame.len() as u64).to_le_bytes()).await?;
             stdin.write_all(&frame).await?;
-            stdin.shutdown().await
+            stdin.flush().await?;
+            Ok(stdin)
         };
         let work = async {
             let (sent, answer, message) = tokio::try_join!(
@@ -127,7 +135,8 @@ impl Workspace {
         };
         let ended = tokio::time::timeout(limits.time, work).await;
         if !matches!(ended, Ok(Ok(_))) {
-            child.kill().await.map_err(WorkspaceError::Connection)?;
+            // The input is closed by now. Waiting only makes sure that nothing runs on beside the next call.
+            let _ = tokio::time::timeout(ENDING, child.wait()).await;
         }
         let (sent, answer, message, status) = match ended {
             Ok(Ok(ended)) => ended,
@@ -139,7 +148,7 @@ impl Workspace {
         if !status.success() {
             return Err(WorkspaceError::Failed { status, message });
         }
-        sent.map_err(WorkspaceError::Input)?;
+        sent.map_err(|cause: io::Error| WorkspaceError::Input(cause))?;
         let result = frames::decode(&answer).map_err(|_| WorkspaceError::InvalidAnswer)?;
         Ok(Outcome::Finished(result))
     }
@@ -147,14 +156,13 @@ impl Workspace {
     fn command(&self) -> Command {
         let arguments: Vec<String> =
             serde_json::from_str(DENO_ARGUMENTS).expect("the file is part of the app");
-        let mut command = supplied(&self.program);
+        let mut command = guarded(&self.app, &self.program);
         command
             .args(arguments)
             .current_dir(&self.folder)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true);
+            .stderr(Stdio::piped());
         without_window(&mut command);
         command
     }

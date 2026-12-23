@@ -1,0 +1,177 @@
+"""The text of a document in reading order, for the agent.
+
+    import read_text
+    print(read_text.text("Globus/Plan.docx"))
+
+"[picture]" stands where a picture is. What a picture shows can only be seen by looking at the page.
+"""
+import json
+import os
+import zipfile
+
+from lxml import etree
+
+W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+A = "http://schemas.openxmlformats.org/drawingml/2006/main"
+M = "http://schemas.openxmlformats.org/officeDocument/2006/math"
+# The two parts of these pieces of a formula, and what stands between them.
+FORMULAS = {"f": ("num", ")/(", "den"), "sSup": ("e", ")^(", "sup"), "sSub": ("e", ")_(", "sub")}
+PICTURE = "[picture]"
+CHART = "[chart]"
+PLAIN = ("txt", "md", "csv", "tsv", "html", "htm", "xml", "json", "svg", "tex", "rtf")
+# Less text on a page of a PDF is a page number or a heading above a scan.
+LITTLE = 20
+
+
+def _name(element):
+    return etree.QName(element).localname if isinstance(element.tag, str) else ""
+
+
+def _inline(element):
+    """The text of one paragraph, without the text boxes in it."""
+    name = _name(element)
+    if name in ("Fallback", "txbxContent", "delText", "instrText", "pPr"):
+        return ""
+    if name == "t":
+        return element.text or ""
+    if name == "tab":
+        return "\t"
+    if name in ("br", "cr"):
+        return "\n"
+    if name in ("pic", "imagedata"):
+        return PICTURE
+    if name == "chart":
+        return CHART
+    if name in FORMULAS and element.tag == f"{{{M}}}{name}":
+        first, between, second = FORMULAS[name]
+        parts = {_name(part): _inline(part) for part in element}
+        return f"({parts.get(first, '')}{between}{parts.get(second, '')})"
+    return "".join(map(_inline, element))
+
+
+def _boxes(element):
+    for child in element:
+        if _name(child) == "txbxContent":
+            yield from _lines(child)
+        elif _name(child) != "Fallback":
+            yield from _boxes(child)
+
+
+def _lines(element, headings=None):
+    name = _name(element)
+    if name == "Fallback":
+        return
+    if name == "tr":
+        cells = [" / ".join(filter(None, _lines(cell))) for cell in element if _name(cell) == "tc"]
+        yield f"| {' | '.join(cells)} |"
+    elif name == "p" and element.tag in (f"{{{W}}}p", f"{{{A}}}p"):
+        style = element.find(f"{{{W}}}pPr/{{{W}}}pStyle")
+        level = (headings or {}).get(style.get(f"{{{W}}}val"), 0) if style is not None else 0
+        text = _inline(element)
+        yield f"{'#' * level} {text}" if level and text else text
+        yield from _boxes(element)
+    elif name in ("pic", "imagedata"):
+        yield PICTURE
+    elif name == "chart":
+        yield CHART
+    else:
+        for child in element:
+            yield from _lines(child, headings)
+
+
+def _docx(path):
+    from docx import Document
+    document = Document(path)
+    headings = {}
+    for style in document.styles:
+        name, _, level = (style.name or "").partition(" ")
+        if name == "Heading" and level.isdigit():
+            headings[style.style_id] = int(level)
+    yield from _lines(document.element.body, headings)
+    for title, parts in (
+        ("header", [section.header for section in document.sections]),
+        ("footer", [section.footer for section in document.sections]),
+    ):
+        for part in parts:
+            if not part.is_linked_to_previous and any(lines := list(_lines(part._element))):
+                yield from (f"--- {title} ---", *lines)
+
+
+def _pptx(path):
+    from office import open_presentation
+    for number, slide in enumerate(open_presentation(path).slides, 1):
+        hidden = " (hidden)" if slide._element.get("show") == "0" else ""
+        yield f"--- slide {number}{hidden} ---"
+        yield from _lines(slide._element)
+        if slide.has_notes_slide and (notes := slide.notes_slide.notes_text_frame):
+            if notes.text.strip():
+                yield f"Notes: {notes.text}"
+
+
+def _pdf(path):
+    from pypdf import PdfReader
+    for number, page in enumerate(PdfReader(path).pages, 1):
+        text = page.extract_text().strip()
+        yield f"--- page {number} ---"
+        yield text
+        if len(text) < LITTLE:
+            yield "(hardly any text: look at this page)"
+
+
+def _odt(path):
+    with zipfile.ZipFile(path) as package:
+        root = etree.fromstring(package.read("content.xml"), etree.XMLParser(resolve_entities=False))
+    for element in root.iter():
+        if _name(element) in ("h", "p"):
+            yield "".join(element.itertext())
+        elif _name(element) == "image":
+            yield PICTURE
+
+
+def _xlsx(path):
+    from openpyxl import load_workbook
+    for sheet in load_workbook(path, read_only=True, data_only=True):
+        yield f"--- sheet {sheet.title} ---"
+        for row in sheet.iter_rows(values_only=True):
+            if any(cell is not None for cell in row):
+                yield f"| {' | '.join('' if cell is None else str(cell) for cell in row)} |"
+
+
+def _plain(path):
+    with open(path, "rb") as file:
+        content = file.read()
+    try:
+        yield content.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        yield content.decode("cp1252", errors="replace")
+
+
+READERS = {
+    "docx": _docx,
+    "pptx": _pptx,
+    "ppsx": _pptx,
+    "pdf": _pdf,
+    "odt": _odt,
+    "xlsx": _xlsx,
+    **dict.fromkeys(PLAIN, _plain),
+}
+
+
+def text(path):
+    """The whole text, or None for a kind of file without readable text."""
+    reader = READERS.get(os.path.splitext(path)[1].lower().removeprefix("."))
+    return None if reader is None else "\n".join(reader(path)).strip()
+
+
+def report(paths, limit):
+    """Prints for the app what it hands on to the agent: text, length of the whole text and problem of each file."""
+    files = []
+    for path in paths:
+        try:
+            whole = text(path)
+            problem = None if whole is not None else "this kind of file has no readable text"
+        except Exception as error:
+            whole, problem = None, f"the text cannot be read: {type(error).__name__}: {error}"
+        whole = whole or ""
+        files.append({"text": whole[:limit], "length": len(whole), "problem": problem})
+    print(json.dumps(files, ensure_ascii=False))

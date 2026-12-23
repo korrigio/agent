@@ -62,7 +62,7 @@ pub fn decode(frame: &[u8]) -> Result<Finished, InvalidFrame> {
     for Entry { name, size } in header.files {
         let (bytes, rest) = contents.split_at_checked(size).ok_or(InvalidFrame)?;
         contents = rest;
-        if !names.insert(name.clone()) {
+        if !is_plain_path(&name) || !names.insert(name.clone()) {
             return Err(InvalidFrame);
         }
         files.push(File {
@@ -75,6 +75,12 @@ pub fn decode(frame: &[u8]) -> Result<Finished, InvalidFrame> {
         error: header.error,
         files,
     })
+}
+
+/// Whether the name leads to a place below the working folder.
+fn is_plain_path(name: &str) -> bool {
+    let plain = |part: &str| !matches!(part, "" | "." | "..") && !part.contains('\0');
+    name.split('/').all(plain)
 }
 
 #[cfg(test)]
@@ -105,7 +111,8 @@ mod tests {
 
     #[test]
     fn reads_output_error_and_files() {
-        let header = r#"{"output":"o","error":"e","files":[{"name":"../a","size":1},{"name":"b","size":2}]}"#;
+        let header =
+            r#"{"output":"o","error":"e","files":[{"name":"x/ä","size":1},{"name":"b","size":2}]}"#;
         let result = decode(&frame(header, b"xyz")).unwrap();
         assert_eq!(
             (result.output.as_str(), result.error.as_deref()),
@@ -116,7 +123,7 @@ mod tests {
             .iter()
             .map(|file| (file.name.as_str(), file.bytes.as_slice()))
             .collect();
-        assert_eq!(files, [("../a", &b"x"[..]), ("b", b"yz")]);
+        assert_eq!(files, [("x/ä", &b"x"[..]), ("b", b"yz")]);
     }
 
     #[test]
@@ -131,6 +138,11 @@ mod tests {
         refused(&frame(r#"{"output":"","files":[]}"#, b""));
         refused(&frame(r#"{"output":1,"error":null,"files":[]}"#, b""));
         refused(&frame(r#"{"output":"","error":1,"files":[]}"#, b""));
+        for name in [
+            "", "/a", "a/", "a//b", "..", "../a", "a/../b", "./a", "a\\u0000",
+        ] {
+            refused(&with_files(&format!(r#"[{{"name":"{name}","size":0}}]"#)));
+        }
         refused(&with_files("[null]"));
         refused(&with_files(r#"[{"name":1,"size":0}]"#));
         refused(&with_files(r#"[{"name":"a","size":-1}]"#));

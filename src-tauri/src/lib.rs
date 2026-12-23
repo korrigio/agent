@@ -23,7 +23,10 @@ use workspace::{Limits, Outcome, Workspace};
 /// Starts the app. With `--check-workspace` it only checks, without a window, that the supplied workspace and
 /// converter work: the proof for an installed app.
 pub fn main() -> ExitCode {
-    if let Some(ended) = pages::draw_pages_if_requested(std::env::args_os().skip(1)) {
+    let arguments = || std::env::args_os().skip(1);
+    if let Some(ended) = child::guard_if_requested(arguments())
+        .or_else(|| pages::draw_pages_if_requested(arguments()))
+    {
         return ended;
     }
     let context = tauri::generate_context!();
@@ -70,9 +73,10 @@ fn commands() -> Builder<tauri::Wry> {
 }
 
 /// The workspace supplied with the app: its program lies beside the app's own, its files in the resources.
-fn supplied_workspace(package: &PackageInfo) -> tauri::utils::Result<Workspace> {
+fn supplied_workspace(package: &PackageInfo) -> Result<Workspace, Box<dyn Error>> {
     let program = format!("korrigio-agent-workspace{}", std::env::consts::EXE_SUFFIX);
     Ok(Workspace::new(
+        &std::env::current_exe()?,
         &external_bin_dir()?.join(program),
         &resource_dir(package, &Env::default())?.join("workspace"),
     ))
@@ -92,11 +96,11 @@ fn supplied_pages(
 
 async fn check_workspace(package: &PackageInfo) -> Result<(), String> {
     let code = r#"
-from docx import Document
-sheet = Document()
-sheet.add_paragraph("bereit")
-sheet.save("check.docx")
-print(Document("check.docx").paragraphs[0].text)
+import json, os, office, pypdf, read_text
+json.dump({"blocks": [{"type": "paragraph", "text": "bereit"}]}, open("spec.json", "w"))
+office.run("docx_create", "spec.json", "check.docx")
+os.remove("spec.json")
+print(read_text.text("check.docx"))
 "#;
     let outcome = supplied_workspace(package)
         .map_err(|error| error.to_string())?
@@ -104,7 +108,9 @@ print(Document("check.docx").paragraphs[0].text)
         .await
         .map_err(|error| error.to_string())?;
     let document = match outcome {
-        Outcome::Finished(mut result) if result.output == "bereit\n" && result.files.len() == 1 => {
+        Outcome::Finished(mut result)
+            if result.output.ends_with("\nbereit\n") && result.files.len() == 1 =>
+        {
             result.files.remove(0)
         }
         other => return Err(format!("unexpected result: {other:?}")),

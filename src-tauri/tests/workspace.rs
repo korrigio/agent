@@ -1,7 +1,8 @@
 //! Runs the closed workspace with the Deno and the Python runtime that are supplied with the app.
 
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -11,10 +12,15 @@ use serde::Deserialize;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
+fn app() -> PathBuf {
+    std::env::var_os("CARGO_BIN_EXE_korrigio-agent")
+        .expect("cargo sets it")
+        .into()
+}
+
 /// The supplied program, where Tauri puts it beside the app.
 fn program() -> PathBuf {
-    let app = std::env::var_os("CARGO_BIN_EXE_korrigio-agent").expect("cargo sets it");
-    Path::new(&app).with_file_name(format!(
+    app().with_file_name(format!(
         "korrigio-agent-workspace{}",
         std::env::consts::EXE_SUFFIX
     ))
@@ -25,7 +31,7 @@ fn folder() -> PathBuf {
 }
 
 fn workspace() -> Workspace {
-    Workspace::new(&program(), &folder())
+    Workspace::new(&app(), &program(), &folder())
 }
 
 async fn finish(code: &str, files: &[File]) -> Finished {
@@ -38,13 +44,13 @@ async fn finish(code: &str, files: &[File]) -> Finished {
 #[tokio::test]
 async fn runs_python_with_files_in_both_directions() {
     let file = File {
-        name: "Übung.txt".into(),
+        name: "Globus/Übung.txt".into(),
         bytes: "ä".into(),
     };
     let code = r#"
 from pptx import Presentation
-text = open("Übung.txt", encoding="utf-8").read()
-open("Übung.txt", "a", encoding="utf-8").write("ß")
+text = open("Globus/Übung.txt", encoding="utf-8").read()
+open("Globus/Übung.txt", "a", encoding="utf-8").write("ß")
 Presentation().save("neu.pptx")
 print(text)
 raise ValueError("falsch")
@@ -56,7 +62,7 @@ raise ValueError("falsch")
         let found = result.files.iter().find(|file| file.name == name);
         &found.unwrap_or_else(|| panic!("{name} is missing")).bytes
     };
-    assert_eq!(file("Übung.txt"), "äß".as_bytes());
+    assert_eq!(file("Globus/Übung.txt"), "äß".as_bytes());
     assert!(file("neu.pptx").starts_with(b"PK"));
 }
 
@@ -216,7 +222,7 @@ async fn reports_why_the_program_ended_without_reading_its_input() {
         name: "large".into(),
         bytes: vec![0; 20_000_000],
     };
-    let outcome = Workspace::new(&program(), empty.path())
+    let outcome = Workspace::new(&app(), &program(), empty.path())
         .run("", &[large], Limits::default())
         .await;
     match outcome {
@@ -229,15 +235,116 @@ async fn reports_why_the_program_ended_without_reading_its_input() {
 
 #[tokio::test]
 async fn names_a_missing_program() {
-    let missing = Workspace::new(Path::new("/missing/program"), &folder());
+    let missing = Workspace::new(&app(), Path::new("/missing/program"), &folder());
     let error = missing.run("", &[], Limits::default()).await.unwrap_err();
     assert!(error.to_string().contains("/missing/program"), "{error}");
+}
+
+/// The guard, with a program that runs this JavaScript.
+fn guarded(script: &str) -> Command {
+    let mut command = Command::new(app());
+    command
+        .arg("--guard")
+        .arg(program())
+        .args(["eval", script])
+        .env_remove("NODE_OPTIONS")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped());
+    command
+}
+
+const ENDLESS: &str = "console.log('runs'); setInterval(() => {}, 1000)";
+
+#[test]
+fn passes_input_output_and_exit_code_through_the_guard() {
+    let script = "console.log(await new Response(Deno.stdin.readable).text()); Deno.exit(7)";
+    let mut guard = guarded(script).spawn().unwrap();
+    let mut input = guard.stdin.take().unwrap();
+    input.write_all(&5_u64.to_le_bytes()).unwrap();
+    input.write_all(b"hallo").unwrap();
+    // The input is still open, and the program ends by itself.
+    let ended = guard.wait_with_output().unwrap();
+    assert_eq!(ended.stdout, b"hallo\n");
+    assert_eq!(ended.status.code(), Some(7));
+    drop(input);
+}
+
+/// The output only ends when nobody can write into it any more, neither the guard nor the program.
+#[test]
+fn ends_the_program_when_the_input_closes() {
+    let mut guard = guarded(ENDLESS).spawn().unwrap();
+    let mut input = guard.stdin.take().unwrap();
+    input.write_all(&0_u64.to_le_bytes()).unwrap();
+    let mut output = guard.stdout.take().unwrap();
+    output.read_exact(&mut [0; 5]).unwrap();
+    drop(input);
+    output.read_to_end(&mut Vec::new()).unwrap();
+    assert!(!guard.wait().unwrap().success());
+}
+
+/// More input than a pipe holds, and a program that never reads it.
+#[test]
+fn ends_a_program_that_does_not_read_its_input() {
+    let mut guard = guarded(ENDLESS).spawn().unwrap();
+    let mut input = guard.stdin.take().unwrap();
+    input.write_all(&1_000_000_u64.to_le_bytes()).unwrap();
+    input.write_all(&[0; 1_000_000]).unwrap();
+    let mut output = guard.stdout.take().unwrap();
+    output.read_exact(&mut [0; 5]).unwrap();
+    drop(input);
+    output.read_to_end(&mut Vec::new()).unwrap();
+    assert!(!guard.wait().unwrap().success());
+}
+
+/// Python stands in for the app and is killed.
+#[cfg(unix)]
+#[test]
+fn ends_the_program_when_the_app_is_killed() {
+    let killed = r#"
+import os, signal, subprocess, sys
+guard = subprocess.Popen(sys.argv[1:], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+guard.stdin.write(bytes(8)); guard.stdin.flush()
+guard.stdout.readline()
+print("runs", flush=True)
+sys.stdin.readline()
+os.kill(os.getpid(), signal.SIGKILL)
+"#;
+    // Its own text, by which the programs are found again.
+    let guard = guarded("console.log('runs'); setInterval(() => {}, 2323)");
+    let running = || {
+        let found = Command::new("ps").args(["-A", "-o", "args="]).output();
+        let found = String::from_utf8(found.unwrap().stdout).unwrap();
+        // The program's path is in the arguments of the guard as well.
+        let ours =
+            |line: &str| line.contains("korrigio-agent-workspace") && line.ends_with("2323)");
+        found.lines().any(ours)
+    };
+    let mut app = Command::new("python3")
+        .args(["-c", killed])
+        .arg(guard.get_program())
+        .args(guard.get_args())
+        .env_remove("NODE_OPTIONS")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    app.stdout.take().unwrap().read_exact(&mut [0; 5]).unwrap();
+    assert!(running());
+    app.stdin.take().unwrap().write_all(b"now\n").unwrap();
+    app.wait().unwrap();
+    for _ in 0..100 {
+        if !running() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    panic!("the guard or the program still runs");
 }
 
 /// Only Linux shows the running programs as files.
 #[cfg(target_os = "linux")]
 #[tokio::test]
-async fn gives_the_program_no_environment_and_ends_it_when_the_call_is_dropped() {
+async fn gives_the_program_no_environment_and_ends_it_in_every_case() {
     let own = tempfile::tempdir().unwrap();
     let copy = own.path().canonicalize().unwrap().join("dropped");
     std::fs::copy(program(), &copy).unwrap();
@@ -248,7 +355,7 @@ async fn gives_the_program_no_environment_and_ends_it_when_the_call_is_dropped()
             (program == copy).then(|| process.path())
         })
     };
-    let workspace = Workspace::new(&copy, &folder());
+    let workspace = Workspace::new(&app(), &copy, &folder());
     let mut call = Box::pin(workspace.run("while True: pass", &[], Limits::default()));
     let started = async {
         loop {
@@ -268,9 +375,30 @@ async fn gives_the_program_no_environment_and_ends_it_when_the_call_is_dropped()
     drop(call);
     for _ in 0..100 {
         if running().is_none() {
-            return;
+            break;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    panic!("the program still runs");
+    assert!(running().is_none(), "it runs on after the call was dropped");
+
+    // After a limit it has ended before the call returns.
+    let short = Limits {
+        time: Duration::from_secs(4),
+        ..Limits::default()
+    };
+    let outcome = workspace.run("while True: pass", &[], short).await;
+    assert!(matches!(outcome, Ok(Outcome::TimeOver)), "{outcome:?}");
+    assert!(running().is_none(), "it runs on after the time was over");
+    let little = Limits {
+        output_bytes: 1000,
+        ..Limits::default()
+    };
+    // It never writes again, so it would not notice by itself that nobody reads any more.
+    let large = "import js\njs.eval(\"console.log('x'.repeat(2000))\")\nwhile True: pass";
+    let outcome = workspace.run(large, &[], little).await;
+    assert!(
+        matches!(outcome, Ok(Outcome::OutputTooLarge)),
+        "{outcome:?}"
+    );
+    assert!(running().is_none(), "it runs on after too much output");
 }

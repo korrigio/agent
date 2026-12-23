@@ -1,0 +1,6 @@
+The files docx_*.py and pptx_*.py and parts of word.md and powerpoint.md come from the skill "microsoft-office" of
+Hermes Agent (https://github.com/NousResearch/hermes-agent, commit 5a8097ceb0c9a66fcb8ed6e2126c957e599c5529),
+Copyright (c) 2026 Nous Research, MIT License, see LICENSE-HERMES.txt.
+
+Changed on 2026-12-23: words that end up in a document are German, umlauts are printed as they are, and the
+instructions are shorter and written for lessons.

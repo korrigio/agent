@@ -44,6 +44,7 @@ fn stored(name: &str) -> File {
 async fn made_from(files: &[File], code: &str) -> File {
     let program = format!("korrigio-agent-workspace{}", std::env::consts::EXE_SUFFIX);
     let workspace = Workspace::new(
+        &app(),
         &app().with_file_name(program),
         &Path::new(REPOSITORY).join("workspace"),
     );

@@ -5,6 +5,9 @@ import { loadPyodide } from "./runtime/pyodide.mjs";
 
 const WORK = "/work";
 const runtime = new URL("./runtime/", import.meta.url);
+/** Scripts and instructions for Office files. They lie beside the working folder and do not come back. */
+const OFFICE = "/office";
+const office = new URL("./office/", import.meta.url);
 
 /** The path of a file URL as the system writes it; on Windows without the slash before the drive. */
 function systemPath(url) {
@@ -31,9 +34,22 @@ for (const { name } of Deno.readDirSync(runtime)) {
   python.unpackArchive(wheel, "wheel", { extractDir: packages });
 }
 
+python.FS.mkdirTree(OFFICE);
+for (const { name } of Deno.readDirSync(office)) {
+  python.FS.writeFile(`${OFFICE}/${name}`, Deno.readFileSync(new URL(name, office)));
+}
 python.FS.mkdirTree(WORK);
-for (const [name, bytes] of Object.entries(files)) python.FS.writeFile(`${WORK}/${name}`, bytes);
-python.runPython(`import os; os.chdir("${WORK}")`);
+for (const [name, bytes] of Object.entries(files)) {
+  const path = `${WORK}/${name}`;
+  python.FS.mkdirTree(path.slice(0, path.lastIndexOf("/")));
+  python.FS.writeFile(path, bytes);
+}
+python.runPython(`
+import os, sys
+os.chdir("${WORK}")
+sys.path.insert(0, "${OFFICE}")
+sys.dont_write_bytecode = True
+`);
 
 let error = null;
 try {
@@ -42,12 +58,18 @@ try {
   error = String(cause);
 }
 
-const results = {};
-for (const name of python.FS.readdir(WORK)) {
-  const path = `${WORK}/${name}`;
-  // lstat: a link is not followed, it may lead nowhere.
-  if (python.FS.isFile(python.FS.lstat(path).mode)) results[name] = python.FS.readFile(path);
+const results = Object.create(null);
+function collectFiles(folder) {
+  for (const name of python.FS.readdir(`${WORK}/${folder}`)) {
+    if (name === "." || name === "..") continue;
+    const path = `${folder}${name}`;
+    // lstat: a link is not followed, it may lead nowhere.
+    const { mode } = python.FS.lstat(`${WORK}/${path}`);
+    if (python.FS.isFile(mode)) results[path] = python.FS.readFile(`${WORK}/${path}`);
+    else if (python.FS.isDir(mode)) collectFiles(`${path}/`);
+  }
 }
+collectFiles("");
 const frame = encode({ output, error }, results);
 for (let sent = 0; sent < frame.length;) sent += await Deno.stdout.write(frame.subarray(sent));
 Deno.exit(0);

@@ -29,6 +29,7 @@
     "resources": {
       "../workspace/runner.mjs": "workspace/runner.mjs",
       "../workspace/frames.mjs": "workspace/frames.mjs",
+      "../workspace/office/": "workspace/office/",
       "../workspace/runtime/": "workspace/runtime/",
       "../converter/runtime/": "converter/"
     },
