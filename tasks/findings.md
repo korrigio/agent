@@ -40,6 +40,8 @@ it and `drain-findings.sh` works through it.
 * **Open question:** how is a file replaced safely on each system when the app's data and the teacher's folder are on different drives, including OneDrive and Nextcloud folders?
 * **Found by:** plan for step 1, agreed with Felix on 2026-12-23
 * **Impact class:** behaviour
+* **From f-20261223-01 (2026-12-23):** `choose_folder` in `src-tauri/src/folder.rs` opens the dialog and returns only names. The chosen folder is not remembered, neither in Rust nor across a restart, and the list is not renewed when files change; both belong here. Names in `workspace::File` that come out of the workspace are any text and unchecked.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"8f42cd225b6dbab3770eb82c824f3847f0c85afd1b52bc9a22aeb2c4d3aee38a","input_sha256":"9cbf171e82b011fa5f687e49fa9414465a4730d691c7f8516521ff2917b36bc5","kind":"mutation-receipt","operation":"7865a98a32230ee014072747da17538220af33b6baf235615b60a3b765c962c4","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-02"],"target":"f-20261223-02","v":1} -->
 
 ---
 
