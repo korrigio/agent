@@ -6,8 +6,8 @@ Korrigio Agent is a planned free, open-source desktop app that helps teachers pr
 The teacher chooses a class, describes a task and gets finished files back, such as a PowerPoint
 presentation with a matching worksheet, built from their own material.
 
-> **Status:** in development. The app has a window and the closed workspace for the agent's code, but no agent
-> yet. There is nothing to download.
+> **Status:** in development. The app has a window, the closed workspace for the agent's code, and a file history
+> with undo, but no agent yet. There is nothing to download.
 
 ## The idea
 

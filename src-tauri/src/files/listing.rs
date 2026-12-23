@@ -1,107 +1,101 @@
-//! The folder the teacher chooses, and the list of its files. The window only gets names: it can neither
-//! choose a path itself nor learn where the folder is.
+//! Lists and searches a folder. Only names are read, never the files.
 
 use std::collections::VecDeque;
-use std::ffi::OsStr;
 use std::path::Path;
 
 use serde::Serialize;
 use specta::Type;
-use tauri_plugin_dialog::DialogExt;
+use unicode_normalization::UnicodeNormalization;
 
-/// Files and folders looked at before the list is cut off, for example when somebody chooses a whole drive.
-const MAX_ENTRIES: usize = 5000;
+use super::{Problem, names};
 
-#[derive(Debug, Serialize, Type)]
-pub struct Folder {
-    name: String,
-    files: Vec<ListedFile>,
-    /// There are more files than the list can show.
-    truncated: bool,
+#[derive(Debug, Default, Serialize, Type)]
+pub struct Found {
+    pub files: Vec<ListedFile>,
+    /// There are more files than were looked at.
+    pub truncated: bool,
     /// Something in the folder could not be opened.
-    unreadable: bool,
+    pub unreadable: bool,
 }
 
 #[derive(Debug, PartialEq, Serialize, Type)]
 pub struct ListedFile {
     /// The subfolder with "/" between its parts, empty for files directly in the folder.
-    folder: String,
-    name: String,
+    pub folder: String,
+    pub name: String,
+    /// The document whose history belongs to the file, if the app has changed it.
+    pub document: Option<u32>,
 }
 
-#[derive(Debug, PartialEq, Serialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub enum FolderError {
-    Unreadable,
-    Interrupted,
+impl ListedFile {
+    pub fn new(path: &str, document: Option<u32>) -> Self {
+        let (folder, name) = path.rsplit_once('/').unwrap_or(("", path));
+        Self {
+            folder: folder.into(),
+            name: name.into(),
+            document,
+        }
+    }
+
+    pub fn has_same_path(&self, other: &Self) -> bool {
+        self.folder == other.folder && self.name == other.name
+    }
 }
 
-/// Lets the teacher choose a folder. Returns nothing when they cancel.
-#[tauri::command]
-pub async fn choose_folder(window: tauri::Window) -> Result<Option<Folder>, FolderError> {
-    let choose_and_list = move || {
-        let chosen = window
-            .dialog()
-            .file()
-            .set_title("Ordner auswählen")
-            .set_parent(&window)
-            .blocking_pick_folder();
-        let Some(chosen) = chosen else {
-            return Ok(None);
-        };
-        let path = chosen.into_path().map_err(|_| FolderError::Unreadable)?;
-        list(&path, MAX_ENTRIES).map(Some)
-    };
-    tauri::async_runtime::spawn_blocking(choose_and_list)
-        .await
-        .map_err(|_| FolderError::Interrupted)?
+/// Files whose path contains all words, no matter how it is written.
+pub fn search(root: &Path, words: &str, max_entries: usize) -> Result<Found, Problem> {
+    // macOS often stores "ü" as "u" and two dots.
+    let plain = |text: &str| text.nfc().collect::<String>().to_lowercase();
+    let words = plain(words);
+    let mut found = list(root, max_entries)?;
+    found.files.retain(|file| {
+        let path = plain(&format!("{}/{}", file.folder, file.name));
+        words.split_whitespace().all(|word| path.contains(word))
+    });
+    Ok(found)
 }
 
 /// Lists level by level, so that a list that is cut off has the upper folders. Links are left out, because
 /// they can lead out of the folder.
-fn list(root: &Path, max_entries: usize) -> Result<Folder, FolderError> {
-    let mut folder = Folder {
-        name: root
-            .file_name()
-            .unwrap_or(root.as_os_str())
-            .display()
-            .to_string(),
-        files: Vec::new(),
-        truncated: false,
-        unreadable: false,
-    };
+pub fn list(root: &Path, max_entries: usize) -> Result<Found, Problem> {
+    let mut found = Found::default();
     // Paths, not opened folders: the system allows only a few hundred to be open at once.
     let mut waiting = VecDeque::from([(String::new(), root.to_path_buf())]);
     let mut seen = 0;
     while let Some((parent, path)) = waiting.pop_front() {
         let Ok(entries) = std::fs::read_dir(&path) else {
             if path == root {
-                return Err(FolderError::Unreadable);
+                return Err(Problem::FolderUnreadable);
             }
-            folder.unreadable = true;
+            found.unreadable = true;
             continue;
         };
         for entry in entries {
             if seen == max_entries {
-                folder.truncated = true;
-                return Ok(folder);
+                found.truncated = true;
+                return Ok(found);
             }
             seen += 1;
             let Ok((entry, kind)) = entry.and_then(|entry| {
                 let kind = entry.file_type()?;
                 Ok((entry, kind))
             }) else {
-                folder.unreadable = true;
+                found.unreadable = true;
                 continue;
             };
-            if is_hidden(&entry.file_name()) {
+            let Ok(name) = entry.file_name().into_string() else {
+                // Such a name could not be found again from its text.
+                found.unreadable = true;
+                continue;
+            };
+            if names::is_hidden(&name) {
                 continue;
             }
-            let name = entry.file_name().display().to_string();
             if kind.is_file() {
-                folder.files.push(ListedFile {
+                found.files.push(ListedFile {
                     folder: parent.clone(),
                     name,
+                    document: None,
                 });
             } else if kind.is_dir() {
                 let subfolder = match parent.as_str() {
@@ -112,13 +106,7 @@ fn list(root: &Path, max_entries: usize) -> Result<Folder, FolderError> {
             }
         }
     }
-    Ok(folder)
-}
-
-/// Names beginning with a dot, which includes the lock files of LibreOffice, and the lock files of Office.
-fn is_hidden(name: &OsStr) -> bool {
-    let name = name.as_encoded_bytes();
-    name.starts_with(b".") || name.starts_with(b"~$")
+    Ok(found)
 }
 
 #[cfg(test)]
@@ -128,7 +116,7 @@ mod tests {
     use super::*;
 
     /// Paths of the listed files, sorted.
-    fn paths(folder: &Folder) -> Vec<String> {
+    fn paths(folder: &Found) -> Vec<String> {
         let mut paths: Vec<_> = folder
             .files
             .iter()
@@ -162,10 +150,6 @@ mod tests {
         let root = example();
         let folder = list(root.path(), 100).unwrap();
         assert_eq!(paths(&folder), EXAMPLE);
-        assert_eq!(
-            folder.name,
-            root.path().file_name().unwrap().to_str().unwrap()
-        );
         assert!(!folder.truncated && !folder.unreadable);
     }
 
@@ -209,14 +193,14 @@ mod tests {
             fs::create_dir(&folder).unwrap();
             fs::write(folder.join("file"), "").unwrap();
         }
-        let folder = list(root.path(), MAX_ENTRIES).unwrap();
+        let folder = list(root.path(), 5000).unwrap();
         assert_eq!((folder.files.len(), folder.unreadable), (2000, false));
     }
 
     #[test]
     fn refuses_a_folder_that_cannot_be_read() {
         let missing = example().path().join("missing");
-        assert_eq!(list(&missing, 100).err(), Some(FolderError::Unreadable));
+        assert_eq!(list(&missing, 100).err(), Some(Problem::FolderUnreadable));
     }
 
     #[cfg(unix)]
@@ -241,5 +225,33 @@ mod tests {
         fs::set_permissions(&closed, fs::Permissions::from_mode(0o700)).unwrap();
         assert_eq!(paths(&folder), EXAMPLE);
         assert!(folder.unreadable && !folder.truncated);
+    }
+
+    #[test]
+    fn finds_files_that_contain_all_words() {
+        let root = example();
+        // The same name as macOS can store it, with "u" and two dots.
+        fs::write(root.path().join("Globus/U\u{308}bung.docx"), "").unwrap();
+        for hidden in [".Karte.pdf", "~$Karte.docx"] {
+            fs::write(root.path().join(hidden), "").unwrap();
+        }
+        let find = |words| paths(&search(root.path(), words, 100).unwrap());
+        assert_eq!(find("karte"), ["Globus/Material|Karte.pdf"]);
+        assert_eq!(find("globus PDF"), ["Globus/Material|Karte.pdf"]);
+        assert_eq!(find("übung"), ["Globus|U\u{308}bung.docx"]);
+        assert!(find("karte plan").is_empty());
+        assert!(search(root.path(), "karte", 2).unwrap().truncated);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn reports_a_name_that_is_not_text() {
+        use std::os::unix::ffi::OsStrExt;
+        let root = example();
+        let name = std::ffi::OsStr::from_bytes(b"\xff.docx");
+        fs::write(root.path().join(name), "").unwrap();
+        let found = list(root.path(), 100).unwrap();
+        assert_eq!(paths(&found), EXAMPLE);
+        assert!(found.unreadable);
     }
 }

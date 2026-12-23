@@ -7,7 +7,15 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 /** Commands */
 export const commands = {
 	/** Lets the teacher choose a folder. Returns nothing when they cancel. */
-	chooseFolder: (options?: InvokeOptions) => typedError<Folder | null, FolderError>(__TAURI_INVOKE("choose_folder", undefined, options)),
+	chooseFolder: (options?: InvokeOptions) => typedError<Folder_Serialize | null, Problem>(__TAURI_INVOKE("choose_folder", undefined, options)),
+	/** The files of the chosen folder. Returns nothing if none was chosen yet. */
+	listFiles: (options?: InvokeOptions) => typedError<Folder_Serialize | null, Problem>(__TAURI_INVOKE("list_files", undefined, options)),
+	/** All versions of a document, the newest first. */
+	showHistory: (document: number, options?: InvokeOptions) => typedError<Entry_Serialize[], Problem>(__TAURI_INVOKE("show_history", { document }, options)),
+	restoreVersion: (entry: number, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("restore_version", { entry }, options)),
+	undoChange: (answer: number, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("undo_change", { answer }, options)),
+	/** Opens a document in its program, or shows any other file in the file manager. */
+	openFile: (path: string, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("open_file", { path }, options)),
 };
 
 /** Built-in Tauri events */
@@ -47,22 +55,124 @@ export const tauriEvents = {
 };
 
 /* Types */
-export type Folder = {
+/**  One line in the history of a document. */
+export type Entry = Entry_Serialize | Entry_Deserialize;
+
+/**  One line in the history of a document. */
+export type Entry_Deserialize = {
+	id: number,
+	event: Event,
+	/**  Seconds since 1970. */
+	at: number,
+	/**  What the agent wrote about its answer. */
+	description?: string | null,
+	/**  The file was taken away, so there is nothing to restore. */
+	removed: boolean,
+	/**  This is the version in the folder. */
+	current: boolean,
+};
+
+/**  One line in the history of a document. */
+export type Entry_Serialize = {
+	id: number,
+	event: Event,
+	/**  Seconds since 1970. */
+	at: number,
+	/**  What the agent wrote about its answer. */
+	description: string | null,
+	/**  The file was taken away, so there is nothing to restore. */
+	removed: boolean,
+	/**  This is the version in the folder. */
+	current: boolean,
+};
+
+/**  What happened to a document. */
+export type Event =
+/**  The teacher's file before the first change by the app. */
+"original" | "created" | "edited" | "moved" |
+/**  Changed by the teacher, or by somebody else in a shared folder. */
+"outside" | "restored" | "undone";
+
+/**  The chosen folder as the window shows it. */
+export type Folder = Folder_Serialize | Folder_Deserialize;
+
+/**  The chosen folder as the window shows it. */
+export type Folder_Deserialize = {
 	name: string,
-	files: ListedFile[],
-	/**  There are more files than the list can show. */
+	/**  Documents with a history that are not in the folder any more. */
+	gone: ListedFile_Deserialize[],
+	last_change?: LastChange | null,
+} & Found_Deserialize;
+
+/**  The chosen folder as the window shows it. */
+export type Folder_Serialize = {
+	name: string,
+	/**  Documents with a history that are not in the folder any more. */
+	gone: ListedFile_Serialize[],
+	last_change: LastChange | null,
+} & Found_Serialize;
+
+export type Found = Found_Serialize | Found_Deserialize;
+
+export type Found_Deserialize = {
+	files: ListedFile_Deserialize[],
+	/**  There are more files than were looked at. */
 	truncated: boolean,
 	/**  Something in the folder could not be opened. */
 	unreadable: boolean,
 };
 
-export type FolderError = "unreadable" | "interrupted";
+export type Found_Serialize = {
+	files: ListedFile_Serialize[],
+	/**  There are more files than were looked at. */
+	truncated: boolean,
+	/**  Something in the folder could not be opened. */
+	unreadable: boolean,
+};
 
-export type ListedFile = {
+/**  The newest answer of the agent that can be undone. */
+export type LastChange = {
+	answer: number,
+	description: string,
+	at: number,
+};
+
+export type ListedFile = ListedFile_Serialize | ListedFile_Deserialize;
+
+export type ListedFile_Deserialize = {
 	/**  The subfolder with "/" between its parts, empty for files directly in the folder. */
 	folder: string,
 	name: string,
+	/**  The document whose history belongs to the file, if the app has changed it. */
+	document?: number | null,
 };
+
+export type ListedFile_Serialize = {
+	/**  The subfolder with "/" between its parts, empty for files directly in the folder. */
+	folder: string,
+	name: string,
+	/**  The document whose history belongs to the file, if the app has changed it. */
+	document: number | null,
+};
+
+/**  Why something was not done. The teacher's files are then as they were, except after `Unfinished`. */
+export type Problem =
+/**  A program has these files open. */
+{ kind: "open"; files: string[] } |
+/**  These files are no longer in the version the change is based on. */
+{ kind: "changed"; files: string[] } |
+/**  Something with these names exists already. */
+{ kind: "nameTaken"; files: string[] } |
+/**  These files are not in the folder. */
+{ kind: "missing"; files: string[] } |
+/**  These are not names of visible files in the folder. */
+{ kind: "notAllowed"; files: string[] } | { kind: "tooLarge"; files: string[] } |
+/**  The system refused, for example because the disk is full. */
+{ kind: "failed" } |
+/**  An answer is only partly in the folder and could not be taken back yet. It is tried again. */
+{ kind: "unfinished" } |
+/**  This answer, document or version does not exist, or the answer does not wait any more. */
+{ kind: "unknown" } | { kind: "noFolder" } | { kind: "folderUnreadable" } | { kind: "alreadyRunning" } | { kind: "historyUnavailable" } | { kind: "noProgram" };
 
 /* Tauri Specta runtime */
 async function typedError<T, E>(result: Promise<T>): Promise<{ status: "ok"; data: T } | { status: "error"; error: E }> {

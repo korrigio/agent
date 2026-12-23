@@ -1,0 +1,561 @@
+//! What the app remembers: the chosen folder, the contents of all versions, what happened to each document,
+//! and the answers of the agent, whether they are saved or still wait.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use rusqlite::types::{Assign, FromSql, FromSqlError, FromSqlResult, ValueRef};
+use rusqlite::{Connection, OptionalExtension, Row, ToSql, params};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use specta::Type;
+
+use super::{Problem, disk};
+
+const TABLES: &str = "
+BEGIN;
+CREATE TABLE folder (path TEXT NOT NULL);
+-- `version` is what the app last saw; it is empty after the app itself took the file away.
+-- `size` and `modified` belong to it and are empty when the file has to be read to be sure.
+CREATE TABLE documents (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, path TEXT NOT NULL,
+    version TEXT, size INTEGER, modified INTEGER
+);
+CREATE TABLE answers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL, folder TEXT NOT NULL,
+    kind TEXT NOT NULL, description TEXT NOT NULL, state TEXT NOT NULL,
+    plan TEXT NOT NULL, undoes INTEGER, undone INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE entries (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, document INTEGER NOT NULL REFERENCES documents (id),
+    answer INTEGER REFERENCES answers (id), kind TEXT NOT NULL, version TEXT, at INTEGER NOT NULL
+);
+CREATE INDEX entries_of_document ON entries (document);
+CREATE INDEX entries_of_answer ON entries (answer);
+PRAGMA user_version = 1;
+COMMIT;
+";
+
+pub struct History {
+    database: Connection,
+    versions: PathBuf,
+}
+
+/// The SHA-256 of a content.
+pub type Version = String;
+
+/// A document as the app last saw it.
+#[derive(Clone, Debug)]
+pub struct Document {
+    pub id: u32,
+    pub path: PathBuf,
+    pub version: Option<Version>,
+    pub seen: Option<Seen>,
+}
+
+/// Size and time of a file. As long as both stay the same, it does not have to be read again.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Seen {
+    size: i64,
+    modified: i64,
+}
+
+impl Seen {
+    pub fn of(file: &fs::Metadata) -> Option<Self> {
+        let modified = file.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
+        Some(Self {
+            size: file.len().try_into().ok()?,
+            modified: modified.as_nanos().try_into().ok()?,
+        })
+    }
+}
+
+/// Gives an enum without contents the same names in the database as in the window.
+macro_rules! stored_as_text {
+    ($type:ty) => {
+        impl ToSql for $type {
+            fn to_sql(&self, target: Assign) -> rusqlite::Result<()> {
+                match serde_json::to_value(self) {
+                    Ok(serde_json::Value::String(name)) => name.to_sql(target),
+                    other => unreachable!("not a plain name: {other:?}"),
+                }
+            }
+        }
+        impl FromSql for $type {
+            fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
+                serde_json::from_value(value.as_str()?.into())
+                    .map_err(|error| FromSqlError::Other(error.into()))
+            }
+        }
+    };
+}
+
+/// What happened to a document.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum Event {
+    /// The teacher's file before the first change by the app.
+    Original,
+    Created,
+    Edited,
+    Moved,
+    /// Changed by the teacher, or by somebody else in a shared folder.
+    Outside,
+    Restored,
+    Undone,
+}
+stored_as_text!(Event);
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AnswerKind {
+    Agent,
+    Restore,
+    Undo,
+}
+stored_as_text!(AnswerKind);
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AnswerState {
+    /// Finished, but not in the folder.
+    Waiting,
+    /// Some files may be in the folder. After a crash all of them are taken back.
+    Saving,
+    /// Recorded. Only the replaced files still lie beside the new ones.
+    Tidying,
+    Saved,
+}
+stored_as_text!(AnswerState);
+
+/// Changes that are saved and undone together.
+#[derive(Clone, Debug)]
+pub struct Answer {
+    pub id: u32,
+    /// Part of the names of its helper files.
+    pub key: String,
+    pub folder: PathBuf,
+    pub kind: AnswerKind,
+    pub state: AnswerState,
+    pub plan: Vec<Transition>,
+    /// The answer that this one undoes.
+    pub undoes: Option<u32>,
+}
+
+/// One document from its state before the answer to its state after it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Transition {
+    pub event: Event,
+    /// Empty if the document at the old or the new name is meant, or if there is none yet.
+    pub document: Option<u32>,
+    pub from: Option<Place>,
+    pub to: Option<Place>,
+    /// Folders that are made for the new name, the upper ones first.
+    pub made_folders: Vec<PathBuf>,
+    /// Folders that go with the file if nothing else is in them, the upper ones first.
+    pub left_folders: Vec<PathBuf>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Place {
+    pub path: PathBuf,
+    pub version: Version,
+}
+
+/// One line in the history of a document.
+#[derive(Debug, Serialize, Type)]
+pub struct Entry {
+    pub id: u32,
+    pub event: Event,
+    /// Seconds since 1970.
+    pub at: u32,
+    /// What the agent wrote about its answer.
+    pub description: Option<String>,
+    /// The file was taken away, so there is nothing to restore.
+    pub removed: bool,
+    /// This is the version in the folder.
+    pub current: bool,
+    #[serde(skip)]
+    pub version: Option<Version>,
+}
+
+/// The newest answer of the agent that can be undone.
+#[derive(Debug, Serialize, Type)]
+pub struct LastChange {
+    pub answer: u32,
+    pub description: String,
+    pub at: u32,
+}
+
+pub fn version_of(bytes: &[u8]) -> Version {
+    let digest = Sha256::digest(bytes);
+    digest.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+impl History {
+    pub fn open(data: &Path) -> Result<Self, Problem> {
+        let versions = data.join("versions");
+        fs::create_dir_all(&versions).map_err(|cause| {
+            eprintln!("{} cannot be used: {cause}", versions.display());
+            Problem::HistoryUnavailable
+        })?;
+        let database = Connection::open(data.join("history.db"))?;
+        database.pragma_update(None, "synchronous", if disk::SYNC { "FULL" } else { "OFF" })?;
+        database.pragma_update(None, "foreign_keys", true)?;
+        match database.pragma_query_value(None, "user_version", |row| row.get(0))? {
+            0 => database.execute_batch(TABLES)?,
+            1 => {}
+            newer => {
+                let newer: i32 = newer;
+                eprintln!("the history has the unknown format {newer}");
+                return Err(Problem::HistoryUnavailable);
+            }
+        }
+        Ok(Self { database, versions })
+    }
+
+    pub fn folder(&self) -> Result<Option<PathBuf>, Problem> {
+        let query = "SELECT path FROM folder";
+        let folder = self.database.query_row(query, [], |row| path(row, 0));
+        Ok(folder.optional()?)
+    }
+
+    pub fn set_folder(&mut self, folder: &Path) -> Result<(), Problem> {
+        let change = self.database.transaction()?;
+        change.execute("DELETE FROM folder", [])?;
+        change.execute("INSERT INTO folder VALUES (?)", [text(folder)?])?;
+        Ok(change.commit()?)
+    }
+
+    /// Stores a content for good. It is only there under its name once it is complete.
+    pub fn store(&self, bytes: &[u8]) -> Result<Version, Problem> {
+        let version = version_of(bytes);
+        let stored = self.versions.join(&version);
+        if !disk::exists(&stored)? {
+            let part = self.versions.join(format!("{version}.part"));
+            disk::write(&part, bytes, None)?;
+            disk::place(&part, &stored)?;
+        }
+        Ok(version)
+    }
+
+    /// Whether the teacher can restore this version from the history of a document with this path.
+    pub fn can_restore(&self, path: &Path, version: &str) -> Result<bool, Problem> {
+        let query = "SELECT EXISTS (
+                         SELECT 1 FROM entries JOIN documents ON documents.id = document
+                         WHERE path = ? AND entries.version = ?
+                     )";
+        let found = self
+            .database
+            .query_row(query, [text(path)?, version], |row| row.get(0));
+        Ok(found?)
+    }
+
+    pub fn content(&self, version: &str) -> Result<Vec<u8>, Problem> {
+        let bytes = fs::read(self.versions.join(version))?;
+        if version_of(&bytes) != version {
+            eprintln!("the stored version {version} is damaged");
+            return Err(Problem::Failed);
+        }
+        Ok(bytes)
+    }
+
+    pub fn documents(&self) -> Result<Vec<Document>, Problem> {
+        let query = "SELECT id, path, version, size, modified FROM documents ORDER BY id";
+        let mut query = self.database.prepare(query)?;
+        let documents = query.query_map([], |row| {
+            let (size, modified) = (row.get(3)?, row.get(4)?);
+            Ok(Document {
+                id: row.get(0)?,
+                path: path(row, 1)?,
+                version: row.get(2)?,
+                seen: Option::zip(size, modified).map(|(size, modified)| Seen { size, modified }),
+            })
+        })?;
+        Ok(documents.collect::<Result<_, _>>()?)
+    }
+
+    /// The document at this path. One that is in the folder comes before one that was there earlier.
+    pub fn document_at(&self, path: &Path) -> Result<Option<Document>, Problem> {
+        let mut documents = self.documents()?;
+        documents.retain(|document| document.path == path);
+        let present = documents.iter().position(|found| found.version.is_some());
+        Ok(match present {
+            Some(present) => Some(documents.swap_remove(present)),
+            None => documents.pop(),
+        })
+    }
+
+    pub fn saw(&self, document: u32, seen: Option<Seen>) -> Result<(), Problem> {
+        self.database.execute(
+            "UPDATE documents SET size = ?, modified = ? WHERE id = ?",
+            params![
+                seen.map(|seen| seen.size),
+                seen.map(|seen| seen.modified),
+                document
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Records that a document was changed outside the app and is now this version.
+    pub fn changed_outside(
+        &mut self,
+        document: u32,
+        version: &str,
+        seen: Option<Seen>,
+    ) -> Result<(), Problem> {
+        disk::point();
+        let change = self.database.transaction()?;
+        add_entry(&change, document, None, Event::Outside, Some(version))?;
+        change.execute(
+            "UPDATE documents SET version = ?, size = ?, modified = ? WHERE id = ?",
+            params![
+                version,
+                seen.map(|seen| seen.size),
+                seen.map(|seen| seen.modified),
+                document
+            ],
+        )?;
+        Ok(change.commit()?)
+    }
+
+    /// Records a content that is no longer in the folder, so that it can be restored.
+    pub fn keep(&mut self, path: &Path, version: &str) -> Result<(), Problem> {
+        disk::point();
+        let known = self.document_at(path)?;
+        let change = self.database.transaction()?;
+        let (document, event) = match known {
+            Some(known) => (known.id, Event::Outside),
+            None => (add_document(&change, path)?, Event::Original),
+        };
+        add_entry(&change, document, None, event, Some(version))?;
+        Ok(change.commit()?)
+    }
+
+    pub fn add_answer(
+        &self,
+        folder: &Path,
+        kind: AnswerKind,
+        description: &str,
+        plan: &[Transition],
+        undoes: Option<u32>,
+    ) -> Result<u32, Problem> {
+        let key = uuid::Uuid::new_v4().simple().to_string();
+        let query = "INSERT INTO answers (key, folder, kind, description, state, plan, undoes)
+                     VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id";
+        let state = AnswerState::Waiting;
+        let plan = to_json(plan);
+        let values = params![key, text(folder)?, kind, description, state, plan, undoes];
+        Ok(self.database.query_row(query, values, |row| row.get(0))?)
+    }
+
+    pub fn answer(&self, id: u32) -> Result<Option<Answer>, Problem> {
+        let query = format!("{SELECT_ANSWER} WHERE id = ?");
+        let answer = self.database.query_row(&query, [id], answer);
+        Ok(answer.optional()?)
+    }
+
+    /// Answers whose saving was interrupted, the newest first.
+    pub fn unsettled_answers(&self) -> Result<Vec<Answer>, Problem> {
+        let query = format!("{SELECT_ANSWER} WHERE state IN (?, ?) ORDER BY id DESC");
+        let mut query = self.database.prepare(&query)?;
+        let answers = query.query_map([AnswerState::Saving, AnswerState::Tidying], answer)?;
+        Ok(answers.collect::<Result<_, _>>()?)
+    }
+
+    pub fn start_saving(&self, id: u32, plan: &[Transition]) -> Result<(), Problem> {
+        disk::point();
+        self.database.execute(
+            "UPDATE answers SET state = ?, plan = ? WHERE id = ?",
+            params![AnswerState::Saving, to_json(plan), id],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_state(&self, id: u32, state: AnswerState) -> Result<(), Problem> {
+        disk::point();
+        let query = "UPDATE answers SET state = ? WHERE id = ?";
+        self.database.execute(query, params![state, id])?;
+        Ok(())
+    }
+
+    /// Forgets an answer that is not in the folder.
+    pub fn drop_answer(&self, id: u32) -> Result<(), Problem> {
+        disk::point();
+        self.database
+            .execute("DELETE FROM answers WHERE id = ?", [id])?;
+        Ok(())
+    }
+
+    /// Records everything that an answer changed. From here on it counts as saved.
+    pub fn record(&mut self, answer: &Answer) -> Result<(), Problem> {
+        disk::point();
+        let mut known = Vec::new();
+        for Transition {
+            document, from, to, ..
+        } in &answer.plan
+        {
+            known.push(match (document, from.as_ref().or(to.as_ref())) {
+                (None, Some(place)) => self.document_at(&place.path)?.map(|known| known.id),
+                (document, _) => *document,
+            });
+        }
+        let change = self.database.transaction()?;
+        for (transition, known) in answer.plan.iter().zip(known) {
+            let Transition {
+                event, from, to, ..
+            } = transition;
+            let Some(place) = to.as_ref().or(from.as_ref()) else {
+                continue;
+            };
+            let document = match known {
+                Some(known) => known,
+                None => {
+                    let document = add_document(&change, &place.path)?;
+                    if let Some(from) = from {
+                        let original = Some(from.version.as_str());
+                        add_entry(&change, document, None, Event::Original, original)?;
+                    }
+                    document
+                }
+            };
+            let version = to.as_ref().map(|to| to.version.as_str());
+            add_entry(&change, document, Some(answer.id), *event, version)?;
+            // Size and time stay open: the teacher can already have changed the file again.
+            change.execute(
+                "UPDATE documents SET path = ?, version = ?, size = NULL, modified = NULL
+                 WHERE id = ?",
+                params![text(&place.path)?, version, document],
+            )?;
+            // The name was free, so a document that was last seen there is gone.
+            change.execute(
+                "UPDATE documents SET version = NULL WHERE path = ? AND id <> ?",
+                params![text(&place.path)?, document],
+            )?;
+        }
+        change.execute(
+            "UPDATE answers SET state = ? WHERE id = ?",
+            params![AnswerState::Tidying, answer.id],
+        )?;
+        change.execute(
+            "UPDATE answers SET undone = 1 WHERE id = ?",
+            [answer.undoes],
+        )?;
+        Ok(change.commit()?)
+    }
+
+    /// The documents that a saved answer changed, in the order of its plan.
+    pub fn documents_of(&self, answer: u32) -> Result<Vec<u32>, Problem> {
+        let query = "SELECT document FROM entries WHERE answer = ? ORDER BY id";
+        let mut query = self.database.prepare(query)?;
+        let documents = query.query_map([answer], |row| row.get(0))?;
+        Ok(documents.collect::<Result<_, _>>()?)
+    }
+
+    pub fn can_be_undone(&self, answer: u32) -> Result<bool, Problem> {
+        let query = "SELECT NOT undone AND state IN (?, ?) FROM answers WHERE id = ?";
+        let values = params![AnswerState::Saved, AnswerState::Tidying, answer];
+        let possible = self.database.query_row(query, values, |row| row.get(0));
+        Ok(possible.optional()?.unwrap_or(false))
+    }
+
+    pub fn last_change(&self, folder: &Path) -> Result<Option<LastChange>, Problem> {
+        let query = "SELECT answers.id, description, max(entries.at) FROM answers
+                     JOIN entries ON entries.answer = answers.id
+                     WHERE answers.kind = ? AND folder = ? AND NOT undone
+                     GROUP BY answers.id ORDER BY max(entries.id) DESC LIMIT 1";
+        let values = params![AnswerKind::Agent, text(folder)?];
+        let last = self.database.query_row(query, values, |row| {
+            Ok(LastChange {
+                answer: row.get(0)?,
+                description: row.get(1)?,
+                at: row.get(2)?,
+            })
+        });
+        Ok(last.optional()?)
+    }
+
+    /// The newest entry first. None is marked as current yet.
+    pub fn entries(&self, document: u32) -> Result<Vec<Entry>, Problem> {
+        let query = "SELECT entries.id, entries.kind, at, description, version
+                     FROM entries LEFT JOIN answers
+                     ON answers.id = entries.answer AND answers.kind = ?
+                     WHERE document = ? ORDER BY entries.id DESC";
+        let mut query = self.database.prepare(query)?;
+        let entries = query.query_map(params![AnswerKind::Agent, document], |row| {
+            let version: Option<Version> = row.get(4)?;
+            Ok(Entry {
+                id: row.get(0)?,
+                event: row.get(1)?,
+                at: row.get(2)?,
+                description: row.get(3)?,
+                removed: version.is_none(),
+                current: false,
+                version,
+            })
+        })?;
+        Ok(entries.collect::<Result<_, _>>()?)
+    }
+
+    /// The document and the version of an entry.
+    pub fn entry(&self, id: u32) -> Result<Option<(u32, Option<Version>)>, Problem> {
+        let query = "SELECT document, version FROM entries WHERE id = ?";
+        let entry = self.database.query_row(query, [id], |row| {
+            let (document, version) = (row.get(0)?, row.get(1)?);
+            Ok((document, version))
+        });
+        Ok(entry.optional()?)
+    }
+}
+
+const SELECT_ANSWER: &str = "SELECT id, key, folder, kind, state, plan, undoes FROM answers";
+
+fn answer(row: &Row<'_>) -> rusqlite::Result<Answer> {
+    let plan: String = row.get(5)?;
+    Ok(Answer {
+        id: row.get(0)?,
+        key: row.get(1)?,
+        folder: path(row, 2)?,
+        kind: row.get(3)?,
+        state: row.get(4)?,
+        plan: serde_json::from_str(&plan).map_err(|error| {
+            rusqlite::Error::FromSqlConversionFailure(5, rusqlite::types::Type::Text, error.into())
+        })?,
+        undoes: row.get(6)?,
+    })
+}
+
+fn add_document(database: &Connection, path: &Path) -> Result<u32, Problem> {
+    let query = "INSERT INTO documents (path) VALUES (?) RETURNING id";
+    Ok(database.query_row(query, [text(path)?], |row| row.get(0))?)
+}
+
+fn add_entry(
+    database: &Connection,
+    document: u32,
+    answer: Option<u32>,
+    event: Event,
+    version: Option<&str>,
+) -> Result<(), Problem> {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    let now = u32::try_from(now.unwrap_or_default().as_secs()).unwrap_or(u32::MAX);
+    database.execute(
+        "INSERT INTO entries (document, answer, kind, version, at) VALUES (?, ?, ?, ?, ?)",
+        params![document, answer, event, version, now],
+    )?;
+    Ok(())
+}
+
+fn to_json(plan: &[Transition]) -> String {
+    serde_json::to_string(plan).expect("all paths were checked to be text")
+}
+
+fn path(row: &Row<'_>, column: usize) -> rusqlite::Result<PathBuf> {
+    row.get::<_, String>(column).map(PathBuf::from)
+}
+
+fn text(path: &Path) -> Result<&str, Problem> {
+    path.to_str().ok_or(Problem::FolderUnreadable)
+}

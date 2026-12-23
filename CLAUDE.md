@@ -12,7 +12,7 @@ the current step is in [docs/plans/](docs/plans/).
 | --- | --- |
 | `docs/` | concept and plans |
 | `workspace/` | the closed workspace: runs the agent's Python code in Deno and Pyodide |
-| `src-tauri/` | the app in Rust: its window, the folder, starting the workspace |
+| `src-tauri/` | the app in Rust: its window, the file service, starting the workspace |
 | `src/` | the window in React; `bindings.ts` is generated from the Rust commands and is its only way to them |
 | `tasks/` | findings, decisions and build ledger |
 | `scripts/findings.py` | vendored from agent-kit; refresh only with `kit sync .` |
@@ -34,6 +34,9 @@ the current step is in [docs/plans/](docs/plans/).
   something work. A new way out to be tested goes into `workspace/attempts.mjs`, which both tests use. Fetching, rendering and
   saving are done by the app outside the workspace.
 - What comes back from the workspace is untrusted, including file names and sizes.
+- Only `src-tauri/src/files/` touches the teacher's folder. Nothing there overwrites or deletes a content that is not
+  in the history. Every change of a file passes `disk::point()`, where the tests end the app and let the teacher
+  interfere.
 - `workspace/runtime-lock.json` pins every file of the Python runtime with its hash.
 - Code copied from ChessRiddle Studio (GPL-3.0) or Hermes (MIT) keeps its copyright and licence notice.
   Changed GPL-3.0 files carry a dated note.

@@ -5,6 +5,7 @@ use std::process::Command;
 use std::sync::Arc;
 use std::time::Duration;
 
+use korrigio_agent::files::{Change, Files, Problem};
 use korrigio_agent::workspace::{File, Finished, Limits, Outcome, Workspace, WorkspaceError};
 use serde::Deserialize;
 use tokio::sync::Semaphore;
@@ -57,6 +58,66 @@ raise ValueError("falsch")
     };
     assert_eq!(file("Übung.txt"), "äß".as_bytes());
     assert!(file("neu.pptx").starts_with(b"PK"));
+}
+
+/// The agent's code changes a document, the teacher edits it, and the next change builds on that.
+#[tokio::test]
+async fn continues_in_the_file_that_the_teacher_edited() {
+    let (folder, data) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let mut files = Files::open(data.path()).unwrap();
+    files.choose(folder.path()).unwrap();
+    let write = |name: &str, line: &str| {
+        format!(
+            r#"
+import os
+from docx import Document
+document = Document("{name}") if os.path.exists("{name}") else Document()
+document.add_paragraph("{line}")
+document.save("{name}")
+print([paragraph.text for paragraph in document.paragraphs])
+"#
+        )
+    };
+    let result = finish(&write("Übung.docx", "erste Aufgabe"), &[]).await;
+    let [created] = <[File; 1]>::try_from(result.files).unwrap();
+    let create = Change::Create {
+        path: format!("Globus/{}", created.name),
+        bytes: created.bytes,
+    };
+    let first = files.prepare("Blatt erstellt", vec![create]).unwrap();
+    files.save(first).unwrap();
+
+    let path = "Globus/Übung.docx";
+    let opened = files.open_file(path).unwrap();
+    let result = finish(&write("Übung.docx", "zweite Aufgabe"), &[opened.file]).await;
+    let edit = |based_on, result: Finished| Change::Edit {
+        path: path.into(),
+        based_on,
+        bytes: result.files.into_iter().next().unwrap().bytes,
+    };
+    let second = edit(opened.version, result);
+    // Meanwhile the teacher adds something in Word, for which the workspace stands in.
+    let in_folder = folder.path().join(path);
+    let theirs = File {
+        name: "Übung.docx".into(),
+        bytes: std::fs::read(&in_folder).unwrap(),
+    };
+    let theirs = finish(&write("Übung.docx", "von der Lehrkraft"), &[theirs]).await;
+    std::fs::write(&in_folder, &theirs.files[0].bytes).unwrap();
+    let second = files.prepare("Blatt ergänzt", vec![second]).unwrap();
+    assert_eq!(files.save(second), Err(Problem::Changed(vec![path.into()])));
+
+    let opened = files.open_file(path).unwrap();
+    let result = finish(&write("Übung.docx", "zweite Aufgabe"), &[opened.file]).await;
+    let lines = "['erste Aufgabe', 'von der Lehrkraft', 'zweite Aufgabe']\n";
+    assert_eq!(result.output, lines);
+    let expected = result.files[0].bytes.clone();
+    let third = edit(opened.version, result);
+    let third = files.prepare("Blatt ergänzt", vec![third]).unwrap();
+    files.save(third).unwrap();
+    assert_eq!(std::fs::read(&in_folder).unwrap(), expected);
+    let beside = std::fs::read_dir(in_folder.parent().unwrap()).unwrap();
+    assert_eq!(beside.count(), 1, "there is no second copy");
 }
 
 #[derive(Deserialize)]

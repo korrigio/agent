@@ -1,7 +1,7 @@
 # Product concept
 
-Status: 23 December 2026. The closed workspace and the app's window exist, the agent
-does not yet. Items under "Still to settle" are open.
+Status: 23 December 2026. The closed workspace, the app's window and the file service with
+history and undo exist, the agent does not yet. Items under "Still to settle" are open.
 
 ## Problem
 

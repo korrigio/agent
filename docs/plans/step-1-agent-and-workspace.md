@@ -1,7 +1,7 @@
 # Step 1: agent and closed workspace
 
 Plan for the first step of the build order in [CONCEPT.md](../CONCEPT.md). Status: 23 December 2026,
-part A is done.
+parts A and B are done.
 
 ## Goal
 

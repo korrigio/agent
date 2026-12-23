@@ -1,7 +1,8 @@
 //! The app around the agent: its window, and the closed workspace in which the agent's code runs.
 
-mod folder;
+pub mod files;
 mod frames;
+mod window;
 pub mod workspace;
 
 use std::process::ExitCode;
@@ -28,6 +29,7 @@ pub fn main() -> ExitCode {
     }
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .manage(window::Service::default())
         .invoke_handler(commands().invoke_handler())
         .run(context)
         .expect("the window could not be started");
@@ -37,7 +39,14 @@ pub fn main() -> ExitCode {
 /// Everything the window can ask of the app. `src/bindings.ts` is generated from it.
 fn commands() -> Builder<tauri::Wry> {
     Builder::new()
-        .commands(collect_commands![folder::choose_folder])
+        .commands(collect_commands![
+            window::choose_folder,
+            window::list_files,
+            window::show_history,
+            window::restore_version,
+            window::undo_change,
+            window::open_file,
+        ])
         .error_handling(ErrorHandlingMode::Result)
 }
 
@@ -84,6 +93,11 @@ mod tests {
             .export(Typescript::default(), generated.path())
             .unwrap();
         let generated = std::fs::read_to_string(generated.path()).unwrap();
+        // The generator leaves spaces at the ends of lines, which the check of the commit refuses.
+        let lines = generated
+            .lines()
+            .map(|line| format!("{}\n", line.trim_end()));
+        let generated: String = lines.collect();
         if std::fs::read_to_string(committed).unwrap_or_default() != generated {
             std::fs::write(committed, generated).unwrap();
             panic!("src/bindings.ts was out of date and has been written again");
