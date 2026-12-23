@@ -166,6 +166,10 @@ it and `drain-findings.sh` works through it.
 * **From f-20261223-11 (2026-12-24), only a real key without billing can show:** whether Google refuses it for `gemini-4-neon` with a 429 that contains `free_tier` or `FreeTier` and `limit: 0` (`classify` in `src-tauri/src/ai/gemini.rs` relies on it; otherwise the key is refused instead of connected); whether `gemini-helium` takes the app's tools and pictures in their results; how far the free limits carry; whether a chat goes on after the same key got billing and was connected again.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"e23aa7e715d249552e508a9c98ad1b48aa9ea2c88d45c782aaa552d0bd073bef","input_sha256":"e7969b455f9d98ca02f3a80669ba506d144efe04b9008207162069f80c0b7152","kind":"mutation-receipt","operation":"d0588dd7c7eb2dad0e9956aa7c2ca6e2a9bf75faa08e29083914604a8c5ede2b","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-06"],"target":"f-20261223-06","v":1} -->
 
+* **From f-20261223-13 (2026-12-24):** the first version of the teaching instructions exists in `src-tauri/src/agent/teaching.md`. What remains here is trying it with the real accounts and Felix's judgement of real lessons, among them a chat about a series, an exam, a single worksheet, a small correction and a discussion without any file, and a lesson whose best idea has no slides.
+* **From f-20261223-14 (2026-12-24), only a real account can show:** look for the lines "AI: ChatGPT answered with …" in the output of the app. If the 5-hour limit and the weekly limit are among them, file an entry that shows them at the chat, as Felix asked. If no such line appears, OpenAI does not send them.
+<!-- ledger-meta {"command":"annotate","effect_lines":2,"effect_sha256":"33a122dfcf832a7bf0805703d38c5240c3d0731400db0e84aff0d2c54612d19b","input_sha256":"d181379f792bb4f8b698aa0c8d109ff6b7d0a04f71c00fbc5e12d8b18a6c3218","kind":"mutation-receipt","operation":"51bde9605d312e1bc7b2ddb12f64f76f3def2c66be4ad20d0825d4e4d496e0fd","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-06"],"target":"f-20261223-06","v":1} -->
+
 ---
 
 ## 2026-12-23 — filed through the inbox spool
