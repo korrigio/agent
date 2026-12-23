@@ -89,3 +89,19 @@ it and `drain-findings.sh` works through it.
 * **Open question:** how is a long chat shortened so that the goal, the decisions of the teacher and the state of the files are never lost?
 * **Found by:** plan for step 1, agreed with Felix on 2026-12-23
 * **Impact class:** behaviour
+
+---
+
+## 2026-12-23 — filed through the inbox spool
+
+### 2026-12-23 — Teach the agent to plan lessons
+* **ID:** f-20261223-06 · **Status:** open · **Area:** lessons · **Root:** - · **Entry:** build · **Blocked:** human-lesson-review
+
+* **Defect:** the agent can work with files but does not plan lessons yet. Read `docs/CONCEPT.md` and `docs/plans/step-1-agent-and-workspace.md` first; they are the specification. The section "Planning a lesson" is the core of the product.
+* **Where:** instructions and templates supplied with the app.
+* **Depends on:** step 5. If that is not handled, do not start: set `Blocked` to `waits-for-earlier-step` and pick nothing in its place.
+* **Goal:** for a new lesson the agent first asks for the goal, suggests clearly different concepts, discusses them and creates files only after the decision. It uses the curriculum, web search and its own diagrams, needs no material, follows a book by chapter and page, and does small corrections directly. Clear slides, tasks that match, correct solutions, real formulas.
+* **Proof:** Felix signs in with a real ChatGPT account and judges real lessons in a session with the agent.
+* **Open question:** which instructions lead to lessons that Felix would use in class after small changes?
+* **Found by:** plan for step 1, agreed with Felix on 2026-12-23
+* **Impact class:** behaviour
