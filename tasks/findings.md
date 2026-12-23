@@ -167,3 +167,26 @@ it and `drain-findings.sh` works through it.
 * **Proof:** the generated file names every pinned wheel, Deno and Pyodide, and a new wheel without a notice makes the check fail.
 * **Found by:** f-20261223-01, when the runtime was added to the package. Needed before the first distribution, not for development.
 * **Impact class:** behaviour
+
+---
+
+## 2026-12-23 — filed through the inbox spool
+
+### 2026-12-23 — Remove old versions after a set period
+* **ID:** f-20261223-10 · **Status:** open · **Area:** files · **Root:** - · **Entry:** lens · **Blocked:** human-decision
+* **Filed from:** 73048ebc-84cf-4efe-b26b-14c604b6b4fa
+
+* **Defect:** the app keeps the content of every version for ever. `docs/CONCEPT.md` ("Changes to files") says that previous versions are removed after a set period, but names no period.
+* **Where:** `src-tauri/src/files/history.rs`: the contents in `versions/`, the entries in the tables `entries` and `answers`.
+* **Failure scenario:** a teacher has the agent work on a presentation of 60 MB. Twenty changes take 1.2 GB in the app's data, and nothing in the window shows or frees it.
+* **Goal:** contents that no entry within the period and no waiting or unfinished answer needs are removed at the start of the app, also contents of answers that were given up. The newest version of every document stays, also of a document that is no longer in the folder. The window no longer offers what is gone.
+* **Proof:** tests with old and new entries, a waiting answer, two documents with the same content, and an end of the app at every point of the clean-up.
+* **Found by:** f-20261223-02, which stores the versions. Not needed for development, but before the first release.
+* **Impact class:** behaviour
+* **Decision:** for how long can a teacher restore an older version?
+  * **(a) One school year (400 days)** — a version from last year's lesson is still there when the class comes to the topic again. Costs disk space: every changed file is stored whole, so 20 changes of a 60 MB presentation take 1.2 GB for a year.
+  * **(b) 90 days** — much less space, but the versions from the last time the lesson was taught are gone a year later.
+  * **Ruled out:** a limit by size only — the teacher could not know how long a version stays. Storing only differences — Office files are compressed, so a small change alters most of the bytes.
+  * **Product impact:** how long the button "Wiederherstellen" is offered for an older version, and how much space the app takes on the teacher's computer.
+  * **Recommend:** (a), because teachers repeat a lesson after a year and that is when they want last year's version. Against it: on a small laptop disk several large presentations can take many gigabytes.
+  * **Session:** 73048ebc-84cf-4efe-b26b-14c604b6b4fa — `~/.claude/projects/-home-felixb-Projekte-korrigio-agent/73048ebc-84cf-4efe-b26b-14c604b6b4fa.jsonl`
