@@ -131,3 +131,29 @@ it and `drain-findings.sh` works through it.
 * **Open question:** what do the first real lessons show that has to change before part 2 of the build order in the concept?
 * **Found by:** plan for step 1, agreed with Felix on 2026-12-23
 * **Impact class:** behaviour
+
+---
+
+## 2026-12-23 — filed through the inbox spool
+
+### 2026-12-23 — Route both ledgers through the validated merge driver
+* **ID:** f-20261223-08 · **Status:** open · **Area:** workflow · **Root:** - · **Entry:** inline · **Blocked:** none
+
+* **Defect:** `.gitattributes` does not route `tasks/findings.md` and `tasks/decisions.md` through the `ledger-append` merge driver, so two branches that both append an entry conflict or merge without validation. `kit check --consumers` in agent-kit refuses this repository for the same reason since it became a registered consumer.
+* **Where:** `.gitattributes`.
+* **Goal:** add the lines `tasks/findings.md merge=ledger-append` and `tasks/decisions.md merge=ledger-append`, as in `~/Projekte/time-tracker/.gitattributes`.
+* **Proof:** `git check-attr merge tasks/findings.md tasks/decisions.md` prints `ledger-append` for both.
+* **Found by:** agent-kit session that added this repository to the findings page, 2026-12-23
+* **Impact class:** tooling
+
+### 2026-12-23 — Supply the licence texts of Deno, Python and the libraries with the app
+* **ID:** f-20261223-09 · **Status:** open · **Area:** workflow · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Filed from:** 9e7d1588-bd3f-4bf1-9aa4-e3337893c964
+
+* **Defect:** the installers now contain Deno, Pyodide with Python and the wheels in `workspace/runtime-lock.json`, but the app does not show their licences and copyright notices. Most of these licences ask for that as soon as the app is passed on.
+* **Where:** `src-tauri/tauri.conf.json` (`externalBin`, `resources`), `workspace/runtime-lock.json`, the Rust crates in `src-tauri/Cargo.lock` and the packages in the window.
+* **Goal:** one file with all notices is generated from the pinned parts, supplied with the app and can be opened from the window.
+* **Failure scenario:** the first teacher receives an installer that contains MIT, MPL-2.0 and PSF parts without their notices.
+* **Proof:** the generated file names every pinned wheel, Deno and Pyodide, and a new wheel without a notice makes the check fail.
+* **Found by:** f-20261223-01, when the runtime was added to the package. Needed before the first distribution, not for development.
+* **Impact class:** behaviour
