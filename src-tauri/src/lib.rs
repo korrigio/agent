@@ -61,7 +61,7 @@ fn set_up(app: &mut App) -> Result<(), Box<dyn Error>> {
         app: app.config().identifier.clone(),
     }));
     let files = Arc::new(FileService::new(data.clone()));
-    app.manage(Agent {
+    app.manage(Arc::new(Agent {
         ai: ai.clone(),
         files: files.clone(),
         workspace: supplied_workspace(app.package_info())?,
@@ -70,7 +70,7 @@ fn set_up(app: &mut App) -> Result<(), Box<dyn Error>> {
         data,
         limits: agent::Limits::default(),
         state: agent::State::default(),
-    });
+    }));
     app.manage(ai);
     app.manage(files);
     let window = app.config().app.windows.first().cloned();
@@ -108,11 +108,16 @@ fn commands() -> Builder<tauri::Wry> {
             window::disconnect_ai,
             window::open_page,
             window::open_link,
-            window::show_chat,
+            window::watch_chats,
+            window::open_chat,
+            window::begin_chat,
             window::send_message,
             window::continue_chat,
-            window::stop_agent,
-            window::new_chat,
+            window::stop_chat,
+            window::see_chat,
+            window::rename_chat,
+            window::delete_chat,
+            window::assign_chat,
         ])
         .error_handling(ErrorHandlingMode::Result)
 }

@@ -1,0 +1,380 @@
+//! What all chats share: the store, which of them work, who watches, and the memory for programs.
+//!
+//! Everything but the memory is behind one lock, which is only held for a moment. So the window learns each step exactly
+//! once and in the right order, also when it opens a chat in the middle of an answer.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use tokio::sync::{Semaphore, SemaphorePermit};
+use tokio_util::sync::CancellationToken;
+
+use super::store::{Chat, Ending, Step, Store, short_name};
+use super::{
+    Agent, ChatEntry, ChatState, Conversation, Item, Live, Pause, Progress, Waiting, unless_stopped,
+};
+use crate::ai::Message;
+use crate::files::{Class, Problem};
+
+/// Programs of all chats together may use so many gigabytes, which leaves enough of a laptop with 8 for everything else.
+/// They run for seconds, while the model thinks for minutes, so nobody waits long.
+const MEMORY: usize = 2;
+
+/// The gigabytes that a Python program can use, see `workspace/deno-arguments.json`.
+pub const PYTHON: u32 = 1;
+
+/// The gigabytes that a program for pages can use, see `pages::Limits`.
+pub const PAGES: u32 = 2;
+
+type Watcher<T> = Box<dyn Fn(T) + Send>;
+
+pub struct State {
+    shared: Mutex<Shared>,
+    /// First come, first served, so that a program for pages is not kept waiting by many small ones.
+    memory: Semaphore,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            shared: Mutex::default(),
+            memory: Semaphore::new(MEMORY),
+        }
+    }
+}
+
+#[derive(Default)]
+struct Shared {
+    store: Option<Store>,
+    running: HashMap<u32, Running>,
+    /// Why chats stopped since the app was started.
+    pauses: HashMap<u32, Pause>,
+    /// The chat that the window shows.
+    open: Option<(u32, Watcher<Progress>)>,
+    list: Option<Watcher<Vec<ChatEntry>>>,
+}
+
+/// A chat in which the agent works.
+struct Running {
+    stop: CancellationToken,
+    class: Option<u32>,
+    live: Live,
+}
+
+impl Shared {
+    fn store(&mut self) -> Result<&mut Store, Problem> {
+        self.store.as_mut().ok_or(Problem::HistoryUnavailable)
+    }
+
+    fn idle_store(&mut self, chat: u32) -> Result<&mut Store, Problem> {
+        match self.running.contains_key(&chat) {
+            true => Err(Problem::AgentWorks),
+            false => self.store(),
+        }
+    }
+
+    fn tell(&mut self, chat: u32, step: Progress) {
+        if let Some(Running { live, .. }) = self.running.get_mut(&chat) {
+            match &step {
+                Progress::Text(text) => {
+                    live.text += text;
+                    live.waiting = None;
+                }
+                Progress::TextLost | Progress::Item(_) => *live = Live::default(),
+                Progress::Waiting(waiting) => live.waiting = *waiting,
+                Progress::Now(_) => {}
+            }
+        }
+        if let Some((open, watcher)) = &self.open
+            && *open == chat
+        {
+            watcher(step);
+        }
+    }
+
+    fn conversation(&mut self, chat: u32) -> Result<Conversation, Problem> {
+        let head = self.store()?.head(chat)?;
+        let items = self.store()?.items(chat)?;
+        let live = self.running.get(&chat).map(|running| running.live.clone());
+        let pause = match self.pauses.get(&chat) {
+            _ if live.is_some() || head.ending != Ending::Open => None,
+            Some(pause) => Some(pause.clone()),
+            None => Some(Pause::Interrupted),
+        };
+        Ok(Conversation {
+            service: head.service,
+            items,
+            live,
+            pause,
+        })
+    }
+
+    /// The agent has begun or ended to work in a chat.
+    fn turned(&mut self, chat: u32) {
+        if self.open.as_ref().is_some_and(|(open, _)| *open == chat) {
+            match self.conversation(chat) {
+                Ok(now) => self.tell(chat, Progress::Now(now)),
+                Err(problem) => eprintln!("chat {chat} cannot be shown: {problem:?}"),
+            }
+        }
+        self.tell_list();
+    }
+
+    fn entries(&mut self) -> Result<Vec<ChatEntry>, Problem> {
+        let heads = self.store()?.heads()?.into_iter();
+        let entry = |head: super::store::Head| ChatEntry {
+            id: head.id,
+            class: head.class,
+            name: head.name,
+            at: head.at,
+            state: match head.ending {
+                _ if self.running.contains_key(&head.id) => ChatState::Working,
+                Ending::Open => ChatState::Paused,
+                Ending::Answered => ChatState::Finished,
+                Ending::Asks => ChatState::Asks,
+            },
+            is_new: !head.seen,
+        };
+        Ok(heads.map(entry).collect())
+    }
+
+    fn tell_list(&mut self) {
+        if self.list.is_none() {
+            return;
+        }
+        match self.entries() {
+            Ok(entries) => {
+                if let Some(watcher) = &self.list {
+                    watcher(entries);
+                }
+            }
+            Err(problem) => eprintln!("the chats cannot be listed: {problem:?}"),
+        }
+    }
+}
+
+/// The agent works in a chat as long as this exists. However the work ends, also with a panic, the window learns it.
+pub struct Working {
+    agent: Arc<Agent>,
+    chat: u32,
+    pub stop: CancellationToken,
+}
+
+impl Working {
+    /// The work has ended by itself or was stopped.
+    pub fn end(self, pause: Option<Pause>) {
+        let mut shared = self.agent.shared();
+        if let Some(pause) = pause {
+            shared.pauses.insert(self.chat, pause);
+        }
+        let marked = shared.store().and_then(|it| it.set_seen(self.chat, false));
+        if let Err(problem) = marked {
+            eprintln!("chat {} could not be marked as new: {problem:?}", self.chat);
+        }
+        // `self` is dropped after it, and needs the lock.
+        drop(shared);
+    }
+}
+
+impl Drop for Working {
+    fn drop(&mut self) {
+        let mut shared = self.agent.shared();
+        shared.running.remove(&self.chat);
+        shared.turned(self.chat);
+    }
+}
+
+impl Agent {
+    fn shared(&self) -> MutexGuard<'_, Shared> {
+        let shared = self.state.shared.lock();
+        shared.unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The file service, from which the classes come, has made the app's folder and locked it for this app.
+    pub(super) fn open_store(&self, classes: &[Class]) -> Result<(), Problem> {
+        let mut shared = self.shared();
+        if shared.store.is_none() {
+            shared.store = Some(Store::open(&self.data, classes)?);
+        }
+        Ok(())
+    }
+
+    /// Uses the store of the chats. Its steps are short, so they may block.
+    pub(super) fn store<T>(
+        &self,
+        work: impl FnOnce(&mut Store) -> Result<T, Problem>,
+    ) -> Result<T, Problem> {
+        work(self.shared().store()?)
+    }
+
+    /// Stores a step and tells it to the window.
+    pub(super) fn record(&self, chat: &mut Chat, step: Step) -> Result<(), Problem> {
+        let mut shared = self.shared();
+        let item = step.item.clone();
+        shared.store()?.add(chat, step)?;
+        if let Some(item) = item {
+            let is_saved = matches!(item, Item::Saved { .. });
+            shared.tell(chat.id, Progress::Item(item));
+            if is_saved {
+                // The files of the class are shown beside its other chats too.
+                shared.tell_list();
+            }
+        }
+        Ok(())
+    }
+
+    /// Gives the model shorter messages and tells the teacher about it.
+    pub(super) fn replace_context(
+        &self,
+        chat: &mut Chat,
+        messages: Vec<Message>,
+    ) -> Result<(), Problem> {
+        let mut shared = self.shared();
+        shared
+            .store()?
+            .replace_context(chat, messages, &Item::Shortened)?;
+        shared.tell(chat.id, Progress::Item(Item::Shortened));
+        Ok(())
+    }
+
+    pub(super) fn tell(&self, chat: u32, step: Progress) {
+        self.shared().tell(chat, step);
+    }
+
+    /// Notes that the agent works in the chat. Only one work at a time in each of them.
+    pub(super) fn start(self: &Arc<Self>, chat: u32) -> Result<Working, Problem> {
+        let mut shared = self.shared();
+        let class = shared.idle_store(chat)?.head(chat)?.class;
+        let stop = CancellationToken::new();
+        let running = Running {
+            stop: stop.clone(),
+            class,
+            live: Live::default(),
+        };
+        shared.running.insert(chat, running);
+        shared.pauses.remove(&chat);
+        shared.turned(chat);
+        Ok(Working {
+            agent: self.clone(),
+            chat,
+            stop,
+        })
+    }
+
+    /// Stops the agent in one chat. A file that is just being saved is still finished.
+    pub fn stop(&self, chat: u32) {
+        if let Some(running) = self.shared().running.get(&chat) {
+            running.stop.cancel();
+        }
+    }
+
+    /// Refuses if the agent works in a chat of this class.
+    pub(super) fn check_idle(&self, class: u32) -> Result<(), Problem> {
+        let shared = self.shared();
+        let mut running = shared.running.values();
+        match running.any(|running| running.class == Some(class)) {
+            true => Err(Problem::AgentWorks),
+            false => Ok(()),
+        }
+    }
+
+    /// Tells the whole chat and then everything that happens in it, until another chat is opened.
+    pub async fn open_chat(
+        &self,
+        chat: u32,
+        watcher: impl Fn(Progress) + Send + 'static,
+    ) -> Result<(), Problem> {
+        self.enter().await?;
+        let mut shared = self.shared();
+        watcher(Progress::Now(shared.conversation(chat)?));
+        shared.open = Some((chat, Box::new(watcher)));
+        drop(shared);
+        self.see(chat)
+    }
+
+    /// The teacher has seen how the work in the chat ended.
+    pub fn see(&self, chat: u32) -> Result<(), Problem> {
+        let mut shared = self.shared();
+        if !shared.store()?.head(chat)?.seen {
+            shared.store()?.set_seen(chat, true)?;
+            shared.tell_list();
+        }
+        Ok(())
+    }
+
+    /// Tells the list of all chats, the newest first, now and after every change.
+    pub async fn watch_chats(
+        &self,
+        watcher: impl Fn(Vec<ChatEntry>) + Send + 'static,
+    ) -> Result<(), Problem> {
+        self.enter().await?;
+        let mut shared = self.shared();
+        watcher(shared.entries()?);
+        shared.list = Some(Box::new(watcher));
+        Ok(())
+    }
+
+    /// The name that the teacher gives. Without one the chat keeps the old one.
+    pub fn rename(&self, chat: u32, name: &str) -> Result<(), Problem> {
+        let name = short_name(name);
+        let mut shared = self.shared();
+        if !name.is_empty() {
+            shared.store()?.rename(chat, &name)?;
+            shared.tell_list();
+        }
+        Ok(())
+    }
+
+    /// The name that the model gives.
+    pub(super) fn name(&self, chat: u32, name: &str) -> Result<(), Problem> {
+        let mut shared = self.shared();
+        shared.store()?.name(chat, name)?;
+        shared.tell_list();
+        Ok(())
+    }
+
+    /// Deletes a chat and what the agent kept for it. The teacher's folders stay as they are.
+    pub fn delete(&self, chat: u32) -> Result<(), Problem> {
+        let mut shared = self.shared();
+        shared.idle_store(chat)?.delete(chat)?;
+        shared.pauses.remove(&chat);
+        shared.tell_list();
+        Ok(())
+    }
+
+    pub(super) fn assign_idle(&self, chat: u32, class: u32) -> Result<(), Problem> {
+        let mut shared = self.shared();
+        let store = shared.idle_store(chat)?;
+        if store.head(chat)?.class.is_some() {
+            return Err(Problem::Failed);
+        }
+        store.assign(chat, class)?;
+        shared.tell_list();
+        Ok(())
+    }
+
+    pub(super) fn forget_class(&self, class: u32) -> Result<(), Problem> {
+        let mut shared = self.shared();
+        shared.store()?.forget_class(class)?;
+        shared.tell_list();
+        Ok(())
+    }
+
+    /// Waits until a program with these gigabytes fits beside those of the other chats. It may run as long as the result
+    /// exists.
+    pub(super) async fn memory(
+        &self,
+        chat: u32,
+        gigabytes: u32,
+        stop: &CancellationToken,
+    ) -> Result<SemaphorePermit<'_>, Pause> {
+        let memory = &self.state.memory;
+        if let Ok(free) = memory.try_acquire_many(gigabytes) {
+            return Ok(free);
+        }
+        self.tell(chat, Progress::Waiting(Some(Waiting::Turn)));
+        let free = unless_stopped(stop, memory.acquire_many(gigabytes)).await?;
+        self.tell(chat, Progress::Waiting(None));
+        Ok(free.expect("it is never closed"))
+    }
+}

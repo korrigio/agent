@@ -5,15 +5,16 @@ use std::sync::Arc;
 
 use serde::Deserialize;
 use specta::Type;
-use tauri::ipc::Channel;
+use tauri::ipc::{Channel, IpcResponse};
 use tauri::{Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
-use crate::agent::{Agent, Conversation, Progress};
+use crate::agent::{Agent, ChatEntry, Progress};
 use crate::ai::{self, Account, Accounts, Ai};
 use crate::files::{Class, Entry, FileService, Listing, Problem};
 
 type Service<'a> = State<'a, Arc<FileService>>;
+type TheAgent<'a> = State<'a, Arc<Agent>>;
 
 /// Files that a click opens in their program. Everything else is shown in the file manager instead, because
 /// the agent can create files of any kind, and a click must not start a program.
@@ -44,7 +45,7 @@ async fn choose_folder(window: tauri::Window) -> Result<Option<PathBuf>, Problem
 
 /// The agent answers, because its chats have to be converted before a class can be changed.
 #[tauri::command]
-pub async fn list_classes(agent: State<'_, Agent>) -> Result<Vec<Class>, Problem> {
+pub async fn list_classes(agent: TheAgent<'_>) -> Result<Vec<Class>, Problem> {
     agent.classes().await
 }
 
@@ -69,10 +70,10 @@ pub async fn rename_class(files: Service<'_>, class: u32, name: String) -> Resul
         .await
 }
 
-/// Forgets the class. Its files stay where they are.
+/// Forgets the class. Its files stay where they are, and its chats go on without a class.
 #[tauri::command]
-pub async fn remove_class(files: Service<'_>, class: u32) -> Result<(), Problem> {
-    files.with(move |files| files.remove_class(class)).await
+pub async fn remove_class(agent: TheAgent<'_>, class: u32) -> Result<(), Problem> {
+    agent.remove_class(class).await
 }
 
 /// Adds a folder that the teacher chooses to the class. Nothing happens when they cancel.
@@ -92,10 +93,8 @@ pub async fn link_folder(
 
 /// Takes a folder out of the class. Its files stay where they are.
 #[tauri::command]
-pub async fn unlink_folder(files: Service<'_>, class: u32, name: String) -> Result<(), Problem> {
-    files
-        .with(move |files| files.unlink_folder(class, &name))
-        .await
+pub async fn unlink_folder(agent: TheAgent<'_>, class: u32, name: String) -> Result<(), Problem> {
+    agent.unlink_folder(class, name).await
 }
 
 #[tauri::command]
@@ -231,58 +230,88 @@ pub async fn open_link(address: String) -> Result<(), ai::Problem> {
     open_in_browser(&address)
 }
 
-/// The chat of the class. Returns nothing if there is none yet.
+/// Tells the list of all chats, now and after every change.
 #[tauri::command]
-pub async fn show_chat(
-    agent: State<'_, Agent>,
-    class: u32,
-) -> Result<Option<Conversation>, Problem> {
-    agent.conversation(class).await
+pub async fn watch_chats(
+    agent: TheAgent<'_>,
+    list: Channel<Vec<ChatEntry>>,
+) -> Result<(), Problem> {
+    agent.watch_chats(pass_on(list)).await
 }
 
-/// Sends a message and returns when the agent has finished or is paused.
+/// Tells the whole chat and then every step in it, until another chat is opened.
 #[tauri::command]
-pub async fn send_message(
-    agent: State<'_, Agent>,
-    class: u32,
-    text: String,
-    service: ai::Service,
+pub async fn open_chat(
+    agent: TheAgent<'_>,
+    chat: u32,
     progress: Channel<Progress>,
-) -> Result<Conversation, Problem> {
-    agent
-        .send(class, &text, service, &mut pass_on(&progress))
-        .await
-}
-
-/// Goes on after a pause and returns like `send_message`.
-#[tauri::command]
-pub async fn continue_chat(
-    agent: State<'_, Agent>,
-    class: u32,
-    progress: Channel<Progress>,
-) -> Result<Conversation, Problem> {
-    agent.resume(class, &mut pass_on(&progress)).await
+) -> Result<(), Problem> {
+    agent.open_chat(chat, pass_on(progress)).await
 }
 
 /// The window can be gone, and the agent works on without it.
-fn pass_on(progress: &Channel<Progress>) -> impl FnMut(Progress) + Send + '_ {
-    |step| {
-        if let Err(error) = progress.send(step) {
+fn pass_on<T: IpcResponse + Send + 'static>(channel: Channel<T>) -> impl Fn(T) + Send + 'static {
+    move |step| {
+        if let Err(error) = channel.send(step) {
             eprintln!("the window did not learn about a step: {error}");
         }
     }
 }
 
+/// Begins a chat, with or without a class, and returns its number. The agent works on its own from then on.
 #[tauri::command]
-pub async fn stop_agent(agent: State<'_, Agent>) -> Result<(), Problem> {
-    agent.stop();
+pub async fn begin_chat(
+    agent: TheAgent<'_>,
+    class: Option<u32>,
+    service: ai::Service,
+    text: String,
+) -> Result<u32, Problem> {
+    let (chat, work) = agent.begin(class, service, &text).await?;
+    tauri::async_runtime::spawn(work);
+    Ok(chat)
+}
+
+/// Returns as soon as the message is stored.
+#[tauri::command]
+pub async fn send_message(agent: TheAgent<'_>, chat: u32, text: String) -> Result<(), Problem> {
+    tauri::async_runtime::spawn(agent.send(chat, &text).await?);
     Ok(())
 }
 
-/// Ends the chat of the class. The next message begins a new one.
+/// Goes on after a pause.
 #[tauri::command]
-pub async fn new_chat(agent: State<'_, Agent>, class: u32) -> Result<(), Problem> {
-    agent.close(class).await
+pub async fn continue_chat(agent: TheAgent<'_>, chat: u32) -> Result<(), Problem> {
+    tauri::async_runtime::spawn(agent.resume(chat).await?);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn stop_chat(agent: TheAgent<'_>, chat: u32) -> Result<(), Problem> {
+    agent.stop(chat);
+    Ok(())
+}
+
+/// The teacher has seen how the work in the open chat ended.
+#[tauri::command]
+pub async fn see_chat(agent: TheAgent<'_>, chat: u32) -> Result<(), Problem> {
+    agent.see(chat)
+}
+
+#[tauri::command]
+pub async fn rename_chat(agent: TheAgent<'_>, chat: u32, name: String) -> Result<(), Problem> {
+    agent.rename(chat, &name)
+}
+
+/// Deletes the chat. The files in the folders of the class stay.
+#[tauri::command]
+pub async fn delete_chat(agent: TheAgent<'_>, chat: u32) -> Result<(), Problem> {
+    agent.delete(chat)
+}
+
+/// Gives a chat without a class one.
+#[tauri::command]
+pub async fn assign_chat(agent: TheAgent<'_>, chat: u32, class: u32) -> Result<(), Problem> {
+    agent.assign(chat, class).await
 }
 
 /// Opens a web page. Nothing else: an address can also start a program.

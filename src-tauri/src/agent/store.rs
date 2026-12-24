@@ -1,12 +1,14 @@
-//! What the app keeps of every chat: what the teacher sees, what the model gets with the next request, and the
-//! working folder with its contents. Each step is stored at once, so that a crash loses at most the last one.
+//! What the app keeps of every chat: its name and state, what the teacher sees, what the model gets with the next
+//! request, and the working folder with its contents. Each step is stored at once, so that a crash loses at most the
+//! last one.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
-use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -14,9 +16,9 @@ use uuid::Uuid;
 use super::Item;
 use super::tools::EARLIER;
 use crate::ai::{Message, Service, ToolCall};
-use crate::files::{Class, Problem, Version, version_of};
+use crate::files::{Class, Problem, Version, now, version_of};
 
-/// Format 1. `convert` makes the current one from it, also for a new database.
+/// Format 1. The current one is made from it step by step, also for a new database.
 const TABLES: &str = "
 BEGIN;
 -- `closed`: the teacher began a new chat in the same class.
@@ -37,6 +39,12 @@ CREATE TABLE work (
 PRAGMA user_version = 1;
 COMMIT;
 ";
+
+/// After this time without a step, a chat keeps only those contents that are nowhere else.
+const KEEP_SAVED: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+
+/// Longer is no name for a chat. The window knows it too, see `MAX_NAME` in `src/ChatHead.tsx`.
+const MAX_NAME: usize = 60;
 
 /// The working folder: the files by their path, which begins with the name of a linked folder if the teacher has the file.
 pub type Work = BTreeMap<String, WorkFile>;
@@ -73,7 +81,8 @@ impl WorkFile {
 pub struct Chat {
     pub id: u32,
     pub key: Uuid,
-    pub class: u32,
+    /// Without one it reaches no folder of the teacher.
+    pub class: Option<u32>,
     pub service: Service,
     pub web_search: bool,
     /// What the model gets with the next request.
@@ -83,7 +92,48 @@ pub struct Chat {
     pub work: Work,
 }
 
+/// How far a chat is.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Ending {
+    /// The model has not said its last word.
+    Open,
+    Answered,
+    /// The answer ends with a question to the teacher.
+    Asks,
+}
+
+impl Ending {
+    fn of(last: Option<&Message>) -> Self {
+        match last {
+            Some(Message::Model(round)) if round.tool_calls.is_empty() => {
+                // Signs, brackets and smileys can follow the question mark.
+                let follows = |sign: char| sign != '?' && !sign.is_alphanumeric();
+                match round.text.trim_end_matches(follows).ends_with('?') {
+                    true => Self::Asks,
+                    false => Self::Answered,
+                }
+            }
+            _ => Self::Open,
+        }
+    }
+}
+
 impl Chat {
+    /// A chat that is not stored yet.
+    pub fn new(class: Option<u32>, service: Service) -> Self {
+        Self {
+            id: 0,
+            key: Uuid::new_v4(),
+            class,
+            service,
+            web_search: true,
+            messages: Vec::new(),
+            steps: Vec::new(),
+            work: Work::new(),
+        }
+    }
+
     /// Tool calls of the last round that have no result yet.
     pub fn open_calls(&self) -> Vec<ToolCall> {
         let mut answered = HashSet::new();
@@ -107,7 +157,7 @@ impl Chat {
 
     /// The model has said its last word.
     pub fn is_answered(&self) -> bool {
-        matches!(self.messages.last(), Some(Message::Model(round)) if round.tool_calls.is_empty())
+        Ending::of(self.messages.last()) != Ending::Open
     }
 }
 
@@ -120,9 +170,78 @@ pub struct Step {
     pub work: Option<Work>,
 }
 
+/// A chat without what was said in it.
+pub struct Head {
+    pub id: u32,
+    pub key: Uuid,
+    pub class: Option<u32>,
+    pub service: Service,
+    pub web_search: bool,
+    pub name: String,
+    /// When its last step was stored. Nothing for a chat from before the app kept this.
+    pub at: Option<u32>,
+    pub ending: Ending,
+    /// The teacher has seen how the last work ended.
+    pub seen: bool,
+}
+
+const HEADS: &str = "SELECT id, key, class, service, web_search, name, at, ending, seen FROM chats";
+
+/// The contents of one chat's working folder. They are files of their own, so that nobody has to wait for the database
+/// while a large one is written.
+pub struct Contents(PathBuf);
+
+impl Contents {
+    /// `data` is the app's own folder.
+    pub fn of(data: &Path, chat: &Uuid) -> Self {
+        Self(data.join(WORK).join(chat.simple().to_string()))
+    }
+
+    /// Stores a content. It is only there under its name once it is complete.
+    pub fn put(&self, bytes: &[u8]) -> Result<Version, Problem> {
+        let version = version_of(bytes);
+        let stored = self.0.join(&version);
+        if !stored.exists() {
+            fs::create_dir_all(&self.0)?;
+            let mut part = tempfile::NamedTempFile::new_in(&self.0)?;
+            part.write_all(bytes)?;
+            part.as_file().sync_all()?;
+            part.persist(&stored).map_err(|error| error.error)?;
+        }
+        Ok(version)
+    }
+
+    pub fn read(&self, version: &str) -> Result<Vec<u8>, Problem> {
+        let bytes = fs::read(self.0.join(version))?;
+        if version_of(&bytes) != version {
+            return Err(damaged("a file of the working folder"));
+        }
+        Ok(bytes)
+    }
+
+    /// Deletes contents that no file has any more. What cannot be deleted now is deleted after a later step.
+    fn tidy(&self, work: &Work) {
+        let needed: HashSet<&str> = (work.values())
+            .flat_map(|file| [Some(&file.content), file.base.as_ref()])
+            .flatten()
+            .map(String::as_str)
+            .collect();
+        for entry in fs::read_dir(&self.0).into_iter().flatten().flatten() {
+            let name = entry.file_name();
+            if !name.to_str().is_some_and(|name| needed.contains(name)) {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
+    }
+}
+
+/// The folder with the contents of all chats.
+const WORK: &str = "work";
+
 pub struct Store {
     database: Connection,
-    contents: PathBuf,
+    /// The app's own folder.
+    data: PathBuf,
 }
 
 impl Store {
@@ -135,43 +254,65 @@ impl Store {
         match database.pragma_query_value(None, "user_version", |row| row.get(0))? {
             0 => {
                 database.execute_batch(TABLES)?;
-                convert(&mut database, classes)?;
+                to_format_2(&mut database, classes)?;
+                to_format_3(&mut database)?;
             }
-            1 => convert(&mut database, classes)?,
-            2 => {}
+            1 => {
+                to_format_2(&mut database, classes)?;
+                to_format_3(&mut database)?;
+            }
+            2 => to_format_3(&mut database)?,
+            3 => {}
             newer => {
                 let newer: i32 = newer;
                 eprintln!("the chats have the unknown format {newer}");
                 return Err(Problem::HistoryUnavailable);
             }
         }
-        Ok(Self {
+        let mut store = Self {
             database,
-            contents: data.join("work"),
-        })
+            data: data.into(),
+        };
+        // A class can have been removed just before the app ended.
+        for head in store.heads()? {
+            if let Some(class) = head.class
+                && !classes.iter().any(|known| known.id == class)
+            {
+                store.forget_class(class)?;
+            }
+        }
+        if let Err(problem) = store.make_room() {
+            // It only takes up space until the next start.
+            eprintln!("old contents of chats could not be removed: {problem:?}");
+        }
+        Ok(store)
     }
 
-    /// The chat that is going on in this class.
-    pub fn current(&self, class: u32) -> Result<Option<Chat>, Problem> {
-        let query = "SELECT id, key, service, web_search FROM chats
-                     WHERE class = ? AND NOT closed ORDER BY id DESC LIMIT 1";
-        let row = self.database.query_row(query, [class], |row| {
-            let (id, key, service) = (row.get(0)?, row.get(1)?, row.get(2)?);
-            Ok((id, key, service, row.get(3)?))
-        });
-        let Some((id, key, service, web_search)) = row.optional()? else {
-            return Ok(None);
-        };
-        let (key, service): (String, String) = (key, service);
+    /// All chats, the newest first.
+    pub fn heads(&self) -> Result<Vec<Head>, Problem> {
+        let query = format!("{HEADS} ORDER BY at DESC, id DESC");
+        let mut query = self.database.prepare(&query)?;
+        let mut rows = query.query([])?;
+        let mut heads = Vec::new();
+        while let Some(row) = rows.next()? {
+            heads.push(head(row)?);
+        }
+        Ok(heads)
+    }
+
+    pub fn head(&self, id: u32) -> Result<Head, Problem> {
+        let mut query = self.database.prepare(&format!("{HEADS} WHERE id = ?"))?;
+        let mut rows = query.query([id])?;
+        head(rows.next()?.ok_or(Problem::Unknown)?)
+    }
+
+    pub fn chat(&self, id: u32) -> Result<Chat, Problem> {
+        let head = self.head(id)?;
         let mut chat = Chat {
             id,
-            key: Uuid::parse_str(&key).map_err(|_| damaged("the key of a chat"))?,
-            class,
-            service: from_json(&service)?,
-            web_search,
-            messages: Vec::new(),
-            steps: Vec::new(),
-            work: Work::new(),
+            key: head.key,
+            web_search: head.web_search,
+            ..Chat::new(head.class, head.service)
         };
         let query = "SELECT id, message FROM steps
                      WHERE chat = ? AND in_context AND message IS NOT NULL ORDER BY id";
@@ -182,60 +323,159 @@ impl Store {
             chat.messages.push(from_json(&message)?);
         }
         chat.work = read_work(&self.database, id)?;
-        Ok(Some(chat))
+        Ok(chat)
     }
 
-    pub fn create(&self, class: u32, service: Service) -> Result<Chat, Problem> {
-        let key = Uuid::new_v4();
-        let query = "INSERT INTO chats (key, class, service, web_search) VALUES (?, ?, ?, 1)
+    /// Stores a new chat together with its first step, a message of the teacher, and takes both over into `chat`.
+    pub fn create(&mut self, chat: &mut Chat, step: Step, name: &str) -> Result<(), Problem> {
+        let change = self.database.transaction()?;
+        let query =
+            "INSERT INTO chats (key, class, service, web_search, name) VALUES (?, ?, ?, ?, ?)
                      RETURNING id";
-        let values = params![key.to_string(), class, to_json(&service)];
-        Ok(Chat {
-            id: self.database.query_row(query, values, |row| row.get(0))?,
-            key,
-            class,
-            service,
-            web_search: true,
-            messages: Vec::new(),
-            steps: Vec::new(),
-            work: Work::new(),
-        })
+        let (key, service) = (chat.key.to_string(), to_json(&chat.service));
+        let values = params![key, chat.class, service, chat.web_search, name];
+        chat.id = change.query_row(query, values, |row| row.get(0))?;
+        let stored = store_step(&change, chat, &step)?;
+        change.commit()?;
+        self.take_over(chat, step, stored);
+        Ok(())
     }
 
     /// Everything the teacher sees of a chat.
-    pub fn items(&self, chat: &Chat) -> Result<Vec<Item>, Problem> {
+    pub fn items(&self, chat: u32) -> Result<Vec<Item>, Problem> {
         let query = "SELECT item FROM steps WHERE chat = ? AND item IS NOT NULL ORDER BY id";
         let mut query = self.database.prepare(query)?;
-        let items = query.query_map([chat.id], |row| row.get::<_, String>(0))?;
+        let items = query.query_map([chat], |row| row.get::<_, String>(0))?;
         items.map(|item| from_json(&item?)).collect()
-    }
-
-    /// Ends a chat. Files that are the same in the teacher's folder are not needed any more, unsaved work stays.
-    pub fn close(&mut self, mut chat: Chat) -> Result<(), Problem> {
-        chat.work.retain(|_, file| !file.is_saved());
-        let change = self.database.transaction()?;
-        change.execute("UPDATE chats SET closed = 1 WHERE id = ?", [chat.id])?;
-        store_work(&change, chat.id, &chat.work)?;
-        change.commit()?;
-        self.tidy(&chat);
-        Ok(())
     }
 
     /// Stores a step completely or not at all, and then takes it over into `chat`.
     pub fn add(&mut self, chat: &mut Chat, step: Step) -> Result<(), Problem> {
         let change = self.database.transaction()?;
-        let id = add_step(&change, chat.id, step.message.as_ref(), step.item.as_ref())?;
-        if let Some(work) = &step.work {
-            store_work(&change, chat.id, work)?;
-        }
+        let stored = store_step(&change, chat, &step)?;
         change.commit()?;
+        self.take_over(chat, step, stored);
+        Ok(())
+    }
+
+    fn take_over(&self, chat: &mut Chat, step: Step, stored: i64) {
         if let Some(message) = step.message {
-            chat.steps.push(id);
+            chat.steps.push(stored);
             chat.messages.push(message);
         }
         if let Some(work) = step.work {
             chat.work = work;
-            self.tidy(chat);
+            Contents::of(&self.data, &chat.key).tidy(&chat.work);
+        }
+    }
+
+    /// What the teacher wrote first, if nobody has given the chat a name yet.
+    pub fn unnamed(&self, chat: u32) -> Result<Option<String>, Problem> {
+        let query = "SELECT item FROM steps JOIN chats ON chats.id = chat
+                     WHERE chat = ? AND NOT named AND item IS NOT NULL ORDER BY steps.id LIMIT 1";
+        let item = self.database.query_row(query, [chat], |row| row.get(0));
+        let item: Option<String> = item.optional()?;
+        match item.map(|item| from_json(&item)).transpose()? {
+            Some(Item::Teacher { text }) => Ok(Some(text)),
+            _ => Ok(None),
+        }
+    }
+
+    /// The name that the model gives, unless somebody was faster.
+    pub fn name(&self, chat: u32, name: &str) -> Result<(), Problem> {
+        let query = "UPDATE chats SET name = ?, named = 1 WHERE id = ? AND NOT named";
+        self.database.execute(query, params![name, chat])?;
+        Ok(())
+    }
+
+    /// The name that the teacher gives.
+    pub fn rename(&self, chat: u32, name: &str) -> Result<(), Problem> {
+        let query = "UPDATE chats SET name = ?, named = 1 WHERE id = ?";
+        self.database.execute(query, params![name, chat])?;
+        Ok(())
+    }
+
+    pub fn assign(&self, chat: u32, class: u32) -> Result<(), Problem> {
+        let query = "UPDATE chats SET class = ? WHERE id = ?";
+        self.database.execute(query, [class, chat])?;
+        Ok(())
+    }
+
+    /// The chats of a class that does not exist any more go on without one.
+    pub fn forget_class(&self, class: u32) -> Result<(), Problem> {
+        let query = "UPDATE chats SET class = NULL WHERE class = ?";
+        self.database.execute(query, [class])?;
+        Ok(())
+    }
+
+    pub fn set_seen(&self, chat: u32, seen: bool) -> Result<(), Problem> {
+        let query = "UPDATE chats SET seen = ? WHERE id = ?";
+        self.database.execute(query, params![seen, chat])?;
+        Ok(())
+    }
+
+    /// Deletes a chat with its working folder. Nothing of the teacher's is in it.
+    pub fn delete(&mut self, chat: u32) -> Result<(), Problem> {
+        let contents = Contents::of(&self.data, &self.head(chat)?.key).0;
+        let change = self.database.transaction()?;
+        for query in [
+            "DELETE FROM work WHERE chat = ?",
+            "DELETE FROM steps WHERE chat = ?",
+            "DELETE FROM chats WHERE id = ?",
+        ] {
+            change.execute(query, [chat])?;
+        }
+        change.commit()?;
+        if contents.exists()
+            && let Err(cause) = fs::remove_dir_all(contents)
+        {
+            // The chat is gone all the same, and the next start tries it again.
+            eprintln!("the contents of chat {chat} could not be removed: {cause}");
+        }
+        Ok(())
+    }
+
+    /// Removes working folders without a chat.
+    fn remove_lost_contents(&self) -> Result<(), Problem> {
+        let heads = self.heads()?;
+        let known: HashSet<PathBuf> = (heads
+            .iter()
+            .map(|head| Contents::of(&self.data, &head.key).0))
+        .collect();
+        let folder = self.data.join(WORK);
+        if !folder.exists() {
+            return Ok(());
+        }
+        for entry in fs::read_dir(folder)? {
+            let path = entry?.path();
+            if !known.contains(&path)
+                && let Err(cause) = fs::remove_dir_all(&path)
+            {
+                // One of them must not keep the others.
+                eprintln!("{} could not be removed: {cause}", path.display());
+            }
+        }
+        Ok(())
+    }
+
+    /// Files that are the same in the teacher's folder are not kept for ever. The agent opens them again when it needs them.
+    /// Its unsaved work stays.
+    fn make_room(&mut self) -> Result<(), Problem> {
+        self.remove_lost_contents()?;
+        let old = now().saturating_sub(KEEP_SAVED.as_secs() as u32);
+        for head in self.heads()? {
+            if head.at.is_none_or(|at| at > old) {
+                continue;
+            }
+            let mut work = read_work(&self.database, head.id)?;
+            let before = work.len();
+            work.retain(|_, file| !file.is_saved());
+            if work.len() < before {
+                let change = self.database.transaction()?;
+                store_work(&change, head.id, &work)?;
+                change.commit()?;
+                Contents::of(&self.data, &head.key).tidy(&work);
+            }
         }
         Ok(())
     }
@@ -276,64 +516,16 @@ impl Store {
             steps.push(add_step(&change, chat.id, Some(message), None)?);
         }
         add_step(&change, chat.id, None, Some(item))?;
+        touch(&change, chat.id, messages.last())?;
         change.commit()?;
         chat.steps = steps;
         chat.messages = messages;
         Ok(())
     }
-
-    /// Stores a content of the working folder. It is only there under its name once it is complete.
-    pub fn put(&self, chat: &Chat, bytes: &[u8]) -> Result<Version, Problem> {
-        let version = version_of(bytes);
-        let folder = self.folder(chat);
-        let stored = folder.join(&version);
-        if !stored.exists() {
-            fs::create_dir_all(&folder)?;
-            let mut part = tempfile::NamedTempFile::new_in(&folder)?;
-            part.write_all(bytes)?;
-            part.as_file().sync_all()?;
-            part.persist(&stored).map_err(|error| error.error)?;
-        }
-        Ok(version)
-    }
-
-    pub fn content(&self, chat: &Chat, version: &str) -> Result<Vec<u8>, Problem> {
-        let bytes = fs::read(self.folder(chat).join(version))?;
-        if version_of(&bytes) != version {
-            return Err(damaged("a file of the working folder"));
-        }
-        Ok(bytes)
-    }
-
-    fn folder(&self, chat: &Chat) -> PathBuf {
-        self.contents.join(chat.key.simple().to_string())
-    }
-
-    /// Deletes contents that no file has any more. What cannot be deleted now is deleted after a later step.
-    fn tidy(&self, chat: &Chat) {
-        let needed: HashSet<&str> = (chat.work.values())
-            .flat_map(|file| [Some(&file.content), file.base.as_ref()])
-            .flatten()
-            .map(String::as_str)
-            .collect();
-        for entry in fs::read_dir(self.folder(chat))
-            .into_iter()
-            .flatten()
-            .flatten()
-        {
-            if !entry
-                .file_name()
-                .to_str()
-                .is_some_and(|name| needed.contains(name))
-            {
-                let _ = fs::remove_file(entry.path());
-            }
-        }
-    }
 }
 
 /// In format 1 a chat belonged to a folder, and paths began below it. A chat whose folder is in no class belongs to none.
-fn convert(database: &mut Connection, classes: &[Class]) -> Result<(), Problem> {
+fn to_format_2(database: &mut Connection, classes: &[Class]) -> Result<(), Problem> {
     let change = database.transaction()?;
     change.execute_batch("ALTER TABLE chats ADD COLUMN class INTEGER")?;
     let chats: Vec<(u32, String)> = change
@@ -394,6 +586,94 @@ fn convert(database: &mut Connection, classes: &[Class]) -> Result<(), Problem> 
     Ok(change.commit()?)
 }
 
+/// Until format 2 a new chat closed the one before, and chats had neither a name nor a time.
+fn to_format_3(database: &mut Connection) -> Result<(), Problem> {
+    let change = database.transaction()?;
+    change.execute_batch(
+        r#"DELETE FROM work WHERE chat NOT IN (SELECT chat FROM steps);
+           DELETE FROM chats WHERE id NOT IN (SELECT chat FROM steps);
+           ALTER TABLE chats DROP COLUMN closed;
+           -- As long as it is not `named`, the name is the beginning of the first message.
+           ALTER TABLE chats ADD COLUMN name TEXT NOT NULL DEFAULT '';
+           ALTER TABLE chats ADD COLUMN named INTEGER NOT NULL DEFAULT 0;
+           ALTER TABLE chats ADD COLUMN at INTEGER;
+           ALTER TABLE chats ADD COLUMN ending TEXT NOT NULL DEFAULT '"open"';
+           ALTER TABLE chats ADD COLUMN seen INTEGER NOT NULL DEFAULT 1;"#,
+    )?;
+    let chats: Vec<u32> = change
+        .prepare("SELECT id FROM chats")?
+        .query_map([], |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
+    for chat in chats {
+        let one = |query: &str| -> Result<Option<String>, Problem> {
+            Ok(change
+                .query_row(query, [chat], |row| row.get(0))
+                .optional()?)
+        };
+        let first = one("SELECT item FROM steps WHERE chat = ? AND item IS NOT NULL ORDER BY id")?;
+        let name = match first.map(|item| from_json(&item)).transpose()? {
+            Some(Item::Teacher { text }) => short_name(&text),
+            _ => String::new(),
+        };
+        let last = one("SELECT message FROM steps
+                        WHERE chat = ? AND in_context AND message IS NOT NULL ORDER BY id DESC")?;
+        let last = last.map(|message| from_json(&message)).transpose()?;
+        let query = "UPDATE chats SET name = ?, ending = ? WHERE id = ?";
+        let ending = to_json(&Ending::of(last.as_ref()));
+        change.execute(query, params![name, ending, chat])?;
+    }
+    change.execute_batch("PRAGMA user_version = 3;")?;
+    Ok(change.commit()?)
+}
+
+/// A text as a name: one line, not too long, cut between words.
+pub fn short_name(text: &str) -> String {
+    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if line.chars().count() <= MAX_NAME {
+        return line;
+    }
+    let beginning: String = line.chars().take(MAX_NAME).collect();
+    // The last word can be cut in the middle, and "…" needs room as well.
+    match beginning.rsplit_once(' ') {
+        Some((words, _)) => format!("{words}…"),
+        None => beginning.chars().take(MAX_NAME - 1).chain(['…']).collect(),
+    }
+}
+
+fn head(row: &Row<'_>) -> Result<Head, Problem> {
+    let text = |column| row.get::<_, String>(column);
+    Ok(Head {
+        id: row.get(0)?,
+        key: Uuid::parse_str(&text(1)?).map_err(|_| damaged("the key of a chat"))?,
+        class: row.get(2)?,
+        service: from_json(&text(3)?)?,
+        web_search: row.get(4)?,
+        name: row.get(5)?,
+        at: row.get(6)?,
+        ending: from_json(&text(7)?)?,
+        seen: row.get(8)?,
+    })
+}
+
+/// Stores everything of a step and returns where its message is.
+fn store_step(change: &Transaction<'_>, chat: &Chat, step: &Step) -> Result<i64, Problem> {
+    let stored = add_step(change, chat.id, step.message.as_ref(), step.item.as_ref())?;
+    if let Some(work) = &step.work {
+        store_work(change, chat.id, work)?;
+    }
+    let last = step.message.as_ref().or(chat.messages.last());
+    touch(change, chat.id, last)?;
+    Ok(stored)
+}
+
+/// Notes that something was stored in a chat whose last message is this one.
+fn touch(change: &Transaction<'_>, chat: u32, last: Option<&Message>) -> Result<(), Problem> {
+    let query = "UPDATE chats SET at = ?, ending = ? WHERE id = ?";
+    let ending = to_json(&Ending::of(last));
+    change.execute(query, params![now(), ending, chat])?;
+    Ok(())
+}
+
 fn add_step(
     change: &Transaction<'_>,
     chat: u32,
@@ -437,4 +717,48 @@ fn from_json<T: DeserializeOwned>(json: &str) -> Result<T, Problem> {
 fn damaged(what: &str) -> Problem {
     eprintln!("{what} is damaged");
     Problem::HistoryUnavailable
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ai::Round;
+
+    #[test]
+    fn a_name_is_one_short_line() {
+        assert_eq!(short_name(" Kapitel\n 1.8  planen "), "Kapitel 1.8 planen");
+        let long = short_name(&"Längengrade und ".repeat(9));
+        assert_eq!(
+            long,
+            "Längengrade und Längengrade und Längengrade und Längengrade…"
+        );
+        assert_eq!(short_name(&"ä".repeat(99)).chars().count(), MAX_NAME);
+        let two = |first: usize| short_name(&format!("{} b", "a".repeat(first)));
+        assert_eq!(two(MAX_NAME - 2).chars().count(), MAX_NAME);
+        assert!(two(MAX_NAME - 2).ends_with(" b"), "it just fits");
+        assert_eq!(two(MAX_NAME).chars().count(), MAX_NAME);
+        assert!(two(MAX_NAME).ends_with('…'));
+        assert_eq!(short_name(" \n"), "");
+    }
+
+    #[test]
+    fn only_a_question_at_the_end_waits_for_the_teacher() {
+        let ending = |text: &str| {
+            let round = Round::only_text(Service::Gemini, text);
+            Ending::of(Some(&Message::Model(round)))
+        };
+        for text in [
+            "Passt das?",
+            "Passt **das?**",
+            "Passt das? 😊\n",
+            "(Oder B?)",
+        ] {
+            assert_eq!(ending(text), Ending::Asks, "{text}");
+        }
+        for text in ["Was ist das? Ein Globus.", "Fertig.", ""] {
+            assert_eq!(ending(text), Ending::Answered, "{text}");
+        }
+        let asked = Message::Teacher("Passt das?".into());
+        assert_eq!(Ending::of(Some(&asked)), Ending::Open);
+    }
 }

@@ -36,8 +36,15 @@ afterEach(() => {
 });
 
 const ignore = () => {};
-const showChat = () =>
-  render(<Chat classId={1} onWorking={ignore} onSaved={ignore} onOpenFile={ignore} />);
+const page = {
+  chats: [],
+  chat: null,
+  classNames: new Map(),
+  drafts: new Map(),
+  onOpenChat: ignore,
+  onClose: ignore,
+};
+const showChat = () => render(<Chat classId={1} page={page} />);
 const called = (command: string) => calls.filter(([name]) => name === command);
 const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
 const card = (name: string) => within(screen.getByRole("region", { name }));

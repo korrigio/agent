@@ -1,22 +1,35 @@
-import type { Class_Serialize as Class } from "./bindings.ts";
+import type { ChatEntry_Serialize as ChatEntry, Class_Serialize as Class } from "./bindings.ts";
+import { ChatList } from "./ChatList.tsx";
 import { compare } from "./Files.tsx";
 
-/** All classes on the board. The first thing the teacher sees. */
-export function Overview({ classes, problem, busy, onOpen, onCreate, onOpenLicences }: {
-  /** Nothing until they are loaded. */
-  classes: Class[] | null;
-  problem: string | null;
-  busy: boolean;
-  onOpen: (chosen: Class) => void;
-  onCreate: () => void;
-  onOpenLicences: () => void;
-}) {
+/** All classes with their chats on the board. The first thing the teacher sees. */
+export function Overview(
+  { classes, chats, problem, chatsProblem, busy, onOpen, onOpenChat, onCreate, onOpenLicences }: {
+    /** Nothing until they are loaded. */
+    classes: Class[] | null;
+    chats: ChatEntry[] | null;
+    problem: string | null;
+    /** Why the chats are missing. */
+    chatsProblem: string | null;
+    busy: boolean;
+    /** Nothing opens a chat without a class. */
+    onOpen: (classId: number | null) => void;
+    onOpenChat: (chat: ChatEntry) => void;
+    onCreate: () => void;
+    onOpenLicences: () => void;
+  },
+) {
   const sorted = [...classes ?? []].sort((a, b) => compare(a.name, b.name));
+  const chatsOf = (classId: number | null) =>
+    (chats ?? []).filter((chat) => chat.class === classId);
+  const loose = chatsOf(null);
+  const isFirst = classes?.length === 0;
   return (
     <main className="board overview">
-      {classes && <h1>{sorted.length > 0 ? "Deine Klassen" : "Deine erste Klasse"}</h1>}
+      {classes && <h1>{isFirst ? "Deine erste Klasse" : "Deine Klassen"}</h1>}
       {problem && <p role="alert">{problem}</p>}
-      {classes?.length === 0 && (
+      {chatsProblem && <p role="alert">Deine Chats fehlen hier. {chatsProblem}</p>}
+      {isFirst && (
         <p>
           Wähle den Ordner, in dem dein Material für diese Klasse liegt. Du hast noch keinen? Dann
           lege gleich im nächsten Fenster einen neuen an. Der Agent arbeitet nur in diesem Ordner.
@@ -26,18 +39,33 @@ export function Overview({ classes, problem, busy, onOpen, onCreate, onOpenLicen
         <ul className="classes">
           {sorted.map((one) => (
             <li key={one.id}>
-              <button type="button" onClick={() => onOpen(one)} disabled={busy}>
+              <button
+                type="button"
+                className="class"
+                onClick={() => onOpen(one.id)}
+                disabled={busy}
+              >
                 <strong>{one.name}</strong>
                 <span>{one.folders.map((folder) => folder.name).join(", ")}</span>
               </button>
+              <ChatList chats={chatsOf(one.id)} onOpen={onOpenChat} />
             </li>
           ))}
         </ul>
       )}
       {classes && (
         <button type="button" className="primary" onClick={onCreate} disabled={busy}>
-          {sorted.length > 0 ? "Neue Klasse" : "Ordner auswählen"}
+          {isFirst ? "Ordner auswählen" : "Neue Klasse"}
         </button>
+      )}
+      {classes && !chatsProblem && (
+        <section className="loose" aria-label="Chats ohne Klasse">
+          {loose.length > 0 && <h2>Ohne Klasse</h2>}
+          <ChatList chats={loose} onOpen={onOpenChat} />
+          <button type="button" className="quiet" onClick={() => onOpen(null)} disabled={busy}>
+            Neuer Chat ohne Klasse
+          </button>
+        </section>
       )}
       <button type="button" className="licences" onClick={onOpenLicences} disabled={busy}>
         Lizenzen

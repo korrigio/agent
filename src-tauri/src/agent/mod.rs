@@ -2,17 +2,22 @@
 //!
 //! Every step is stored before the next one begins. A chat that stops for any reason, also a crash, goes on from
 //! there: calls of tools without a result are done again, which every tool allows.
+//!
+//! Several chats work at the same time. Each one works on its own, and the window only watches: `shared.rs` has what all
+//! of them use together.
 
 mod commons;
+mod name;
 mod save;
+mod shared;
 mod shorten;
 mod store;
 mod tools;
 
-use std::collections::HashMap;
 use std::future::Future;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::pin::Pin;
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -20,11 +25,13 @@ use specta::Type;
 use tokio_util::sync::CancellationToken;
 
 use crate::ai::{self, Ai, Message, Request, Round, Service, Source, ToolResult};
-use crate::files::{Class, FileService, Files, Problem};
+use crate::files::{Class, FileService, Files, Problem, Version};
 use crate::pages::Pages;
 use crate::workspace::{self, Workspace};
 pub use commons::Commons;
-use store::{Chat, Step, Store, WorkFile};
+pub use shared::State;
+use shared::Working;
+use store::{Chat, Contents, Step, WorkFile, short_name};
 
 /// Always complete: the model has to know how to plan before its first answer, and also after a long chat was shortened.
 /// What it needs only for making documents is in `workspace/office/` and is read before the first file.
@@ -44,6 +51,10 @@ const CUT_OFF: &str = "Your last answer was too long and is lost. Work in smalle
 and texts in several parts.";
 const SEARCH_OFF: &str = "Web search is not available with the teacher's account. Go on without it, and say so \
 where it matters. Do not guess what you would have looked up.";
+const WITHOUT_CLASS: &str = "It belongs to no class yet, so there is no folder of the teacher: you can neither list \
+nor open their files nor save. Everything else works: talking, planning, the web, pictures, Python and your working \
+folder. When a task needs a file of the teacher, or when they want to have a file, tell them to choose the class on the \
+left beside this chat. Do not ask for a class otherwise.";
 const NOT_DONE: &str = "This was not done. The teacher wrote a new message instead.";
 
 /// How long and how large the work may get. Tests use smaller ones.
@@ -120,20 +131,29 @@ pub enum Item {
     Shortened,
 }
 
-/// What the window learns while the agent works.
+/// What the window learns about the chat that is open.
 #[derive(Clone, Debug, PartialEq, Serialize, Type)]
 #[serde(rename_all = "camelCase", tag = "kind", content = "value")]
 pub enum Progress {
+    /// The whole chat as it is now: at first, and whenever the agent begins or ends to work.
+    Now(Conversation),
     /// The next piece of the answer that is just being written.
     Text(String),
     /// The text so far does not count: the round failed or was stopped.
     TextLost,
     Item(Item),
-    /// The agent waits and then tries again.
-    Waiting(ai::Problem),
+    /// What the agent waits for from now on. Nothing if it goes on.
+    Waiting(Option<Waiting>),
 }
 
-pub type OnProgress<'a> = dyn FnMut(Progress) + Send + 'a;
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum Waiting {
+    /// The AI service has a problem that should pass. The agent tries again.
+    Service,
+    /// Other chats use the memory that the next program needs.
+    Turn,
+}
 
 /// Why the agent stopped before it was finished. The chat can go on in every case.
 #[derive(Clone, Debug, PartialEq, Serialize, Type)]
@@ -163,16 +183,54 @@ impl From<Problem> for Pause {
     }
 }
 
-/// The chat of a class as the window shows it.
+/// A chat as the window shows it.
 #[derive(Clone, Debug, PartialEq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Conversation {
     /// The service with which it began and stays.
     pub service: Service,
     pub items: Vec<Item>,
+    /// Nothing if the agent does not work in it.
+    pub live: Option<Live>,
     /// Nothing if the agent has finished or is working.
     pub pause: Option<Pause>,
 }
+
+/// What is not stored yet of a chat in which the agent works.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Live {
+    /// The beginning of the answer that is just being written.
+    pub text: String,
+    pub waiting: Option<Waiting>,
+}
+
+/// A chat in the list of all chats.
+#[derive(Clone, Debug, PartialEq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatEntry {
+    pub id: u32,
+    pub class: Option<u32>,
+    pub name: String,
+    /// When something happened in it for the last time, in seconds since 1970. Nothing for an old chat.
+    pub at: Option<u32>,
+    pub state: ChatState,
+    /// The agent has stopped, and the teacher has not seen it yet.
+    pub is_new: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ChatState {
+    Working,
+    /// The answer ends with a question to the teacher.
+    Asks,
+    Paused,
+    Finished,
+}
+
+/// The rest of the work after a message of the teacher was stored. Dropping it is like a crash: the chat can go on later.
+pub type Work = Pin<Box<dyn Future<Output = ()> + Send>>;
 
 pub struct Agent {
     pub ai: Arc<Ai>,
@@ -186,66 +244,62 @@ pub struct Agent {
     pub state: State,
 }
 
-/// What the agent remembers while the app runs.
-#[derive(Default)]
-pub struct State {
-    store: Mutex<Option<Store>>,
-    working: Mutex<Option<CancellationToken>>,
-    pauses: Mutex<HashMap<u32, Pause>>,
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-/// The agent works as long as this exists. Only one chat at a time.
-struct Working<'a> {
-    agent: &'a Agent,
-    stop: CancellationToken,
-}
-
-impl Drop for Working<'_> {
-    fn drop(&mut self) {
-        *lock(&self.agent.state.working) = None;
-    }
-}
-
 impl Agent {
     /// All classes. The window learns them only from here, so the chats are open, and those of an older version converted,
     /// before a class can be changed.
     pub async fn classes(&self) -> Result<Vec<Class>, Problem> {
         let classes = self.files.with(|files| files.classes()).await?;
         if let Err(problem) = self.open_store(&classes) {
-            // The classes and their files can be used all the same. The chat says it again.
+            // The classes and their files can be used all the same. The list of the chats says it again.
             eprintln!("the chats cannot be opened: {problem:?}");
         }
         Ok(classes)
     }
 
-    /// The chat of the class, or nothing if there is none.
-    pub async fn conversation(&self, class: u32) -> Result<Option<Conversation>, Problem> {
-        self.enter(class).await?;
-        let Some(chat) = self.store(|store| store.current(class))? else {
-            return Ok(None);
-        };
-        self.show(&chat).map(Some)
+    /// Forgets a class. Its files stay where they are, and its chats go on without a class.
+    pub async fn remove_class(&self, class: u32) -> Result<(), Problem> {
+        self.check_idle(class)?;
+        self.files
+            .with(move |files| files.remove_class(class))
+            .await?;
+        if let Err(problem) = self.forget_class(class) {
+            // The next start does it.
+            eprintln!("the chats of the removed class {class} still belong to it: {problem:?}");
+        }
+        Ok(())
     }
 
-    /// Adds a message of the teacher and works until the answer is finished or something is in the way. The first message
-    /// of a chat decides with which service it is held.
-    pub async fn send(
-        &self,
-        class: u32,
-        text: &str,
+    /// Takes a folder out of a class. Its files stay where they are.
+    pub async fn unlink_folder(&self, class: u32, name: String) -> Result<(), Problem> {
+        self.check_idle(class)?;
+        self.files
+            .with(move |files| files.unlink_folder(class, &name))
+            .await
+    }
+
+    /// Begins a chat with a message of the teacher. It stays with the service.
+    pub async fn begin(
+        self: &Arc<Self>,
+        class: Option<u32>,
         service: Service,
-        on_progress: &mut OnProgress<'_>,
-    ) -> Result<Conversation, Problem> {
-        let working = self.start()?;
-        self.enter(class).await?;
-        let mut chat = self.store(|store| match store.current(class)? {
-            Some(chat) => Ok(chat),
-            None => store.create(class, service),
-        })?;
+        text: &str,
+    ) -> Result<(u32, Work), Problem> {
+        let classes = self.enter().await?;
+        if class.is_some_and(|class| !classes.iter().any(|known| known.id == class)) {
+            return Err(Problem::Unknown);
+        }
+        let mut chat = Chat::new(class, service);
+        let step = self.teacher_message(&chat, text)?;
+        self.store(|store| store.create(&mut chat, step, &short_name(text)))?;
+        let working = self.start(chat.id)?;
+        Ok((chat.id, Box::pin(self.clone().work(chat, working))))
+    }
+
+    /// Adds a message of the teacher to a chat.
+    pub async fn send(self: &Arc<Self>, chat: u32, text: &str) -> Result<Work, Problem> {
+        self.enter().await?;
+        let working = self.start(chat)?;
+        let mut chat = self.store(|store| store.chat(chat))?;
         // The services refuse a chat with an open call.
         for call in chat.open_calls() {
             let message = Message::ToolResult(ToolResult {
@@ -256,78 +310,33 @@ impl Agent {
             });
             self.add(&mut chat, message, None)?;
         }
-        let item = Item::Teacher { text: text.into() };
-        let step = self.teacher_message(&chat, text, item.clone())?;
-        self.store(|store| store.add(&mut chat, step))?;
-        on_progress(Progress::Item(item));
-        self.work(chat, working, on_progress).await
+        let step = self.teacher_message(&chat, text)?;
+        self.record(&mut chat, step)?;
+        Ok(Box::pin(self.clone().work(chat, working)))
     }
 
     /// Goes on with a chat that was paused.
-    pub async fn resume(
-        &self,
-        class: u32,
-        on_progress: &mut OnProgress<'_>,
-    ) -> Result<Conversation, Problem> {
-        let working = self.start()?;
-        self.enter(class).await?;
-        let chat = self.store(|store| store.current(class))?;
-        self.work(chat.ok_or(Problem::Unknown)?, working, on_progress)
-            .await
+    pub async fn resume(self: &Arc<Self>, chat: u32) -> Result<Work, Problem> {
+        self.enter().await?;
+        let working = self.start(chat)?;
+        let chat = self.store(|store| store.chat(chat))?;
+        Ok(Box::pin(self.clone().work(chat, working)))
     }
 
-    /// Stops the agent. A file that is just being saved is still finished.
-    pub fn stop(&self) {
-        if let Some(stop) = &*lock(&self.state.working) {
-            stop.cancel();
+    /// Gives a chat without a class one. From then on the agent reaches the folders of this class.
+    pub async fn assign(&self, chat: u32, class: u32) -> Result<(), Problem> {
+        let mut classes = self.enter().await?.into_iter();
+        if !classes.any(|known| known.id == class) {
+            return Err(Problem::Unknown);
         }
+        self.assign_idle(chat, class)
     }
 
-    pub fn is_working(&self) -> bool {
-        lock(&self.state.working).is_some()
-    }
-
-    /// Ends the chat of the class, so that the next message begins a new one.
-    pub async fn close(&self, class: u32) -> Result<(), Problem> {
-        let _working = self.start()?;
-        self.enter(class).await?;
-        self.store(|store| match store.current(class)? {
-            Some(chat) => store.close(chat),
-            None => Ok(()),
-        })
-    }
-
-    fn start(&self) -> Result<Working<'_>, Problem> {
-        let mut working = lock(&self.state.working);
-        if working.is_some() {
-            return Err(Problem::Failed);
-        }
-        let stop = CancellationToken::new();
-        *working = Some(stop.clone());
-        Ok(Working { agent: self, stop })
-    }
-
-    /// Every way to a chat begins here. Afterwards the store is open, and the class exists.
-    async fn enter(&self, class: u32) -> Result<(), Problem> {
+    /// Every way to a chat begins here. Afterwards the store is open.
+    async fn enter(&self) -> Result<Vec<Class>, Problem> {
         let classes = self.files.with(|files| files.classes()).await?;
         self.open_store(&classes)?;
-        let exists = classes.iter().any(|known| known.id == class);
-        exists.then_some(()).ok_or(Problem::Unknown)
-    }
-
-    /// The file service, from which the classes come, has made the app's folder and locked it for this app.
-    fn open_store(&self, classes: &[Class]) -> Result<(), Problem> {
-        let mut store = lock(&self.state.store);
-        if store.is_none() {
-            *store = Some(Store::open(&self.data, classes)?);
-        }
-        Ok(())
-    }
-
-    /// Uses the store of the chats. Its steps are short, so they may block.
-    fn store<T>(&self, work: impl FnOnce(&mut Store) -> Result<T, Problem>) -> Result<T, Problem> {
-        let mut store = lock(&self.state.store);
-        work(store.as_mut().ok_or(Problem::HistoryUnavailable)?)
+        Ok(classes)
     }
 
     fn add(&self, chat: &mut Chat, message: Message, item: Option<Item>) -> Result<(), Problem> {
@@ -336,27 +345,23 @@ impl Agent {
             item,
             work: None,
         };
-        self.store(|store| store.add(chat, step))
+        self.record(chat, step)
     }
 
-    fn show(&self, chat: &Chat) -> Result<Conversation, Problem> {
-        let pause = match lock(&self.state.pauses).get(&chat.id) {
-            Some(pause) => Some(pause.clone()),
-            None if chat.is_answered() || self.is_working() => None,
-            None => Some(Pause::Interrupted),
-        };
-        Ok(Conversation {
-            service: chat.service,
-            items: self.store(|store| store.items(chat))?,
-            pause,
-        })
+    /// Stores a content of the chat's working folder.
+    fn put(&self, chat: &Chat, bytes: &[u8]) -> Result<Version, Problem> {
+        Contents::of(&self.data, &chat.key).put(bytes)
+    }
+
+    fn content(&self, chat: &Chat, version: &str) -> Result<Vec<u8>, Problem> {
+        Contents::of(&self.data, &chat.key).read(version)
     }
 
     /// The message for the model. A very long text is a file of which the message has the beginning.
-    fn teacher_message(&self, chat: &Chat, text: &str, item: Item) -> Result<Step, Problem> {
+    fn teacher_message(&self, chat: &Chat, text: &str) -> Result<Step, Problem> {
         let mut step = Step {
             message: Some(Message::Teacher(text.into())),
-            item: Some(item),
+            item: Some(Item::Teacher { text: text.into() }),
             work: None,
         };
         if let Some((end, _)) = text.char_indices().nth(MAX_MESSAGE_CHARS) {
@@ -368,7 +373,7 @@ impl Agent {
             };
             let mut names = (1..).map(|number| format!("Nachricht {number}.txt"));
             let name = names.find(is_free).expect("there is always a next number");
-            let content = self.store(|store| store.put(chat, text.as_bytes()))?;
+            let content = self.put(chat, text.as_bytes())?;
             work.insert(
                 name.clone(),
                 WorkFile::new(content, text.len() as u64, None),
@@ -383,31 +388,27 @@ impl Agent {
         Ok(step)
     }
 
-    async fn work(
-        &self,
-        mut chat: Chat,
-        working: Working<'_>,
-        on_progress: &mut OnProgress<'_>,
-    ) -> Result<Conversation, Problem> {
-        lock(&self.state.pauses).remove(&chat.id);
-        if let Err(pause) = self.rounds(&mut chat, &working.stop, on_progress).await {
-            lock(&self.state.pauses).insert(chat.id, pause);
-        }
-        drop(working);
-        self.show(&chat)
+    async fn work(self: Arc<Self>, mut chat: Chat, working: Working) {
+        // The name comes beside the work, and nobody waits for it.
+        let (id, service) = (chat.id, chat.service);
+        let naming = async {
+            self.give_name(id, service, &working.stop).await;
+            std::future::pending().await
+        };
+        let ended = tokio::select! {
+            ended = self.rounds(&mut chat, &working.stop) => ended,
+            ended = naming => ended,
+        };
+        working.end(ended.err());
     }
 
     /// Works until the model has said its last word.
-    async fn rounds(
-        &self,
-        chat: &mut Chat,
-        stop: &CancellationToken,
-        on_progress: &mut OnProgress<'_>,
-    ) -> Result<(), Pause> {
+    async fn rounds(&self, chat: &mut Chat, stop: &CancellationToken) -> Result<(), Pause> {
+        let instructions = self.instructions(chat).await?;
         let mut is_current = false;
         let mut cut_off = 0;
         for _ in 0..self.limits.rounds {
-            self.do_open_calls(chat, stop, on_progress).await?;
+            self.do_open_calls(chat, stop).await?;
             if chat.is_answered() {
                 return Ok(());
             }
@@ -420,9 +421,9 @@ impl Agent {
                 self.store(|store| store.rewrite(chat, &changed))?;
             }
             if shorten::tokens(&chat.messages) > self.limits.tokens && self.can_be_shortened(chat) {
-                self.shorten(chat, stop, on_progress).await?;
+                self.shorten(chat, &instructions, stop).await?;
             }
-            match self.ask(chat, None, stop, on_progress).await {
+            match self.ask(chat, &instructions, None, stop).await {
                 Ok(round) => {
                     cut_off = 0;
                     let item = (!round.text.is_empty()).then(|| Item::Agent {
@@ -430,13 +431,10 @@ impl Agent {
                         sources: round.sources.clone(),
                         search_suggestions: round.search_suggestions.clone(),
                     });
-                    self.add(chat, Message::Model(round), item.clone())?;
-                    if let Some(item) = item {
-                        on_progress(Progress::Item(item));
-                    }
+                    self.add(chat, Message::Model(round), item)?;
                 }
                 Err(Pause::Ai(ai::Problem::TooLong)) if self.can_be_shortened(chat) => {
-                    self.shorten(chat, stop, on_progress).await?;
+                    self.shorten(chat, &instructions, stop).await?;
                 }
                 Err(Pause::Ai(ai::Problem::CutOff)) if cut_off < MAX_CUT_OFF => {
                     cut_off += 1;
@@ -445,19 +443,32 @@ impl Agent {
                 Err(pause) => return Err(pause),
             }
         }
-        self.do_open_calls(chat, stop, on_progress).await?;
+        self.do_open_calls(chat, stop).await?;
         match chat.is_answered() {
             true => Ok(()),
             false => Err(Pause::TooManySteps),
         }
     }
 
-    async fn do_open_calls(
-        &self,
-        chat: &mut Chat,
-        stop: &CancellationToken,
-        on_progress: &mut OnProgress<'_>,
-    ) -> Result<(), Pause> {
+    /// What is the same in every chat, and then what the agent has to know about this one. Nothing from another class.
+    async fn instructions(&self, chat: &Chat) -> Result<String, Pause> {
+        let about = match chat.class {
+            Some(id) => {
+                let class = self.files.with(move |files| files.class(id)).await?;
+                let folders = class.folders.iter();
+                let folders: Vec<_> = folders.map(|one| format!("`{}/`", one.name)).collect();
+                format!(
+                    "It belongs to the class \"{}\" with these folders: {}",
+                    class.name,
+                    folders.join(", ")
+                )
+            }
+            None => WITHOUT_CLASS.into(),
+        };
+        Ok(format!("{INSTRUCTIONS}\n# This chat\n\n{about}\n"))
+    }
+
+    async fn do_open_calls(&self, chat: &mut Chat, stop: &CancellationToken) -> Result<(), Pause> {
         for call in chat.open_calls() {
             let done = self.use_tool(chat, &call, stop).await?;
             let step = Step {
@@ -467,13 +478,10 @@ impl Agent {
                     text: done.text,
                     pictures: done.pictures,
                 })),
-                item: done.item.clone(),
+                item: done.item,
                 work: done.work,
             };
-            self.store(|store| store.add(chat, step))?;
-            if let Some(item) = done.item {
-                on_progress(Progress::Item(item));
-            }
+            self.record(chat, step)?;
         }
         Ok(())
     }
@@ -483,9 +491,9 @@ impl Agent {
     async fn ask(
         &self,
         chat: &mut Chat,
+        instructions: &str,
         request: Option<&str>,
         stop: &CancellationToken,
-        on_progress: &mut OnProgress<'_>,
     ) -> Result<Round, Pause> {
         let tools = match request {
             None => tools::tools(),
@@ -501,12 +509,12 @@ impl Agent {
             let asked = {
                 let mut on_text = |text: &str| {
                     if request.is_none() {
-                        on_progress(Progress::Text(text.into()));
+                        self.tell(chat.id, Progress::Text(text.into()));
                     }
                 };
                 let request = Request {
                     chat: chat.key,
-                    instructions: INSTRUCTIONS,
+                    instructions,
                     messages: &chat.messages,
                     tools: &tools,
                     web_search: chat.web_search && request.is_none(),
@@ -522,12 +530,11 @@ impl Agent {
                 Ok(round) => return Ok(round),
                 Err(problem) => problem,
             };
-            on_progress(Progress::TextLost);
+            self.tell(chat.id, Progress::TextLost);
             let wait = match problem {
                 ai::Problem::SearchUnavailable if chat.web_search => {
                     self.store(|store| store.turn_search_off(chat))?;
                     self.add(chat, Message::App(SEARCH_OFF.into()), Some(Item::SearchOff))?;
-                    on_progress(Progress::Item(Item::SearchOff));
                     continue;
                 }
                 ai::Problem::Unreachable | ai::Problem::Overloaded | ai::Problem::RateLimited => {
@@ -541,8 +548,9 @@ impl Agent {
                 _ => None,
             };
             let wait = *wait.ok_or(problem)?;
-            on_progress(Progress::Waiting(problem));
+            self.tell(chat.id, Progress::Waiting(Some(Waiting::Service)));
             unless_stopped(stop, tokio::time::sleep(wait)).await?;
+            self.tell(chat.id, Progress::Waiting(None));
         }
     }
 
@@ -553,10 +561,10 @@ impl Agent {
     async fn shorten(
         &self,
         chat: &mut Chat,
+        instructions: &str,
         stop: &CancellationToken,
-        on_progress: &mut OnProgress<'_>,
     ) -> Result<(), Pause> {
-        let notes = self.ask(chat, Some(shorten::NOTES_REQUEST), stop, on_progress);
+        let notes = self.ask(chat, instructions, Some(shorten::NOTES_REQUEST), stop);
         let notes = match notes.await {
             Ok(round) => Some(round.text),
             // Then it has to work without them. The conversation and the files are safe in any case.
@@ -564,13 +572,14 @@ impl Agent {
             Err(pause) => return Err(pause),
         };
         let messages = shorten::shortened(chat, notes.as_deref());
-        self.store(|store| store.replace_context(chat, messages, &Item::Shortened))?;
-        on_progress(Progress::Item(Item::Shortened));
-        Ok(())
+        Ok(self.replace_context(chat, messages)?)
     }
 
     /// Takes over what the teacher changed in the files of the working folder, and tells the model.
     async fn compare_with_folder(&self, chat: &mut Chat) -> Result<(), Pause> {
+        if chat.class.is_none() {
+            return Ok(());
+        }
         let mut work = chat.work.clone();
         let mut notes = Vec::new();
         for (path, file) in &chat.work {
@@ -607,7 +616,7 @@ impl Agent {
                     file.base = Some(opened.version);
                 }
             } else if file.is_saved() {
-                let content = self.store(|store| store.put(chat, &opened.file.bytes))?;
+                let content = self.put(chat, &opened.file.bytes)?;
                 let size = opened.file.bytes.len() as u64;
                 work.insert(
                     path.clone(),
@@ -630,14 +639,15 @@ impl Agent {
                 item: None,
                 work: Some(work),
             };
-            self.store(|store| store.add(chat, step))?;
+            self.record(chat, step)?;
         }
         Ok(())
     }
 
     /// Opens a file of the chat's class.
     async fn open(&self, chat: &Chat, path: &str) -> Result<crate::files::Opened, Problem> {
-        let (class, path) = (chat.class, path.to_owned());
+        let class = chat.class.ok_or(Problem::Unknown)?;
+        let path = path.to_owned();
         self.files
             .with(move |files: &mut Files| files.open_file(class, &path))
             .await

@@ -8,7 +8,7 @@ import type {
 export type History = { document: number; entries: Entry[] };
 
 const { format } = new Intl.DateTimeFormat("de", { dateStyle: "medium", timeStyle: "short" });
-const time = (seconds: number) => format(seconds * 1000);
+export const time = (seconds: number) => format(seconds * 1000);
 
 export function Undo({ change, busy, onUndo }: {
   change: LastChange;

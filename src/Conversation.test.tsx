@@ -28,36 +28,39 @@ const saved: Item = {
 const talk = (items: Item[], pause: Pause | null = null): Talk => ({
   service: "chatGpt",
   items,
+  live: null,
   pause,
 });
-
-/** What the app does with a message: tells its steps, and ends with the chat or a problem. */
-type Work = {
-  tell: (step: Progress) => void;
-  end: (talk: Talk) => void;
-  fail: (problem: unknown) => void;
-};
+const working = (items: Item[], text = ""): Talk => ({
+  ...talk(items),
+  live: { text, waiting: null },
+});
 
 let calls: [string, Record<string, unknown>][];
+/** The chat with the number 4. Without one, a new chat is shown. */
 let stored: Talk | null;
-let work: Work;
-/** Why a link does not open. */
-let refusal: string | null;
-const events = { onWorking: vi.fn(), onSaved: vi.fn(), onOpenFile: vi.fn() };
+/** Tells the window what happens in the open chat. */
+let tell: (step: Progress) => void;
+const now = (value: Talk) => tell({ kind: "now", value });
+/** Why commands do not work. */
+let refusals: Record<string, unknown>;
+let drafts: Map<string, string>;
+const events = { onBegun: vi.fn(), onOpenFile: vi.fn() };
 
 beforeEach(() => {
   calls = [];
   stored = null;
-  refusal = null;
+  refusals = {};
+  drafts = new Map();
   mockIPC((command, input) => {
     calls.push([command, input as Record<string, unknown>]);
-    if (command === "show_chat") return stored;
-    if (command === "open_link" && refusal) return Promise.reject(refusal);
-    if (command !== "send_message" && command !== "continue_chat") return null;
+    if (refusals[command]) return Promise.reject(refusals[command]);
+    if (command === "begin_chat") return 4;
+    if (command !== "open_chat") return null;
     const { progress } = input as { progress: Channel<Progress> };
-    return new Promise((end, fail) =>
-      work = { tell: (step) => progress.onmessage(step), end, fail }
-    );
+    tell = (step) => progress.onmessage(step);
+    now(stored!);
+    return null;
   });
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
@@ -78,21 +81,21 @@ const alert = () => screen.queryByRole("alert")?.textContent;
 async function show(connected: Service[] = ["chatGpt"], freeGemini = false) {
   render(
     <Conversation
+      chat={stored ? 4 : null}
       classId={3}
       connected={connected}
       freeGemini={freeGemini}
-      accountsButton={(disabled) => <button type="button" disabled={disabled}>KI</button>}
+      accountsButton={<button type="button">KI</button>}
+      drafts={drafts}
       {...events}
     />,
   );
-  // The chat is loaded.
-  if (!stored) await vi.waitFor(() => expect(input().disabled).toBe(false));
+  if (stored) await vi.waitFor(() => expect(log()).not.toContain("Was möchtest du"));
 }
 
-async function write(text: string) {
+function write(text: string) {
   fireEvent.change(input(), { target: { value: text } });
   fireEvent.keyDown(input(), { key: "Enter" });
-  await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Anhalten" })).not.toBeNull());
 }
 
 test("an empty chat is open for everything that a teacher prepares", async () => {
@@ -104,53 +107,75 @@ test("an empty chat is open for everything that a teacher prepares", async () =>
   expect(within(screen.getByRole("log")).queryAllByRole("button")).toEqual([]);
 });
 
-test("shows the steps while the agent works and then the answer", async () => {
+test("a new chat begins with the first message", async () => {
   await show();
-  await write(" Plane eine Stunde. ");
-  expect(called("send_message")[0][1]).toMatchObject({
-    class: 3,
-    text: QUESTION.text,
-    service: "chatGpt",
-  });
+  write(" Plane eine Stunde. ");
+  await vi.waitFor(() => expect(events.onBegun).toHaveBeenCalledWith(4));
+  expect(called("begin_chat")).toEqual([
+    ["begin_chat", { class: 3, service: "chatGpt", text: QUESTION.text }],
+  ]);
   expect(input().value).toBe("");
-  expect(events.onWorking).toHaveBeenLastCalledWith(true);
-  expect(button("KI").disabled).toBe(true);
+  expect(called("send_message")).toEqual([]);
+});
 
-  work.tell({ kind: "item", value: QUESTION });
+test("shows the steps while the agent works and then the answer", async () => {
+  stored = talk([agent("Hallo.")]);
+  await show();
+  write(" Plane eine Stunde. ");
+  await vi.waitFor(() =>
+    expect(called("send_message")).toEqual([["send_message", { chat: 4, text: QUESTION.text }]])
+  );
+  await vi.waitFor(() => expect(input().value).toBe(""));
+  now(working([]));
+  tell({ kind: "item", value: QUESTION });
   await screen.findByText(QUESTION.text);
   expect(screen.getByRole("status").textContent).toBe("Der Agent arbeitet …");
-  work.tell({ kind: "text", value: "Ich **seh" });
-  work.tell({ kind: "text", value: "e** nach" });
+  tell({ kind: "text", value: "Ich **seh" });
+  tell({ kind: "text", value: "e** nach" });
   await vi.waitFor(() => expect(document.querySelector("strong")?.textContent).toBe("sehe"));
-  work.tell({ kind: "textLost" });
+  tell({ kind: "textLost" });
   await vi.waitFor(() => expect(log()).not.toContain("nach"));
-  work.tell({ kind: "waiting", value: "overloaded" });
+  tell({ kind: "waiting", value: "service" });
   await vi.waitFor(() =>
     expect(screen.getByRole("status").textContent).toMatch(/antwortet gerade nicht/)
   );
-  expect(events.onSaved).not.toHaveBeenCalled();
-  work.tell({ kind: "item", value: saved });
+  tell({ kind: "waiting", value: "turn" });
+  await vi.waitFor(() =>
+    expect(screen.getByRole("status").textContent).toMatch(/Ein anderer Chat rechnet gerade/)
+  );
+  tell({ kind: "waiting", value: null });
+  await vi.waitFor(() =>
+    expect(screen.getByRole("status").textContent).toBe("Der Agent arbeitet …")
+  );
+  tell({ kind: "item", value: saved });
   await screen.findByText(/Blatt erstellt. Gespeichert:/);
-  expect(events.onSaved).toHaveBeenCalledOnce();
   // A new message can be prepared, but Enter does not send it yet.
-  fireEvent.change(input(), { target: { value: "Und" } });
-  fireEvent.keyDown(input(), { key: "Enter" });
+  write("Und");
   expect(called("send_message").length).toBe(1);
+  const seen = called("see_chat").length;
 
-  work.end(talk([QUESTION, saved, agent("Fertig.")]));
+  now(talk([QUESTION, saved, agent("Fertig.")]));
   await screen.findByText("Fertig.");
   expect(screen.queryByRole("status")).toBeNull();
-  expect(events.onWorking).toHaveBeenLastCalledWith(false);
+  expect(called("see_chat").slice(seen)).toEqual([["see_chat", { chat: 4 }]]);
   expect(input().value).toBe("Und");
   fireEvent.click(button("Blatt.docx"));
   expect(events.onOpenFile).toHaveBeenCalledWith("Globus/Blatt.docx");
 });
 
-test("stops, says why the agent paused, and goes on", async () => {
+test("a chat that is opened in the middle of an answer goes on with it", async () => {
+  stored = working([QUESTION], "Ich beg");
   await show();
-  await write("Los.");
+  tell({ kind: "text", value: "inne" });
+  await screen.findByText("Ich beginne");
+  expect(button("Anhalten")).not.toBeNull();
+});
+
+test("stops, says why the agent paused, and goes on", async () => {
+  stored = working([QUESTION]);
+  await show();
   fireEvent.click(button("Anhalten"));
-  await vi.waitFor(() => expect(called("stop_agent").length).toBe(1));
+  await vi.waitFor(() => expect(called("stop_chat")).toEqual([["stop_chat", { chat: 4 }]]));
   const pauses: [Pause, RegExp][] = [
     [{ kind: "stopped" }, /^Angehalten/],
     [{ kind: "interrupted" }, /war geschlossen/],
@@ -162,12 +187,28 @@ test("stops, says why the agent paused, and goes on", async () => {
     [{ kind: "files", problem: { kind: "open", files: ["a.docx"] } }, /„a.docx“ ist noch/],
   ];
   for (const [index, [pause, text]] of pauses.entries()) {
-    work.end(talk([QUESTION], pause));
+    now(talk([QUESTION], pause));
     await vi.waitFor(() => expect(alert()).toMatch(text));
     fireEvent.click(button("Weiter"));
     await vi.waitFor(() => expect(called("continue_chat").length).toBe(index + 1));
-    expect(alert()).toBeUndefined();
+    expect(called("continue_chat")[index][1]).toEqual({ chat: 4 });
+    now(working([QUESTION]));
+    await vi.waitFor(() => expect(alert()).toBeUndefined());
   }
+});
+
+test("a message that was not sent waits until the teacher comes back", async () => {
+  await show();
+  fireEvent.change(input(), { target: { value: "Neu, halb" } });
+  cleanup();
+  stored = talk([QUESTION]);
+  await show();
+  expect(input().value).toBe("");
+  fireEvent.change(input(), { target: { value: "Alt, halb" } });
+  cleanup();
+  stored = null;
+  await show();
+  expect(input().value).toBe("Neu, halb");
 });
 
 test("says which plan the chat uses and where the rest of it can be seen", async () => {
@@ -206,34 +247,38 @@ test("says which plan the chat uses and where the rest of it can be seen", async
   expect(screen.queryByRole("button", { name: "Verbrauch ansehen" })).toBeNull();
 });
 
-test("every request names the class", async () => {
-  stored = talk([QUESTION], { kind: "stopped" });
+test("keeps the text when it could not be sent", async () => {
   await show();
-  fireEvent.click(await screen.findByRole("button", { name: "Weiter" }));
-  await vi.waitFor(() => expect(called("continue_chat").length).toBe(1));
-  work.end(talk([QUESTION, agent("Fertig.")]));
-  await screen.findByText("Fertig.");
-  fireEvent.click(button("Neuer Chat"));
-  await vi.waitFor(() => expect(called("new_chat").length).toBe(1));
-  for (const command of ["show_chat", "continue_chat", "new_chat"]) {
-    expect(called(command)[0][1]).toMatchObject({ class: 3 });
-  }
-});
-
-test("gives the text back when it could not be sent", async () => {
-  await show();
-  await write("Los.");
-  work.fail({ kind: "folderUnreadable", files: ["8b"] });
+  refusals.begin_chat = { kind: "folderUnreadable", files: ["8b"] };
+  write("Los.");
   await vi.waitFor(() => expect(alert()).toMatch(/Ordner lässt sich nicht öffnen: „8b“/));
   expect(input().value).toBe("Los.");
-  // It was already part of the chat this time.
-  fireEvent.keyDown(input(), { key: "Enter" });
-  await vi.waitFor(() => expect(called("send_message").length).toBe(2));
-  work.tell({ kind: "item", value: QUESTION });
-  stored = talk([QUESTION], { kind: "interrupted" });
-  work.fail({ kind: "historyUnavailable" });
-  await vi.waitFor(() => expect(button("Weiter")).not.toBeNull());
-  expect(input().value).toBe("");
+  expect(events.onBegun).not.toHaveBeenCalled();
+  cleanup();
+  stored = talk([QUESTION]);
+  refusals.send_message = { kind: "agentWorks" };
+  await show();
+  write("Los.");
+  await vi.waitFor(() => expect(alert()).toMatch(/Der Agent arbeitet hier gerade/));
+  expect(input().value).toBe("Los.");
+});
+
+test("says why a chat cannot be shown", async () => {
+  stored = talk([]);
+  refusals.open_chat = { kind: "historyUnavailable" };
+  render(
+    <Conversation
+      chat={4}
+      classId={3}
+      connected={["chatGpt"]}
+      freeGemini={false}
+      accountsButton={null}
+      drafts={drafts}
+      {...events}
+    />,
+  );
+  await vi.waitFor(() => expect(alert()).toMatch(/Chats lassen sich nicht laden/));
+  expect(input().disabled).toBe(true);
 });
 
 test("only sends a finished text", async () => {
@@ -244,20 +289,17 @@ test("only sends a finished text", async () => {
   fireEvent.change(input(), { target: { value: "eins" } });
   fireEvent.keyDown(input(), { key: "Enter", shiftKey: true });
   fireEvent.keyDown(input(), { key: "Enter", isComposing: true });
-  expect(called("send_message")).toEqual([]);
+  expect(called("begin_chat")).toEqual([]);
   fireEvent.click(button("Senden"));
-  await vi.waitFor(() => expect(called("send_message").length).toBe(1));
+  await vi.waitFor(() => expect(called("begin_chat").length).toBe(1));
 });
 
 test("a chat begins with the chosen service and stays with it", async () => {
   await show(["chatGpt", "gemini"]);
   expect(screen.getByRole<HTMLInputElement>("radio", { name: "ChatGPT" }).checked).toBe(true);
   fireEvent.click(screen.getByRole("radio", { name: "Google Gemini" }));
-  await write("Los.");
-  expect(called("send_message")[0][1]).toMatchObject({ service: "gemini" });
-  work.end({ ...talk([QUESTION, agent("Fertig.")]), service: "gemini" });
-  await screen.findByText("Fertig.");
-  expect(screen.queryByRole("radio")).toBeNull();
+  write("Los.");
+  await vi.waitFor(() => expect(called("begin_chat")[0][1]).toMatchObject({ service: "gemini" }));
   cleanup();
 
   stored = talk([QUESTION], { kind: "stopped" });
@@ -265,11 +307,7 @@ test("a chat begins with the chosen service and stays with it", async () => {
   await show(["gemini"]);
   await vi.waitFor(() => expect(screen.queryByText(/Verbinde ChatGPT wieder/)).not.toBeNull());
   expect(input().disabled && button("Weiter").disabled).toBe(true);
-  stored = null;
-  fireEvent.click(button("Neuer Chat"));
-  await screen.findByText("Was möchtest du vorbereiten?");
-  expect(called("new_chat").length).toBe(1);
-  expect(input().disabled).toBe(false);
+  expect(screen.queryByRole("radio")).toBeNull();
 });
 
 test("says in plain words what the agent did", async () => {
@@ -306,6 +344,24 @@ test("says in plain words what the agent did", async () => {
   ], ["Im Ordner nachgesehen"]]);
 });
 
+test("names saved files without a link when their class is gone", async () => {
+  stored = talk([saved]);
+  render(
+    <Conversation
+      chat={4}
+      classId={null}
+      connected={["chatGpt"]}
+      freeGemini={false}
+      accountsButton={null}
+      drafts={drafts}
+      onBegun={events.onBegun}
+      onOpenFile={null}
+    />,
+  );
+  await screen.findByText(/Gespeichert: „Blatt.docx“/);
+  expect(screen.queryByRole("button", { name: /Blatt/ })).toBeNull();
+});
+
 test("opens only sources and never shows foreign HTML or pictures", async () => {
   const url = "https://lehrplanplus.bayern.de/a";
   const text = `[Lehrplan](${url}) [hier](https://evil.example/?d=8b) https://plain.example ` +
@@ -331,7 +387,7 @@ test("opens only sources and never shows foreign HTML or pictures", async () => 
   expect(frame.srcdoc).toContain(
     "<style>a{color:red}</style><a href='https://google.com'>Globus</a>",
   );
-  refusal = "noBrowser";
+  refusals.open_link = "noBrowser";
   fireEvent.click(links[0]);
   await vi.waitFor(() => expect(alert()).toMatch(/Browser lässt sich nicht öffnen/));
 });

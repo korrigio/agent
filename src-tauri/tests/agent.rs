@@ -10,12 +10,17 @@ use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::{StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
-use korrigio_agent::agent::{self, Agent, Commons, Conversation, Item, Limits, Pause, Progress};
+use korrigio_agent::agent::{
+    self, Agent, ChatEntry, ChatState, Commons, Conversation, Item, Limits, Live, Pause, Progress,
+    Waiting, Work,
+};
 use korrigio_agent::ai::{Ai, KeyStore, Problem as AiProblem, Service};
 use korrigio_agent::files::{FileService, Files, Problem};
 use korrigio_agent::pages::Pages;
 use korrigio_agent::workspace::Workspace;
 use serde_json::{Value, json};
+use tokio::sync::Notify;
+use tokio::task::JoinHandle;
 
 struct Keys;
 
@@ -52,6 +57,8 @@ enum Reply {
     Hang,
     /// Something happens elsewhere while the model thinks.
     Meanwhile(Box<dyn FnOnce() + Send>, Box<Reply>),
+    /// Only after the test has let it go.
+    After(Arc<Notify>, Box<Reply>),
 }
 
 fn call(tool: &'static str, arguments: Value) -> Reply {
@@ -82,9 +89,20 @@ fn meanwhile(action: impl FnOnce() + Send + 'static, reply: Reply) -> Reply {
     Reply::Meanwhile(Box::new(action), Box::new(reply))
 }
 
+fn after(gate: &Arc<Notify>, reply: Reply) -> Reply {
+    Reply::After(gate.clone(), Box::new(reply))
+}
+
+/// What the instructions for naming a chat begin with. These requests are not part of any chat.
+const NAMING: &str = "You name chats";
+
 #[derive(Default)]
 struct Script {
     replies: Mutex<VecDeque<Reply>>,
+    /// Replies for a chat in which this text occurs. They come before the others.
+    by_chat: Mutex<Vec<(&'static str, VecDeque<Reply>)>>,
+    /// Replies to requests for a name. Without one the name is "Ein Name".
+    names: Mutex<VecDeque<Reply>>,
     requests: Mutex<Vec<Value>>,
     /// Addresses of all other requests.
     others: Mutex<Vec<String>>,
@@ -152,6 +170,7 @@ fn write(reply: Reply, is_gemini: bool, number: usize, tokens: u64) -> Response 
             action();
             write(*reply, is_gemini, number, tokens)
         }
+        Reply::After(..) => unreachable!("`answer` waits for it"),
     }
 }
 
@@ -233,18 +252,29 @@ async fn answer(
             .replace("OWN", &origin)
             .into_response();
     }
+    let text = String::from_utf8_lossy(&body).into_owned();
+    if text.contains(NAMING) {
+        let name = script.names.lock().unwrap().pop_front();
+        return write(name.unwrap_or(say("Ein Name")), is_gemini, 0, 10);
+    }
     let number = {
         let mut requests = script.requests.lock().unwrap();
         requests.push(serde_json::from_slice(&body).unwrap());
         requests.len()
     };
-    let reply = script.replies.lock().unwrap().pop_front();
-    write(
-        reply.unwrap_or(Reply::Refuse(410, json!("the script is over"))),
-        is_gemini,
-        number,
-        10,
-    )
+    let own = {
+        let mut by_chat = script.by_chat.lock().unwrap();
+        let mut chats = by_chat.iter_mut();
+        let own = chats.find(|(chat, _)| text.contains(chat));
+        own.map(|(_, replies)| replies.pop_front())
+    };
+    let reply = own.unwrap_or_else(|| script.replies.lock().unwrap().pop_front());
+    let mut reply = reply.unwrap_or(Reply::Refuse(410, json!("the script is over")));
+    while let Reply::After(gate, next) = reply {
+        gate.notified().await;
+        reply = *next;
+    }
+    write(reply, is_gemini, number, 10)
 }
 
 /// The teacher's folder with the app beside it.
@@ -255,7 +285,10 @@ struct World {
     root: tempfile::TempDir,
     agent: Arc<Agent>,
     class: u32,
-    seen: Mutex<Vec<Progress>>,
+    /// The chat of `send`, as soon as there is one.
+    chat: Mutex<Option<u32>>,
+    /// What the window learned about it.
+    seen: Arc<Mutex<Vec<Progress>>>,
     service: Service,
 }
 
@@ -297,6 +330,21 @@ async fn new_class(agent: &Agent, folder: PathBuf) -> u32 {
     agent.files.with(create).await.unwrap().id
 }
 
+async fn shown(agent: &Agent, chat: u32) -> Result<Conversation, Problem> {
+    let first = Arc::new(Mutex::new(None));
+    let watcher = {
+        let first = first.clone();
+        move |step| {
+            first.lock().unwrap().get_or_insert(step);
+        }
+    };
+    agent.open_chat(chat, watcher).await?;
+    match first.lock().unwrap().take() {
+        Some(Progress::Now(chat)) => Ok(chat),
+        other => panic!("{other:?}"),
+    }
+}
+
 impl World {
     async fn new(replies: Vec<Reply>) -> Self {
         Self::with(replies, small()).await
@@ -321,7 +369,8 @@ impl World {
             root,
             agent,
             class,
-            seen: Mutex::default(),
+            chat: Mutex::default(),
+            seen: Arc::default(),
             service: Service::Gemini,
         }
     }
@@ -330,12 +379,74 @@ impl World {
         self.script.replies.lock().unwrap().extend(replies);
     }
 
+    /// Replies for the chat in which this text occurs.
+    fn then_in(&self, chat: &'static str, replies: Vec<Reply>) {
+        let mut by_chat = self.script.by_chat.lock().unwrap();
+        match by_chat.iter_mut().find(|(known, _)| *known == chat) {
+            Some((_, known)) => known.extend(replies),
+            None => by_chat.push((chat, replies.into())),
+        }
+    }
+
+    fn chat(&self) -> u32 {
+        self.chat.lock().unwrap().expect("a chat has begun")
+    }
+
+    /// Does the work of a chat that the window shows, and returns the chat afterwards.
+    async fn watch(&self, chat: u32, work: Work) -> Conversation {
+        let seen = self.seen.clone();
+        let watcher = move |step| seen.lock().unwrap().push(step);
+        self.agent.open_chat(chat, watcher).await.unwrap();
+        work.await;
+        match self.seen.lock().unwrap().last() {
+            Some(Progress::Now(chat)) => chat.clone(),
+            other => panic!("the window did not learn about the end: {other:?}"),
+        }
+    }
+
     async fn send(&self, text: &str) -> Conversation {
-        let mut on_progress = |step| self.seen.lock().unwrap().push(step);
-        self.agent
-            .send(self.class, text, self.service, &mut on_progress)
-            .await
-            .unwrap()
+        let known = *self.chat.lock().unwrap();
+        let (chat, work) = match known {
+            Some(chat) => (chat, self.agent.send(chat, text).await.unwrap()),
+            None => {
+                let begun = self.agent.begin(Some(self.class), self.service, text);
+                begun.await.unwrap()
+            }
+        };
+        *self.chat.lock().unwrap() = Some(chat);
+        self.watch(chat, work).await
+    }
+
+    /// Begins another chat, which works on its own.
+    async fn begin(&self, class: Option<u32>, text: &str) -> (u32, JoinHandle<()>) {
+        let (chat, work) = self.agent.begin(class, self.service, text).await.unwrap();
+        (chat, tokio::spawn(work))
+    }
+
+    /// The chat as the window gets it when it is opened.
+    async fn shown(&self, chat: u32) -> Conversation {
+        shown(&self.agent, chat).await.unwrap()
+    }
+
+    /// All chats as the window lists them.
+    async fn list(&self) -> Vec<ChatEntry> {
+        let list = Arc::new(Mutex::new(Vec::new()));
+        let watcher = {
+            let list = list.clone();
+            move |entries| *list.lock().unwrap() = entries
+        };
+        self.agent.watch_chats(watcher).await.unwrap();
+        let list = list.lock().unwrap();
+        list.clone()
+    }
+
+    async fn state(&self, chat: u32) -> ChatState {
+        let list = self.list().await;
+        list.iter().find(|entry| entry.id == chat).unwrap().state
+    }
+
+    fn database(&self) -> rusqlite::Connection {
+        rusqlite::Connection::open(self.root.path().join("data/chats.db")).unwrap()
     }
 
     /// Sends a message, and the agent finishes its answer.
@@ -346,11 +457,8 @@ impl World {
     }
 
     async fn resume(&self) -> Conversation {
-        let mut on_progress = |step| self.seen.lock().unwrap().push(step);
-        self.agent
-            .resume(self.class, &mut on_progress)
-            .await
-            .unwrap()
+        let work = self.agent.resume(self.chat()).await.unwrap();
+        self.watch(self.chat(), work).await
     }
 
     /// Ends the app and starts it again. Whatever it was doing has been dropped.
@@ -529,10 +637,7 @@ print([slide.shapes.title.text for slide in Presentation("8b/Globus/Längengrade
     assert!(
         matches!(chat.items.last(), Some(Item::Agent { text, .. }) if text.starts_with("Fertig"))
     );
-    assert_eq!(
-        world.agent.conversation(world.class).await.unwrap(),
-        Some(chat)
-    );
+    assert_eq!(world.shown(world.chat()).await, chat);
 
     let requests = world.requests();
     assert_eq!(requests.len(), 10);
@@ -629,7 +734,7 @@ async fn puts_its_work_into_a_file_that_was_changed_meanwhile() {
     );
     let results = world.results();
     assert!(
-        results[2].contains("has changed 8b/a.txt in the meantime"),
+        results[2].contains("8b/a.txt was changed in the meantime"),
         "{results:#?}"
     );
     assert!(
@@ -688,12 +793,12 @@ async fn stops_and_goes_on_without_lost_work() {
     let stop = async {
         requested(&world, 2).await;
         tokio::time::sleep(Duration::from_millis(500)).await;
-        assert!(world.agent.is_working());
-        world.agent.stop();
+        assert_eq!(world.state(world.chat()).await, ChatState::Working);
+        world.agent.stop(world.chat());
     };
     let (chat, ()) = tokio::join!(world.send("Los."), stop);
     assert_eq!(chat.pause, Some(Pause::Stopped));
-    assert!(!world.agent.is_working());
+    assert_eq!(world.state(world.chat()).await, ChatState::Paused);
 
     // A new message instead of going on: the services refuse a chat with an open call.
     world.then(vec![Reply::Hang]);
@@ -707,11 +812,12 @@ async fn stops_and_goes_on_without_lost_work() {
         {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-        world.agent.stop();
+        world.agent.stop(world.chat());
     };
     let (chat, ()) = tokio::join!(world.send("Nimm doch die fertige Datei."), stop);
     assert_eq!(chat.pause, Some(Pause::Stopped));
-    assert_eq!(world.seen.lock().unwrap().last(), Some(&Progress::TextLost));
+    let last = world.seen.lock().unwrap().iter().rev().nth(1).cloned();
+    assert_eq!(last, Some(Progress::TextLost));
     assert!(world.results()[1].starts_with("This was not done"));
     assert!(
         matches!(chat.items.last(), Some(Item::Teacher { .. })),
@@ -735,14 +841,8 @@ async fn goes_on_after_a_limit_and_a_restart() {
     assert_eq!(chat.pause, Some(Pause::Ai(AiProblem::LimitReached)));
 
     world.restart();
-    let after = world
-        .agent
-        .conversation(world.class)
-        .await
-        .unwrap()
-        .unwrap();
     assert_eq!(
-        after,
+        world.shown(world.chat()).await,
         Conversation {
             pause: Some(Pause::Interrupted),
             ..chat
@@ -753,16 +853,8 @@ async fn goes_on_after_a_limit_and_a_restart() {
     let ended = tokio::time::timeout(Duration::from_secs(3), world.resume()).await;
     assert!(ended.is_err());
     world.restart();
-    assert_eq!(
-        world
-            .agent
-            .conversation(world.class)
-            .await
-            .unwrap()
-            .unwrap()
-            .pause,
-        Some(Pause::Interrupted)
-    );
+    let pause = world.shown(world.chat()).await.pause;
+    assert_eq!(pause, Some(Pause::Interrupted));
     world.then(vec![save(&["8b/a.txt"]), say("Fertig.")]);
     let chat = world.finish("Speichere die fertige Datei.").await;
     assert_eq!(chat.pause, None);
@@ -1023,9 +1115,19 @@ async fn tries_again_after_errors_that_pass() {
     ])
     .await;
     let chat = world.finish("Los.").await;
-    let waited = Progress::Waiting(AiProblem::Overloaded);
+    let waited = Progress::Waiting(Some(Waiting::Service));
     let seen = world.seen.lock().unwrap().clone();
     assert_eq!(seen.iter().filter(|step| **step == waited).count(), 2);
+    let next = seen
+        .iter()
+        .zip(&seen[1..])
+        .filter(|(step, _)| **step == waited);
+    let next: Vec<_> = next.map(|(_, next)| next).collect();
+    assert_eq!(
+        next,
+        [&Progress::Waiting(None); 2],
+        "it says when it goes on"
+    );
     let cut = seen
         .iter()
         .position(|step| *step == Progress::Text("zu la".into()))
@@ -1304,18 +1406,14 @@ async fn takes_only_free_pictures_from_commons() {
 }
 
 #[tokio::test]
-async fn a_new_chat_and_another_class_begin_empty() {
+async fn a_new_chat_begins_empty_and_the_old_one_goes_on() {
     let world = World::new(vec![
         python("open('8b/a.txt', 'w').write('a')"),
         say("Eins."),
     ])
     .await;
     let first = world.finish("Erster Chat.").await;
-    let other = new_class(&world.agent, world.root.path().join("9c")).await;
-    assert_eq!(world.agent.conversation(other).await, Ok(None));
-    assert_eq!(world.agent.conversation(world.class).await, Ok(Some(first)));
-    world.agent.close(world.class).await.unwrap();
-    assert_eq!(world.agent.conversation(world.class).await, Ok(None));
+    let one = world.chat.lock().unwrap().take().unwrap();
     world.then(vec![call("list_files", json!({})), say("Zwei.")]);
     let chat = world.finish("Zweiter Chat.").await;
     assert_eq!(
@@ -1325,6 +1423,12 @@ async fn a_new_chat_and_another_class_begin_empty() {
         }
     );
     assert!(world.results()[0].ends_with("Your working folder:\n(empty)"));
+    // The first one stays as it was and goes on.
+    assert_eq!(world.shown(one).await, first);
+    *world.chat.lock().unwrap() = Some(one);
+    world.then(vec![call("list_files", json!({})), say("Drei.")]);
+    world.finish("Weiter.").await;
+    assert!(world.results()[1].ends_with("8b/a.txt (new, not saved)"));
 }
 
 /// What the teacher did with the files while the agent waited.
@@ -1365,7 +1469,7 @@ async fn learns_what_happened_to_its_files_in_between() {
     let results = world.results();
     let work = "Your working folder:\n8b/beide.txt (changed by you, not saved)\n8b/weg2.txt (new, not saved)";
     assert!(results[2].ends_with(work), "{results:#?}");
-    assert!(results[3].contains("has changed 8b/beide.txt in the meantime"));
+    assert!(results[3].contains("8b/beide.txt was changed in the meantime"));
     assert_eq!(
         std::fs::read_to_string(world.path("beide.txt")).unwrap(),
         "von mir"
@@ -1631,35 +1735,19 @@ async fn a_chat_does_not_reach_the_folder_of_another_class() {
     let beside = std::fs::read_dir(secret.parent().unwrap()).unwrap();
     assert_eq!(beside.count(), 1);
 
-    // The other class knows nothing about this chat, and both go on.
-    assert_eq!(world.agent.conversation(other).await, Ok(None));
+    // The other class knows nothing about this chat.
     world.then(vec![call("list_files", json!({})), say("Hier bin ich.")]);
-    let mut ignore = |_| {};
-    let chat = world
-        .agent
-        .send(other, "Zweite Klasse.", Service::Gemini, &mut ignore);
-    let chat = chat.await.unwrap();
+    let (second, work) = world.begin(Some(other), "Zweite Klasse.").await;
+    work.await.unwrap();
+    assert_eq!(world.shown(second).await.pause, None);
     assert_eq!(world.results().len(), 1);
     assert!(world.results()[0].contains("9c/geheim.txt") && !world.results()[0].contains("8b"));
-    assert_eq!(world.agent.conversation(other).await, Ok(Some(chat)));
-    let now = world
-        .agent
-        .conversation(world.class)
-        .await
-        .unwrap()
-        .unwrap();
+    // Not even its name.
+    let request = world.requests().pop().unwrap();
+    let instructions = request["systemInstruction"].to_string();
+    assert!(instructions.contains("9c") && !instructions.contains(r#"class \\\"8b"#));
+    let now = world.shown(world.chat()).await;
     assert_eq!(now.items[..first.items.len()], first.items);
-
-    let id = world.class;
-    let remove = move |files: &mut Files| files.remove_class(id);
-    world.agent.files.with(remove).await.unwrap();
-    assert_eq!(world.agent.conversation(id).await, Err(Problem::Unknown));
-    let sent = world
-        .agent
-        .send(id, "Noch da?", Service::Gemini, &mut ignore);
-    assert_eq!(sent.await, Err(Problem::Unknown));
-    assert!(!world.agent.is_working());
-    assert_eq!(world.files(), ["a.txt"]);
 }
 
 /// The drive with one of two folders is not connected. The chat works on with the other one and forgets nothing.
@@ -1753,6 +1841,16 @@ async fn saves_a_file_from_the_top_of_the_working_folder() {
     assert_eq!(world.files(), ["Plan.txt"]);
 }
 
+/// Makes the database as it was when a new chat closed the one before.
+const TO_FORMAT_2: &str = "
+    ALTER TABLE chats ADD COLUMN closed INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE chats DROP COLUMN name;
+    ALTER TABLE chats DROP COLUMN named;
+    ALTER TABLE chats DROP COLUMN at;
+    ALTER TABLE chats DROP COLUMN ending;
+    ALTER TABLE chats DROP COLUMN seen;
+    PRAGMA user_version = 2;";
+
 /// The first version of the app kept a chat for the one chosen folder, with paths that began below it.
 #[tokio::test]
 async fn an_old_chat_goes_on_in_its_class() {
@@ -1768,7 +1866,8 @@ async fn an_old_chat_goes_on_in_its_class() {
     world.restart();
     let folder = world.path("").canonicalize().unwrap();
     let folder = folder.to_str().unwrap().trim_end_matches(['/', '\\']);
-    let database = rusqlite::Connection::open(world.root.path().join("data/chats.db")).unwrap();
+    let database = world.database();
+    database.execute_batch(TO_FORMAT_2).unwrap();
     database
         .execute_batch(
             r#"ALTER TABLE chats ADD COLUMN folder TEXT NOT NULL DEFAULT '';
@@ -1776,7 +1875,9 @@ async fn an_old_chat_goes_on_in_its_class() {
                UPDATE work SET path = replace(path, '8b/', '');
                INSERT INTO work SELECT chat, '8b/a.txt', file FROM work WHERE path = 'Notiz.txt';
                UPDATE steps SET item = replace(item, '8b/', '');
-               INSERT INTO chats (key, folder, service, web_search) VALUES ('x', '/anderswo', '"gemini"', 1);
+               INSERT INTO chats (key, folder, service, web_search) VALUES
+                   ('00000000-0000-4000-8000-000000000000', '/anderswo', '"gemini"', 1);
+               INSERT INTO steps (chat, item, in_context) VALUES (2, '{"kind":"teacher","text":"Hallo"}', 0);
                PRAGMA user_version = 1;"#,
         )
         .unwrap();
@@ -1786,20 +1887,15 @@ async fn an_old_chat_goes_on_in_its_class() {
 
     // The window asks for the classes first.
     assert_eq!(world.agent.classes().await.unwrap().len(), 1);
-    let read = |query: &str| -> Option<u32> {
-        let database = rusqlite::Connection::open(world.root.path().join("data/chats.db"));
-        let database = database.unwrap();
-        database.query_row(query, [], |row| row.get(0)).unwrap()
-    };
-    assert_eq!(read("PRAGMA user_version"), Some(2));
-    assert_eq!(read("SELECT class FROM chats WHERE id = 2"), None);
-    let now = world.agent.conversation(world.class).await;
+    let list = world.list().await;
+    let classes: Vec<_> = list.iter().map(|chat| (chat.id, chat.class)).collect();
+    assert_eq!(classes, [(2, None), (1, Some(world.class))]);
     let files = |item: &Item| match item {
         Item::Saved { files, .. } => files.clone(),
         _ => vec![],
     };
     let saved = |chat: &Conversation| chat.items.iter().flat_map(files).collect::<Vec<_>>();
-    let now = now.unwrap().unwrap();
+    let now = world.shown(1).await;
     assert_eq!(saved(&now), ["8b/a.txt"]);
     assert_eq!((now.items.len(), now.pause), (chat.items.len(), None));
     std::fs::write(world.path("a.txt"), "drei").unwrap();
@@ -1822,6 +1918,602 @@ async fn shows_the_classes_when_the_chats_cannot_be_opened() {
     let world = World::new(vec![]).await;
     std::fs::create_dir(world.root.path().join("data/chats.db")).unwrap();
     assert_eq!(world.agent.classes().await.unwrap().len(), 1);
-    let chat = world.agent.conversation(world.class).await;
-    assert_eq!(chat, Err(Problem::HistoryUnavailable));
+    let list = world.agent.watch_chats(|_| {}).await;
+    assert_eq!(list, Err(Problem::HistoryUnavailable));
+}
+
+/// Waits until this is true.
+async fn until(what: &str, mut is_true: impl AsyncFnMut() -> bool) {
+    for _ in 0..1000 {
+        if is_true().await {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("it never happened: {what}");
+}
+
+fn quota() -> Reply {
+    let limit = json!({ "error": { "status": "RESOURCE_EXHAUSTED", "message": "quota per day" } });
+    Reply::Refuse(429, limit)
+}
+
+/// Two chats in one class and one in another have an open request at the same time. Stopping one and a limit in another do
+/// not touch the third.
+#[tokio::test]
+async fn several_chats_work_at_the_same_time() {
+    let world = World::new(vec![]).await;
+    let other = new_class(&world.agent, world.root.path().join("9c")).await;
+    let gate = Arc::new(Notify::new());
+    let work = |file: &str| python(&format!("open('{file}', 'w').write('fertig')"));
+    world.then_in(
+        "Chat eins",
+        vec![
+            after(&gate, work("8b/eins.txt")),
+            save(&["8b/eins.txt"]),
+            say("Fertig."),
+        ],
+    );
+    world.then_in("Chat zwei", vec![Reply::Hang]);
+    world.then_in("Chat drei", vec![after(&gate, quota())]);
+    let (one, first) = world.begin(Some(world.class), "Chat eins").await;
+    let (two, second) = world.begin(Some(world.class), "Chat zwei").await;
+    let (three, third) = world.begin(Some(other), "Chat drei").await;
+    requested(&world, 3).await;
+    let working = |chat: &ChatEntry| chat.state == ChatState::Working;
+    assert_eq!(
+        world.list().await.iter().filter(|it| working(it)).count(),
+        3
+    );
+    let again = world.agent.send(one, "Noch etwas.").await;
+    assert_eq!(again.err(), Some(Problem::AgentWorks));
+
+    world.agent.stop(two);
+    second.await.unwrap();
+    assert_eq!(world.shown(two).await.pause, Some(Pause::Stopped));
+    assert_eq!(world.state(one).await, ChatState::Working);
+    assert_eq!(world.state(three).await, ChatState::Working);
+
+    gate.notify_waiters();
+    third.await.unwrap();
+    let limit = Some(Pause::Ai(AiProblem::LimitReached));
+    assert_eq!(world.shown(three).await.pause, limit);
+    first.await.unwrap();
+    assert_eq!(world.shown(one).await.pause, None);
+    assert_eq!(world.files(), ["eins.txt"]);
+    let states: Vec<_> = (world.list().await.iter())
+        .map(|chat| (chat.id, chat.class, chat.state))
+        .collect();
+    for expected in [
+        (one, Some(world.class), ChatState::Finished),
+        (two, Some(world.class), ChatState::Paused),
+        (three, Some(other), ChatState::Paused),
+    ] {
+        assert!(states.contains(&expected), "{states:?}");
+    }
+    // Each request only names the class of its own chat.
+    for request in world.requests() {
+        let about = request["systemInstruction"].to_string();
+        let is_third = request["contents"].to_string().contains("Chat drei");
+        assert_eq!(about.contains("`9c/`"), is_third);
+        assert_eq!(about.contains("folders: `8b/`"), !is_third);
+    }
+}
+
+#[tokio::test]
+async fn the_second_chat_builds_on_what_the_first_one_saved() {
+    let world = World::new(vec![]).await;
+    std::fs::write(world.path("a.txt"), "null").unwrap();
+    let gate = Arc::new(Notify::new());
+    let open = || call("open_files", json!({ "paths": ["8b/a.txt"] }));
+    let add = |word: &str| python(&format!("open('8b/a.txt', 'a').write(' {word}')"));
+    let saving = || save(&["8b/a.txt"]);
+    world.then_in("Chat eins", vec![open(), add("eins"), saving(), say("Ja.")]);
+    world.then_in(
+        "Chat zwei",
+        vec![
+            open(),
+            add("zwei"),
+            after(&gate, saving()),
+            open(),
+            add("zwei"),
+            saving(),
+            say("Ja."),
+        ],
+    );
+    let (_, second) = world.begin(Some(world.class), "Chat zwei").await;
+    requested(&world, 3).await;
+    let (_, first) = world.begin(Some(world.class), "Chat eins").await;
+    first.await.unwrap();
+    gate.notify_one();
+    second.await.unwrap();
+    let text = std::fs::read_to_string(world.path("a.txt")).unwrap();
+    assert_eq!(text, "null eins zwei");
+    let refused = &world.results()[2];
+    assert!(
+        refused.contains("8b/a.txt was changed in the meantime, by the teacher or in another chat"),
+        "{refused}"
+    );
+}
+
+#[tokio::test]
+async fn two_working_chats_go_on_after_the_app_was_closed() {
+    let mut world = World::new(vec![]).await;
+    // It is done again after the restart, so it has to end.
+    let slow = "import time\nend = time.time() + 5\nwhile time.time() < end: pass";
+    let write = |file: &str| python(&format!("open('{file}', 'w').write('fertig')"));
+    world.then_in("Chat eins", vec![write("8b/eins.txt"), Reply::Hang]);
+    world.then_in("Chat zwei", vec![write("8b/zwei.txt"), python(slow)]);
+    let chats = [
+        world.begin(Some(world.class), "Chat eins").await,
+        world.begin(Some(world.class), "Chat zwei").await,
+    ];
+    requested(&world, 4).await;
+    for (_, work) in &chats {
+        work.abort();
+    }
+    let [one, two] = chats.map(|(chat, work)| (chat, work));
+    assert!(one.1.await.is_err() && two.1.await.is_err());
+    world.restart();
+    world.then_in("Chat eins", vec![save(&["8b/eins.txt"]), say("Ja.")]);
+    world.then_in("Chat zwei", vec![save(&["8b/zwei.txt"]), say("Ja.")]);
+    let mut works = Vec::new();
+    for chat in [one.0, two.0] {
+        assert_eq!(world.state(chat).await, ChatState::Paused);
+        assert_eq!(world.shown(chat).await.pause, Some(Pause::Interrupted));
+        works.push(tokio::spawn(world.agent.resume(chat).await.unwrap()));
+    }
+    for work in works {
+        work.await.unwrap();
+    }
+    assert_eq!(world.files(), ["eins.txt", "zwei.txt"]);
+}
+
+/// Python programs of all chats use at most two gigabytes, pages both of them. The others wait, and the window learns it.
+#[tokio::test]
+async fn programs_wait_until_there_is_enough_memory() {
+    let world = World::new(vec![]).await;
+    let endless = || python("open('8b/a.txt', 'w').write('x')\nwhile True: pass");
+    world.then_in("Chat eins", vec![endless()]);
+    world.then_in("Chat zwei", vec![endless()]);
+    let (one, first) = world.begin(Some(world.class), "Chat eins").await;
+    let (two, second) = world.begin(Some(world.class), "Chat zwei").await;
+    requested(&world, 2).await;
+    // Both have taken their memory before the third one asks for some.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    world.then_in(
+        "Chat drei",
+        vec![python("print('dran')"), look(SHEET), say("Ja.")],
+    );
+    let (three, third) = world.begin(Some(world.class), "Chat drei").await;
+    let waits = async || world.shown(three).await.live.and_then(|live| live.waiting);
+    until("it waits", async || waits().await == Some(Waiting::Turn)).await;
+    for chat in [one, two] {
+        let live = world.shown(chat).await.live.unwrap();
+        assert_eq!(live, Live::default(), "the first two have their turn");
+    }
+
+    // Waiting can be stopped as well.
+    world.agent.stop(three);
+    third.await.unwrap();
+    assert_eq!(world.shown(three).await.pause, Some(Pause::Stopped));
+    let third = tokio::spawn(world.agent.resume(three).await.unwrap());
+    until("it waits again", async || {
+        waits().await == Some(Waiting::Turn)
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(world.requests().len(), 3, "it really waits");
+
+    // One place is enough for Python.
+    world.then_in("Chat drei", vec![]);
+    world.agent.stop(one);
+    first.await.unwrap();
+    requested(&world, 5).await;
+    third.await.unwrap();
+    assert_eq!(world.shown(three).await.pause, None);
+    assert!(world.results()[0].contains("dran"), "{:?}", world.results());
+
+    // Pages need both.
+    world.then_in(
+        "Chat vier",
+        vec![
+            python(&write_line(SHEET, "Aufgabe 1")),
+            look(SHEET),
+            say("Ja."),
+        ],
+    );
+    let (four, fourth) = world.begin(Some(world.class), "Chat vier").await;
+    requested(&world, 7).await;
+    let waits = async || world.shown(four).await.live.and_then(|live| live.waiting);
+    until("pages wait", async || waits().await == Some(Waiting::Turn)).await;
+    world.agent.stop(two);
+    second.await.unwrap();
+    fourth.await.unwrap();
+    assert_eq!(world.shown(four).await.pause, None);
+    assert_eq!(world.pictures(), 1);
+}
+
+#[tokio::test]
+async fn a_chat_that_is_opened_in_the_middle_shows_everything_once() {
+    let world = World::new(vec![python("print(1)"), Reply::Hang]).await;
+    let (chat, work) = world.begin(Some(world.class), "Los.").await;
+    let begun = Live {
+        text: "Ich beg".into(),
+        waiting: None,
+    };
+    until("the answer begins", async || {
+        world.shown(chat).await.live.as_ref() == Some(&begun)
+    })
+    .await;
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let watcher = {
+        let seen = seen.clone();
+        move |step| seen.lock().unwrap().push(step)
+    };
+    world.agent.open_chat(chat, watcher).await.unwrap();
+    world.agent.stop(chat);
+    work.await.unwrap();
+    let said = Item::Teacher {
+        text: "Los.".into(),
+    };
+    let now = |live, pause| {
+        Progress::Now(Conversation {
+            service: Service::Gemini,
+            items: vec![said.clone(), Item::Calculated],
+            live,
+            pause,
+        })
+    };
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [
+            now(Some(begun), None),
+            Progress::TextLost,
+            now(None, Some(Pause::Stopped)),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_chat_without_a_class_reaches_files_only_after_it_got_one() {
+    let world = World::new(vec![
+        Reply::Call(vec![
+            ("list_files", json!({})),
+            ("open_files", json!({ "paths": ["8b/a.txt"] })),
+        ]),
+        python("open('8b/neu.txt', 'w').write('neu')"),
+        save(&["8b/neu.txt"]),
+        say("Zu welcher Klasse gehört das?"),
+    ])
+    .await;
+    std::fs::write(world.path("a.txt"), "eins").unwrap();
+    let (chat, work) = world.begin(None, "Denk mit mir nach.").await;
+    work.await.unwrap();
+    let results = world.results();
+    for refused in [0, 1, 3] {
+        assert!(
+            results[refused].contains("belongs to no class"),
+            "{results:#?}"
+        );
+    }
+    assert!(!results[0].contains("8b") && !results[1].contains("eins"));
+    assert_eq!(world.files(), ["a.txt"]);
+    let [entry] = &world.list().await[..] else {
+        panic!("there is one chat");
+    };
+    assert_eq!((entry.class, entry.state), (None, ChatState::Asks));
+
+    world.then(vec![Reply::Hang]);
+    let work = tokio::spawn(world.agent.send(chat, "Moment.").await.unwrap());
+    requested(&world, 5).await;
+    let early = world.agent.assign(chat, world.class).await;
+    assert_eq!(early, Err(Problem::AgentWorks));
+    world.agent.stop(chat);
+    work.await.unwrap();
+    let unknown = world.agent.assign(chat, 99).await;
+    assert_eq!(unknown, Err(Problem::Unknown));
+    world.agent.assign(chat, world.class).await.unwrap();
+    assert_eq!(world.list().await[0].class, Some(world.class));
+    let again = world.agent.assign(chat, world.class).await;
+    assert_eq!(again, Err(Problem::Failed), "it stays with its class");
+    world.then(vec![
+        call("open_files", json!({ "paths": ["8b/a.txt"] })),
+        save(&["8b/neu.txt"]),
+        say("Fertig."),
+    ]);
+    let work = world.agent.send(chat, "Zur 8b.").await.unwrap();
+    work.await;
+    assert_eq!(world.shown(chat).await.pause, None);
+    assert!(world.results()[4].contains("eins"));
+    assert_eq!(world.files(), ["a.txt", "neu.txt"]);
+}
+
+#[tokio::test]
+async fn the_chats_of_a_removed_class_stay_without_a_class() {
+    let mut world = World::new(vec![
+        call("open_files", json!({ "paths": ["8b/a.txt"] })),
+        Reply::Hang,
+    ])
+    .await;
+    std::fs::write(world.path("a.txt"), "eins").unwrap();
+    let (chat, work) = world.begin(Some(world.class), "Los.").await;
+    requested(&world, 2).await;
+    let remove = || world.agent.remove_class(world.class);
+    assert_eq!(remove().await, Err(Problem::AgentWorks));
+    let unlink = world.agent.unlink_folder(world.class, "8b".into()).await;
+    assert_eq!(unlink, Err(Problem::AgentWorks));
+    world.agent.stop(chat);
+    work.await.unwrap();
+    remove().await.unwrap();
+    assert_eq!(world.list().await[0].class, None);
+    world.then(vec![call("list_files", json!({})), say("Welche Klasse?")]);
+    world.agent.send(chat, "Weiter.").await.unwrap().await;
+    assert!(world.results()[1].contains("belongs to no class"));
+
+    // The app ended just after a class was removed and before its chats lost it.
+    let class = new_class(&world.agent, world.root.path().join("9c")).await;
+    world.agent.assign(chat, class).await.unwrap();
+    let files = world.agent.files.clone();
+    files
+        .with(move |files| files.remove_class(class))
+        .await
+        .unwrap();
+    drop(files);
+    world.restart();
+    assert_eq!(world.list().await[0].class, None);
+    let gone = world
+        .agent
+        .begin(Some(class), Service::Gemini, "Neu.")
+        .await;
+    assert_eq!(gone.err(), Some(Problem::Unknown));
+    assert_eq!(world.files(), ["a.txt"]);
+}
+
+#[tokio::test]
+async fn deleting_a_chat_leaves_the_folder_and_nothing_else() {
+    let mut world = World::new(vec![
+        python("open('8b/a.txt', 'w').write('a'); open('rest.txt', 'w').write('r')"),
+        save(&["8b/a.txt"]),
+        Reply::Hang,
+    ])
+    .await;
+    let (chat, work) = world.begin(Some(world.class), "Los.").await;
+    requested(&world, 3).await;
+    assert_eq!(world.agent.delete(chat), Err(Problem::AgentWorks));
+    world.agent.stop(chat);
+    work.await.unwrap();
+    let contents = world.root.path().join("data/work");
+    let count = || std::fs::read_dir(&contents).unwrap().count();
+    assert_eq!(count(), 1);
+    world.agent.delete(chat).unwrap();
+    assert_eq!(count(), 0);
+    assert_eq!(world.list().await, []);
+    assert_eq!(shown(&world.agent, chat).await, Err(Problem::Unknown));
+    assert_eq!(world.agent.delete(chat), Err(Problem::Unknown));
+    assert_eq!(world.files(), ["a.txt"]);
+    let rows = "SELECT (SELECT count(*) FROM steps) + (SELECT count(*) FROM work)";
+    let left: u32 = world
+        .database()
+        .query_row(rows, [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(left, 0);
+    // What a crash left behind goes at the next start.
+    for number in 0..5 {
+        let lost = contents.join(format!("verloren {number}"));
+        std::fs::create_dir(&lost).unwrap();
+        std::fs::write(lost.join("x"), "x").unwrap();
+        // This is no folder and cannot be removed like one. The others go all the same.
+        std::fs::write(contents.join(format!("Datei {number}")), "x").unwrap();
+    }
+    world.restart();
+    assert_eq!(world.list().await, []);
+    let left = std::fs::read_dir(&contents).unwrap();
+    assert!(left.flatten().all(|entry| entry.path().is_file()));
+}
+
+#[tokio::test]
+async fn the_model_names_a_chat_and_the_teacher_can_change_it() {
+    let world = World::new(vec![]).await;
+    let gate = Arc::new(Notify::new());
+    let name = async || world.list().await[0].name.clone();
+    let broken = Reply::Refuse(500, json!("no"));
+    world.script.names.lock().unwrap().push_back(broken);
+    world.then(vec![after(&gate, say("Hallo."))]);
+    let text = "Hallo, nächste Woche beginne ich mit Kapitel 1.8 und weiß noch nicht, wie.";
+    let (chat, work) = world.begin(Some(world.class), text).await;
+    // Until there is a name, it is the beginning of the message.
+    let beginning = "Hallo, nächste Woche beginne ich mit Kapitel 1.8 und weiß…";
+    until("the name was refused", async || {
+        world.script.names.lock().unwrap().is_empty()
+    })
+    .await;
+    gate.notify_one();
+    work.await.unwrap();
+    assert_eq!(name().await, beginning);
+
+    let answer = say("„**Kapitel 1.8: Einstieg**“.\nGut?");
+    world.script.names.lock().unwrap().push_back(answer);
+    world.then(vec![after(&gate, say("Gern."))]);
+    let work = tokio::spawn(world.agent.send(chat, "Also?").await.unwrap());
+    until("the model names it", async || {
+        name().await == "Kapitel 1.8: Einstieg"
+    })
+    .await;
+    gate.notify_one();
+    work.await.unwrap();
+
+    world.agent.rename(chat, "  Vektoren \n 1.8 ").unwrap();
+    assert_eq!(name().await, "Vektoren 1.8");
+    world.agent.rename(chat, " ").unwrap();
+    assert_eq!(name().await, "Vektoren 1.8");
+    // Nobody asks for a name any more.
+    world.script.names.lock().unwrap().push_back(say("Anders"));
+    world.then(vec![say("Ja.")]);
+    world.agent.send(chat, "Und?").await.unwrap().await;
+    assert_eq!(name().await, "Vektoren 1.8");
+    assert_eq!(world.script.names.lock().unwrap().len(), 1);
+}
+
+/// The teacher learns also after a restart which chats have stopped since they were open.
+#[tokio::test]
+async fn a_chat_is_new_until_the_teacher_has_seen_it() {
+    let mut world = World::new(vec![say("Fertig."), say("Passt das?")]).await;
+    let (one, work) = world.begin(Some(world.class), "Eins.").await;
+    work.await.unwrap();
+    let (two, work) = world.begin(Some(world.class), "Zwei.").await;
+    work.await.unwrap();
+    let news = async |world: &World| -> Vec<_> {
+        let list = world.list().await.into_iter();
+        let mut news: Vec<_> = list.map(|it| (it.id, it.state, it.is_new)).collect();
+        news.sort_by_key(|(id, ..)| *id);
+        news
+    };
+    let both = [
+        (one, ChatState::Finished, true),
+        (two, ChatState::Asks, true),
+    ];
+    assert_eq!(news(&world).await, both);
+    world.restart();
+    assert_eq!(news(&world).await, both);
+    world.shown(one).await;
+    world.agent.see(two).unwrap();
+    let none = both.map(|(chat, state, _)| (chat, state, false));
+    assert_eq!(news(&world).await, none);
+}
+
+/// Before several chats were possible, a new one closed the one before.
+#[tokio::test]
+async fn a_closed_chat_from_before_appears_and_goes_on() {
+    let mut world = World::new(vec![say("Fertig.")]).await;
+    world.finish("Plane eine Stunde über den Globus.").await;
+    world.restart();
+    let database = world.database();
+    database.execute_batch(TO_FORMAT_2).unwrap();
+    database
+        .execute_batch(
+            r#"UPDATE chats SET closed = 1;
+               INSERT INTO chats (key, class, service, web_search) VALUES ('leer', 1, '"gemini"', 1);"#,
+        )
+        .unwrap();
+    drop(database);
+    let expected = ChatEntry {
+        id: world.chat(),
+        class: Some(world.class),
+        name: "Plane eine Stunde über den Globus.".into(),
+        at: None,
+        state: ChatState::Finished,
+        is_new: false,
+    };
+    assert_eq!(world.list().await, [expected]);
+    world.then(vec![say("Gern.")]);
+    let chat = world.finish("Noch eine Idee?").await;
+    assert_eq!(chat.items.len(), 4);
+    assert!(world.list().await[0].at.is_some());
+}
+
+/// Chats are never closed, so their copies of the teacher's files must not stay for ever.
+#[tokio::test]
+async fn an_old_chat_keeps_only_unsaved_work() {
+    let mut world = World::new(vec![
+        python("open('8b/a.txt', 'w').write('a'); open('rest.txt', 'w').write('r')"),
+        save(&["8b/a.txt"]),
+        say("Fertig."),
+    ])
+    .await;
+    world.finish("Los.").await;
+    let folders = std::fs::read_dir(world.root.path().join("data/work")).unwrap();
+    let folder = folders.last().unwrap().unwrap().path();
+    let count = || std::fs::read_dir(&folder).unwrap().count();
+    world.restart();
+    world.list().await;
+    assert_eq!(count(), 2, "it is not old yet");
+    let day = 24 * 60 * 60;
+    let make_old = format!("UPDATE chats SET at = at - {}", 31 * day);
+    world.restart();
+    world.database().execute(&make_old, []).unwrap();
+    world.list().await;
+    assert_eq!(count(), 1);
+    world.then(vec![call("list_files", json!({})), say("Ja.")]);
+    world.finish("Weiter.").await;
+    let listed = world.results().pop().unwrap();
+    assert!(
+        listed.ends_with("folder:\nrest.txt (new, not saved)"),
+        "{listed}"
+    );
+    assert_eq!(world.files(), ["a.txt"]);
+}
+
+/// The window only learns from these lists what happens in chats that are not open.
+#[tokio::test]
+async fn the_list_is_told_after_every_change() {
+    let gate = Arc::new(Notify::new());
+    let world = World::new(vec![
+        python("open('8b/a.txt', 'w').write('a')"),
+        save(&["8b/a.txt"]),
+        after(&gate, say("Passt das?")),
+    ])
+    .await;
+    let lists = Arc::new(Mutex::new(Vec::new()));
+    let watcher = {
+        let lists = lists.clone();
+        move |list| lists.lock().unwrap().push(list)
+    };
+    world.agent.watch_chats(watcher).await.unwrap();
+    let told = || std::mem::take(&mut *lists.lock().unwrap());
+    let states = |lists: Vec<Vec<ChatEntry>>| -> Vec<_> {
+        let one = lists.into_iter().map(|mut list| list.pop());
+        one.map(|chat| chat.map(|chat| (chat.state, chat.is_new)))
+            .collect()
+    };
+    assert_eq!(states(told()), [None]);
+    // Its name stays out of the way.
+    world.script.names.lock().unwrap().push_back(Reply::Hang);
+    let (chat, work) = world.begin(Some(world.class), "Los.").await;
+    requested(&world, 3).await;
+    let working = Some((ChatState::Working, false));
+    assert_eq!(states(told()), [working, working], "begun, saved");
+    gate.notify_one();
+    work.await.unwrap();
+    assert_eq!(states(told()), [Some((ChatState::Asks, true))]);
+    world.agent.see(chat).unwrap();
+    assert_eq!(states(told()), [Some((ChatState::Asks, false))]);
+    world.agent.see(chat).unwrap();
+    assert_eq!(told(), Vec::<Vec<ChatEntry>>::new(), "nothing has changed");
+    world.agent.rename(chat, "Globus").unwrap();
+    assert_eq!(told()[0][0].name, "Globus");
+    world.agent.remove_class(world.class).await.unwrap();
+    assert_eq!(told()[0][0].class, None);
+    let class = new_class(&world.agent, world.root.path().join("9c")).await;
+    world.agent.assign(chat, class).await.unwrap();
+    assert_eq!(told()[0][0].class, Some(class));
+    world.agent.delete(chat).unwrap();
+    assert_eq!(told(), [vec![]]);
+}
+
+/// A panic or anything else that ends the work without a result does not leave a chat that seems to work for ever.
+#[tokio::test]
+async fn work_that_breaks_off_leaves_a_chat_that_can_go_on() {
+    let world = World::new(vec![Reply::Hang]).await;
+    let (chat, work) = world.begin(Some(world.class), "Los.").await;
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let watcher = {
+        let seen = seen.clone();
+        move |step| seen.lock().unwrap().push(step)
+    };
+    world.agent.open_chat(chat, watcher).await.unwrap();
+    requested(&world, 1).await;
+    work.abort();
+    assert!(work.await.is_err());
+    match seen.lock().unwrap().last() {
+        Some(Progress::Now(now)) => {
+            assert_eq!(now.live, None);
+            assert_eq!(now.pause, Some(Pause::Interrupted));
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(world.state(chat).await, ChatState::Paused);
+    world.then(vec![say("Fertig.")]);
+    world.agent.resume(chat).await.unwrap().await;
+    assert_eq!(world.shown(chat).await.pause, None);
 }

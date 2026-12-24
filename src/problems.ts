@@ -46,8 +46,11 @@ export function explain(problem: Problem): string {
         "Wähle einen anderen Ordner.";
     case "alreadyRunning":
       return "Korrigio Agent ist schon geöffnet. Benutze das andere Fenster.";
+    case "agentWorks":
+      return "Der Agent arbeitet hier gerade. Warte, bis er fertig ist, oder halte ihn an.";
     case "historyUnavailable":
-      return "Die gespeicherten Fassungen lassen sich nicht laden. Starte die App noch einmal.";
+      return "Die gespeicherten Fassungen und Chats lassen sich nicht laden. Starte die App noch " +
+        "einmal.";
     case "noProgram":
       return "Für diese Datei gibt es auf deinem Computer kein passendes Programm.";
     // Also for what Tauri itself refuses, which is not one of the app's own problems.

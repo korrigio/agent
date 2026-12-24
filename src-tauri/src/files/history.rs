@@ -612,7 +612,7 @@ fn add_entry(
 }
 
 /// Seconds since 1970.
-fn now() -> u32 {
+pub fn now() -> u32 {
     let now = SystemTime::now().duration_since(UNIX_EPOCH);
     u32::try_from(now.unwrap_or_default().as_secs()).unwrap_or(u32::MAX)
 }

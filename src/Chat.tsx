@@ -5,13 +5,21 @@ import {
   commands,
   type Service,
 } from "./bindings.ts";
-import { Conversation, type ConversationActions } from "./Conversation.tsx";
+import { ChatHead } from "./ChatHead.tsx";
+import type { ChatPage } from "./ClassPage.tsx";
+import { Conversation } from "./Conversation.tsx";
+import type { OpenFile } from "./Items.tsx";
 import { ask, explainAi } from "./problems.ts";
 
 const SERVICES: Service[] = ["chatGpt", "gemini"];
 
 /** The right side: the AI accounts first, then the conversation. */
-export function Chat({ classId, ...actions }: { classId: number } & ConversationActions) {
+export function Chat({ classId, page, onOpenFile = null }: {
+  classId: number | null;
+  page: ChatPage;
+  onOpenFile?: OpenFile;
+}) {
+  const { chats, chat, drafts, onOpenChat } = page;
   const [accounts, setAccounts] = useState<AccountsOfTeacher | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [managing, setManaging] = useState(false);
@@ -60,23 +68,31 @@ export function Chat({ classId, ...actions }: { classId: number } & Conversation
       </main>
     );
   }
+  const entry = chats.find(({ id }) => id === chat);
   return (
     <main className="chat">
       {problem && <p role="alert">{problem}</p>}
+      {entry && (
+        <ChatHead
+          key={`head of ${entry.id}`}
+          chat={entry}
+          onDeleted={() => onOpenChat(null)}
+        />
+      )}
       <Conversation
+        key={chat ?? `new in ${classId}`}
+        chat={chat}
         classId={classId}
+        drafts={drafts}
         connected={connected}
         freeGemini={accounts.gemini.state === "connected" && accounts.gemini.free}
-        accountsButton={(disabled) => (
-          <button
-            type="button"
-            onClick={() => setManaging(true)}
-            disabled={disabled}
-          >
+        accountsButton={
+          <button type="button" onClick={() => setManaging(true)}>
             Verbunden mit {connected.map((service) => NAMES[service]).join(" und ")}
           </button>
-        )}
-        {...actions}
+        }
+        onBegun={onOpenChat}
+        onOpenFile={onOpenFile}
       />
     </main>
   );

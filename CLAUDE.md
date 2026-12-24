@@ -21,6 +21,8 @@ the current step is in [docs/plans/](docs/plans/).
 
 ## Rules of the product
 
+- The teacher has many chats, and several work at the same time. A chat belongs to one class or, until the teacher chooses
+  one, to none; then it reaches no folder.
 - A chat is not tied to one lesson: it can be about a series, an exam, a worksheet, a correction or only an idea.
 - A new lesson starts with its goal and concept, not with files. Having no material is the normal case. Slides are one
   of many possibilities, never the default.
@@ -44,7 +46,10 @@ the current step is in [docs/plans/](docs/plans/).
 - Every step of a chat is stored before the next one begins, and a call without a result is done again after a pause or a
   crash. So doing a tool twice must be harmless.
 - The workspace is ended by closing the input of its guard (`src-tauri/src/child.rs`), never by killing the guard.
-- Every operation on files and every chat names its class. Paths begin with the name of a folder of that class, also when it
+- What chats share is in `src-tauri/src/agent/shared.rs`, behind one lock that is only held for a moment, never while
+  something is awaited. The window begins work and then only watches: a step is stored and told under the same lock.
+- Every program that needs much memory waits for its share with `Agent::memory`: all chats together use at most 2 GB.
+- Every operation on files names its class. Paths begin with the name of a folder of that class, also when it
   has only one (`src-tauri/src/files/classes.rs`).
 - Only `src-tauri/src/files/` touches the teacher's folders. Nothing there overwrites or deletes a content that is not
   in the history. Every change of a file passes `disk::point()`, where the tests end the app and let the teacher

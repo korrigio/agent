@@ -2,11 +2,14 @@ import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App } from "./App.tsx";
+import type { Channel } from "@tauri-apps/api/core";
 import type {
+  ChatEntry_Serialize as ChatEntry,
   Class_Serialize as Class,
   Entry_Serialize as Entry,
   Listing_Serialize as Listing,
   Problem,
+  Progress_Serialize as Progress,
 } from "./bindings.ts";
 import { explain } from "./problems.ts";
 
@@ -75,15 +78,35 @@ type Command =
   | "undo_change"
   | "open_file"
   | "open_licences"
-  | "show_chat"
-  | "send_message";
+  | "begin_chat"
+  | "send_message"
+  | "see_chat"
+  | "rename_chat"
+  | "delete_chat"
+  | "assign_chat";
 
 let calls: [string, unknown][];
 let answers: Record<Command, () => unknown>;
+let chats: ChatEntry[];
+/** Tells the window the chats as they are now. */
+let tellChats: () => void;
+let watching: Problem | null;
+/** A chat in which only its name was said. */
+const chat = (id: number, rest: Partial<ChatEntry> = {}): ChatEntry => ({
+  id,
+  class: 7,
+  name: `Chat ${id}`,
+  at: AT,
+  state: "finished",
+  isNew: false,
+  ...rest,
+});
 const fail = (problem: Problem) => () => Promise.reject(problem);
 
 beforeEach(() => {
   calls = [];
+  chats = [];
+  watching = null;
   answers = {
     list_classes: () => [geography, maths],
     create_class: () => geography,
@@ -97,12 +120,30 @@ beforeEach(() => {
     undo_change: () => null,
     open_file: () => null,
     open_licences: () => null,
-    show_chat: () => null,
+    begin_chat: () => 1,
     send_message: () => null,
+    see_chat: () => null,
+    rename_chat: () => null,
+    delete_chat: () => null,
+    assign_chat: () => null,
   };
   mockIPC((command, input) => {
     calls.push([command, input]);
     if (command === "ai_accounts") return ACCOUNTS;
+    if (command === "watch_chats") {
+      if (watching) return Promise.reject(watching);
+      const { list } = input as { list: Channel<ChatEntry[]> };
+      tellChats = () => list.onmessage(chats);
+      return tellChats();
+    }
+    if (command === "open_chat") {
+      const { chat, progress } = input as { chat: number; progress: Channel<Progress> };
+      const known = chats.find(({ id }) => id === chat)!;
+      const live = known.state === "working" ? { text: "", waiting: null } : null;
+      const items = [{ kind: "teacher" as const, text: `Gesagt in ${known.name}` }];
+      const value = { service: "chatGpt" as const, items, live, pause: null };
+      return progress.onmessage({ kind: "now", value });
+    }
     return answers[command as Command]();
   });
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -122,7 +163,7 @@ const called = (command: Command) => calls.filter(([name]) => name === command);
 async function start(name: string | RegExp = /^8b Geografie/) {
   render(<App />);
   fireEvent.click(await screen.findByRole("button", { name }));
-  await screen.findByRole("button", { name: "Alle Klassen" });
+  await screen.findByRole("button", { name: "Startseite" });
   await vi.waitFor(() => expect(called("list_files").length).toBe(1));
 }
 
@@ -130,7 +171,7 @@ async function start(name: string | RegExp = /^8b Geografie/) {
 async function click(name: string | RegExp) {
   fireEvent.click(await screen.findByRole("button", { name }));
   await vi.waitFor(() => {
-    const always = screen.getByRole<HTMLButtonElement>("button", { name: /Alle Klassen|Lizenzen/ });
+    const always = screen.getByRole<HTMLButtonElement>("button", { name: /Startseite|Lizenzen/ });
     expect(always.disabled).toBe(false);
   });
 }
@@ -147,7 +188,7 @@ const allFiles = [
 ];
 
 const names = () =>
-  [...document.querySelectorAll(".classes button")].map((one) =>
+  [...document.querySelectorAll(".classes .class")].map((one) =>
     [...one.children].map((part) => part.textContent)
   );
 
@@ -156,13 +197,13 @@ test("shows all classes first and opens one with a click", async () => {
   expect(heading()).toBe("8b Geografie");
   await vi.waitFor(() => expect(listed()).toEqual(allFiles));
   expect(called("list_files")).toEqual([["list_files", { class: 7 }]]);
-  await vi.waitFor(() => expect(called("show_chat")).toEqual([["show_chat", { class: 7 }]]));
+  await screen.findByText("Was möchtest du vorbereiten?");
   for (const text of [TRUNCATED, UNREADABLE_PARTS, "Nicht mehr im Ordner"]) {
     expect(screen.queryByText(text)).toBeNull();
   }
   // With one folder its name says nothing new.
   expect(screen.queryByText("Unterricht 8b")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Alle Klassen" }));
+  fireEvent.click(screen.getByRole("button", { name: "Startseite" }));
   await screen.findByRole("heading", { name: "Deine Klassen" });
   expect(names()).toEqual([["8b Geografie", "Unterricht 8b"], ["10c Mathe", "Mathe, Prüfungen"]]);
   answers.list_files = () => ({ ...listing, ...maths });
@@ -186,12 +227,16 @@ test("leads to the first class and asks for its name", async () => {
   render(<App />);
   await screen.findByRole("heading", { name: "Deine erste Klasse" });
   expect(screen.getAllByRole("button").map((button) => button.textContent))
-    .toEqual(["Ordner auswählen", "Lizenzen"]);
+    .toEqual(["Ordner auswählen", "Neuer Chat ohne Klasse", "Lizenzen"]);
   // The teacher cancels first.
   answers.create_class = () => null;
   await click("Ordner auswählen");
   expect(alert()).toBeUndefined();
-  answers.create_class = () => ({ ...geography, name: "Unterricht 8b" });
+  answers.create_class = () => {
+    const made = { ...geography, name: "Unterricht 8b" };
+    answers.list_classes = () => [made];
+    return made;
+  };
   fireEvent.click(screen.getByRole("button", { name: "Ordner auswählen" }));
   const input = await screen.findByLabelText<HTMLInputElement>("Wie heißt die Klasse?");
   expect(input.value).toBe("Unterricht 8b");
@@ -208,6 +253,10 @@ test("leads to the first class and asks for its name", async () => {
 
 test("a new class can keep the name of its folder and be changed later", async () => {
   answers.list_classes = () => [];
+  answers.create_class = () => {
+    answers.list_classes = () => [geography];
+    return geography;
+  };
   render(<App />);
   fireEvent.click(await screen.findByRole("button", { name: "Ordner auswählen" }));
   await screen.findByLabelText("Wie heißt die Klasse?");
@@ -331,7 +380,7 @@ test("says at the start why nothing can be shown", async () => {
   await vi.waitFor(() => expect(alert()).toMatch(/schon geöffnet. Benutze das andere Fenster/));
   answers.list_classes = fail({ kind: "historyUnavailable" });
   fireEvent.focus(window);
-  await vi.waitFor(() => expect(alert()).toMatch(/Fassungen lassen sich nicht laden/));
+  await vi.waitFor(() => expect(alert()).toMatch(/Fassungen und Chats lassen sich nicht laden/));
   // It does not look as if there were no classes.
   expect(screen.queryByRole("button", { name: "Ordner auswählen" })).toBeNull();
 });
@@ -438,26 +487,178 @@ test("explains every refusal", () => {
     .toMatch(/^Diese Ordner lassen .* „A“ und „B“/);
 });
 
-test("a class stays open and as it is while the agent works", async () => {
-  const asked = { kind: "teacher", text: "Plane eine Stunde." };
-  let finish = (_: unknown) => {};
-  answers.show_chat = () => ({ service: "chatGpt", items: [asked], pause: null });
-  answers.send_message = () => new Promise((resolve) => finish = resolve);
+test("the start page shows the chats of each class and opens one with a click", async () => {
+  chats = [
+    chat(9, { state: "working", name: "Zeitzonen" }),
+    chat(8, { state: "asks", isNew: true, name: "Globus" }),
+    chat(6, { class: null, state: "paused", at: null, name: "Wandertag" }),
+    chat(5),
+    chat(4),
+    chat(3, { class: 2 }),
+  ];
+  render(<App />);
+  const loose = within(await screen.findByRole("region", { name: "Chats ohne Klasse" }));
+  await loose.findByRole("button", { name: /^Wandertag ?Angehalten$/ });
+  const [first, second] = document.querySelectorAll<HTMLElement>(".classes > li");
+  const rows = () => within(first).getAllByRole("listitem").map((row) => row.textContent);
+  expect(rows()).toEqual([
+    expect.stringMatching(/^ZeitzonenArbeitet gerade23.12.2026/),
+    expect.stringMatching(/^GlobusNeu: Wartet auf deine Antwort23.12.2026/),
+    expect.stringMatching(/^Chat 5Fertig/),
+  ]);
+  expect(within(second).getAllByRole("listitem").length).toBe(1);
+  fireEvent.click(within(first).getByRole("button", { name: "1 weiterer Chat" }));
+  expect(rows().length).toBe(4);
+  fireEvent.click(within(first).getByRole("button", { name: "Weniger anzeigen" }));
+  expect(rows().length).toBe(3);
+
+  fireEvent.click(within(first).getByRole("button", { name: /^Globus/ }));
+  await screen.findByText("Gesagt in Globus");
+  expect(heading()).toBe("8b Geografie");
+});
+
+test("the classes can be used when the chats cannot be loaded", async () => {
+  watching = { kind: "historyUnavailable" };
   await start();
-  await screen.findByText(asked.text);
-  await click("Klasse bearbeiten");
-  fireEvent.change(screen.getByLabelText("Nachricht"), { target: { value: "Weiter." } });
-  fireEvent.click(screen.getByRole("button", { name: "Senden" }));
-  const buttons = ["Alle Klassen", "Klasse bearbeiten", "Name speichern", "Ordner hinzufügen"]
-    .map((name) => screen.getByRole<HTMLButtonElement>("button", { name }));
-  await vi.waitFor(() => expect(buttons.map((one) => one.disabled)).not.toContain(false));
-  finish({ service: "chatGpt", items: [asked], pause: null });
-  await vi.waitFor(() => expect(buttons.map((one) => one.disabled)).not.toContain(true));
-  // Another class has its own chat.
-  answers.show_chat = () => null;
-  await click("Alle Klassen");
-  await click(/^10c Mathe/);
+  await vi.waitFor(() => expect(listed()).toEqual(allFiles));
+  await click("Startseite");
+  expect(alert()).toMatch(/^Deine Chats fehlen hier.*Starte die App noch einmal/);
+  expect(names().length).toBe(2);
+});
+
+test("moves between chats while the agent works", async () => {
+  chats = [chat(3, { state: "working" }), chat(2), chat(1, { class: 2, state: "working" })];
+  await start();
+  const others = () => screen.queryByRole("region", { name: "Andere Chats" });
+  await vi.waitFor(() => expect(others()?.textContent).toMatch(/Chat 110c MatheArbeitet gerade/));
+  // The folders of the class stay as they are until the agent has finished.
+  const edit = screen.getByRole<HTMLButtonElement>("button", { name: "Klasse bearbeiten" });
+  expect(edit.disabled).toBe(true);
+  await click(/^Chat 3/);
+  await screen.findByText("Gesagt in Chat 3");
+  screen.getByRole("button", { name: "Anhalten" });
+  await click(/^Chat 2/);
+  await screen.findByText("Gesagt in Chat 2");
+  expect(screen.queryByText("Gesagt in Chat 3")).toBeNull();
+  expect(screen.queryAllByRole("heading", { name: /^Chat \d/ }).length).toBe(1);
+  await click("Neuer Chat");
   await screen.findByText("Was möchtest du vorbereiten?");
-  expect(called("show_chat").at(-1)).toEqual(["show_chat", { class: 2 }]);
-  expect(screen.queryByText(asked.text)).toBeNull();
+
+  // The one in this class has saved something, and the one in the other class is finished.
+  const before = called("list_files").length;
+  chats = [chat(3), chat(2), chat(1, { class: 2, isNew: true })];
+  tellChats();
+  await vi.waitFor(() => expect(edit.disabled).toBe(false));
+  await vi.waitFor(() => expect(called("list_files").length).toBe(before + 1));
+  expect(others()?.textContent).toMatch(/Chat 110c MatheNeu: Fertig/);
+  await click(/^Chat 1/);
+  await screen.findByRole("heading", { name: "10c Mathe" });
+  // A class that has got another name has it everywhere.
+  chats = [chat(3, { isNew: true }), chat(1, { class: 2 })];
+  answers.list_classes = () => [{ ...geography, name: "8b Erdkunde" }, maths];
+  tellChats();
+  await click(/^Chat 1/);
+  await vi.waitFor(() => expect(others()?.textContent).toMatch(/Chat 38b Erdkunde/));
+  chats = [chat(3), chat(1, { class: 2, isNew: true })];
+  tellChats();
+  await vi.waitFor(() => expect(others()).toBeNull());
+  // The open chat is not one of the others.
+  expect(others()).toBeNull();
+});
+
+test("a new chat opens as soon as it has begun", async () => {
+  await start();
+  answers.begin_chat = () => {
+    chats = [chat(1, { state: "working" })];
+    tellChats();
+    return 1;
+  };
+  fireEvent.change(await screen.findByLabelText("Nachricht"), { target: { value: "Los." } });
+  await click("Senden");
+  await screen.findByText("Gesagt in Chat 1");
+  expect(called("begin_chat")[0][1]).toMatchObject({ class: 7, text: "Los." });
+});
+
+test("renames and deletes a chat", async () => {
+  chats = [chat(3), chat(2)];
+  await start();
+  await click(/^Chat 3/);
+  await click("Umbenennen");
+  const name = screen.getByLabelText<HTMLInputElement>("Name des Chats");
+  expect(name.value).toBe("Chat 3");
+  fireEvent.change(name, { target: { value: "Vulkane" } });
+  answers.rename_chat = () => {
+    chats = [chat(3, { name: "Vulkane" }), chat(2)];
+    return tellChats();
+  };
+  await click("Name speichern");
+  await screen.findByRole("heading", { name: "Vulkane" });
+  expect(called("rename_chat")).toEqual([["rename_chat", { chat: 3, name: "Vulkane" }]]);
+
+  await click("Löschen");
+  expect(alert()).toMatch(/Die Dateien in deinen Ordnern bleiben/);
+  await click("Behalten");
+  expect(called("delete_chat")).toEqual([]);
+  await click("Löschen");
+  answers.delete_chat = fail({ kind: "agentWorks" });
+  await click("Chat löschen");
+  await screen.findByText(/Der Agent arbeitet hier gerade/);
+  answers.delete_chat = () => {
+    chats = [chat(2)];
+    return tellChats();
+  };
+  await click("Chat löschen");
+  await screen.findByText("Was möchtest du vorbereiten?");
+  expect(screen.queryByText("Vulkane")).toBeNull();
+  // Not while the agent works in it.
+  chats = [chat(2, { state: "working" })];
+  tellChats();
+  await click(/^Chat 2/);
+  const remove = await screen.findByRole<HTMLButtonElement>("button", { name: "Löschen" });
+  expect(remove.disabled).toBe(true);
+});
+
+test("a chat without a class can get one", async () => {
+  chats = [chat(1, { class: 2 })];
+  render(<App />);
+  await click("Neuer Chat ohne Klasse");
+  await screen.findByRole("heading", { name: "Ohne Klasse" });
+  expect(screen.queryByRole("combobox")).toBeNull();
+  answers.begin_chat = () => {
+    chats = [chat(5, { class: null, state: "asks" }), ...chats];
+    tellChats();
+    return 5;
+  };
+  fireEvent.change(await screen.findByLabelText("Nachricht"), { target: { value: "Idee" } });
+  await click("Senden");
+  expect(called("begin_chat")[0][1]).toMatchObject({ class: null });
+  const choice = await screen.findByRole("combobox");
+  expect([...choice.querySelectorAll("option")].map((one) => one.textContent))
+    .toEqual(["Klasse wählen", "8b Geografie", "10c Mathe"]);
+  fireEvent.change(choice, { target: { value: "7" } });
+  const assign = screen.getByRole<HTMLButtonElement>("button", { name: "Zuordnen" });
+  expect(assign.disabled).toBe(false);
+  chats = [chat(5, { class: null, state: "working" }), chat(1, { class: 2 })];
+  tellChats();
+  await vi.waitFor(() => expect(assign.disabled).toBe(true));
+  chats = [chat(5, { class: null }), chat(1, { class: 2 })];
+  tellChats();
+  await vi.waitFor(() => expect(assign.disabled).toBe(false));
+  answers.assign_chat = () => {
+    chats = [chat(5), chat(1, { class: 2 })];
+    return tellChats();
+  };
+  await click("Zuordnen");
+  expect(called("assign_chat")).toEqual([["assign_chat", { chat: 5, class: 7 }]]);
+  await screen.findByRole("heading", { name: "8b Geografie" });
+  await screen.findByText("Gesagt in Chat 5");
+});
+
+test("finds each of forty chats", async () => {
+  chats = Array.from({ length: 40 }, (_, id) => chat(id, { class: id % 2 ? 7 : 2 }));
+  render(<App />);
+  const more = await screen.findAllByRole("button", { name: "17 weitere Chats" });
+  expect(document.querySelectorAll(".chats li").length).toBe(6);
+  more.forEach((button) => fireEvent.click(button));
+  expect(document.querySelectorAll(".chats li").length).toBe(40);
 });

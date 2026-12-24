@@ -8,7 +8,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::store::{Chat, WorkFile};
 use super::tools::{Done, Move, Save, check, explain};
-use super::{Agent, Item, Pause, unless_stopped};
+use super::{Agent, Item, Pause};
 use crate::files::{Change, Problem};
 use crate::pages::{PAGES_AT_ONCE, PagesError};
 use crate::workspace::File;
@@ -93,7 +93,7 @@ impl Agent {
             if self.is_in_folder(chat, one).await? {
                 continue;
             }
-            let bytes = || self.store(|store| store.content(chat, &one.file.content));
+            let bytes = || self.content(chat, &one.file.content);
             changes.push(match (&one.file.base, one.path == one.to) {
                 (None, _) => Change::Create {
                     path: one.to.clone(),
@@ -121,7 +121,7 @@ impl Agent {
         }
         if !changes.is_empty() {
             let for_history = description.clone();
-            let class = chat.class;
+            let class = chat.class.ok_or(Problem::Unknown)?;
             let saved = self.files.with(move |files| {
                 let answer = files.prepare(class, &for_history, changes)?;
                 files.save(class, answer).inspect_err(|_| {
@@ -201,15 +201,15 @@ impl Agent {
         let document = |version: &str, name: &str| -> Result<File, Pause> {
             Ok(File {
                 name: name.into(),
-                bytes: self.store(|store| store.content(chat, version))?,
+                bytes: self.content(chat, version)?,
             })
         };
         let new = document(&file.content, &one.to)?;
-        let new = unless_stopped(stop, self.all_pages(&new)).await?;
+        let new = self.all_pages(chat, &new, stop).await?;
         let old = match &file.base {
             Some(base) => {
                 let old = document(base, &one.path)?;
-                Some(unless_stopped(stop, self.all_pages(&old)).await?)
+                Some(self.all_pages(chat, &old, stop).await?)
             }
             None => None,
         };
@@ -244,21 +244,24 @@ impl Agent {
         )))
     }
 
-    async fn all_pages(&self, document: &File) -> Result<BTreeMap<usize, Vec<u8>>, PagesError> {
+    async fn all_pages(
+        &self,
+        chat: &Chat,
+        document: &File,
+        stop: &CancellationToken,
+    ) -> Result<Result<BTreeMap<usize, Vec<u8>>, PagesError>, Pause> {
         let mut pages = BTreeMap::new();
         loop {
             let first = pages.len() + 1;
-            let seen = self
-                .pages
-                .look(document, first..=first + PAGES_AT_ONCE - 1)
-                .await?;
-            pages.extend(
-                seen.pictures
-                    .into_iter()
-                    .map(|picture| (picture.page, picture.jpeg)),
-            );
+            let wanted = first..=first + PAGES_AT_ONCE - 1;
+            let seen = match self.look(chat, document, wanted, stop).await? {
+                Ok(seen) => seen,
+                Err(error) => return Ok(Err(error)),
+            };
+            let pictures = seen.pictures.into_iter();
+            pages.extend(pictures.map(|picture| (picture.page, picture.jpeg)));
             if pages.len() >= seen.total || pages.len() < first {
-                return Ok(pages);
+                return Ok(Ok(pages));
             }
         }
     }

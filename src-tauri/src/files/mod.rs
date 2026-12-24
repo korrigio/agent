@@ -25,9 +25,9 @@ use specta::Type;
 use crate::workspace;
 use classes::paths;
 pub use classes::{Class, LinkedFolder};
-pub(crate) use history::version_of;
 use history::{Answer, AnswerKind, AnswerState, Document, Event, History, Place, Seen, Transition};
 pub use history::{Entry, LastChange, Version};
+pub(crate) use history::{now, version_of};
 pub use listing::{Found, ListedFile};
 use save::{check_folders, problem_with};
 pub use service::FileService;
@@ -81,6 +81,8 @@ pub enum Problem {
     FolderUnreadable(Vec<String>),
     /// The class has these folders already, and the new one lies inside them or contains them.
     FolderOverlaps(Vec<String>),
+    /// The agent works in this chat, or in one of this class.
+    AgentWorks,
     AlreadyRunning,
     HistoryUnavailable,
     NoProgram,

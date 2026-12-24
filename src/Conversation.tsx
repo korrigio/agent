@@ -1,33 +1,39 @@
 import { Channel } from "@tauri-apps/api/core";
-import {
-  type KeyboardEvent,
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { NAMES, USAGE } from "./Accounts.tsx";
 import {
   commands,
   type Conversation_Serialize as Talk,
-  type Item_Serialize as Item,
   type Progress_Serialize as Progress,
   type Service,
+  type Waiting,
 } from "./bindings.ts";
-import { Items, Markdown } from "./Items.tsx";
+import { Items, Markdown, type OpenFile } from "./Items.tsx";
 import { ask, explain, explainAi, explainPause } from "./problems.ts";
 
-export type ConversationActions = {
-  onWorking: (working: boolean) => void;
-  /** Files in the folder have changed. */
-  onSaved: () => void;
-  onOpenFile: (path: string) => void;
-};
+/** The chat after the next thing that happened in it. */
+function after(talk: Talk | null, step: Progress): Talk | null {
+  if (step.kind === "now") return step.value;
+  if (!talk) return null;
+  const live = talk.live ?? { text: "", waiting: null };
+  switch (step.kind) {
+    case "text":
+      return { ...talk, live: { text: live.text + step.value, waiting: null } };
+    case "textLost":
+      return { ...talk, live: { text: "", waiting: null } };
+    case "waiting":
+      return { ...talk, live: { ...live, waiting: step.value } };
+    case "item":
+      return { ...talk, items: [...talk.items, step.value], live: { text: "", waiting: null } };
+  }
+}
 
-/** What is only shown until the next step is there. */
-type Live = { text: string; waiting: boolean };
-const NOTHING: Live = { text: "", waiting: false };
+const WAITING: Record<Waiting, string> = {
+  service: "Der KI-Dienst antwortet gerade nicht. Der Agent versucht es gleich noch einmal.",
+  turn:
+    "Ein anderer Chat rechnet gerade. Der Agent macht hier weiter, sobald dein Computer genug " +
+    "Speicher frei hat.",
+};
 
 /** The plan or account that a chat uses, as part of a sentence. */
 const PLANS: Record<Service | "free", string> = {
@@ -39,90 +45,85 @@ const PLANS: Record<Service | "free", string> = {
 /** Nearer to the end than this, the text scrolls along. */
 const NEAR_END = 80;
 
-/** The chat of a class. */
+/** One chat, or an empty one that begins with the first message. The agent works on when the teacher leaves it. */
 export function Conversation(
-  { classId, connected, freeGemini, accountsButton, onWorking, onSaved, onOpenFile }: {
-    classId: number;
+  { chat, classId, connected, freeGemini, accountsButton, drafts, onBegun, onOpenFile }: {
+    /** Nothing as long as it has not begun. */
+    chat: number | null;
+    /** The class in which it begins. */
+    classId: number | null;
     /** The services that can be used, at least one. */
     connected: Service[];
     /** Gemini is used with Google's free plan. */
     freeGemini: boolean;
-    accountsButton: (disabled: boolean) => ReactNode;
-  } & ConversationActions,
+    accountsButton: ReactNode;
+    /** Messages that were not sent yet, by chat. */
+    drafts: Map<string, string>;
+    onBegun: (chat: number) => void;
+    onOpenFile: OpenFile;
+  },
 ) {
   const [talk, setTalk] = useState<Talk | null>(null);
-  /** Before that, nobody knows whether a message begins a chat or goes on with one. */
-  const [loaded, setLoaded] = useState(false);
-  const [working, setWorking] = useState(false);
-  const [live, setLive] = useState(NOTHING);
-  const [draft, setDraft] = useState("");
+  const place = chat === null ? `new in ${classId}` : `${chat}`;
+  const [draft, setDraft] = useState(drafts.get(place) ?? "");
   const [choice, setChoice] = useState<Service | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  /** The message is on its way. */
+  const [sending, setSending] = useState(false);
   const list = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
 
-  const load = useCallback(async () => {
-    const result = await ask(commands.showChat(classId), explain);
-    if ("message" in result) return setProblem(result.message);
-    setTalk(result.data);
-    setLoaded(true);
-  }, [classId]);
-  useEffect(() => void load(), [load]);
+  useEffect(() => {
+    if (chat === null) return;
+    let isShown = true;
+    const progress = new Channel<Progress>((step) => {
+      if (!isShown) return;
+      setTalk((talk) => after(talk, step));
+      // The teacher sees how the work ended, so it is not new in the list.
+      if (step.kind === "now" && !step.value.live) void ask(commands.seeChat(chat), explain);
+    });
+    void ask(commands.openChat(chat, progress), explain).then((result) => {
+      if (isShown && "message" in result) setProblem(result.message);
+    });
+    return () => {
+      isShown = false;
+    };
+  }, [chat]);
 
   useEffect(() => {
     if (atEnd.current && list.current) list.current.scrollTop = list.current.scrollHeight;
-  }, [talk, live]);
+  }, [talk]);
 
   const service = talk?.service ?? (choice && connected.includes(choice) ? choice : connected[0]);
   const items = talk?.items ?? [];
   const lost = !connected.includes(service);
-  const canWrite = loaded && !lost;
+  const live = talk?.live;
+  const canWrite = (chat === null || talk !== null) && !lost;
 
-  /** Lets the agent work and shows its steps. Returns whether it has begun. */
-  async function run(
-    command: (progress: Channel<Progress>) => ReturnType<typeof commands.continueChat>,
-  ) {
-    let begun = false;
-    setWorking(true);
-    onWorking(true);
-    setProblem(null);
-    setTalk((now) => now && { ...now, pause: null });
-    atEnd.current = true;
-    const add = (item: Item) =>
-      setTalk((now) => ({ service, pause: null, items: [...now?.items ?? [], item] }));
-    const progress = new Channel<Progress>((step) => {
-      begun = true;
-      switch (step.kind) {
-        case "text":
-          return setLive((now) => ({ text: now.text + step.value, waiting: false }));
-        case "textLost":
-          return setLive(NOTHING);
-        case "waiting":
-          return setLive({ text: "", waiting: true });
-        case "item":
-          setLive(NOTHING);
-          add(step.value);
-          if (step.value.kind === "saved") onSaved();
-      }
-    });
-    const result = await ask(command(progress), explain);
-    if ("data" in result) setTalk(result.data);
-    else {
-      await load();
-      setProblem(result.message);
-    }
-    setLive(NOTHING);
-    setWorking(false);
-    onWorking(false);
-    return begun || "data" in result;
-  }
+  const write = (text: string) => {
+    setDraft(text);
+    drafts.set(place, text);
+  };
 
   const send = async () => {
     const text = draft.trim();
-    if (!text || working || !canWrite) return;
-    setDraft("");
-    const begun = await run((progress) => commands.sendMessage(classId, text, service, progress));
-    if (!begun) setDraft(text);
+    if (!text || live || sending || !canWrite) return;
+    setSending(true);
+    setProblem(null);
+    atEnd.current = true;
+    const result = chat === null
+      ? await ask(commands.beginChat(classId, service, text), explain)
+      : await ask(commands.sendMessage(chat, text), explain);
+    setSending(false);
+    if ("message" in result) return setProblem(result.message);
+    write("");
+    if (result.data !== null) onBegun(result.data);
+  };
+
+  /** Does something with a chat that has begun. */
+  const command = async (answer: ReturnType<typeof commands.continueChat>) => {
+    const result = await ask(answer, explain);
+    setProblem("message" in result ? result.message : null);
   };
 
   const sendWithEnter = (event: KeyboardEvent) => {
@@ -147,12 +148,6 @@ export function Conversation(
     </button>
   );
 
-  const startNew = async () => {
-    const result = await ask(commands.newChat(classId), explain);
-    setProblem("message" in result ? result.message : null);
-    await load();
-  };
-
   return (
     <>
       <div
@@ -174,15 +169,13 @@ export function Conversation(
           </>
         )}
         <Items items={items} onOpenFile={onOpenFile} onOpenLink={openLink} />
-        {live.text && <Markdown text={live.text} sources={[]} onOpenLink={openLink} />}
-        {working && !live.text && (
+        {live?.text && <Markdown text={live.text} sources={[]} onOpenLink={openLink} />}
+        {live && !live.text && (
           <p role="status" className="status">
-            {live.waiting
-              ? "Der KI-Dienst antwortet gerade nicht. Der Agent versucht es gleich noch einmal."
-              : "Der Agent arbeitet …"}
+            {live.waiting ? WAITING[live.waiting] : "Der Agent arbeitet …"}
           </p>
         )}
-        {!working && talk?.pause && (
+        {chat !== null && talk?.pause && (
           <div role="alert" className="pause">
             <p>
               {explainPause(talk.pause)}{" "}
@@ -192,7 +185,7 @@ export function Conversation(
               type="button"
               className="primary"
               disabled={lost}
-              onClick={() => run((progress) => commands.continueChat(classId, progress))}
+              onClick={() => command(commands.continueChat(chat))}
             >
               Weiter
             </button>
@@ -213,7 +206,7 @@ export function Conversation(
             wieder oder beginne einen neuen Chat.
           </p>
         )}
-        {!talk && connected.length > 1 && (
+        {chat === null && connected.length > 1 && (
           <fieldset>
             <legend>Mit welcher KI beginnt dieser Chat?</legend>
             {connected.map((one) => (
@@ -231,21 +224,24 @@ export function Conversation(
         )}
         <textarea
           aria-label="Nachricht"
-          placeholder={talk
+          placeholder={chat !== null
             ? "Antworte dem Agenten"
             : "Nächste Woche beginne ich mit Kapitel 1.8. Was schlägst du vor?"}
           rows={3}
           value={draft}
-          onChange={(event) => setDraft(event.target.value)}
+          onChange={(event) => write(event.target.value)}
           onKeyDown={sendWithEnter}
           disabled={!canWrite}
         />
         <div className="below">
-          {accountsButton(working)}
-          {talk && <button type="button" onClick={startNew} disabled={working}>Neuer Chat</button>}
-          {working
+          {accountsButton}
+          {chat !== null && live
             ? (
-              <button type="button" className="primary" onClick={() => commands.stopAgent()}>
+              <button
+                type="button"
+                className="primary"
+                onClick={() => command(commands.stopChat(chat))}
+              >
                 Anhalten
               </button>
             )
@@ -253,7 +249,7 @@ export function Conversation(
               <button
                 type="submit"
                 className="primary"
-                disabled={!canWrite || draft.trim() === ""}
+                disabled={!canWrite || sending || draft.trim() === ""}
               >
                 Senden
               </button>

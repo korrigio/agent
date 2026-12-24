@@ -1,9 +1,9 @@
 # Product concept
 
 Status: 24 December 2026. The closed workspace, the app's window with the overview of the classes, the file service with
-history and undo, the connections to ChatGPT and Gemini, the page images and the agent with its tools exist. A first
-version of its teaching instructions exists and has not been tried with a real AI account yet. Items under "Still to
-settle" are open.
+history and undo, the connections to ChatGPT and Gemini, the page images, the agent with its tools and many chats at the same
+time exist. A first version of its teaching instructions exists and has not been tried with a real AI account yet. Items
+under "Still to settle" are open.
 
 ## Problem
 
@@ -162,7 +162,9 @@ the teacher agrees. This can be undone as well.
 
 - Overview of all classes, each linked to one or more folders on the computer. The teacher can allow
   the folder with the lessons without the folders for class lists and exams beside it.
-- Chats for each class, with the context loaded automatically
+- Many chats for each class, with the context loaded automatically. The start page shows them by class with their state, and
+  several work at the same time. A chat can also begin without a class; then it reaches no files until the teacher chooses
+  one.
 - Creating and editing PowerPoint and Word files
 - Reading PDF files, including scanned pages, which the AI reads as pictures
 - Reading other formats such as `.odt`, `.doc` and `.ppt` where the converter can open them, otherwise a
@@ -204,6 +206,10 @@ folders, cannot reach the internet and
 cannot start other programs on the computer. It runs separately from the interface. It is
 Python in WebAssembly (Pyodide) in its own Deno process without rights to network, writing, programs or
 environment. Automated tests try the ways out on every system.
+
+**Several chats at once.** Requests to the AI run side by side. Python programs and the programs for page pictures of all
+chats together use at most 2 GB of memory, so that a laptop with 8 GB stays usable; the others wait their turn, and the
+chat says so. Two chats never overwrite each other's work: the second one builds on the version that the first one saved.
 
 **Changes to files.** The agent's code works on a copy of the files. The app then transfers all
 changes of one answer together, so that they can also be undone together. It compares each file with

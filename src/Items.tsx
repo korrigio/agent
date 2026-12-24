@@ -4,13 +4,15 @@ import remarkGfm from "remark-gfm";
 import type { Item_Serialize as Item, Source } from "./bindings.ts";
 
 type OpenLink = (address: string) => void;
+/** Nothing in a chat without a class: the app does not know any more where the files are. */
+export type OpenFile = ((path: string) => void) | null;
 
 type Step = Exclude<Item, { kind: "teacher" | "agent" }>;
 
 /** Everything said and done in a chat. */
 export function Items({ items, onOpenFile, onOpenLink }: {
   items: Item[];
-  onOpenFile: (path: string) => void;
+  onOpenFile: OpenFile;
   onOpenLink: OpenLink;
 }) {
   return inGroups(items).map((group, index) => {
@@ -63,7 +65,7 @@ function withoutRepeats(steps: Step[]): Step[] {
   return steps.filter((step, index) => !same(step, steps[index - 1]));
 }
 
-function StepText({ step, onOpenFile }: { step: Step; onOpenFile: (path: string) => void }) {
+function StepText({ step, onOpenFile }: { step: Step; onOpenFile: OpenFile }) {
   switch (step.kind) {
     case "listed":
       return "Im Ordner nachgesehen";
@@ -86,7 +88,8 @@ function StepText({ step, onOpenFile }: { step: Step; onOpenFile: (path: string)
     case "saved":
       return (
         <>
-          {step.description} Gespeichert: {step.files.map((path) => (
+          {step.description} Gespeichert: {onOpenFile === null && names(step.files)}
+          {onOpenFile && step.files.map((path) => (
             <button
               type="button"
               className="link"

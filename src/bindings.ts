@@ -11,7 +11,7 @@ export const commands = {
 	/** Makes a class with a folder that the teacher chooses. Returns nothing when they cancel. */
 	createClass: (options?: InvokeOptions) => typedError<Class_Serialize | null, Problem>(__TAURI_INVOKE("create_class", undefined, options)),
 	renameClass: (_class: number, name: string, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("rename_class", { class: _class, name }, options)),
-	/** Forgets the class. Its files stay where they are. */
+	/** Forgets the class. Its files stay where they are, and its chats go on without a class. */
 	removeClass: (_class: number, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("remove_class", { class: _class }, options)),
 	/** Adds a folder that the teacher chooses to the class. Nothing happens when they cancel. */
 	linkFolder: (_class: number, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("link_folder", { class: _class }, options)),
@@ -39,15 +39,24 @@ export const commands = {
 	openPage: (page: Page, options?: InvokeOptions) => typedError<null, AiProblem>(__TAURI_INVOKE("open_page", { page }, options)),
 	/** Opens the address of a source. The window only offers addresses that the AI service named as sources. */
 	openLink: (address: string, options?: InvokeOptions) => typedError<null, AiProblem>(__TAURI_INVOKE("open_link", { address }, options)),
-	/** The chat of the class. Returns nothing if there is none yet. */
-	showChat: (_class: number, options?: InvokeOptions) => typedError<Conversation_Serialize | null, Problem>(__TAURI_INVOKE("show_chat", { class: _class }, options)),
-	/** Sends a message and returns when the agent has finished or is paused. */
-	sendMessage: (_class: number, text: string, service: Service, progress: Channel<Progress_Serialize>, options?: InvokeOptions) => typedError<Conversation_Serialize, Problem>(__TAURI_INVOKE("send_message", { class: _class, text, service, progress }, options)),
-	/** Goes on after a pause and returns like `send_message`. */
-	continueChat: (_class: number, progress: Channel<Progress_Serialize>, options?: InvokeOptions) => typedError<Conversation_Serialize, Problem>(__TAURI_INVOKE("continue_chat", { class: _class, progress }, options)),
-	stopAgent: (options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("stop_agent", undefined, options)),
-	/** Ends the chat of the class. The next message begins a new one. */
-	newChat: (_class: number, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("new_chat", { class: _class }, options)),
+	/** Tells the list of all chats, now and after every change. */
+	watchChats: (list: Channel<ChatEntry_Serialize[]>, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("watch_chats", { list }, options)),
+	/** Tells the whole chat and then every step in it, until another chat is opened. */
+	openChat: (chat: number, progress: Channel<Progress_Serialize>, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("open_chat", { chat, progress }, options)),
+	/** Begins a chat, with or without a class, and returns its number. The agent works on its own from then on. */
+	beginChat: (_class: number | null, service: Service, text: string, options?: InvokeOptions) => typedError<number, Problem>(__TAURI_INVOKE("begin_chat", { class: _class, service, text }, options)),
+	/** Returns as soon as the message is stored. */
+	sendMessage: (chat: number, text: string, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("send_message", { chat, text }, options)),
+	/** Goes on after a pause. */
+	continueChat: (chat: number, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("continue_chat", { chat }, options)),
+	stopChat: (chat: number, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("stop_chat", { chat }, options)),
+	/** The teacher has seen how the work in the open chat ended. */
+	seeChat: (chat: number, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("see_chat", { chat }, options)),
+	renameChat: (chat: number, name: string, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("rename_chat", { chat, name }, options)),
+	/** Deletes the chat. The files in the folders of the class stay. */
+	deleteChat: (chat: number, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("delete_chat", { chat }, options)),
+	/** Gives a chat without a class one. */
+	assignChat: (chat: number, _class: number, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("assign_chat", { chat, class: _class }, options)),
 };
 
 /** Built-in Tauri events */
@@ -144,6 +153,37 @@ export type AiProblem =
 /**  The service refuses this content. */
 "blocked" | "cancelled" | "failed";
 
+/**  A chat in the list of all chats. */
+export type ChatEntry = ChatEntry_Serialize | ChatEntry_Deserialize;
+
+/**  A chat in the list of all chats. */
+export type ChatEntry_Deserialize = {
+	id: number,
+	class?: number | null,
+	name: string,
+	/**  When something happened in it for the last time, in seconds since 1970. Nothing for an old chat. */
+	at?: number | null,
+	state: ChatState,
+	/**  The agent has stopped, and the teacher has not seen it yet. */
+	isNew: boolean,
+};
+
+/**  A chat in the list of all chats. */
+export type ChatEntry_Serialize = {
+	id: number,
+	class: number | null,
+	name: string,
+	/**  When something happened in it for the last time, in seconds since 1970. Nothing for an old chat. */
+	at: number | null,
+	state: ChatState,
+	/**  The agent has stopped, and the teacher has not seen it yet. */
+	isNew: boolean,
+};
+
+export type ChatState = "working" |
+/**  The answer ends with a question to the teacher. */
+"asks" | "paused" | "finished";
+
 export type Class = Class_Serialize | Class_Deserialize;
 
 export type Class_Deserialize = {
@@ -160,23 +200,27 @@ export type Class_Serialize = {
 	folders: LinkedFolder_Serialize[],
 };
 
-/**  The chat of a class as the window shows it. */
+/**  A chat as the window shows it. */
 export type Conversation = Conversation_Serialize | Conversation_Deserialize;
 
-/**  The chat of a class as the window shows it. */
+/**  A chat as the window shows it. */
 export type Conversation_Deserialize = {
 	/**  The service with which it began and stays. */
 	service: Service,
 	items: Item_Deserialize[],
+	/**  Nothing if the agent does not work in it. */
+	live?: Live_Deserialize | null,
 	/**  Nothing if the agent has finished or is working. */
 	pause?: Pause | null,
 };
 
-/**  The chat of a class as the window shows it. */
+/**  A chat as the window shows it. */
 export type Conversation_Serialize = {
 	/**  The service with which it began and stays. */
 	service: Service,
 	items: Item_Serialize[],
+	/**  Nothing if the agent does not work in it. */
+	live: Live_Serialize | null,
 	/**  Nothing if the agent has finished or is working. */
 	pause: Pause | null,
 };
@@ -318,6 +362,23 @@ export type Listing_Serialize = {
 	last_change: LastChange | null,
 } & Class_Serialize & Found_Serialize;
 
+/**  What is not stored yet of a chat in which the agent works. */
+export type Live = Live_Serialize | Live_Deserialize;
+
+/**  What is not stored yet of a chat in which the agent works. */
+export type Live_Deserialize = {
+	/**  The beginning of the answer that is just being written. */
+	text: string,
+	waiting?: Waiting | null,
+};
+
+/**  What is not stored yet of a chat in which the agent works. */
+export type Live_Serialize = {
+	/**  The beginning of the answer that is just being written. */
+	text: string,
+	waiting: Waiting | null,
+};
+
 /**  The web pages that the window can open. ChatGPT shows on its page about the usage also which apps may use the plan. */
 export type Page = "chatGptUsage" | "geminiUsage" | "geminiKeys";
 
@@ -349,28 +410,34 @@ export type Problem =
 /**  These folders cannot be reached, for example because their drive is not connected. */
 { kind: "folderUnreadable"; files: string[] } |
 /**  The class has these folders already, and the new one lies inside them or contains them. */
-{ kind: "folderOverlaps"; files: string[] } | { kind: "alreadyRunning" } | { kind: "historyUnavailable" } | { kind: "noProgram" };
+{ kind: "folderOverlaps"; files: string[] } |
+/**  The agent works in this chat, or in one of this class. */
+{ kind: "agentWorks" } | { kind: "alreadyRunning" } | { kind: "historyUnavailable" } | { kind: "noProgram" };
 
-/**  What the window learns while the agent works. */
+/**  What the window learns about the chat that is open. */
 export type Progress = Progress_Serialize | Progress_Deserialize;
 
-/**  What the window learns while the agent works. */
+/**  What the window learns about the chat that is open. */
 export type Progress_Deserialize =
+/**  The whole chat as it is now: at first, and whenever the agent begins or ends to work. */
+{ kind: "now"; value: Conversation_Deserialize } |
 /**  The next piece of the answer that is just being written. */
 { kind: "text"; value: string } |
 /**  The text so far does not count: the round failed or was stopped. */
 { kind: "textLost" } | { kind: "item"; value: Item_Deserialize } |
-/**  The agent waits and then tries again. */
-{ kind: "waiting"; value: AiProblem };
+/**  What the agent waits for from now on. Nothing if it goes on. */
+{ kind: "waiting"; value?: Waiting | null };
 
-/**  What the window learns while the agent works. */
+/**  What the window learns about the chat that is open. */
 export type Progress_Serialize =
+/**  The whole chat as it is now: at first, and whenever the agent begins or ends to work. */
+{ kind: "now"; value: Conversation_Serialize } |
 /**  The next piece of the answer that is just being written. */
 { kind: "text"; value: string } |
 /**  The text so far does not count: the round failed or was stopped. */
 { kind: "textLost" } | { kind: "item"; value: Item_Serialize } |
-/**  The agent waits and then tries again. */
-{ kind: "waiting"; value: AiProblem };
+/**  What the agent waits for from now on. Nothing if it goes on. */
+{ kind: "waiting"; value: Waiting | null };
 
 export type Service = "chatGpt" | "gemini";
 
@@ -378,6 +445,12 @@ export type Source = {
 	title: string,
 	url: string,
 };
+
+export type Waiting =
+/**  The AI service has a problem that should pass. The agent tries again. */
+"service" |
+/**  Other chats use the memory that the next program needs. */
+"turn";
 
 /* Tauri Specta runtime */
 async function typedError<T, E>(result: Promise<T>): Promise<{ status: "ok"; data: T } | { status: "error"; error: E }> {

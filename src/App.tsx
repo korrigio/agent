@@ -1,16 +1,38 @@
-import { useCallback, useEffect, useState } from "react";
-import { type Class_Serialize as Class, commands } from "./bindings.ts";
+import { Channel } from "@tauri-apps/api/core";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  type ChatEntry_Serialize as ChatEntry,
+  type Class_Serialize as Class,
+  commands,
+} from "./bindings.ts";
 import { ClassPage } from "./ClassPage.tsx";
+import { LoosePage } from "./LoosePage.tsx";
 import { Overview } from "./Overview.tsx";
 import { ask, explain } from "./problems.ts";
 import { useAction } from "./useAction.ts";
 
-/** The overview of all classes, or the class that is open. */
+const NO_CHATS: ChatEntry[] = [];
+
+/** What the teacher looks at beside the start page. */
+type Open = {
+  /** Nothing for a chat without a class. */
+  classId: number | null;
+  /** Nothing for a chat that has not begun. */
+  chat: number | null;
+  /** The class was just made and has only the name of its folder. */
+  isNew?: boolean;
+};
+
+/** The start page with all classes and chats, or the page with one chat. */
 export function App() {
   const [classes, setClasses] = useState<Class[] | null>(null);
-  const [open, setOpen] = useState<{ known: Class; isNew: boolean } | null>(null);
+  const [chats, setChats] = useState<ChatEntry[] | null>(null);
+  const [open, setOpen] = useState<Open | null>(null);
   /** Why the classes cannot be shown. */
   const [listProblem, setListProblem] = useState<string | null>(null);
+  const [chatsProblem, setChatsProblem] = useState<string | null>(null);
+  /** Messages that were not sent yet, by chat. */
+  const [drafts] = useState(() => new Map<string, string>());
   const { busy, problem, setProblem, run } = useAction();
 
   const renew = useCallback(async () => {
@@ -20,20 +42,33 @@ export function App() {
     setClasses(result.data);
   }, []);
 
-  // Also when the teacher comes back, for example after closing another window of the app.
+  // Also when the teacher comes back, for example after closing another window of the app, and on every other page: a class
+  // can have got another name.
   useEffect(() => {
-    if (open) return;
     void renew();
     const onFocus = () => void renew();
     globalThis.addEventListener("focus", onFocus);
     return () => globalThis.removeEventListener("focus", onFocus);
   }, [open, renew]);
 
+  // The chats can only be opened with the classes. From then on the app tells every change.
+  const canWatch = classes !== null;
+  useEffect(() => {
+    if (!canWatch) return;
+    void ask(commands.watchChats(new Channel(setChats)), explain).then((result) =>
+      setChatsProblem("message" in result ? result.message : null)
+    );
+  }, [canWatch]);
+
   const create = () =>
     run(async () => {
       const result = await ask(commands.createClass(), explain);
       if ("message" in result) return result.message;
-      if (result.data) setOpen({ known: result.data, isNew: true });
+      const created = result.data;
+      if (created) {
+        setClasses((known) => [...known ?? [], created]);
+        setOpen({ classId: created.id, chat: null, isNew: true });
+      }
       return null;
     });
 
@@ -43,16 +78,44 @@ export function App() {
       return "message" in result ? result.message : null;
     });
 
-  if (open) return <ClassPage key={open.known.id} {...open} onClose={() => setOpen(null)} />;
+  const classNames = useMemo(
+    () => new Map((classes ?? []).map(({ id, name }) => [id, name])),
+    [classes],
+  );
+
+  const show = (next: Open) => {
+    setProblem(null);
+    setOpen(next);
+  };
+  if (open) {
+    // A chat can get a class while it is open.
+    const entry = chats?.find(({ id }) => id === open.chat);
+    const classId = entry ? entry.class : open.classId;
+    const known = classes?.find(({ id }) => id === classId);
+    const page = {
+      chats: chats ?? NO_CHATS,
+      chat: open.chat,
+      classNames,
+      drafts,
+      onOpenChat: (chat: number | null) => {
+        const next = chats?.find(({ id }) => id === chat);
+        show({ classId: next ? next.class : classId, chat });
+      },
+      onClose: () => setOpen(null),
+    };
+    return known
+      ? <ClassPage key={known.id} known={known} isNew={open.isNew ?? false} {...page} />
+      : <LoosePage classes={classes ?? []} {...page} />;
+  }
   return (
     <Overview
       classes={classes}
+      chats={chats}
       problem={problem ?? listProblem}
+      chatsProblem={chatsProblem}
       busy={busy}
-      onOpen={(known) => {
-        setProblem(null);
-        setOpen({ known, isNew: false });
-      }}
+      onOpen={(classId) => show({ classId, chat: null })}
+      onOpenChat={(chat) => show({ classId: chat.class, chat: chat.id })}
       onCreate={create}
       onOpenLicences={openLicences}
     />

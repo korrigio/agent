@@ -3,18 +3,20 @@
 
 use std::collections::BTreeSet;
 use std::fmt::Write;
+use std::ops::RangeInclusive;
 
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
+use super::shared::{PAGES, PYTHON};
 use super::store::{Chat, Work, WorkFile};
 use super::{Agent, Item, Pause, shorten, unless_stopped};
 use crate::ai::{Picture, PictureFormat, Tool, ToolCall};
 use crate::files::{Files, Problem};
 use crate::frames::is_plain_path;
-use crate::pages::{PAGES_AT_ONCE, PagesError};
+use crate::pages::{PAGES_AT_ONCE, PagesError, Seen};
 use crate::workspace::{self, File, Outcome, WorkspaceError};
 
 /// More would not fit into the memory of the workspace.
@@ -36,6 +38,13 @@ you no longer need.";
 const PICTURES: &[&str] = &["png", "jpg", "jpeg", "webp", "gif", "svg", "tif", "tiff"];
 /// Where an unsaved version goes when the teacher's version is opened again.
 pub const EARLIER: &str = "vorher";
+
+/// The tools that use the teacher's folders.
+const NEED_CLASS: &[&str] = &["list_files", "open_files", "save"];
+
+/// What a tool for the teacher's files says in a chat without a class.
+const NO_CLASS: &str = "This chat belongs to no class, so there are no folders of the teacher. Nothing was done. Tell the \
+teacher to choose the class on the left beside this chat if the task needs their files or if they want to have a file.";
 
 /// What a tool did.
 pub struct Done {
@@ -200,8 +209,8 @@ pub fn explain(problem: Problem) -> Result<String, Pause> {
     let list = |files: Vec<String>| files.join(", ");
     Ok(match problem {
         Problem::Changed(files) => format!(
-            "The teacher has changed {} in the meantime. Nothing was saved. Open it again and put your changes into \
-             the new version.",
+            "{} was changed in the meantime, by the teacher or in another chat. Nothing was saved. Open it again and put \
+             your changes into the new version.",
             list(files)
         ),
         Problem::NameTaken(files) => format!(
@@ -240,6 +249,9 @@ impl Agent {
                 }
             };
         }
+        if chat.class.is_none() && NEED_CLASS.contains(&call.name.as_str()) {
+            return Ok(Done::only(NO_CLASS));
+        }
         match call.name.as_str() {
             "list_files" => with!(arguments => self.list_files(chat, arguments)),
             "open_files" => with!(arguments => self.open_files(chat, arguments, stop)),
@@ -254,7 +266,7 @@ impl Agent {
 
     async fn list_files(&self, chat: &Chat, arguments: ListFiles) -> Result<Done, Pause> {
         let words = arguments.search.unwrap_or_default();
-        let id = chat.class;
+        let id = chat.class.ok_or(Problem::Unknown)?;
         let search = move |files: &mut Files| Ok((files.class(id)?, files.search(id, &words)?));
         let (class, found) = self.files.with(search).await?;
         if found.missing.len() == class.folders.len() {
@@ -314,6 +326,8 @@ impl Agent {
                 "Open at most {MAX_OPENED} files in one call."
             )));
         }
+        // Before the files are read, so that chats that wait do not hold them in the memory.
+        let _memory = self.memory(chat.id, PYTHON, stop).await?;
         let mut work = chat.work.clone();
         let mut text = String::new();
         let mut opened: Vec<File> = Vec::new();
@@ -325,7 +339,7 @@ impl Agent {
                     continue;
                 }
             };
-            let content = self.store(|store| store.put(chat, &file.file.bytes))?;
+            let content = self.put(chat, &file.file.bytes)?;
             let size = file.file.bytes.len() as u64;
             let mut next = work.clone();
             let current = WorkFile::new(content.clone(), size, Some(content.clone()));
@@ -375,7 +389,8 @@ impl Agent {
         })
     }
 
-    /// The texts of documents, each with its name. That a text cannot be read is part of the result.
+    /// The texts of documents, each with its name. That a text cannot be read is part of the result. The caller has the
+    /// memory for Python.
     async fn texts(&self, files: &[File], stop: &CancellationToken) -> Result<String, Pause> {
         #[derive(Deserialize)]
         struct Report {
@@ -450,11 +465,12 @@ impl Agent {
         arguments: RunPython,
         stop: &CancellationToken,
     ) -> Result<Done, Pause> {
+        let _memory = self.memory(chat.id, PYTHON, stop).await?;
         let mut files = Vec::new();
         for (path, file) in &chat.work {
             files.push(File {
                 name: path.clone(),
-                bytes: self.store(|store| store.content(chat, &file.content))?,
+                bytes: self.content(chat, &file.content)?,
             });
         }
         let limits = self.limits.python;
@@ -486,7 +502,7 @@ impl Agent {
         let mut changes = String::new();
         for file in ran.files {
             let known = chat.work.get(&file.name);
-            let content = self.store(|store| store.put(chat, &file.bytes))?;
+            let content = self.put(chat, &file.bytes)?;
             let entry = match known {
                 Some(known) if known.content == content => known.clone(),
                 known => {
@@ -535,7 +551,7 @@ impl Agent {
                 "{path} is not in your working folder. Open or create it first."
             )));
         };
-        let bytes = self.store(|store| store.content(chat, &file.content))?;
+        let bytes = self.content(chat, &file.content)?;
         let item = Some(Item::LookedAt { file: path.clone() });
         if let Some(format) = PictureFormat::of(&bytes) {
             if file.size > MAX_SHOWN_PICTURE {
@@ -555,7 +571,7 @@ impl Agent {
             name: path.clone(),
             bytes,
         };
-        let seen = match unless_stopped(stop, self.pages.look(&document, first..=last)).await? {
+        let seen = match self.look(chat, &document, first..=last, stop).await? {
             Ok(seen) => seen,
             Err(error) => {
                 if let PagesError::App(reason) = &error {
@@ -594,6 +610,18 @@ impl Agent {
             item,
             work: Some(work),
         })
+    }
+
+    /// Pictures of pages, as soon as the programs for them have enough memory.
+    pub(super) async fn look(
+        &self,
+        chat: &Chat,
+        document: &File,
+        wanted: RangeInclusive<usize>,
+        stop: &CancellationToken,
+    ) -> Result<Result<Seen, PagesError>, Pause> {
+        let _memory = self.memory(chat.id, PAGES, stop).await?;
+        unless_stopped(stop, self.pages.look(document, wanted)).await
     }
 
     async fn find_pictures(
@@ -655,7 +683,7 @@ impl Agent {
                 "{path} already exists in your working folder."
             )));
         }
-        let content = self.store(|store| store.put(chat, &fetched.bytes))?;
+        let content = self.put(chat, &fetched.bytes)?;
         let mut work = chat.work.clone();
         work.insert(
             path.clone(),

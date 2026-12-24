@@ -1,0 +1,82 @@
+import { useState } from "react";
+import type { ChatEntry_Serialize as ChatEntry, ChatState } from "./bindings.ts";
+import { time } from "./Files.tsx";
+
+/** So many chats of a class are visible at first. */
+const FIRST = 3;
+
+const STATES: Record<ChatState, string> = {
+  working: "Arbeitet gerade",
+  asks: "Wartet auf deine Antwort",
+  paused: "Angehalten",
+  finished: "Fertig",
+};
+
+/** Chats with their state, in the order in which they come: the newest first. */
+export function ChatList({ chats, open = null, classNames, onOpen }: {
+  chats: ChatEntry[];
+  /** The chat that is open beside the list. */
+  open?: number | null;
+  /** Names of classes by their number, for chats of different classes in one list. */
+  classNames?: Map<number, string>;
+  onOpen: (chat: ChatEntry) => void;
+}) {
+  const [all, setAll] = useState(false);
+  const isVisible = ({ id }: ChatEntry, index: number) => all || index < FIRST || id === open;
+  const visible = chats.filter(isVisible);
+  const hidden = chats.length - visible.length;
+  return (
+    <>
+      <ul className="chats">
+        {visible.map((chat) => {
+          // What the teacher sees right now is not new.
+          const isNew = chat.isNew && chat.id !== open;
+          const className = classNames && chat.class !== null && classNames.get(chat.class);
+          return (
+            <li key={chat.id}>
+              <button
+                type="button"
+                aria-current={chat.id === open ? "page" : undefined}
+                className={isNew ? `${chat.state} new` : chat.state}
+                onClick={() => onOpen(chat)}
+              >
+                <strong>{chat.name}</strong>
+                {className && <span>{className}</span>}
+                <span>
+                  <em>{isNew && "Neu: "}{STATES[chat.state]}</em>
+                  {chat.at !== null && <time>{time(chat.at)}</time>}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      {(hidden > 0 || all) && (
+        <button
+          type="button"
+          className="more"
+          aria-expanded={all}
+          onClick={() => setAll(!all)}
+        >
+          {all ? "Weniger anzeigen" : hidden === 1 ? "1 weiterer Chat" : `${hidden} weitere Chats`}
+        </button>
+      )}
+    </>
+  );
+}
+
+/** Chats that are not on this page and work or have something new, so that the teacher learns it everywhere. */
+export function OtherChats({ chats, classNames, onOpen }: {
+  chats: ChatEntry[];
+  classNames: Map<number, string>;
+  onOpen: (chat: ChatEntry) => void;
+}) {
+  const active = chats.filter((chat) => chat.isNew || chat.state === "working");
+  if (active.length === 0) return null;
+  return (
+    <section aria-label="Andere Chats">
+      <h2>Andere Chats</h2>
+      <ChatList chats={active} classNames={classNames} onOpen={onOpen} />
+    </section>
+  );
+}
