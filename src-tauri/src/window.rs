@@ -9,7 +9,7 @@ use tauri::ipc::{Channel, IpcResponse};
 use tauri::{Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
-use crate::agent::{Agent, ChatEntry, Progress};
+use crate::agent::{Agent, ChatEntry, Place, Progress, Section};
 use crate::ai::{self, Account, Accounts, Ai};
 use crate::files::{Class, Entry, FileService, Listing, Problem};
 
@@ -70,7 +70,8 @@ pub async fn rename_class(files: Service<'_>, class: u32, name: String) -> Resul
         .await
 }
 
-/// Forgets the class. Its files stay where they are, and its chats go on without a class.
+/// Forgets the class and what the agent remembers about it. Its files stay where they are, and its chats go on without a
+/// class.
 #[tauri::command]
 pub async fn remove_class(agent: TheAgent<'_>, class: u32) -> Result<(), Problem> {
     agent.remove_class(class).await
@@ -312,6 +313,34 @@ pub async fn delete_chat(agent: TheAgent<'_>, chat: u32) -> Result<(), Problem> 
 #[tauri::command]
 pub async fn assign_chat(agent: TheAgent<'_>, chat: u32, class: u32) -> Result<(), Problem> {
     agent.assign(chat, class).await
+}
+
+/// What the chats of this class know, or everything.
+#[tauri::command]
+pub async fn read_notes(agent: TheAgent<'_>, class: Option<u32>) -> Result<Vec<Section>, Problem> {
+    agent.notes(class).await
+}
+
+/// Stores a line of the teacher among them, in place of another one or as a new one.
+#[tauri::command]
+pub async fn write_note(
+    agent: TheAgent<'_>,
+    place: Place,
+    replaces: Option<u32>,
+    text: String,
+) -> Result<(), Problem> {
+    agent.write_note(&place, replaces, &text).await
+}
+
+#[tauri::command]
+pub async fn delete_note(agent: TheAgent<'_>, note: u32) -> Result<(), Problem> {
+    agent.delete_note(note).await
+}
+
+/// Says which subject a class has, and so which notes about a subject its chats get.
+#[tauri::command]
+pub async fn set_subject(agent: TheAgent<'_>, class: u32, name: String) -> Result<(), Problem> {
+    agent.set_subject(class, &name).await
 }
 
 /// Opens a web page. Nothing else: an address can also start a program.

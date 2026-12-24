@@ -11,7 +11,10 @@ export const commands = {
 	/** Makes a class with a folder that the teacher chooses. Returns nothing when they cancel. */
 	createClass: (options?: InvokeOptions) => typedError<Class_Serialize | null, Problem>(__TAURI_INVOKE("create_class", undefined, options)),
 	renameClass: (_class: number, name: string, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("rename_class", { class: _class, name }, options)),
-	/** Forgets the class. Its files stay where they are, and its chats go on without a class. */
+	/**
+	 * Forgets the class and what the agent remembers about it. Its files stay where they are, and its chats go on without a
+	 * class.
+	 */
 	removeClass: (_class: number, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("remove_class", { class: _class }, options)),
 	/** Adds a folder that the teacher chooses to the class. Nothing happens when they cancel. */
 	linkFolder: (_class: number, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("link_folder", { class: _class }, options)),
@@ -57,6 +60,13 @@ export const commands = {
 	deleteChat: (chat: number, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("delete_chat", { chat }, options)),
 	/** Gives a chat without a class one. */
 	assignChat: (chat: number, _class: number, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("assign_chat", { chat, class: _class }, options)),
+	/** What the chats of this class know, or everything. */
+	readNotes: (_class: number | null, options?: InvokeOptions) => typedError<Section[], Problem>(__TAURI_INVOKE("read_notes", { class: _class }, options)),
+	/** Stores a line of the teacher among them, in place of another one or as a new one. */
+	writeNote: (place: Place, replaces: number | null, text: string, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("write_note", { place, replaces, text }, options)),
+	deleteNote: (note: number, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("delete_note", { note }, options)),
+	/** Says which subject a class has, and so which notes about a subject its chats get. */
+	setSubject: (_class: number, name: string, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("set_subject", { class: _class, name }, options)),
 };
 
 /** Built-in Tauri events */
@@ -295,14 +305,22 @@ export type Item_Deserialize = { kind: "teacher"; text: string } | { kind: "agen
 /**  HTML from Google that has to be shown unchanged with the text. */
 searchSuggestions?: string | null } | { kind: "listed" } | { kind: "opened"; files: string[] } | { kind: "calculated" } | { kind: "lookedAt"; file: string } | { kind: "saved"; description: string; files: string[];
 /**  Documents among them whose pages could not be shown to the agent. */
-unchecked: string[] } | { kind: "searchedPictures"; words: string } | { kind: "fetchedPicture"; title: string } | { kind: "searchOff" } | { kind: "shortened" };
+unchecked: string[] } | { kind: "searchedPictures"; words: string } | { kind: "fetchedPicture"; title: string } |
+/**  The agent has stored this line in its memory. */
+{ kind: "remembered"; text: string } |
+/**  These lines are out of date, and the agent has deleted them. */
+{ kind: "forgotten"; texts: string[] } | { kind: "searchOff" } | { kind: "shortened" };
 
 /**  One entry of the chat as the teacher sees it. */
 export type Item_Serialize = { kind: "teacher"; text: string } | { kind: "agent"; text: string; sources: Source[];
 /**  HTML from Google that has to be shown unchanged with the text. */
 searchSuggestions: string | null } | { kind: "listed" } | { kind: "opened"; files: string[] } | { kind: "calculated" } | { kind: "lookedAt"; file: string } | { kind: "saved"; description: string; files: string[];
 /**  Documents among them whose pages could not be shown to the agent. */
-unchecked: string[] } | { kind: "searchedPictures"; words: string } | { kind: "fetchedPicture"; title: string } | { kind: "searchOff" } | { kind: "shortened" };
+unchecked: string[] } | { kind: "searchedPictures"; words: string } | { kind: "fetchedPicture"; title: string } |
+/**  The agent has stored this line in its memory. */
+{ kind: "remembered"; text: string } |
+/**  These lines are out of date, and the agent has deleted them. */
+{ kind: "forgotten"; texts: string[] } | { kind: "searchOff" } | { kind: "shortened" };
 
 /**  The newest answer of the agent that can be undone. */
 export type LastChange = {
@@ -379,6 +397,14 @@ export type Live_Serialize = {
 	waiting: Waiting | null,
 };
 
+export type Note = {
+	/**  Every change gives a new one, so an old number never means another text. */
+	id: number,
+	text: string,
+	/**  Then the agent does not change it. */
+	byTeacher: boolean,
+};
+
 /**  The web pages that the window can open. ChatGPT shows on its page about the usage also which apps may use the plan. */
 export type Page = "chatGptUsage" | "geminiUsage" | "geminiKeys";
 
@@ -388,6 +414,9 @@ export type Pause =
 { kind: "stopped" } |
 /**  The app was closed or crashed. */
 { kind: "interrupted" } | { kind: "tooManySteps" } | { kind: "ai"; problem: AiProblem } | { kind: "files"; problem: Problem };
+
+/**  What a note is about. */
+export type Place = { kind: "teacher" } | { kind: "subject"; name: string } | { kind: "class"; class: number } | { kind: "series"; class: number; name: string };
 
 /**  Why something was not done. The teacher's files are then as they were, except after `Unfinished`. */
 export type Problem =
@@ -412,7 +441,9 @@ export type Problem =
 /**  The class has these folders already, and the new one lies inside them or contains them. */
 { kind: "folderOverlaps"; files: string[] } |
 /**  The agent works in this chat, or in one of this class. */
-{ kind: "agentWorks" } | { kind: "alreadyRunning" } | { kind: "historyUnavailable" } | { kind: "noProgram" };
+{ kind: "agentWorks" } |
+/**  The agent can remember no more lines here. */
+{ kind: "notesFull" } | { kind: "alreadyRunning" } | { kind: "historyUnavailable" } | { kind: "noProgram" };
 
 /**  What the window learns about the chat that is open. */
 export type Progress = Progress_Serialize | Progress_Deserialize;
@@ -438,6 +469,12 @@ export type Progress_Serialize =
 { kind: "textLost" } | { kind: "item"; value: Item_Serialize } |
 /**  What the agent waits for from now on. Nothing if it goes on. */
 { kind: "waiting"; value: Waiting | null };
+
+/**  A place with its notes. */
+export type Section = {
+	place: Place,
+	notes: Note[],
+};
 
 export type Service = "chatGpt" | "gemini";
 

@@ -9,7 +9,7 @@ A chat can be about one lesson, a series of lessons or a whole chapter, an exam,
 - **One lesson:** see "Planning a lesson".
 - **A series of lessons or a chapter:** see "Planning a series or a chapter".
 
-Use what you already know from the chat and the files, and do not ask for it again. If the teacher already has a clear concept or wants to go straight to the files, follow that.
+Use what you already know from your notes, the chat and the files, and do not ask for it again. If the teacher already has a clear concept or wants to go straight to the files, follow that.
 
 # Planning a lesson
 

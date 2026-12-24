@@ -48,6 +48,9 @@ the current step is in [docs/plans/](docs/plans/).
 - The workspace is ended by closing the input of its guard (`src-tauri/src/child.rs`), never by killing the guard.
 - What chats share is in `src-tauri/src/agent/shared.rs`, behind one lock that is only held for a moment, never while
   something is awaited. The window begins work and then only watches: a step is stored and told under the same lock.
+- What the agent remembers between chats is in `src-tauri/src/agent/notes.rs`. A chat reads and changes only the notes above
+  it. The agent never changes a note of the teacher, never brings back one that they deleted, and needs words of the teacher
+  for each one. The notes go into every request, so their number and length stay limited.
 - Every program that needs much memory waits for its share with `Agent::memory`: all chats together use at most 2 GB.
 - Every operation on files names its class. Paths begin with the name of a folder of that class, also when it
   has only one (`src-tauri/src/files/classes.rs`).

@@ -48,6 +48,8 @@ export function explain(problem: Problem): string {
       return "Korrigio Agent ist schon geöffnet. Benutze das andere Fenster.";
     case "agentWorks":
       return "Der Agent arbeitet hier gerade. Warte, bis er fertig ist, oder halte ihn an.";
+    case "notesFull":
+      return "Hier ist kein Platz mehr für eine neue Zeile. Ändere oder lösche zuerst eine andere.";
     case "historyUnavailable":
       return "Die gespeicherten Fassungen und Chats lassen sich nicht laden. Starte die App noch " +
         "einmal.";

@@ -1,8 +1,8 @@
 # Product concept
 
 Status: 24 December 2026. The closed workspace, the app's window with the overview of the classes, the file service with
-history and undo, the connections to ChatGPT and Gemini, the page images, the agent with its tools and many chats at the same
-time exist. A first version of its teaching instructions exists and has not been tried with a real AI account yet. Items
+history and undo, the connections to ChatGPT and Gemini, the page images, the agent with its tools, many chats at the same
+time and the visible memory exist. A first version of its teaching instructions exists and has not been tried with a real AI account yet. Items
 under "Still to settle" are open.
 
 ## Problem
@@ -119,6 +119,13 @@ classes.
 
 The agent keeps this memory up to date. The teacher can read, change and delete all of it at any
 time.
+
+The memory consists of short lines, not of a protocol. The agent stores what makes a new chat better in three months: what
+the teacher says about themselves, the book and the class, what has been covered, and one line for each lesson. It
+replaces a line that is out of date, and when a series is over, one line about the class remains. Each level has room for 15
+lines, so that everything fits into every chat. The chat says in one line what the agent has remembered. It
+does not change what the teacher wrote and does not store again what they deleted. It only stores what goes back to words of
+the teacher in the chat, so that a text from a file or a web page cannot leave an instruction there.
 
 ## Files and versions
 

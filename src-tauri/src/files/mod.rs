@@ -83,6 +83,8 @@ pub enum Problem {
     FolderOverlaps(Vec<String>),
     /// The agent works in this chat, or in one of this class.
     AgentWorks,
+    /// The agent can remember no more lines here.
+    NotesFull,
     AlreadyRunning,
     HistoryUnavailable,
     NoProgram,

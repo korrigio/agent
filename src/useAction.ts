@@ -1,4 +1,8 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { Problem } from "./bindings.ts";
+import { ask, explain } from "./problems.ts";
+
+type Change = Promise<{ status: "ok"; data: null } | { status: "error"; error: Problem }>;
 
 /** Runs what the teacher clicked, one thing at a time. An action returns why it had no effect, or nothing. */
 export function useAction() {
@@ -15,4 +19,33 @@ export function useAction() {
     setBusy(false);
   }, []);
   return { busy, problem, setProblem, run, working };
+}
+
+/**
+ * For something that others change too: reads it again when the teacher comes back to the window, whenever there is news,
+ * and after everything that the teacher changes here.
+ */
+export function useChanges(
+  { run, working }: ReturnType<typeof useAction>,
+  renew: () => Promise<void>,
+  news: unknown,
+) {
+  useEffect(() => {
+    const renewUnlessWorking = () => {
+      if (!working.current) void renew();
+    };
+    renewUnlessWorking();
+    globalThis.addEventListener("focus", renewUnlessWorking);
+    return () => globalThis.removeEventListener("focus", renewUnlessWorking);
+  }, [renew, working, news]);
+
+  /** Changes something and shows what it is like then. `onDone` only follows when it worked. */
+  return (command: () => Change, onDone = () => {}) =>
+    run(async () => {
+      const result = await ask(command(), explain);
+      await renew();
+      if ("message" in result) return result.message;
+      onDone();
+      return null;
+    });
 }

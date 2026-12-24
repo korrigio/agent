@@ -195,6 +195,31 @@ pub fn tools() -> Vec<Tool> {
             }),
             &["title", "file"],
         ),
+        tool(
+            "remember",
+            "Keeps your notes up to date, which every later chat gets. With a text it stores one note, in place of those in \
+             `replaces`. Without a text it only deletes those. The teacher sees each change.",
+            json!({
+                "about": {
+                    "type": "string",
+                    "enum": ["teacher", "subject", "class", "series"],
+                    "description": "What the note is about.",
+                },
+                "name": text("The name of the series, for example Globus. Or the subject, if the class has none yet."),
+                "text": text("The note: one short German line of at most 200 characters that the teacher understands too."),
+                "replaces": {
+                    "type": "array",
+                    "items": { "type": "integer" },
+                    "description": "Numbers of notes that are out of date or whose content is in the new text.",
+                },
+                "teacher_words": text("The words of the teacher in this chat that show it, copied exactly from their message."),
+                "is_new": {
+                    "type": "boolean",
+                    "description": "Only after a refusal: your note says something else than the one the teacher deleted.",
+                },
+            }),
+            &["about", "teacher_words"],
+        ),
     ]
 }
 
@@ -260,6 +285,7 @@ impl Agent {
             "save" => with!(arguments => self.save(chat, arguments, stop)),
             "find_pictures" => with!(arguments => self.find_pictures(arguments, stop)),
             "fetch_picture" => with!(arguments => self.fetch_picture(chat, arguments, stop)),
+            "remember" => with!(arguments => async { self.remember(chat, &arguments) }),
             name => Ok(Done::only(format!("There is no tool \"{name}\"."))),
         }
     }

@@ -13,8 +13,8 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::Item;
 use super::tools::EARLIER;
+use super::{Item, notes};
 use crate::ai::{Message, Service, ToolCall};
 use crate::files::{Class, Problem, Version, now, version_of};
 
@@ -43,7 +43,8 @@ COMMIT;
 /// After this time without a step, a chat keeps only those contents that are nowhere else.
 const KEEP_SAVED: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
-/// Longer is no name for a chat. The window knows it too, see `MAX_NAME` in `src/ChatHead.tsx`.
+/// Longer is no name for a chat, a subject or a series. The window knows it too, see `MAX_NAME` in `src/ChatHead.tsx` and
+/// `src/Notes.tsx`.
 const MAX_NAME: usize = 60;
 
 /// The working folder: the files by their path, which begins with the name of a linked folder if the teacher has the file.
@@ -239,7 +240,7 @@ impl Contents {
 const WORK: &str = "work";
 
 pub struct Store {
-    database: Connection,
+    pub(super) database: Connection,
     /// The app's own folder.
     data: PathBuf,
 }
@@ -251,33 +252,31 @@ impl Store {
         let mut database = Connection::open(data.join("chats.db"))?;
         database.pragma_update(None, "synchronous", "FULL")?;
         database.pragma_update(None, "foreign_keys", true)?;
-        match database.pragma_query_value(None, "user_version", |row| row.get(0))? {
-            0 => {
-                database.execute_batch(TABLES)?;
-                to_format_2(&mut database, classes)?;
-                to_format_3(&mut database)?;
-            }
-            1 => {
-                to_format_2(&mut database, classes)?;
-                to_format_3(&mut database)?;
-            }
-            2 => to_format_3(&mut database)?,
-            3 => {}
-            newer => {
-                let newer: i32 = newer;
-                eprintln!("the chats have the unknown format {newer}");
-                return Err(Problem::HistoryUnavailable);
-            }
+        let format: i32 = database.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        if !(0..=4).contains(&format) {
+            eprintln!("the chats have the unknown format {format}");
+            return Err(Problem::HistoryUnavailable);
+        }
+        if format < 1 {
+            database.execute_batch(TABLES)?;
+        }
+        if format < 2 {
+            to_format_2(&mut database, classes)?;
+        }
+        if format < 3 {
+            to_format_3(&mut database)?;
+        }
+        if format < 4 {
+            let tables = notes::TABLES;
+            database.execute_batch(&format!("BEGIN; {tables} PRAGMA user_version = 4; COMMIT;"))?;
         }
         let mut store = Self {
             database,
             data: data.into(),
         };
         // A class can have been removed just before the app ended.
-        for head in store.heads()? {
-            if let Some(class) = head.class
-                && !classes.iter().any(|known| known.id == class)
-            {
+        for class in store.named_classes()? {
+            if !classes.iter().any(|known| known.id == class) {
                 store.forget_class(class)?;
             }
         }
@@ -401,11 +400,26 @@ impl Store {
         Ok(())
     }
 
-    /// The chats of a class that does not exist any more go on without one.
-    pub fn forget_class(&self, class: u32) -> Result<(), Problem> {
-        let query = "UPDATE chats SET class = NULL WHERE class = ?";
-        self.database.execute(query, [class])?;
-        Ok(())
+    /// All classes that something in the store belongs to.
+    fn named_classes(&self) -> Result<Vec<u32>, Problem> {
+        let query = "SELECT class FROM chats WHERE class IS NOT NULL UNION
+                     SELECT class FROM notes WHERE class IS NOT NULL UNION SELECT class FROM subjects";
+        let mut query = self.database.prepare(query)?;
+        let classes = query.query_map([], |row| row.get(0))?;
+        Ok(classes.collect::<Result<_, _>>()?)
+    }
+
+    /// The chats of a class that does not exist any more go on without one, and what was remembered about it goes.
+    pub fn forget_class(&mut self, class: u32) -> Result<(), Problem> {
+        let change = self.database.transaction()?;
+        for query in [
+            "UPDATE chats SET class = NULL WHERE class = ?",
+            "DELETE FROM notes WHERE class = ?",
+            "DELETE FROM subjects WHERE class = ?",
+        ] {
+            change.execute(query, [class])?;
+        }
+        Ok(change.commit()?)
     }
 
     pub fn set_seen(&self, chat: u32, seen: bool) -> Result<(), Problem> {

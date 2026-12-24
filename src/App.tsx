@@ -7,6 +7,7 @@ import {
 } from "./bindings.ts";
 import { ClassPage } from "./ClassPage.tsx";
 import { LoosePage } from "./LoosePage.tsx";
+import { Notes } from "./Notes.tsx";
 import { Overview } from "./Overview.tsx";
 import { ask, explain } from "./problems.ts";
 import { useAction } from "./useAction.ts";
@@ -28,6 +29,8 @@ export function App() {
   const [classes, setClasses] = useState<Class[] | null>(null);
   const [chats, setChats] = useState<ChatEntry[] | null>(null);
   const [open, setOpen] = useState<Open | null>(null);
+  /** The teacher looks at everything that the agent remembers. */
+  const [showsNotes, setShowsNotes] = useState(false);
   /** Why the classes cannot be shown. */
   const [listProblem, setListProblem] = useState<string | null>(null);
   const [chatsProblem, setChatsProblem] = useState<string | null>(null);
@@ -107,6 +110,21 @@ export function App() {
       ? <ClassPage key={known.id} known={known} isNew={open.isNew ?? false} {...page} />
       : <LoosePage classes={classes ?? []} {...page} />;
   }
+  if (showsNotes) {
+    return (
+      <div className="app">
+        <aside className="board">
+          <nav>
+            <button type="button" onClick={() => setShowsNotes(false)}>Startseite</button>
+          </nav>
+          <h1>Gedächtnis</h1>
+        </aside>
+        <main className="chat">
+          <Notes classId={null} classNames={classNames} chats={chats} />
+        </main>
+      </div>
+    );
+  }
   return (
     <Overview
       classes={classes}
@@ -117,6 +135,7 @@ export function App() {
       onOpen={(classId) => show({ classId, chat: null })}
       onOpenChat={(chat) => show({ classId: chat.class, chat: chat.id })}
       onCreate={create}
+      onOpenNotes={() => setShowsNotes(true)}
       onOpenLicences={openLicences}
     />
   );

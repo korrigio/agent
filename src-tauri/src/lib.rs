@@ -118,6 +118,10 @@ fn commands() -> Builder<tauri::Wry> {
             window::rename_chat,
             window::delete_chat,
             window::assign_chat,
+            window::read_notes,
+            window::write_note,
+            window::delete_note,
+            window::set_subject,
         ])
         .error_handling(ErrorHandlingMode::Result)
 }

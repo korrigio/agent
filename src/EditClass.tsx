@@ -73,8 +73,9 @@ export function EditClass({ name, folders, naming, busy, ...actions }: {
             ? (
               <div role="alert">
                 <p>
-                  Die Klasse verschwindet aus der App. Ihre Chats findest du dann unter „Ohne
-                  Klasse“. Deine Dateien bleiben, wo sie sind.
+                  Die Klasse verschwindet aus der App, und der Agent vergisst, was er sich zu ihr
+                  gemerkt hat. Ihre Chats findest du dann unter „Ohne Klasse“. Deine Dateien
+                  bleiben, wo sie sind.
                 </p>
                 <div className="actions">
                   <button type="button" onClick={onRemove} disabled={busy}>Klasse entfernen</button>

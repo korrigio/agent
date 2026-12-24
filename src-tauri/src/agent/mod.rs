@@ -8,6 +8,7 @@
 
 mod commons;
 mod name;
+mod notes;
 mod save;
 mod shared;
 mod shorten;
@@ -29,6 +30,7 @@ use crate::files::{Class, FileService, Files, Problem, Version};
 use crate::pages::Pages;
 use crate::workspace::{self, Workspace};
 pub use commons::Commons;
+pub use notes::{Note, Place, Section};
 pub use shared::State;
 use shared::Working;
 use store::{Chat, Contents, Step, WorkFile, short_name};
@@ -126,6 +128,14 @@ pub enum Item {
     },
     FetchedPicture {
         title: String,
+    },
+    /// The agent has stored this line in its memory.
+    Remembered {
+        text: String,
+    },
+    /// These lines are out of date, and the agent has deleted them.
+    Forgotten {
+        texts: Vec<String>,
     },
     SearchOff,
     Shortened,
@@ -256,7 +266,8 @@ impl Agent {
         Ok(classes)
     }
 
-    /// Forgets a class. Its files stay where they are, and its chats go on without a class.
+    /// Forgets a class and what the agent remembers about it. Its files stay where they are, and its chats go on without
+    /// a class.
     pub async fn remove_class(&self, class: u32) -> Result<(), Problem> {
         self.check_idle(class)?;
         self.files
@@ -284,9 +295,9 @@ impl Agent {
         service: Service,
         text: &str,
     ) -> Result<(u32, Work), Problem> {
-        let classes = self.enter().await?;
-        if class.is_some_and(|class| !classes.iter().any(|known| known.id == class)) {
-            return Err(Problem::Unknown);
+        match class {
+            Some(class) => self.check_known(class).await?,
+            None => drop(self.enter().await?),
         }
         let mut chat = Chat::new(class, service);
         let step = self.teacher_message(&chat, text)?;
@@ -325,11 +336,16 @@ impl Agent {
 
     /// Gives a chat without a class one. From then on the agent reaches the folders of this class.
     pub async fn assign(&self, chat: u32, class: u32) -> Result<(), Problem> {
-        let mut classes = self.enter().await?.into_iter();
-        if !classes.any(|known| known.id == class) {
-            return Err(Problem::Unknown);
-        }
+        self.check_known(class).await?;
         self.assign_idle(chat, class)
+    }
+
+    async fn check_known(&self, class: u32) -> Result<(), Problem> {
+        let mut classes = self.enter().await?.into_iter();
+        match classes.any(|known| known.id == class) {
+            true => Ok(()),
+            false => Err(Problem::Unknown),
+        }
     }
 
     /// Every way to a chat begins here. Afterwards the store is open.
@@ -465,7 +481,11 @@ impl Agent {
             }
             None => WITHOUT_CLASS.into(),
         };
-        Ok(format!("{INSTRUCTIONS}\n# This chat\n\n{about}\n"))
+        let (today, notes) = self.store(|store| Ok((store.today()?, store.notes(chat.class)?)))?;
+        let notes = notes::describe(&notes);
+        Ok(format!(
+            "{INSTRUCTIONS}\n# This chat\n\nToday is {today}. {about}\n\n# Your notes when this work began\n\n{notes}"
+        ))
     }
 
     async fn do_open_calls(&self, chat: &mut Chat, stop: &CancellationToken) -> Result<(), Pause> {

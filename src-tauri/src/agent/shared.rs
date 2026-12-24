@@ -213,10 +213,13 @@ impl Agent {
         let item = step.item.clone();
         shared.store()?.add(chat, step)?;
         if let Some(item) = item {
-            let is_saved = matches!(item, Item::Saved { .. });
+            let is_seen_elsewhere = matches!(
+                item,
+                Item::Saved { .. } | Item::Remembered { .. } | Item::Forgotten { .. }
+            );
             shared.tell(chat.id, Progress::Item(item));
-            if is_saved {
-                // The files of the class are shown beside its other chats too.
+            if is_seen_elsewhere {
+                // The files of the class and the memory are shown beside other chats too.
                 shared.tell_list();
             }
         }

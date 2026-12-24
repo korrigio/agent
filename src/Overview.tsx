@@ -4,7 +4,7 @@ import { compare } from "./Files.tsx";
 
 /** All classes with their chats on the board. The first thing the teacher sees. */
 export function Overview(
-  { classes, chats, problem, chatsProblem, busy, onOpen, onOpenChat, onCreate, onOpenLicences }: {
+  { classes, chats, problem, chatsProblem, busy, ...actions }: {
     /** Nothing until they are loaded. */
     classes: Class[] | null;
     chats: ChatEntry[] | null;
@@ -16,9 +16,11 @@ export function Overview(
     onOpen: (classId: number | null) => void;
     onOpenChat: (chat: ChatEntry) => void;
     onCreate: () => void;
+    onOpenNotes: () => void;
     onOpenLicences: () => void;
   },
 ) {
+  const { onOpen, onOpenChat, onCreate, onOpenNotes, onOpenLicences } = actions;
   const sorted = [...classes ?? []].sort((a, b) => compare(a.name, b.name));
   const chatsOf = (classId: number | null) =>
     (chats ?? []).filter((chat) => chat.class === classId);
@@ -64,6 +66,15 @@ export function Overview(
           <ChatList chats={loose} onOpen={onOpenChat} />
           <button type="button" className="quiet" onClick={() => onOpen(null)} disabled={busy}>
             Neuer Chat ohne Klasse
+          </button>
+        </section>
+      )}
+      {classes && !chatsProblem && (
+        <section className="loose" aria-label="Gedächtnis">
+          <h2>Gedächtnis</h2>
+          <p>Was sich der Agent über dich, deine Fächer und deine Klassen merkt.</p>
+          <button type="button" className="quiet" onClick={onOpenNotes} disabled={busy}>
+            Ansehen und ändern
           </button>
         </section>
       )}

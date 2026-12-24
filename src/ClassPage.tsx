@@ -1,19 +1,17 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import {
   type ChatEntry_Serialize as ChatEntry,
   type Class_Serialize as Class,
   commands,
   type Listing_Serialize as Listing,
-  type Problem,
 } from "./bindings.ts";
 import { Chat } from "./Chat.tsx";
 import { ChatList, OtherChats } from "./ChatList.tsx";
 import { EditClass } from "./EditClass.tsx";
 import { FileList, type History, Undo } from "./Files.tsx";
+import { Notes } from "./Notes.tsx";
 import { ask, explain } from "./problems.ts";
-import { useAction } from "./useAction.ts";
-
-type Change = Promise<{ status: "ok"; data: null } | { status: "error"; error: Problem }>;
+import { useAction, useChanges } from "./useAction.ts";
 
 /** What every page with a chat gets. */
 export type ChatPage = {
@@ -37,14 +35,22 @@ export function ClassPage({ known, isNew, ...page }: {
   isNew: boolean;
 } & ChatPage) {
   const { id } = known;
-  const { chats, chat, classNames, onOpenChat, onClose } = page;
+  const { chats, classNames, onClose } = page;
+  /** The memory is shown in place of the chat. */
+  const [showsNotes, setShowsNotes] = useState(false);
+  const chat = showsNotes ? null : page.chat;
+  const onOpenChat = (chat: number | null) => {
+    setShowsNotes(false);
+    page.onOpenChat(chat);
+  };
   const [listing, setListing] = useState<Listing | null>(null);
   const [history, setHistory] = useState<History | null>(null);
   const [editing, setEditing] = useState(isNew);
   const [naming, setNaming] = useState(isNew);
   /** Why the list may be out of date. */
   const [listProblem, setListProblem] = useState<string | null>(null);
-  const { busy, problem, setProblem, run, working } = useAction();
+  const action = useAction();
+  const { busy, problem, setProblem, run } = action;
   const shown = useRef<number | null>(null);
 
   const showHistory = useCallback(async (document: number | null) => {
@@ -65,15 +71,9 @@ export function ClassPage({ known, isNew, ...page }: {
     if (shown.current !== null) await showHistory(shown.current);
   }, [id, showHistory]);
 
-  /** Changes something and shows what it is like then. `onDone` only follows when it worked. */
-  const change = (command: () => Change, onDone = () => {}) =>
-    run(async () => {
-      const result = await ask(command(), explain);
-      await renew();
-      if ("message" in result) return result.message;
-      onDone();
-      return null;
-    });
+  // The teacher comes back from Word or the file manager, where files can have changed. A new list of chats can mean
+  // that the agent has saved something, also in a chat that is not open.
+  const change = useChanges(action, renew, chats);
 
   const remove = () =>
     run(async () => {
@@ -82,17 +82,6 @@ export function ClassPage({ known, isNew, ...page }: {
       onClose();
       return null;
     });
-
-  // The teacher comes back from Word or the file manager, where files can have changed. A new list of chats can mean
-  // that the agent has saved something, also in a chat that is not open.
-  useEffect(() => {
-    const renewUnlessWorking = () => {
-      if (!working.current) void renew();
-    };
-    renewUnlessWorking();
-    globalThis.addEventListener("focus", renewUnlessWorking);
-    return () => globalThis.removeEventListener("focus", renewUnlessWorking);
-  }, [renew, working, chats]);
 
   const openFile = (path: string) => change(() => commands.openFile(id, path));
 
@@ -118,6 +107,13 @@ export function ClassPage({ known, isNew, ...page }: {
             title={why}
           >
             Klasse bearbeiten
+          </button>
+          <button
+            type="button"
+            aria-pressed={showsNotes}
+            onClick={() => setShowsNotes(!showsNotes)}
+          >
+            Gedächtnis
           </button>
         </nav>
         <h1>{name}</h1>
@@ -170,7 +166,13 @@ export function ClassPage({ known, isNew, ...page }: {
           />
         )}
       </aside>
-      <Chat classId={id} page={page} onOpenFile={openFile} />
+      {showsNotes
+        ? (
+          <main className="chat">
+            <Notes classId={id} classNames={classNames} chats={chats} />
+          </main>
+        )
+        : <Chat classId={id} page={page} onOpenFile={openFile} />}
     </div>
   );
 }

@@ -118,6 +118,17 @@ test("a new chat begins with the first message", async () => {
   expect(called("send_message")).toEqual([]);
 });
 
+test("says in one line what the agent remembers and forgets", async () => {
+  const texts = ["Kapitel 1/2 ist fertig", "Mag Stationen"];
+  stored = talk([{ kind: "remembered", text: "Buch: Terra 8" }, { kind: "forgotten", texts }]);
+  await show();
+  const steps = screen.getAllByRole("listitem").map((step) => step.textContent);
+  expect(steps).toEqual([
+    "Gemerkt: Buch: Terra 8",
+    "Aus dem Gedächtnis gelöscht: „Kapitel 1/2 ist fertig“, „Mag Stationen“",
+  ]);
+});
+
 test("shows the steps while the agent works and then the answer", async () => {
   stored = talk([agent("Hallo.")]);
   await show();

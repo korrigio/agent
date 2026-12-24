@@ -79,6 +79,10 @@ function StepText({ step, onOpenFile }: { step: Step; onOpenFile: OpenFile }) {
       return `Freie Bilder gesucht: ${step.words}`;
     case "fetchedPicture":
       return `Bild geholt: ${step.title.replace(/^File:/, "")}`;
+    case "remembered":
+      return `Gemerkt: ${step.text}`;
+    case "forgotten":
+      return `Aus dem Gedächtnis gelöscht: ${step.texts.map((text) => `„${text}“`).join(", ")}`;
     case "searchOff":
       return "Die Suche im Internet ist mit deinem KI-Zugang nicht verfügbar. Der Agent " +
         "arbeitet ohne sie weiter.";

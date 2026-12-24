@@ -83,7 +83,8 @@ type Command =
   | "see_chat"
   | "rename_chat"
   | "delete_chat"
-  | "assign_chat";
+  | "assign_chat"
+  | "read_notes";
 
 let calls: [string, unknown][];
 let answers: Record<Command, () => unknown>;
@@ -126,6 +127,7 @@ beforeEach(() => {
     rename_chat: () => null,
     delete_chat: () => null,
     assign_chat: () => null,
+    read_notes: () => [{ place: { kind: "teacher" }, notes: [] }],
   };
   mockIPC((command, input) => {
     calls.push([command, input]);
@@ -227,7 +229,7 @@ test("leads to the first class and asks for its name", async () => {
   render(<App />);
   await screen.findByRole("heading", { name: "Deine erste Klasse" });
   expect(screen.getAllByRole("button").map((button) => button.textContent))
-    .toEqual(["Ordner auswählen", "Neuer Chat ohne Klasse", "Lizenzen"]);
+    .toEqual(["Ordner auswählen", "Neuer Chat ohne Klasse", "Ansehen und ändern", "Lizenzen"]);
   // The teacher cancels first.
   answers.create_class = () => null;
   await click("Ordner auswählen");
@@ -661,4 +663,28 @@ test("finds each of forty chats", async () => {
   expect(document.querySelectorAll(".chats li").length).toBe(6);
   more.forEach((button) => fireEvent.click(button));
   expect(document.querySelectorAll(".chats li").length).toBe(40);
+});
+
+test("the memory takes the place of the chat until one is opened", async () => {
+  chats = [chat(1)];
+  await start();
+  fireEvent.click(await screen.findByRole("button", { name: "Gedächtnis" }));
+  await screen.findByRole("heading", { name: "Was sich der Agent merkt" });
+  expect(called("read_notes")).toEqual([["read_notes", { class: 7 }]]);
+  // The agent can have remembered something.
+  chats = [chat(1)];
+  tellChats();
+  await vi.waitFor(() => expect(called("read_notes").length).toBe(2));
+  fireEvent.click(screen.getByRole("button", { name: /^Chat 1/ }));
+  await screen.findByText("Gesagt in Chat 1");
+  expect(screen.queryByRole("heading", { name: "Was sich der Agent merkt" })).toBeNull();
+});
+
+test("the start page leads to everything that the agent remembers", async () => {
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Ansehen und ändern" }));
+  await screen.findByRole("region", { name: "Über dich" });
+  expect(called("read_notes")).toEqual([["read_notes", { class: null }]]);
+  fireEvent.click(screen.getByRole("button", { name: "Startseite" }));
+  await screen.findByRole("heading", { name: "Deine Klassen" });
 });
