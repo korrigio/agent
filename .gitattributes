@@ -1,3 +1,9 @@
 * text=auto eol=lf
 src-tauri/tests/documents/* binary
 notices/Lizenzen.txt -diff linguist-generated
+
+# The two ledgers are append-only. `findings.py merge-driver` merges diverged
+# appends block by block and validates the result; `findings.py check` installs
+# the driver command into .git/config.
+tasks/findings.md merge=ledger-append
+tasks/decisions.md merge=ledger-append
