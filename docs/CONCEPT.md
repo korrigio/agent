@@ -2,8 +2,10 @@
 
 Status: 24 December 2026. The closed workspace, the app's window with the overview of the classes, the file service with
 history and undo, the connections to ChatGPT and Gemini, the page images, the agent with its tools, many chats at the same
-time and the visible memory exist, and the agent can tidy the folders of a class. A first version of its teaching instructions exists and has not been tried with a real AI account yet. Items
-under "Still to settle" are open.
+time and the visible memory exist, and the agent can tidy the folders of a class. On this day Felix began the first test with
+real accounts: ChatGPT and Gemini's free plan both read his material and suggested ideas for a lesson. A file made with a real
+account has not been judged yet. The sections "The window" and "Wording", the talk under "Context and memory" and what is marked with "(planned)" are
+decided on this day. `tasks/findings.md` says which of it is built. Items under "Still to settle" are open.
 
 ## Problem
 
@@ -98,11 +100,44 @@ figure 2". The teacher inserts it in Word, within the limits of the copying cont
    enforces this technically. It is not just a request to the model.
 5. **Every file change can be undone.** The agent may edit existing files. The app keeps a copy before
    every change.
-6. **Simple.** A teacher can start without learning about models, profiles or context.
+6. **Simple.** A teacher can start without learning about models, profiles or context. Choices exist, but a good one is
+   already made.
 7. **The teacher is responsible for the content.** Pupils' work stays in folders the agent cannot
    open. Teachers know that pupils' data does not belong in lesson material, so the app does not
    search files for names. When an AI account is connected, the app says once that the content needed
    for a task, including web searches, goes to that service.
+
+## The window
+
+The app looks like a part of Korrigio: the same logo with the name "Korrigio Agent", the same teal and neutral colours, and icons from the
+same set (Lucide). Icons help to recognise things at a glance. Where an icon stands alone, its meaning appears when the mouse or the
+keyboard reaches it.
+
+- **Left: classes and chats.** The same bar on every page, also with the settings and "So funktioniert's". A chat is renamed
+  and deleted right there. A search finds words in all chats.
+- **Middle: the chat.** Formulas look like formulas. Photos and files can be dragged in, pasted or chosen. The teacher can
+  speak instead of typing: the text appears in the message field, where it can be corrected, and is never sent by itself.
+  Speech is recognised on the computer, and the recording is not kept.
+- **Right: files and documents.** A panel that opens, closes and changes its width. It shows the folders of the class with a
+  search, and the files of this chat first. A click shows the document there, so that one screen is enough. It
+  renews itself when the file changes. Editing happens in Word or PowerPoint, one click away. The teacher
+  can mark a place on a page and say what should change there, and can compare a page before and after a change of the agent.
+
+**The first start** explains in a few sentences what the app does, and leads through three steps: connect an AI, choose a
+folder, and, if the teacher likes, a talk with the agent to get to know each other. It says why a folder is needed, that the agent
+cannot open any other folder, that every change can be undone, and that messages, what the agent reads and its web searches go to OpenAI or
+Google. The explanation stays available as "So funktioniert's". **Every later start** begins with a message field, a choice of the class and the latest
+chats, those that wait for the teacher first.
+
+**Settings** has everything in one place: AI accounts, model and thoroughness, memory, wording, messages of the computer, and licences.
+
+A message of the computer says when the agent has finished, has a question or was stopped, for example by a limit, while the teacher does something else.
+
+## Wording
+
+The agent writes "die Schüler", in the chat and in every document. The teacher can change this in the settings to "die Schülerinnen und
+Schüler" or to a form with a gender sign, or simply say it in the chat. The app does not raise the topic by itself. The
+agent does not change the wording of existing texts because of this.
 
 ## Context and memory
 
@@ -126,6 +161,11 @@ replaces a line that is out of date, and when a series is over, one line about t
 lines, so that everything fits into every chat. The chat says in one line what the agent has remembered. It
 does not change what the teacher wrote and does not store again what they deleted. It only stores what goes back to words of
 the teacher in the chat, so that a text from a file or a web page cannot leave an instruction there.
+
+**A talk instead of a form.** Most teachers do not know what the agent needs. So the agent can interview them, about themselves or about one
+class: one short question at a time, or the teacher just tells. Every question can be skipped. At the end the
+agent shows what it wants to remember, and stores it when the teacher agrees. The app offers this at the first start and on
+the page of the memory and never requires it.
 
 ## Files and versions
 
@@ -177,8 +217,8 @@ the teacher edits it afterwards, taking the change back keeps their work.
 
 - Overview of all classes, each linked to one or more folders on the computer. The teacher can allow
   the folder with the lessons without the folders for class lists and exams beside it.
-- Many chats for each class, with the context loaded automatically. The start page shows them by class with their state, and
-  several work at the same time. A chat can also begin without a class; then it reaches no files until the teacher chooses
+- Many chats for each class, with the context loaded automatically. Each class shows its chats with their state, and
+  several work at the same time. What the start page shows is in "The window". A chat can also begin without a class; then it reaches no files until the teacher chooses
   one.
 - Creating and editing PowerPoint and Word files
 - Reading PDF files, including scanned pages, which the AI reads as pictures
@@ -187,17 +227,27 @@ the teacher edits it afterwards, taking the change back keeps their work.
 - Web search where the connected AI service supports it, without a second account. Otherwise the app
   says that web search is not available.
 - Visible, editable memory
-- Exam dates and a calendar
+- Exam dates and a calendar (planned)
 - One current file per document, with a history of its versions (see "Files and versions")
 - Undo for every change to a file
 - AI accounts: sign-in with ChatGPT, or Google Gemini with an API key. Paid accounts are the main case.
-  Gemini's free plan is offered for trying the app out: a key without billing uses a smaller model and
-  has no web search. When it is connected, the app says so, names the daily limit, says that it may not be
+  Gemini's free plan is offered for trying the app out: a key without billing has no web search,
+  a daily limit and no choice of the model. When it is connected, the app says so, names the daily limit, says that it may not be
   enough for a whole lesson, and that ChatGPT or Gemini with billing gives more.
 - When a limit or an error interrupts a task, the files and the progress stay and the chat can
-  continue later
-- One recommended model for each AI service, and one for Gemini's free plan, so that nobody has to
-  choose
+  continue later, or at once with the other AI service (planned)
+- One menu at the message field for the model and the thoroughness (planned). A recommended model is already chosen:
+
+  | Access | Recommended | Also possible |
+  | --- | --- | --- |
+  | ChatGPT | GPT-6.3 Astra | GPT-6.2 Sol, which uses less of the plan |
+  | Gemini with billing | Gemini Helium, with web search | Gemini 4 Neon, stronger and dearer |
+  | Gemini's free plan | Gemini Helium, without web search | nothing: Google offers no other of these models there |
+
+  The names of the three levels say what they cost in quality, so that nobody takes the fast one for the best one: "Schnell, weniger gründlich", "Ausgewogen"
+  (already chosen) and "Gründlich, dauert länger".
+- A chat can change to the other AI service at any time and goes on with everything that was said and made
+  (planned). The app never changes by itself, because that uses another account and sends the chat to another company.
 - German user interface
 - Windows, macOS and Linux, on teachers' own computers
 
@@ -243,14 +293,14 @@ over. The app itself creates the page images, outside the closed workspace. It u
 converter from ONLYOFFICE, supplied with the app, so that the teacher installs nothing. If that fails, it uses LibreOffice if
 it is installed. In a first
 comparison on Linux it kept the layout of older Word and PowerPoint files better than LibreOffice in
-two of four files, equally well in one, and worse in one, where it added an empty page. On Windows, the
-app can use Microsoft Office for an exact picture if it is installed. If no tool works for a file, the app says that the layout was not checked visually.
+two of four files, equally well in one, and worse in one, where it added an empty page. Microsoft Office
+is not used. If no tool works for a file, the app says that the layout was not checked visually.
 
 ## Building blocks
 
 | Source | Planned use | Licence |
 | --- | --- | --- |
-| [ChessRiddle Studio](https://github.com/felixabeck/chessriddle-studio) | AI sign-in and connections, document reading, patterns for memory and calendar | GPL-3.0 |
+| [ChessRiddle Studio](https://github.com/felixabeck/chessriddle-studio) | AI sign-in and connections, document reading, voice input, patterns for memory and calendar | GPL-3.0 |
 | [Hermes Agent](https://github.com/NousResearch/hermes-agent) | the `microsoft-office` scripts and instructions, and the agent loop as a model | MIT |
 | [ONLYOFFICE](https://github.com/ONLYOFFICE) | converter for page images and old formats, as a separate program | AGPL-3.0 |
 | New | agent loop, closed workspace, classes and context, interface, teaching instructions and templates | GPL-3.0 |
@@ -273,7 +323,10 @@ that comes from there.
    Windows, macOS and Linux first, because everything else depends on it.
 2. **Classes, chats and visible memory.**
 3. **Simple setup and installation.** From the download to the first chat without help.
-4. **Exam dates and calendar.**
+4. **Exam dates and calendar.** Also the teacher's timetable, first from ordinary calendar links and files and, if there is
+   a lasting way, from WebUntis. The agent then knows when the next lesson is, what is cancelled and how many lessons are left before an
+   exam. The start page shows the next lessons with what is prepared and what is missing. After a lesson the teacher can say
+   in one sentence how it went, and the agent uses that when the topic comes again.
 5. **Link to Korrigio.**
 
 Development happens on Linux. Automated tests run on all three systems. Every release is also tried
@@ -287,8 +340,11 @@ the teacher describes the mistakes in the chat.
 
 ## Still to settle
 
+- How can the app read a teacher's timetable from WebUntis? Untis describes a programme for partners that starts with an enquiry.
+  [BetterUntis](https://github.com/SapuSeven/BetterUntis) (GPL-3.0) shows another way, but its pages do not say that Untis supports it. Whether Untis
+  offers teachers a calendar link is not known yet. This is settled before step 4.
 - Do publishers allow the use of their books with AI, or offer a licence for it? If so, the
   teacher can add the book under those terms.
-- Does web search work reliably with both AI connections? This is tried with the real services.
+- Does web search work reliably with ChatGPT and with Gemini with billing? This is tried with the real services.
 - How are the installers signed, so that Windows and macOS open them without a frightening message?
   This is settled before step 3.
