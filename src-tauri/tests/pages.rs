@@ -566,7 +566,8 @@ async fn tells_a_crash_from_a_fault_of_the_app() {
         write_script(&app, commands);
         pages.look(&stored("scan.pdf"), 1..=1).await
     };
-    for crash in ["exit 101", "kill -ABRT $$"] {
+    // Not ABRT: the system would store a core dump and report a crash.
+    for crash in ["exit 101", "kill -KILL $$"] {
         let result = look(crash).await;
         assert!(matches!(result, Err(PagesError::Damaged)), "{result:?}");
     }
