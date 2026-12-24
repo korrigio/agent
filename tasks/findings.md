@@ -546,6 +546,9 @@ it and `drain-findings.sh` works through it.
 * **Order (2026-12-24):** depends on f-20261224-04. While that is open, this entry does not join another cluster: leave it out, `open` and `Blocked: none`, and the queue reaches it later. Only a session that was started for this entry alone sets `Blocked: waits-for-earlier-step`; whoever closes f-20261224-04 sets it back to `none`.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"52b15482a875b5333fd4ef5c52ee158525ee9a926662c7cc5e1ca36b570a86ad","input_sha256":"847f0b32d088f58aa961657cacd55dd39a424f6728cf799888f4854f12291d2d","kind":"mutation-receipt","operation":"00b1400bf65d0f9da5e794490a54d176815c64ba491cbd7315d9f12c66efbe21","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-05"],"target":"f-20261224-05","v":1} -->
 
+* **Already built elsewhere (looked up 2026-12-24, places only, not read in detail):** Hermes (`~/.hermes/hermes-agent`): `apps/desktop/src/app/chat/right-rail/preview-annotate-card.tsx`, `apps/desktop/src/app/chat/right-rail/preview-annotate-host.ts`: pointing at a place in the preview for the agent. Korrigio (`~/Projekte/correction-app/frontend/web/src`): `components/ui/graphic-marker-overlay.tsx` (marks over a page picture), `components/workflow/CompareSplitLayout.tsx`. Read these first and reuse what fits, or use it as a reference; see "Reuse before building" in `CLAUDE.md`.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"a1be88f5a98653605760b863d8dc785fdc8c3da5401d18281e9503a541d7b847","input_sha256":"ca7a97ce266c6b95b992fb8dfdd2a742e46da80dc1fa85aa22311c24e761796e","kind":"mutation-receipt","operation":"0dc5dba0d2b8b505b19104789a772ed6a93e1c601d2111062da88ef69bd50e52","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-05"],"target":"f-20261224-05","v":1} -->
+
 ---
 
 ## 2026-12-24 — filed through the inbox spool
