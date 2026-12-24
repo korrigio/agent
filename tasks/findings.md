@@ -620,6 +620,8 @@ it and `drain-findings.sh` works through it.
 * **Open question:** from where is the download supplied, the Studio's release or one of this repository, and does the app share the program with the Studio or keep its own copy?
 * **Found by:** Felix, 2026-12-24
 * **Impact class:** behaviour
+* **Order (2026-12-24):** depends on f-20261224-02. While that is open, this entry does not join another cluster: leave it out, `open` and `Blocked: none`, and the queue reaches it later. Only a session that was started for this entry alone sets `Blocked: waits-for-earlier-step`; whoever closes f-20261224-02 sets it back to `none`.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"761f2ab9703ac7a4fa22201be2e9fb989ad017805f583d77faa64826b3b7a81b","input_sha256":"946fcb075cdaa2813044ee07ea168bdb1aa3a14c4e46da8f39d5151eb8ba9a9f","kind":"mutation-receipt","operation":"4fef4efc38db8df37c4d1231fd72aa1a502951080ace4e38f0326653feccc733","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-10"],"target":"f-20261224-10","v":1} -->
 
 ---
 
