@@ -3012,8 +3012,12 @@ async fn remembering_twice_is_harmless() {
     let before = world.notes(class).await;
     world.restart();
     // The results and everything after them were not stored yet.
-    let lost = "DELETE FROM steps WHERE id > (SELECT max(id) FROM steps WHERE message LIKE '%Lambacher%' AND item IS NULL)";
-    let deleted = world.database().execute(lost, []).unwrap();
+    let lost = "(SELECT max(id) FROM steps WHERE message LIKE '%Lambacher%' AND item IS NULL)";
+    // What was said is stored together with its step, for the search.
+    let said = format!("DELETE FROM said WHERE step > {lost}");
+    world.database().execute(&said, []).unwrap();
+    let steps = format!("DELETE FROM steps WHERE id > {lost}");
+    let deleted = world.database().execute(&steps, []).unwrap();
     assert_eq!(deleted, 4);
     world
         .database()
