@@ -654,7 +654,7 @@ it and `drain-findings.sh` works through it.
 ## 2026-12-24 — filed through the inbox spool
 
 ### 2026-12-24 — The agent interviews the teacher to fill its memory
-* **ID:** f-20261224-08 · **Status:** open · **Area:** agent · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20261224-08 · **Status:** open · **Area:** agent · **Root:** - · **Entry:** lens · **Blocked:** none
 
 * **Defect:** the page of the memory has empty fields. Most teachers do not know what the agent needs, so they leave them empty, and every chat begins without context. Read "Context and memory" in `docs/CONCEPT.md` first.
 * **Felix, 2026-12-24:** "there should be some, or the possibility, to create this in a dialogue. So I want to chat with the agent. The agent should interview me here. I just tell him all that I think is important, or I just tell him what he asks, and then he summarizes everything and puts it in there himself [...] They don't know what is important, what the agent actually needs, so there should at least be the option to do this in an interview".
@@ -670,6 +670,9 @@ it and `drain-findings.sh` works through it.
 
 * **Already built elsewhere (looked up 2026-12-24, places only, not read in detail):** ChessRiddle Studio (`~/Projekte/chessfable`): `docs/coach.md` under "The start card and the setup conversation", the get-to-know rule in `src-tauri/src/coach/prompt.rs`, `src/components/assistant/PersonalCoachSetupCard.tsx`: one question at a time, a skipped one is not asked again, and at the end what the Coach now knows. Korrigio (`~/Projekte/correction-app/frontend/web/src`): `components/settings/BundeslandField.tsx`, `components/settings/SchoolTypeField.tsx`, `components/settings/SubjectsSection.tsx`: what Korrigio knows about a teacher, for the same names. Hermes (`~/.hermes/hermes-agent`): `agent/onboarding_text.py`, `agent/onboarding_record.py`: a guided first chat that can be interrupted. Read these first and reuse what fits, or use it as a reference; see "Reuse before building" in `CLAUDE.md`.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"766cba004fb461b71fa0fe45094265ac48e9fb9eac2e6b9f324db4f5279e7a39","input_sha256":"a0cd3233109c32bdd545e53af68732bea7310ff7000c7ef205bbc23a5b4ec6d7","kind":"mutation-receipt","operation":"6155a0f9d1cd9fac5a6a8d89db8cf4670c18ce8df70de461bafaa2abc068b704","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-08"],"target":"f-20261224-08","v":1} -->
+
+* **Entry revalidation (2026-12-24):** build → lens. The open question is settled by d-20261224-07: the app shows the whole proposal, and the teacher agrees with a message whose words are in the chat after it. For the memory each line also needs its own words of the teacher when it is proposed, as d-20261224-06 asks. Read for this: `agent/notes.rs`, `agent/tidy.rs`, `agent/tools.rs`, `src/Notes.tsx`, `src/Welcome.tsx`, `src/App.tsx`. One area, decided behaviour, no new permission and no new table. Lens: review-correctness, with root-cause, tests, error-handling, code-quality and minimalism beside it.
+<!-- ledger-meta {"command":"set-header","effect_lines":1,"effect_sha256":"f1c0f218508423a641bea9bb64d7c17380b0a85a410442c63b477a2739c12f99","header_sha256":"bf436d1bb6b7566deb7c6cb1bfd4796b147e0ed6057f2486e65266f6bc4e91e8","header_status":"open","input_sha256":"a0cc1dbd1e8a128f59524ed4b3a1895960503bb35a64266cf328c026e4ca88cd","kind":"mutation-receipt","operation":"fc9a1f2bcd7840f22c75dac4e1f96d97e04f75a22cf265295aa39107cb38e990","options":{"headers":{"Entry":"lens"},"section":null},"request_id_sha256":null,"results":["f-20261224-08"],"target":"f-20261224-08","v":1} -->
 
 ---
 
