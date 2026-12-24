@@ -772,15 +772,22 @@ async fn waits_until_the_teacher_has_closed_the_file() {
     );
 }
 
+/// Waits until this is true. A computer that runs all tests at once can need long for one program.
+async fn until(what: &str, mut is_true: impl AsyncFnMut() -> bool) {
+    let waited = tokio::time::timeout(Duration::from_secs(90), async {
+        while !is_true().await {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    });
+    if waited.await.is_err() {
+        panic!("it never happened: {what}");
+    }
+}
+
 /// Waits until the server got this many requests.
 async fn requested(world: &World, count: usize) {
-    for _ in 0..500 {
-        if world.requests().len() >= count {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    panic!("only {} requests", world.requests().len());
+    let what = format!("{count} requests");
+    until(&what, async || world.requests().len() >= count).await;
 }
 
 #[tokio::test]
@@ -1922,17 +1929,6 @@ async fn shows_the_classes_when_the_chats_cannot_be_opened() {
     assert_eq!(list, Err(Problem::HistoryUnavailable));
 }
 
-/// Waits until this is true.
-async fn until(what: &str, mut is_true: impl AsyncFnMut() -> bool) {
-    for _ in 0..1000 {
-        if is_true().await {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    panic!("it never happened: {what}");
-}
-
 fn quota() -> Reply {
     let limit = json!({ "error": { "status": "RESOURCE_EXHAUSTED", "message": "quota per day" } });
     Reply::Refuse(429, limit)
@@ -2078,9 +2074,14 @@ async fn programs_wait_until_there_is_enough_memory() {
     world.then_in("Chat zwei", vec![endless()]);
     let (one, first) = world.begin(Some(world.class), "Chat eins").await;
     let (two, second) = world.begin(Some(world.class), "Chat zwei").await;
-    requested(&world, 2).await;
-    // Both have taken their memory before the third one asks for some.
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    // All chats of this test share one thread, and nothing is awaited between storing the call of a program and taking the
+    // memory for it. So with both calls stored, the memory is taken before this test goes on.
+    let steps = || -> u32 {
+        let query = "SELECT count(*) FROM steps";
+        let count = world.database().query_row(query, [], |row| row.get(0));
+        count.unwrap()
+    };
+    until("both programs run", async || steps() >= 4).await;
     world.then_in(
         "Chat drei",
         vec![python("print('dran')"), look(SHEET), say("Ja.")],
@@ -2102,7 +2103,10 @@ async fn programs_wait_until_there_is_enough_memory() {
         waits().await == Some(Waiting::Turn)
     })
     .await;
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    // In the time of two whole programs outside the chats, its own would have ended as well.
+    for _ in 0..2 {
+        assert_eq!(world.teacher("print('Maß')").await, "Maß\n");
+    }
     assert_eq!(world.requests().len(), 3, "it really waits");
 
     // One place is enough for Python.
