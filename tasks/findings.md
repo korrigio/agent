@@ -615,3 +615,18 @@ it and `drain-findings.sh` works through it.
 * **Proof:** tests for each state, a chat that is seen, one that is not, the window in the background, several chats at once and the setting turned off; the message seen on Linux in the real app.
 * **Found by:** proposal in the session with Felix, 2026-12-24
 * **Impact class:** behaviour
+
+---
+
+## 2026-12-24 — filed through the inbox spool
+
+### 2026-12-24 — Search all chats
+* **ID:** f-20261224-12 · **Status:** open · **Area:** agent · **Root:** - · **Entry:** lens · **Blocked:** none
+
+* **Defect:** after a school year there are hundreds of chats, and the lists show three for each class at first. A teacher who remembers a word but not the name of the chat has to open them one by one. Proposed to Felix on 2026-12-24, who agreed: "Your ideas are very good. Let's implement all of them."
+* **Where:** `src-tauri/src/agent/store.rs` (`steps`, `chats`), `src-tauri/src/window.rs`, `src/ChatList.tsx`, the left bar.
+* **Depends on:** the entry about the start page and the settings, which makes the left bar the same on every page. If that is not handled, do not start: set `Blocked` to `waits-for-earlier-step`.
+* **Goal:** a search field in the left bar finds words in the names of chats, in what the teacher wrote and in what the agent answered, in all classes and in chats without one. Parts of words count, and capital letters and umlauts do not get in the way ("Übung", "übung"). Results show the name, the class, the date and the words around the match, the best and newest first, and open the chat at that place. Results of tools and the content of files are not searched. The search is the teacher's; the agent does not get it, because a chat loads nothing from other classes.
+* **Proof:** tests for names, both sides of the talk, umlauts, parts of words, signs such as `%` and `"`, a deleted chat and a removed class; a store with 1,000 long chats answers in less than half a second; a screenshot of the results.
+* **Found by:** proposal in the session with Felix, 2026-12-24
+* **Impact class:** behaviour
