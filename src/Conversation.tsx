@@ -7,6 +7,7 @@ import {
   commands,
   type Conversation_Serialize as Talk,
   type Item_Serialize as Item,
+  type MarkedPlace,
   type Progress_Serialize as Progress,
   type Service,
   type Waiting,
@@ -23,6 +24,7 @@ import {
   serviceOf,
   waysOut,
 } from "./models.ts";
+import type { Marked } from "./places.ts";
 import { ask, explain, explainAi, explainPause } from "./problems.ts";
 import { type Noticed, useNotice } from "./useNotice.tsx";
 
@@ -68,6 +70,8 @@ export type Talking = {
   /** Models and levels that were chosen for them. */
   choices: Map<string, Choice>;
   noticed: Noticed;
+  /** The places in documents that the teacher has marked for the next message. */
+  marked?: Marked;
   /** Goes to where a service can be connected. */
   onConnect: () => void;
 };
@@ -80,7 +84,7 @@ function nameOfWay(way: Choice, now: Choice): string {
 
 /** One chat. The agent works on when the teacher leaves it. */
 export function Conversation(
-  { chat, access, drafts, choices, noticed, onConnect, place, onItems, onOpenFile }: {
+  { chat, access, drafts, choices, noticed, marked, onConnect, place, onItems, onOpenFile }: {
     chat: number;
     /** The message to begin with, as its place among all items. Another object means that it is wanted again. */
     place?: { item?: number | null };
@@ -152,8 +156,9 @@ export function Conversation(
     choose(null);
     return true;
   };
-  const send = async (text: string) =>
-    next !== undefined && await goOn(next, () => commands.sendMessage(chat, next, text));
+  const send = async (text: string, places: MarkedPlace[]) =>
+    next !== undefined &&
+    await goOn(next, () => commands.sendMessage(chat, next, text, places));
   const resume = (choice: Choice) => goOn(choice, () => commands.continueChat(chat, choice));
 
   const stop = async () => {
@@ -230,6 +235,7 @@ export function Conversation(
         hidden={notice !== null}
         place={`${chat}`}
         drafts={drafts}
+        marked={marked}
         placeholder="Antworte dem Agenten"
         disabled={!talk || lost}
         instead={live && (

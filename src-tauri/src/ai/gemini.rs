@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
-use super::chat::{FROM_APP, Message, OnText, Request, Round, Text, ToolCall, ToolResult};
+use super::chat::{FROM_APP, Message, OnText, Picture, Request, Round, Text, ToolCall, ToolResult};
 use super::http::{Http, Refusal, log, send, send_short, unless_cancelled};
 use super::key_store::Keys;
 use super::sse::Events;
@@ -194,7 +194,11 @@ fn body(request: &Request<'_>) -> Value {
                 let parts = round.items_for(request.choice.model, foreign_text, foreign_call);
                 json!({ "role": "model", "parts": parts })
             }
-            Message::Teacher(text) => json!({ "role": "user", "parts": [{ "text": text }] }),
+            Message::Teacher(said) => {
+                let texts = said.texts().into_iter().map(|text| json!({ "text": text }));
+                let parts: Vec<Value> = texts.chain(said.pictures.iter().map(picture)).collect();
+                json!({ "role": "user", "parts": parts })
+            }
             Message::App(note) => {
                 let text = format!("{FROM_APP}{note}");
                 json!({ "role": "user", "parts": [{ "text": text }] })
@@ -259,6 +263,11 @@ fn foreign_call((position, call): (usize, &ToolCall)) -> Value {
     part
 }
 
+fn picture(picture: &Picture) -> Value {
+    let kind = picture.format.media_type();
+    json!({ "inlineData": { "mimeType": kind, "data": picture.base64 } })
+}
+
 fn tool_result(result: &ToolResult) -> Value {
     let mut response = json!({
         "id": result.call,
@@ -266,11 +275,7 @@ fn tool_result(result: &ToolResult) -> Value {
         "response": { "output": result.text },
     });
     if !result.pictures.is_empty() {
-        let pictures = result.pictures.iter().map(|picture| {
-            let kind = picture.format.media_type();
-            json!({ "inlineData": { "mimeType": kind, "data": picture.base64 } })
-        });
-        response["parts"] = pictures.collect();
+        response["parts"] = result.pictures.iter().map(picture).collect();
     }
     json!({ "functionResponse": response })
 }

@@ -13,6 +13,7 @@ import {
   commands,
   type Item_Serialize as Item,
   type Listing_Serialize as Listing,
+  type MarkedPlace,
 } from "./bindings.ts";
 import { DocumentView } from "./DocumentView.tsx";
 import { FileList, type History, Undo } from "./Files.tsx";
@@ -46,19 +47,25 @@ export function filesOf(items: Item[]): string[] {
 }
 
 /** The files of the class on the right of a chat, and one of them as a document. */
-export function FilesPanel({ known, chats, ofChat, path, width, onShow, onWidth, onClose }: {
-  known: Class;
-  /** A new list of them can mean that the agent has saved something. */
-  chats: ChatEntry[];
-  /** The files that the open chat has used, the newest first. */
-  ofChat: string[];
-  /** The document that is shown. */
-  path: string | null;
-  width: number;
-  onShow: (path: string | null) => void;
-  onWidth: (width: number) => void;
-  onClose: () => void;
-}) {
+export function FilesPanel(
+  { known, chats, ofChat, shown, places, width, onShow, onMark, onWidth, onClose }: {
+    known: Class;
+    /** A new list of them can mean that the agent has saved something. */
+    chats: ChatEntry[];
+    /** The files that the open chat has used, the newest first. */
+    ofChat: string[];
+    /** The document that is shown, and a page of it to go to. */
+    shown: { path: string; page?: number } | null;
+    /** What is marked for the next message. */
+    places: MarkedPlace[];
+    onMark: (place: MarkedPlace) => void;
+    width: number;
+    onShow: (path: string | null) => void;
+    onWidth: (width: number) => void;
+    onClose: () => void;
+  },
+) {
+  const path = shown?.path ?? null;
   const { id } = known;
   const [listing, setListing] = useState<Listing | null>(null);
   const [history, setHistory] = useState<History | null>(null);
@@ -68,17 +75,17 @@ export function FilesPanel({ known, chats, ofChat, path, width, onShow, onWidth,
   const [historyProblem, setHistoryProblem] = useState<string | null>(null);
   const action = useAction();
   const { busy, problem } = action;
-  const shown = useRef<number | null>(null);
+  const shownHistory = useRef<number | null>(null);
 
   const showHistory = useCallback(async (document: number | null) => {
-    shown.current = document;
+    shownHistory.current = document;
     if (document === null) {
       setHistoryProblem(null);
       return setHistory(null);
     }
     const result = await ask(commands.showHistory(id, document), explain);
     // Another history can have been opened or this one closed in the meantime.
-    if (shown.current !== document) return;
+    if (shownHistory.current !== document) return;
     if ("data" in result) setHistory({ document, entries: result.data });
     setHistoryProblem("message" in result ? result.message : null);
   }, [id]);
@@ -88,7 +95,7 @@ export function FilesPanel({ known, chats, ofChat, path, width, onShow, onWidth,
     if ("message" in result) return setListProblem(result.message);
     setListProblem(null);
     setListing(result.data);
-    if (shown.current !== null) await showHistory(shown.current);
+    if (shownHistory.current !== null) await showHistory(shownHistory.current);
   }, [id, showHistory]);
 
   // The teacher comes back from Word or the file manager, where files can have changed.
@@ -142,6 +149,12 @@ export function FilesPanel({ known, chats, ofChat, path, width, onShow, onWidth,
           key={path}
           classId={id}
           path={path}
+          start={shown ?? undefined}
+          places={places}
+          lastChange={listing?.last_change}
+          onMark={onMark}
+          onChanged={renew}
+          onRenamed={onShow}
           onBack={() => onShow(null)}
           onClose={onClose}
         />

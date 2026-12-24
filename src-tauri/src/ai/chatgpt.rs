@@ -17,7 +17,7 @@ use tokio_util::sync::CancellationToken;
 use url::Url;
 use uuid::Uuid;
 
-use super::chat::{FROM_APP, Message, OnText, Request, Round, Text, ToolCall, ToolResult};
+use super::chat::{FROM_APP, Message, OnText, Picture, Request, Round, Text, ToolCall, ToolResult};
 use super::http::{
     Http, Refusal, log, log_usage, read_short, send, send_short, unless_cancelled, unreachable,
 };
@@ -560,7 +560,8 @@ fn body(request: &Request<'_>) -> Value {
     let mut input = vec![json!({ "role": "developer", "content": request.instructions })];
     for message in request.messages {
         match message {
-            Message::Teacher(text) => input.push(json!({ "role": "user", "content": text })),
+            Message::Teacher(said) => input
+                .push(json!({ "role": "user", "content": content(&said.texts(), &said.pictures) })),
             Message::App(note) => {
                 input.push(json!({ "role": "user", "content": format!("{FROM_APP}{note}") }));
             }
@@ -625,18 +626,24 @@ fn foreign_call((_, call): (usize, &ToolCall)) -> Value {
     })
 }
 
+/// Texts and the pictures that belong to them.
+fn content(texts: &[String], pictures: &[Picture]) -> Value {
+    if let ([text], []) = (texts, pictures) {
+        return json!(text);
+    }
+    let texts = texts
+        .iter()
+        .map(|text| json!({ "type": "input_text", "text": text }));
+    let pictures = pictures.iter().map(|picture| {
+        let kind = picture.format.media_type();
+        let address = format!("data:{kind};base64,{}", picture.base64);
+        json!({ "type": "input_image", "image_url": address })
+    });
+    texts.chain(pictures).collect()
+}
+
 fn tool_result(result: &ToolResult) -> Value {
-    let output = if result.pictures.is_empty() {
-        json!(result.text)
-    } else {
-        let mut parts = vec![json!({ "type": "input_text", "text": result.text })];
-        parts.extend(result.pictures.iter().map(|picture| {
-            let kind = picture.format.media_type();
-            let address = format!("data:{kind};base64,{}", picture.base64);
-            json!({ "type": "input_image", "image_url": address })
-        }));
-        parts.into()
-    };
+    let output = content(std::slice::from_ref(&result.text), &result.pictures);
     json!({ "type": "function_call_output", "call_id": result.call, "output": output })
 }
 

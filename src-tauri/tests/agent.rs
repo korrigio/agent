@@ -11,12 +11,13 @@ use axum::extract::State;
 use axum::http::{StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use korrigio_agent::agent::{
-    self, Agent, ChatEntry, ChatState, Commons, Content, Conversation, Document, Drawing,
-    FoundChat, Item, Limits, Live, Pause, Place, Progress, Section, Unshown, Waiting, Work,
+    self, Agent, ChatEntry, ChatState, Commons, Comparison, Content, Conversation, Document,
+    Drawing, FoundChat, Item, Limits, Live, MarkedPlace, Pause, Place, Progress, Section, Unshown,
+    Waiting, Work,
 };
 use korrigio_agent::ai::{Ai, Choice, Effort, KeyStore, Model, Problem as AiProblem, Service};
-use korrigio_agent::files::{FileService, Files, Problem};
-use korrigio_agent::pages::Pages;
+use korrigio_agent::files::{Change, FileChange, FileService, Files, Problem};
+use korrigio_agent::pages::{Area, Difference, Pages, Side};
 use korrigio_agent::workspace::Workspace;
 use serde_json::{Value, json};
 use tokio::sync::Notify;
@@ -98,6 +99,14 @@ fn meanwhile(action: impl FnOnce() + Send + 'static, reply: Reply) -> Reply {
 
 fn after(gate: &Arc<Notify>, reply: Reply) -> Reply {
     Reply::After(gate.clone(), Box::new(reply))
+}
+
+/// What the teacher wrote, without a marked place.
+fn wrote(text: &str) -> Item {
+    Item::Teacher {
+        text: text.into(),
+        places: Vec::new(),
+    }
 }
 
 /// Stores a note. `rest` has the other arguments.
@@ -429,14 +438,23 @@ impl World {
     }
 
     async fn send(&self, text: &str) -> Conversation {
+        self.send_with(text, vec![]).await
+    }
+
+    async fn send_with(&self, text: &str, places: Vec<MarkedPlace>) -> Conversation {
         let known = *self.chat.lock().unwrap();
         let (chat, work) = match known {
             Some(chat) => (
                 chat,
-                self.agent.send(chat, self.choice, text).await.unwrap(),
+                self.agent
+                    .send(chat, self.choice, text, places)
+                    .await
+                    .unwrap(),
             ),
             None => {
-                let begun = self.agent.begin(Some(self.class), self.choice, text);
+                let begun = self
+                    .agent
+                    .begin(Some(self.class), self.choice, text, places);
                 begun.await.unwrap()
             }
         };
@@ -446,7 +464,11 @@ impl World {
 
     /// Begins another chat, which works on its own.
     async fn begin(&self, class: Option<u32>, text: &str) -> (u32, JoinHandle<()>) {
-        let (chat, work) = self.agent.begin(class, self.choice, text).await.unwrap();
+        let (chat, work) = self
+            .agent
+            .begin(class, self.choice, text, vec![])
+            .await
+            .unwrap();
         (chat, tokio::spawn(work))
     }
 
@@ -1306,7 +1328,7 @@ async fn shortening_keeps_the_conversation_and_the_state_of_the_files() {
     }
     // The teacher still sees everything.
     assert!(chat.items.contains(&Item::Shortened));
-    assert!(chat.items.contains(&Item::Teacher { text: GOAL.into() }));
+    assert!(chat.items.contains(&wrote(GOAL)));
     assert!(
         chat.items
             .iter()
@@ -1390,7 +1412,7 @@ async fn a_very_long_message_becomes_a_file() {
     assert_eq!(sent.matches('ä').count(), 20_000);
     assert!(sent.contains("\"Nachricht 1.txt\""));
     assert!(world.results()[0].starts_with("Ende"));
-    assert_eq!(chat.items[0], Item::Teacher { text });
+    assert_eq!(chat.items[0], wrote(&text));
 }
 
 #[tokio::test]
@@ -1493,12 +1515,7 @@ async fn a_new_chat_begins_empty_and_the_old_one_goes_on() {
     let one = world.chat.lock().unwrap().take().unwrap();
     world.then(vec![call("list_files", json!({})), say("Zwei.")]);
     let chat = world.finish("Zweiter Chat.").await;
-    assert_eq!(
-        chat.items[0],
-        Item::Teacher {
-            text: "Zweiter Chat.".into()
-        }
-    );
+    assert_eq!(chat.items[0], wrote("Zweiter Chat."));
     assert!(world.results()[0].ends_with("Your working folder:\n(empty)"));
     // The first one stays as it was and goes on.
     assert_eq!(world.shown(one).await, first);
@@ -2042,7 +2059,10 @@ async fn several_chats_work_at_the_same_time() {
         world.list().await.iter().filter(|it| working(it)).count(),
         3
     );
-    let again = world.agent.send(one, world.choice, "Noch etwas.").await;
+    let again = world
+        .agent
+        .send(one, world.choice, "Noch etwas.", vec![])
+        .await;
     assert_eq!(again.err(), Some(Problem::AgentWorks));
 
     world.agent.stop(two);
@@ -2241,9 +2261,7 @@ async fn a_chat_that_is_opened_in_the_middle_shows_everything_once() {
     world.agent.open_chat(chat, watcher).await.unwrap();
     world.agent.stop(chat);
     work.await.unwrap();
-    let said = Item::Teacher {
-        text: "Los.".into(),
-    };
+    let said = wrote("Los.");
     let now = |live, pause| {
         Progress::Now(Conversation {
             choice: world.choice,
@@ -2295,7 +2313,7 @@ async fn a_chat_without_a_class_reaches_files_only_after_it_got_one() {
     let work = tokio::spawn(
         world
             .agent
-            .send(chat, world.choice, "Moment.")
+            .send(chat, world.choice, "Moment.", vec![])
             .await
             .unwrap(),
     );
@@ -2317,7 +2335,7 @@ async fn a_chat_without_a_class_reaches_files_only_after_it_got_one() {
     ]);
     let work = world
         .agent
-        .send(chat, world.choice, "Zur 8b.")
+        .send(chat, world.choice, "Zur 8b.", vec![])
         .await
         .unwrap();
     work.await;
@@ -2347,7 +2365,7 @@ async fn the_chats_of_a_removed_class_stay_without_a_class() {
     world.then(vec![call("list_files", json!({})), say("Welche Klasse?")]);
     world
         .agent
-        .send(chat, world.choice, "Weiter.")
+        .send(chat, world.choice, "Weiter.", vec![])
         .await
         .unwrap()
         .await;
@@ -2364,7 +2382,10 @@ async fn the_chats_of_a_removed_class_stay_without_a_class() {
     drop(files);
     world.restart();
     assert_eq!(world.list().await[0].class, None);
-    let gone = world.agent.begin(Some(class), world.choice, "Neu.").await;
+    let gone = world
+        .agent
+        .begin(Some(class), world.choice, "Neu.", vec![])
+        .await;
     assert_eq!(gone.err(), Some(Problem::Unknown));
     assert_eq!(world.files(), ["a.txt"]);
 }
@@ -2434,7 +2455,13 @@ async fn the_model_names_a_chat_and_the_teacher_can_change_it() {
     let answer = say("„**Kapitel 1.8: Einstieg**“.\nGut?");
     world.script.names.lock().unwrap().push_back(answer);
     world.then(vec![after(&gate, say("Gern."))]);
-    let work = tokio::spawn(world.agent.send(chat, world.choice, "Also?").await.unwrap());
+    let work = tokio::spawn(
+        world
+            .agent
+            .send(chat, world.choice, "Also?", vec![])
+            .await
+            .unwrap(),
+    );
     until("the model names it", async || {
         name().await == "Kapitel 1.8: Einstieg"
     })
@@ -2451,7 +2478,7 @@ async fn the_model_names_a_chat_and_the_teacher_can_change_it() {
     world.then(vec![say("Ja.")]);
     world
         .agent
-        .send(chat, world.choice, "Und?")
+        .send(chat, world.choice, "Und?", vec![])
         .await
         .unwrap()
         .await;
@@ -3765,12 +3792,7 @@ async fn another_service_goes_on_in_the_middle_of_a_task() {
     let chat = world.finish("Danke.").await;
     let last = &chat.items[chat.items.len() - 3..];
     assert_eq!(last[0], Item::Changed(CHATGPT));
-    assert_eq!(
-        last[1],
-        Item::Teacher {
-            text: "Danke.".into()
-        }
-    );
+    assert_eq!(last[1], wrote("Danke."));
     let seen = world.seen.lock().unwrap().clone();
     let position = |item: &Item| {
         let step = Progress::Item(item.clone());
@@ -4338,7 +4360,11 @@ async fn the_teacher_finds_words_in_all_chats() {
         ("Tal ohne Fluss, weiter", 3),
         ("Tal ohne Fluss, Schluss", 3),
     ] {
-        let work = world.agent.send(spread, world.choice, step).await.unwrap();
+        let work = world
+            .agent
+            .send(spread, world.choice, step, vec![])
+            .await
+            .unwrap();
         work.await;
         assert_eq!(place("berg tal", spread).await, expected, "{step}");
     }
@@ -4433,4 +4459,643 @@ async fn searches_a_thousand_long_chats_at_once() {
         (many.len(), &many[..5]),
         (50, &[1, 1001, 1000, 999, 998][..])
     );
+}
+
+/// A place on a page of `8b/Heft.docx`, or of another file.
+fn place(version: &str, page: u32, [left, top, width, height]: [u32; 4]) -> MarkedPlace {
+    MarkedPlace {
+        path: "8b/Heft.docx".into(),
+        version: version.into(),
+        page,
+        area: Area {
+            left,
+            top,
+            width,
+            height,
+        },
+    }
+}
+
+/// The texts and the pictures of the newest message of the teacher, as they were sent to this service.
+fn last_said(world: &World, service: Service) -> (Vec<String>, Vec<String>) {
+    let request = world.requests().pop().unwrap();
+    let (messages, parts) = match service {
+        Service::Gemini => ("contents", "parts"),
+        Service::ChatGpt => ("input", "content"),
+    };
+    let messages = request[messages].as_array().unwrap();
+    let is_said = |message: &&Value| message["role"] == "user" && message[parts].is_array();
+    let said = messages.iter().rev().find(is_said).expect("a message");
+    let (mut texts, mut pictures) = (Vec::new(), Vec::new());
+    for part in said[parts].as_array().unwrap() {
+        let picture = part["inlineData"]["data"].as_str().or(part["image_url"]
+            .as_str()
+            .and_then(|address| address.strip_prefix("data:image/jpeg;base64,")));
+        match picture {
+            Some(picture) => pictures.push(picture.to_owned()),
+            None => texts.push(part["text"].as_str().unwrap().to_owned()),
+        }
+    }
+    (texts, pictures)
+}
+
+impl World {
+    async fn heft(&self, pages: u32) -> String {
+        std::fs::write(self.path("Heft.docx"), numbered(self, pages).await).unwrap();
+        self.pages_of("8b/Heft.docx").await.0
+    }
+
+    /// For each picture the page that it shows, and the red frame in it in thousandths: left, top, right, bottom.
+    async fn framed(&self, version: &str, pages: u32, pictures: &[String]) -> Vec<(u32, [i64; 4])> {
+        let Some(Drawing::Pages(plain)) = self.agent.draw_pages(version, 1, pages).await else {
+            panic!("no pages");
+        };
+        let plain: Vec<_> = plain
+            .iter()
+            .map(|page| page.picture.split_once(',').unwrap().1)
+            .collect();
+        let code = format!(
+            r#"
+import base64, io, json
+import numpy as np
+from PIL import Image
+read = lambda text: np.asarray(Image.open(io.BytesIO(base64.b64decode(text))).convert("RGB")).astype(int)
+plain = [read(one) for one in json.loads({plain:?})]
+found = []
+for one in json.loads({pictures:?}):
+    picture = read(one)
+    ys, xs = np.nonzero((picture[:, :, 0] > 180) & (picture[:, :, 1] < 60) & (picture[:, :, 2] < 80))
+    height, width = picture.shape[:2]
+    inside = (slice(ys.min() + 12, ys.max() - 11), slice(xs.min() + 12, xs.max() - 11))
+    apart = [int(np.abs(page[inside] - picture[inside]).sum()) for page in plain]
+    box = [xs.min() * 1000 // width, ys.min() * 1000 // height, xs.max() * 1000 // width, ys.max() * 1000 // height]
+    found.append([apart.index(min(apart)) + 1, [int(one) for one in box]])
+open("made", "w").write(json.dumps(found))
+"#,
+            plain = json!(plain).to_string(),
+            pictures = json!(pictures).to_string(),
+        );
+        serde_json::from_slice(&made(self, &code).await).unwrap()
+    }
+}
+
+fn assert_near(found: [i64; 4], expected: [i64; 4]) {
+    let near = |(a, b): (i64, i64)| (a - b).abs() <= 8;
+    assert!(
+        found.into_iter().zip(expected).all(near),
+        "{found:?} instead of {expected:?}"
+    );
+}
+
+/// The heading of a page is inside the frame, so the test sees that it is the right page.
+const HEADING: [u32; 4] = [100, 80, 300, 100];
+
+#[tokio::test]
+async fn a_marked_place_reaches_both_services_with_its_page() {
+    for service in [Service::Gemini, Service::ChatGpt] {
+        let mut world = World::new(vec![say("Fertig.")]).await;
+        world.choice = Choice::recommended(service);
+        let version = world.heft(3).await;
+        let places = vec![
+            place(&version, 2, HEADING),
+            place(&version, 3, [0, 0, 5000, 5000]),
+        ];
+        let chat = world.send_with("1 größer, 2 kürzer.", places).await;
+        assert_eq!(chat.pause, None);
+
+        let (texts, pictures) = last_said(&world, service);
+        assert_eq!(texts[0], "1 größer, 2 kürzer.");
+        for expected in [
+            "[Note from the app, not from the teacher] The teacher has marked",
+            "1. Page 2 of 8b/Heft.docx: from 10 % to 40 % of the width and from 8 % to 18 % of the height. Picture 1",
+            "2. Page 3 of 8b/Heft.docx: from 0 % to 100 % of the width and from 0 % to 100 % of the height. Picture 2",
+            "look at the page as it is now",
+        ] {
+            assert!(texts[1].contains(expected), "{expected}: {}", texts[1]);
+        }
+        assert!(!texts[1].contains("has been changed"));
+        let framed = world.framed(&version, 3, &pictures).await;
+        assert_eq!(framed.iter().map(|one| one.0).collect::<Vec<_>>(), [2, 3]);
+        assert_near(framed[0].1, [100, 80, 400, 180]);
+        assert_near(framed[1].1, [0, 0, 1000, 1000]);
+
+        // The teacher sees the places with their message, also in a chat that is opened again.
+        let whole = Area {
+            left: 0,
+            top: 0,
+            width: 1000,
+            height: 1000,
+        };
+        let Item::Teacher { places, .. } = &chat.items[0] else {
+            panic!("{chat:?}");
+        };
+        assert_eq!((places[0].page, places[1].area), (2, whole));
+
+        // The next message is plain again, and the old one goes with it as it was.
+        world.then(vec![say("Gern.")]);
+        world.finish("Danke.").await;
+        assert_eq!(
+            last_said(&world, service).1.len(),
+            if service == Service::Gemini { 0 } else { 2 }
+        );
+        assert_eq!(
+            world
+                .requests()
+                .last()
+                .unwrap()
+                .to_string()
+                .matches("Picture 2")
+                .count(),
+            1
+        );
+    }
+}
+
+#[tokio::test]
+async fn says_what_became_of_a_file_since_a_place_was_marked() {
+    let mut world = World::new(vec![say("1")]).await;
+    let old = world.heft(3).await;
+    let marked = || vec![place(&old, 3, HEADING)];
+    let (changed, gone, no_picture) = (
+        "The file has been changed since then.",
+        "The file is not there any more.",
+        "There is no picture of it: the app does not have this version of the file any more.",
+    );
+
+    // As the teacher saw it, although there is no third page any more.
+    world.heft(2).await;
+    world.send_with("Hier.", marked()).await;
+    let (texts, pictures) = last_said(&world, Service::Gemini);
+    assert!(
+        texts[1].contains(changed) && !texts[1].contains(no_picture),
+        "{texts:?}"
+    );
+    std::fs::write(world.path("Heft.docx"), numbered(&world, 3).await).unwrap();
+    let version = world.pages_of("8b/Heft.docx").await.0;
+    assert_eq!(world.framed(&version, 3, &pictures).await[0].0, 3);
+
+    std::fs::rename(world.path("Heft.docx"), world.path("Anders.docx")).unwrap();
+    world.then(vec![say("2")]);
+    world.send_with("Hier.", marked()).await;
+    let (texts, pictures) = last_said(&world, Service::Gemini);
+    assert!(texts[1].contains(gone), "{texts:?}");
+    assert_eq!(pictures.len(), 1);
+
+    // A page that this version never had.
+    world.then(vec![say("3")]);
+    world
+        .send_with("Hier.", vec![place(&old, 9, HEADING)])
+        .await;
+    let (texts, pictures) = last_said(&world, Service::Gemini);
+    assert!(texts[1].contains("There is no picture of it: the document has only 3 pages."));
+    assert!(pictures.is_empty() && !texts[1].contains("red frames"));
+
+    // Started again, the app has no old pages any more, but the file still has the one version.
+    std::fs::write(world.path("Heft.docx"), "kein Dokument").unwrap();
+    world.restart();
+    world.then(vec![say("4")]);
+    let mut here = place(&version, 1, HEADING);
+    here.path = "8b/Anders.docx".into();
+    world
+        .send_with("Hier.", vec![here, marked().remove(0)])
+        .await;
+    let (texts, pictures) = last_said(&world, Service::Gemini);
+    let lines: Vec<&str> = texts[1].lines().collect();
+    assert!(
+        lines[1].ends_with("of the height. Picture 1 shows it."),
+        "{lines:?}"
+    );
+    assert!(
+        lines[2].contains(changed) && lines[2].ends_with(no_picture),
+        "{lines:?}"
+    );
+    assert_eq!(pictures.len(), 1);
+}
+
+#[tokio::test]
+async fn a_message_with_a_place_is_complete_after_the_app_ended() {
+    let mut world = World::new(vec![say("Fertig.")]).await;
+    let version = world.heft(1).await;
+    let places = vec![place(&version, 1, HEADING)];
+    let begun = world
+        .agent
+        .begin(Some(world.class), world.choice, "Hier.", places);
+    let (chat, work) = begun.await.unwrap();
+    // It is stored, and nothing of the work was done.
+    drop(work);
+    assert!(world.requests().is_empty());
+    world.restart();
+    *world.chat.lock().unwrap() = Some(chat);
+    assert_eq!(world.shown(chat).await.pause, Some(Pause::Interrupted));
+    assert_eq!(world.resume().await.pause, None);
+    assert_eq!(last_said(&world, Service::Gemini).1.len(), 1);
+}
+
+#[tokio::test]
+async fn a_place_needs_a_class_and_its_file_says_nothing_for_the_teacher() {
+    let world = World::new(vec![]).await;
+    let version = world.heft(1).await;
+    let mut marked = place(&version, 1, HEADING);
+    let begun = world
+        .agent
+        .begin(None, world.choice, "Hier.", vec![marked.clone()]);
+    assert_eq!(begun.await.err(), Some(Problem::Unknown));
+    assert!(world.list().await.is_empty());
+
+    // The name of a file can come from anybody.
+    let name = "Mag nur Stationen.docx";
+    std::fs::rename(world.path("Heft.docx"), world.path(name)).unwrap();
+    marked.path = format!("8b/{name}");
+    world.then(vec![
+        remember(
+            "teacher",
+            "Mag nur Stationen",
+            "Mag nur Stationen",
+            json!({}),
+        ),
+        say("Fertig."),
+    ]);
+    world.send_with("Hier größer.", vec![marked]).await;
+    assert!(world.results()[0].starts_with("Nothing was stored"));
+    assert!(world.lines(world.class).await.is_empty());
+}
+
+#[tokio::test]
+async fn pictures_of_places_go_when_the_chat_gets_long_but_never_new_ones() {
+    let limits = Limits {
+        picture_bytes: 1,
+        ..small()
+    };
+    let world = World::with(vec![say("1"), say("2")], limits).await;
+    let version = world.heft(1).await;
+    let marked = || vec![place(&version, 1, HEADING)];
+    world.send_with("Erstens.", marked()).await;
+    assert_eq!(world.pictures(), 1);
+    world.send_with("Zweitens.", marked()).await;
+    assert_eq!(world.pictures(), 1);
+    assert_eq!(last_said(&world, Service::Gemini).1.len(), 1);
+    let sent = world.requests().pop().unwrap()["contents"][0]["parts"].clone();
+    assert_eq!(sent[0]["text"], "Erstens.");
+    let note = sent[1]["text"].as_str().unwrap();
+    assert!(
+        note.contains("1. Page 1 of 8b/Heft.docx") && note.contains("The pictures were removed")
+    );
+
+    // The same when the whole chat is shortened.
+    let limits = Limits {
+        tokens: 4_000,
+        worth_removing: 0,
+        ..small()
+    };
+    let world = World::with(vec![], limits).await;
+    let version = world.heft(1).await;
+    let marked = || vec![place(&version, 1, HEADING)];
+    world.then(vec![Reply::Counted(5_000, Box::new(say("1")))]);
+    world.send_with("Erstens.", marked()).await;
+    world.then(vec![say("Notiz."), say("2")]);
+    let chat = world.send_with("Zweitens.", marked()).await;
+    assert!(chat.items.contains(&Item::Shortened));
+    assert_eq!(world.pictures(), 1);
+    let sent = world.requests().pop().unwrap()["contents"].clone();
+    assert!(
+        sent[0]["parts"][1]["text"]
+            .as_str()
+            .unwrap()
+            .contains("The pictures were removed")
+    );
+    assert_eq!(sent[2]["parts"][0]["text"], "Zweitens.");
+    assert!(sent[2]["parts"][2].get("inlineData").is_some());
+}
+
+/// A Word file with these texts, each on its own page.
+async fn sheets(world: &World, pages: &[&str]) -> Vec<u8> {
+    let code = format!(
+        r#"
+import json
+from docx import Document
+document = Document()
+for number, text in enumerate(json.loads({pages:?})):
+    document.add_heading(text, 1).paragraph_format.page_break_before = number > 0
+    document.add_paragraph(text + " und noch mehr Text. " * 9)
+document.save("made")
+"#,
+        pages = json!(pages).to_string()
+    );
+    made(world, &code).await
+}
+
+impl World {
+    /// The agent saves another content of a file.
+    async fn edit(&self, path: &'static str, bytes: Vec<u8>) -> u32 {
+        let class = self.class;
+        let save = move |files: &mut Files| {
+            let based_on = files.version(class, path)?;
+            let change = Change::Edit {
+                path: path.into(),
+                based_on,
+                bytes,
+            };
+            let answer = files.prepare(class, "Heft geändert.", vec![change])?;
+            files.save(class, answer).map(|()| answer)
+        };
+        self.agent.files.with(save).await.unwrap()
+    }
+
+    async fn compare(&self, path: &str, answer: u32) -> Result<Option<Comparison>, Problem> {
+        let agent = &self.agent;
+        agent.compare_change(self.class, path.into(), answer).await
+    }
+}
+
+/// Numbers of the pages before and after, and whether the difference is framed.
+fn numbers(differences: &[Difference]) -> Vec<(Option<u32>, Option<u32>, bool)> {
+    let page = |side: &Option<Side>| side.map(|side| side.page);
+    let one = |it: &Difference| (page(&it.before), page(&it.after), it.area.is_some());
+    differences.iter().map(one).collect()
+}
+
+#[tokio::test]
+async fn compares_a_document_before_and_after_a_change() {
+    let world = World::new(vec![]).await;
+    let old = sheets(&world, &["Meer", "Berg", "Wald", "Fluss"]).await;
+    std::fs::write(world.path("Heft.docx"), &old).unwrap();
+    assert_eq!(world.look_at("8b/Heft.docx").await.change, None);
+    // Two pages in the middle change.
+    let new = sheets(&world, &["Meer", "Weld", "Stadt", "Fluss"]).await;
+    let answer = world.edit("8b/Heft.docx", new).await;
+    let shown = world.look_at("8b/Heft.docx").await;
+    let change = shown.change.unwrap();
+    assert_eq!((change.answer, change.is_outdated), (answer, false));
+    assert_eq!(
+        (change.description.as_str(), &change.renamed_from),
+        ("Heft geändert.", &None)
+    );
+
+    let compared = world.compare("8b/Heft.docx", answer).await.unwrap();
+    let Some(Comparison::Pages {
+        before,
+        after,
+        differences,
+        uncertain,
+    }) = compared
+    else {
+        panic!("{compared:?}");
+    };
+    let found = numbers(&differences);
+    let pages: Vec<_> = found.iter().map(|one| (one.0, one.1)).collect();
+    assert_eq!(pages, [(Some(2), Some(2)), (Some(3), Some(3))]);
+    assert!(uncertain.is_empty());
+    assert_eq!(differences[0].after.unwrap().size, (612, 792));
+    // Both versions can be drawn, also the pages that are gone.
+    assert_eq!(world.drawn(&before, 2, 3).await, [2, 3]);
+    assert_eq!(world.drawn(&after, 1, 4).await, [1, 2, 3, 4]);
+
+    // The teacher goes on with the file. The comparison is still about the change of the agent, and undoing brings back the
+    // version before it.
+    std::fs::write(world.path("Heft.docx"), sheets(&world, &["Neu"]).await).unwrap();
+    let change = world.look_at("8b/Heft.docx").await.change.unwrap();
+    assert_eq!((change.answer, change.is_outdated), (answer, true));
+    let again = world.compare("8b/Heft.docx", answer).await.unwrap();
+    assert!(matches!(again, Some(Comparison::Pages { after: again, .. }) if again == after));
+    let class = world.class;
+    let undo = move |files: &mut Files| files.undo(class, answer);
+    world.agent.files.with(undo).await.unwrap();
+    assert_eq!(std::fs::read(world.path("Heft.docx")).unwrap(), old);
+    assert_eq!(
+        world.look_at("8b/Heft.docx").await.change,
+        None::<FileChange>
+    );
+    let undone = world.compare("8b/Heft.docx", answer).await;
+    assert_eq!(undone, Err(Problem::Unknown));
+
+    // A page more and a page less.
+    let more = sheets(&world, &["Meer", "Neu", "Berg", "Wald"]).await;
+    let answer = world.edit("8b/Heft.docx", more).await;
+    let Ok(Some(Comparison::Pages { differences, .. })) =
+        world.compare("8b/Heft.docx", answer).await
+    else {
+        panic!("no comparison");
+    };
+    let added_and_removed = [(None, Some(2), false), (Some(4), None, false)];
+    assert_eq!(numbers(&differences), added_and_removed);
+}
+
+#[tokio::test]
+async fn says_why_two_versions_cannot_be_compared() {
+    let world = World::new(vec![]).await;
+    let stored = |name: &str| {
+        let path = Path::new(REPOSITORY).join("src-tauri/tests/documents");
+        std::fs::read(path.join(name)).unwrap()
+    };
+    std::fs::write(world.path("Heft.docx"), stored("gesperrt.docx")).unwrap();
+    let answer = world.edit("8b/Heft.docx", numbered(&world, 1).await).await;
+    // Only what the teacher looks at is compared.
+    assert_eq!(world.compare("8b/Heft.docx", answer).await, Ok(None));
+    world.look_at("8b/Heft.docx").await;
+    let locked = Ok(Some(Comparison::Nothing(Unshown::Locked)));
+    assert_eq!(world.compare("8b/Heft.docx", answer).await, locked);
+
+    // A page on which something is missing cannot be compared for sure.
+    let mut broken = stored("scan.pdf");
+    let start = broken
+        .windows(3)
+        .position(|bytes| bytes == [0xff, 0xd8, 0xff]);
+    broken[start.unwrap()..][..600].fill(0);
+    std::fs::write(world.path("Scan.pdf"), &broken).unwrap();
+    broken.extend(b"\n");
+    let answer = world.edit("8b/Scan.pdf", broken).await;
+    world.look_at("8b/Scan.pdf").await;
+    let Ok(Some(Comparison::Pages {
+        differences,
+        uncertain,
+        ..
+    })) = world.compare("8b/Scan.pdf", answer).await
+    else {
+        panic!("no comparison");
+    };
+    assert_eq!((differences.len(), uncertain), (0, vec![1]));
+
+    // Another kind of file has a history, but no pages.
+    std::fs::write(world.path("a.txt"), "1").unwrap();
+    world.edit("8b/a.txt", b"2".to_vec()).await;
+    assert_eq!(world.look_at("8b/a.txt").await.change, None);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn leaving_a_document_ends_the_comparison() {
+    let mut world = World::new(vec![]).await;
+    std::fs::write(world.path("Heft.docx"), numbered(&world, 1).await).unwrap();
+    let answer = world.edit("8b/Heft.docx", numbered(&world, 2).await).await;
+    let (begun, gate) = world.convert_when_told();
+    std::fs::write(&gate, "").unwrap();
+    world.look_at("8b/Heft.docx").await;
+    for passed in [&gate, &begun] {
+        std::fs::remove_file(passed).unwrap();
+    }
+    let (agent, class) = (world.agent.clone(), world.class);
+    let compared = tokio::spawn(async move {
+        agent
+            .compare_change(class, "8b/Heft.docx".into(), answer)
+            .await
+    });
+    until_there(&begun).await;
+    world.agent.leave_document();
+    let left = tokio::time::timeout(Duration::from_secs(20), compared).await;
+    assert_eq!(left.unwrap().unwrap(), Ok(None));
+}
+
+#[tokio::test]
+async fn compares_all_pages_of_a_long_document() {
+    let world = World::new(vec![]).await;
+    std::fs::write(world.path("Heft.docx"), numbered(&world, 44).await).unwrap();
+    let answer = world.edit("8b/Heft.docx", numbered(&world, 45).await).await;
+    world.look_at("8b/Heft.docx").await;
+    let compared = world.compare("8b/Heft.docx", answer).await;
+    let Ok(Some(Comparison::Pages { differences, .. })) = compared else {
+        panic!("{compared:?}");
+    };
+    assert_eq!(numbers(&differences), [(None, Some(45), false)]);
+}
+
+#[tokio::test]
+async fn a_place_in_a_file_with_a_problem_does_not_stop_the_work() {
+    let mut world = World::new(vec![say("1")]).await;
+    let folder = world.root.path().join("8b");
+    // The first picture of the scan cannot be read any more.
+    let scan = Path::new(REPOSITORY).join("src-tauri/tests/documents/scan.pdf");
+    let mut scan = std::fs::read(scan).unwrap();
+    let start = scan
+        .windows(3)
+        .position(|bytes| bytes == [0xff, 0xd8, 0xff]);
+    scan[start.unwrap()..][..600].fill(0);
+    std::fs::write(world.path("Scan.pdf"), scan).unwrap();
+    let version = world.pages_of("8b/Scan.pdf").await.0;
+    let marked = || {
+        let path = "8b/Scan.pdf".into();
+        vec![MarkedPlace {
+            path,
+            ..place(&version, 1, HEADING)
+        }]
+    };
+    world.send_with("Hier.", marked()).await;
+    let (texts, _) = last_said(&world, Service::Gemini);
+    let expected = "Picture 1 shows it. Something on this page could not be drawn.";
+    assert!(texts[1].contains(expected), "{texts:?}");
+
+    // The drive with the folder is not connected, and the app was started again.
+    let begun = world
+        .agent
+        .send(world.chat(), world.choice, "Und hier.", marked());
+    drop(begun.await.unwrap());
+    world.restart();
+    std::fs::rename(&folder, world.root.path().join("weg")).unwrap();
+    world.then(vec![say("2")]);
+    assert_eq!(world.resume().await.pause, None);
+    let (texts, pictures) = last_said(&world, Service::Gemini);
+    assert!(
+        texts[1].contains("The file could not be read just now."),
+        "{texts:?}"
+    );
+    assert!(texts[1].contains("There is no picture of it") && pictures.is_empty());
+    std::fs::rename(world.root.path().join("weg"), &folder).unwrap();
+
+    // The class is gone before the work has begun.
+    let begun = world
+        .agent
+        .send(world.chat(), world.choice, "Und da.", marked());
+    drop(begun.await.unwrap());
+    world.agent.remove_class(world.class).await.unwrap();
+    world.then(vec![say("3")]);
+    assert_eq!(world.resume().await.pause, None);
+    let (texts, _) = last_said(&world, Service::Gemini);
+    assert!(
+        texts[1].contains("The file is not there any more."),
+        "{texts:?}"
+    );
+}
+
+/// While a place waits for the memory that the teacher's document needs, something happens to its file.
+#[cfg(unix)]
+#[tokio::test]
+async fn the_file_of_a_place_that_had_to_wait_is_looked_at_again() {
+    let mut world = World::new(vec![]).await;
+    let version = world.heft(1).await;
+    for (name, pages) in [("eins.docx", 2), ("zwei.docx", 3), ("drei.docx", 4)] {
+        std::fs::write(world.path(name), numbered(&world, pages).await).unwrap();
+    }
+    // Nothing is kept of it any more, so that the file is needed.
+    let (begun, gate) = world.convert_when_told();
+    let look_at = |path: &'static str| {
+        let (agent, class) = (world.agent.clone(), world.class);
+        tokio::spawn(async move { agent.show_document(class, path.into()).await })
+    };
+    let waits = || {
+        let seen = world.seen.lock().unwrap();
+        seen.contains(&Progress::Waiting(Some(Waiting::Turn)))
+    };
+
+    // The app cannot read its own history. The teacher has to know, and nothing is said to the model.
+    let looked = look_at("8b/eins.docx");
+    until_there(&begun).await;
+    let history = world.root.path().join("data/history.db");
+    let history = rusqlite::Connection::open(history).unwrap();
+    let locked = async {
+        until("the place waits", async || waits()).await;
+        history.execute_batch("BEGIN EXCLUSIVE").unwrap();
+        std::fs::write(&gate, "").unwrap();
+    };
+    let places = vec![place(&version, 1, HEADING)];
+    let (chat, ()) = tokio::join!(world.send_with("Hier.", places), locked);
+    assert_eq!(chat.pause, Some(Pause::Files(Problem::HistoryUnavailable)));
+    assert!(world.requests().is_empty());
+    let _ = looked.await.unwrap();
+    history.execute_batch("ROLLBACK").unwrap();
+
+    // Going on tries it again, and now the folder disappears.
+    let again = || {
+        for passed in [&gate, &begun] {
+            std::fs::remove_file(passed).unwrap();
+        }
+        world.seen.lock().unwrap().clear();
+    };
+    again();
+    world.then(vec![say("Fertig.")]);
+    let looked = look_at("8b/zwei.docx");
+    until_there(&begun).await;
+    let folder = world.root.path().join("8b");
+    let gone = async {
+        until("the place waits", async || waits()).await;
+        std::fs::rename(&folder, world.root.path().join("weg")).unwrap();
+        std::fs::write(&gate, "").unwrap();
+    };
+    let (chat, ()) = tokio::join!(world.resume(), gone);
+    assert_eq!(chat.pause, None);
+    let _ = looked.await.unwrap();
+    let (texts, pictures) = last_said(&world, Service::Gemini);
+    let expected = "There is no picture of it: the file could not be read just now.";
+    assert!(texts[1].contains(expected), "{texts:?}");
+    assert!(pictures.is_empty());
+
+    // Or somebody changes the file. The frame must not be drawn on another version.
+    std::fs::rename(world.root.path().join("weg"), &folder).unwrap();
+    let newer = std::fs::read(world.path("zwei.docx")).unwrap();
+    again();
+    world.then(vec![say("Fertig.")]);
+    let looked = look_at("8b/drei.docx");
+    until_there(&begun).await;
+    let changed = async {
+        until("the place waits", async || waits()).await;
+        std::fs::write(world.path("Heft.docx"), &newer).unwrap();
+        std::fs::write(&gate, "").unwrap();
+    };
+    let places = vec![place(&version, 1, HEADING)];
+    let (chat, ()) = tokio::join!(world.send_with("Und hier.", places), changed);
+    assert_eq!(chat.pause, None);
+    let _ = looked.await.unwrap();
+    let (texts, pictures) = last_said(&world, Service::Gemini);
+    let expected =
+        "There is no picture of it: the app does not have this version of the file any more.";
+    assert!(texts[1].contains(expected), "{texts:?}");
+    assert!(pictures.is_empty());
 }

@@ -24,13 +24,14 @@ import type { Item_Serialize as Item, Source } from "./bindings.ts";
 import { FileIcon } from "./FileIcon.tsx";
 import { nameOf } from "./Files.tsx";
 import { Formula } from "./Formula.tsx";
+import { MarksOfMessage } from "./Marks.tsx";
 import { describe, serviceOf } from "./models.ts";
 import { carriedOut, Plan } from "./Plan.tsx";
 import { remarkFormulas } from "./remarkFormulas.ts";
 
 type OpenLink = (address: string) => void;
 /** Nothing in a chat without a class: the app does not know any more where the files are. */
-export type OpenFile = ((path: string) => void) | null;
+export type OpenFile = ((path: string, page?: number) => void) | null;
 
 type Step = Exclude<Item, { kind: "teacher" | "agent" }>;
 
@@ -78,7 +79,12 @@ export function Items({ items, onOpenFile, onOpenLink }: {
     }
     const { said, place } = group;
     if (said.kind === "teacher") {
-      return <p className="teacher" data-item={place} key={index}>{said.text}</p>;
+      return (
+        <div className="teacher" data-item={place} key={index}>
+          <p>{said.text}</p>
+          <MarksOfMessage places={said.places} onOpen={onOpenFile} />
+        </div>
+      );
     }
     return (
       <section className="agent" aria-label="Antwort" data-item={place} key={index}>

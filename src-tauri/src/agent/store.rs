@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::tools::EARLIER;
-use super::{Item, SEARCH_OFF, notes, search, tidy};
+use super::{Item, MarkedPlace, SEARCH_OFF, notes, search, tidy};
 use crate::ai::{Choice, Message, Service, ToolCall};
 use crate::files::{Class, Problem, Version, now, version_of, write_whole};
 
@@ -395,7 +395,7 @@ impl Store {
         let item = self.database.query_row(query, [chat], |row| row.get(0));
         let item: Option<String> = item.optional()?;
         match item.map(|item| from_json(&item)).transpose()? {
-            Some(Item::Teacher { text }) => Ok(Some(text)),
+            Some(Item::Teacher { text, .. }) => Ok(Some(text)),
             _ => Ok(None),
         }
     }
@@ -525,6 +525,31 @@ impl Store {
         Ok(())
     }
 
+    /// Messages of the teacher since the last round with marked places that the model does not know yet, by position.
+    pub fn marked(&self, chat: &Chat) -> Result<Vec<(usize, Vec<MarkedPlace>)>, Problem> {
+        let mut marked = Vec::new();
+        for (position, message) in chat.messages.iter().enumerate().rev() {
+            match message {
+                Message::Model(_) => break,
+                Message::Teacher(said) if said.note.is_empty() => {
+                    let query = "SELECT item FROM steps WHERE id = ?";
+                    let step = [chat.steps[position]];
+                    // After shortening, the message is stored without the item. By then its places are known.
+                    let item: Option<String> =
+                        (self.database).query_row(query, step, |row| row.get(0))?;
+                    if let Some(item) = item
+                        && let Item::Teacher { places, .. } = from_json(&item)?
+                        && !places.is_empty()
+                    {
+                        marked.push((position, places));
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(marked)
+    }
+
     /// Stores messages that were changed without moving them.
     pub fn rewrite(&mut self, chat: &Chat, changed: &[usize]) -> Result<(), Problem> {
         let change = self.database.transaction()?;
@@ -649,7 +674,7 @@ fn to_format_3(database: &mut Connection) -> Result<(), Problem> {
         };
         let first = one("SELECT item FROM steps WHERE chat = ? AND item IS NOT NULL ORDER BY id")?;
         let name = match first.map(|item| from_json(&item)).transpose()? {
-            Some(Item::Teacher { text }) => short_name(&text),
+            Some(Item::Teacher { text, .. }) => short_name(&text),
             _ => String::new(),
         };
         let last = one("SELECT message FROM steps

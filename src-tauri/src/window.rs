@@ -9,7 +9,10 @@ use tauri::ipc::{Channel, IpcResponse};
 use tauri::{Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
-use crate::agent::{Agent, ChatEntry, Document, Drawing, FoundChat, Place, Progress, Section};
+use crate::agent::{
+    Agent, ChatEntry, Comparison, Document, Drawing, FoundChat, MarkedPlace, Place, Progress,
+    Section,
+};
 use crate::ai::{self, Account, Accounts, Ai, Choice};
 use crate::files::{Class, Entry, FileService, Listing, Problem};
 use crate::settings::{Settings, SettingsFile};
@@ -157,7 +160,19 @@ pub async fn show_document(
     agent.show_document(class, path).await
 }
 
-/// Pictures of at most five pages of the shown document, counted from 1. Nothing if this version is not shown any more.
+/// The pages of the shown document that a change of the agent has made different. Nothing if the teacher has gone on before it
+/// was ready.
+#[tauri::command]
+pub async fn compare_change(
+    agent: TheAgent<'_>,
+    class: u32,
+    path: String,
+    answer: u32,
+) -> Result<Option<Comparison>, Problem> {
+    agent.compare_change(class, path, answer).await
+}
+
+/// Pictures of at most five pages of the shown document or of the compared versions, counted from 1. Nothing if this version is not shown any more.
 #[tauri::command]
 pub async fn draw_pages(
     agent: TheAgent<'_>,
@@ -322,8 +337,9 @@ pub async fn begin_chat(
     class: Option<u32>,
     choice: Choice,
     text: String,
+    places: Vec<MarkedPlace>,
 ) -> Result<u32, Problem> {
-    let (chat, work) = agent.begin(class, choice, &text).await?;
+    let (chat, work) = agent.begin(class, choice, &text, places).await?;
     tauri::async_runtime::spawn(work);
     Ok(chat)
 }
@@ -335,8 +351,9 @@ pub async fn send_message(
     chat: u32,
     choice: Choice,
     text: String,
+    places: Vec<MarkedPlace>,
 ) -> Result<(), Problem> {
-    tauri::async_runtime::spawn(agent.send(chat, choice, &text).await?);
+    tauri::async_runtime::spawn(agent.send(chat, choice, &text, places).await?);
     Ok(())
 }
 

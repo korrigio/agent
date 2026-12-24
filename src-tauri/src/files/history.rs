@@ -220,6 +220,29 @@ pub struct LastChange {
     pub at: u32,
 }
 
+/// The newest change of the agent to the content of a file that is not undone.
+#[derive(Clone, Debug, PartialEq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct FileChange {
+    pub answer: u32,
+    pub description: String,
+    pub at: u32,
+    /// The path that the file had before, if the agent gave it another one as well.
+    pub renamed_from: Option<String>,
+    /// The file has got another content after it.
+    pub is_outdated: bool,
+}
+
+/// What an answer did to one document.
+#[derive(Debug)]
+pub struct Edit {
+    pub answer: u32,
+    pub description: String,
+    pub at: u32,
+    pub from: Place,
+    pub to: Place,
+}
+
 pub fn version_of(bytes: &[u8]) -> Version {
     written(&Sha256::digest(bytes))
 }
@@ -579,6 +602,45 @@ impl History {
             }
         }
         Ok(None)
+    }
+
+    /// The changes of the agent to the content of a document that can still be undone, the newest first.
+    pub fn edits(&self, document: u32) -> Result<Vec<Edit>, Problem> {
+        let query = "SELECT answers.id, description, at, plan FROM entries
+                     JOIN answers ON answers.id = entries.answer
+                     WHERE document = ? AND answers.kind = ? AND NOT undone AND state IN (?, ?)
+                     ORDER BY entries.id DESC";
+        let mut query = self.database.prepare(query)?;
+        let values = params![
+            document,
+            AnswerKind::Agent,
+            AnswerState::Saved,
+            AnswerState::Tidying
+        ];
+        let mut rows = query.query(values)?;
+        let mut edits = Vec::new();
+        while let Some(row) = rows.next()? {
+            let answer = row.get(0)?;
+            let places = self.documents_of(answer)?;
+            let plan = from_json::<Vec<Transition>>(row, 3)?;
+            let mut own = plan
+                .into_iter()
+                .zip(places)
+                .filter(|(_, id)| *id == document);
+            if let Some((transition, _)) = own.next()
+                && let (Some(from), Some(to)) = (transition.from, transition.to)
+                && from.version != to.version
+            {
+                edits.push(Edit {
+                    answer,
+                    description: row.get(1)?,
+                    at: row.get(2)?,
+                    from,
+                    to,
+                });
+            }
+        }
+        Ok(edits)
     }
 
     /// The newest entry first. None is marked as current yet.

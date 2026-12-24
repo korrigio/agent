@@ -27,8 +27,10 @@ use classes::paths;
 pub use classes::{Class, LinkedFolder};
 pub(crate) use disk::write_whole;
 use history::version_of_file;
-use history::{Answer, AnswerKind, AnswerState, Document, Event, History, Place, Seen, Transition};
-pub use history::{Entry, LastChange, Version};
+use history::{
+    Answer, AnswerKind, AnswerState, Document, Edit, Event, History, Place, Seen, Transition,
+};
+pub use history::{Entry, FileChange, LastChange, Version};
 pub(crate) use history::{now, version_of};
 pub use listing::{Found, ListedFile};
 use save::{check_folders, missing_folders, problem_with};
@@ -337,6 +339,56 @@ impl Files {
             }
         }
         Ok(entries)
+    }
+
+    /// The newest change of the agent to the content of a file. `version` is what the file contains now: the history can have
+    /// seen it earlier for the last time.
+    pub fn change_of(
+        &self,
+        class: u32,
+        path: &str,
+        version: &str,
+    ) -> Result<Option<FileChange>, Problem> {
+        let class = self.class(class)?;
+        let edits = self.edits(&class, path)?;
+        Ok(edits.into_iter().next().map(|edit| FileChange {
+            answer: edit.answer,
+            description: edit.description,
+            at: edit.at,
+            renamed_from: match edit.from.path == edit.to.path {
+                true => None,
+                false => class.relative(&edit.from.path),
+            },
+            is_outdated: edit.to.version != version,
+        }))
+    }
+
+    /// The contents of a file before and after a change of the agent, with the names that it had.
+    pub fn compared(
+        &self,
+        class: u32,
+        path: &str,
+        answer: u32,
+    ) -> Result<[workspace::File; 2], Problem> {
+        let edits = self.edits(&self.class(class)?, path)?;
+        let edit = edits.into_iter().find(|edit| edit.answer == answer);
+        let Edit { from, to, .. } = edit.ok_or(Problem::Unknown)?;
+        let content = |place: Place| {
+            let name = place.path.file_name().unwrap_or_default();
+            Ok::<_, Problem>(workspace::File {
+                name: name.to_string_lossy().into(),
+                bytes: self.history.content(&place.version)?,
+            })
+        };
+        Ok([content(from)?, content(to)?])
+    }
+
+    fn edits(&self, class: &Class, path: &str) -> Result<Vec<Edit>, Problem> {
+        let file = self.existing(class, path)?;
+        match self.history.document_at(&file)? {
+            Some(document) => self.history.edits(document.id),
+            None => Ok(Vec::new()),
+        }
     }
 
     /// Checks a finished answer and stores it. Nothing in the folders changes until it is saved.

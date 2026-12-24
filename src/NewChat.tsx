@@ -1,5 +1,10 @@
 import { type ReactNode, useState } from "react";
-import { type Choice, type Class_Serialize as Class, commands } from "./bindings.ts";
+import {
+  type Choice,
+  type Class_Serialize as Class,
+  commands,
+  type MarkedPlace,
+} from "./bindings.ts";
 import type { Talking } from "./Conversation.tsx";
 import { MessageField, PlanInUse } from "./MessageField.tsx";
 import { ModelMenu, useChosen } from "./ModelMenu.tsx";
@@ -7,9 +12,12 @@ import { serviceOf, startingChoice } from "./models.ts";
 import { ask, explain } from "./problems.ts";
 import { useNotice } from "./useNotice.tsx";
 
+/** Where a message for a new chat in a class waits until it is sent. */
+export const newIn = (classId: number | null) => `new in ${classId}`;
+
 /** A chat before its first message, on the start page or in a class. */
 export function NewChat(
-  { classId, classChoice, wanted, access, drafts, choices, noticed, onBegun, children }: {
+  { classId, classChoice, wanted, access, drafts, choices, noticed, marked, onBegun, children }: {
     /** The class in which it begins. */
     classId: number | null;
     /** The start page lets the teacher choose the class. */
@@ -21,7 +29,7 @@ export function NewChat(
     children?: ReactNode;
   } & Omit<Talking, "onConnect">,
 ) {
-  const place = classChoice ? "start" : `new in ${classId}`;
+  const place = classChoice ? "start" : newIn(classId);
   const [chosen, choose] = useChosen(place, choices);
   const [problem, setProblem] = useState<string | null>(null);
   const { mayGoTo, notice } = useNotice(noticed, access.freeGemini);
@@ -29,10 +37,10 @@ export function NewChat(
   const next = startingChoice(chosen ?? wanted, access);
   const Heading = classChoice ? "h1" : "h2";
 
-  const begin = async (text: string) => {
+  const begin = async (text: string, places: MarkedPlace[]) => {
     setProblem(null);
     if (!await mayGoTo(serviceOf(next))) return false;
-    const result = await ask(commands.beginChat(classId, next, text), explain);
+    const result = await ask(commands.beginChat(classId, next, text, places), explain);
     if ("message" in result) {
       setProblem(result.message);
       return false;
@@ -54,6 +62,7 @@ export function NewChat(
         place={place}
         hidden={notice !== null}
         drafts={drafts}
+        marked={marked}
         placeholder="Nächste Woche beginne ich mit Kapitel 1.8. Was schlägst du vor?"
         below={
           <>

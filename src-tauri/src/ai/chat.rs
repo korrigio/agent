@@ -37,12 +37,76 @@ pub(super) const FROM_APP: &str = "[Note from the app, not from the teacher] ";
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Message {
-    Teacher(String),
+    Teacher(Said),
     /// Something the app tells the model. The services have no role of its own for it.
     App(String),
     Model(Round),
     /// Every tool call of a round needs its result before the chat goes on.
     ToolResult(ToolResult),
+}
+
+/// A message of the teacher.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(from = "StoredSaid")]
+pub struct Said {
+    /// What the teacher wrote, and nothing else: only this counts as their words.
+    pub text: String,
+    /// What the app says about it, for example what the pictures show.
+    pub note: String,
+    pub pictures: Vec<Picture>,
+}
+
+impl From<String> for Said {
+    fn from(text: String) -> Self {
+        Self {
+            text,
+            note: String::new(),
+            pictures: Vec::new(),
+        }
+    }
+}
+
+impl From<&str> for Said {
+    fn from(text: &str) -> Self {
+        text.to_owned().into()
+    }
+}
+
+impl Said {
+    /// The texts as the services get them.
+    pub(super) fn texts(&self) -> Vec<String> {
+        let note = (!self.note.is_empty()).then(|| format!("{FROM_APP}{}", self.note));
+        [self.text.clone()].into_iter().chain(note).collect()
+    }
+}
+
+/// Before there were pictures, only the text was stored.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum StoredSaid {
+    Text(String),
+    Whole {
+        text: String,
+        note: String,
+        pictures: Vec<Picture>,
+    },
+}
+
+impl From<StoredSaid> for Said {
+    fn from(stored: StoredSaid) -> Self {
+        match stored {
+            StoredSaid::Text(text) => text.into(),
+            StoredSaid::Whole {
+                text,
+                note,
+                pictures,
+            } => Self {
+                text,
+                note,
+                pictures,
+            },
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

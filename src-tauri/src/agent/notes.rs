@@ -516,7 +516,7 @@ fn is_similar(one: &str, other: &str) -> bool {
 /// Whether the teacher wrote these words in this order.
 fn has_said(messages: &[Message], passage: &str) -> bool {
     messages.iter().any(|message| match message {
-        Message::Teacher(text) => has_words(text, passage),
+        Message::Teacher(said) => has_words(&said.text, passage),
         _ => false,
     })
 }

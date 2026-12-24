@@ -2362,3 +2362,74 @@ fn changes_only_capital_letters() {
         ["Neu", "Neu/karte.pdf"]
     );
 }
+
+/// The change of the agent that can be compared: its answer, whether the file has changed since then, and its old name.
+fn change_of(files: &Lessons, path: &str, text: &str) -> Option<(u32, bool, Option<String>)> {
+    let version = version_of(text.as_bytes());
+    let found = files
+        .files
+        .change_of(files.class, &files.inside(path), &version);
+    let short = |path: String| files.short(&path);
+    found
+        .unwrap()
+        .map(|it| (it.answer, it.is_outdated, it.renamed_from.map(short)))
+}
+
+fn compared(files: &Lessons, path: &str, answer: u32) -> Result<Vec<(String, String)>, Problem> {
+    let found = files
+        .files
+        .compared(files.class, &files.inside(path), answer)?;
+    let text = |file: workspace::File| (file.name, String::from_utf8(file.bytes).unwrap());
+    Ok(found.into_iter().map(text).collect())
+}
+
+#[test]
+fn finds_the_newest_change_of_the_agent_to_a_file() {
+    let (desk, mut files) = Desk::new(&[("a.txt", "1"), ("b.txt", "1"), ("c.txt", "1")]);
+    let pair = |before: (&str, &str), after: (&str, &str)| {
+        Ok(vec![
+            (before.0.to_string(), before.1.to_string()),
+            (after.0.to_string(), after.1.to_string()),
+        ])
+    };
+    assert_eq!(change_of(&files, "a.txt", "1"), None);
+    let changes = vec![edit("a.txt", "1", "2"), edit("b.txt", "1", "2")];
+    let first = save(&mut files, changes).unwrap();
+    assert_eq!(change_of(&files, "a.txt", "2"), Some((first, false, None)));
+    assert_eq!(change_of(&files, "c.txt", "1"), None);
+    let expected = pair(("b.txt", "1"), ("b.txt", "2"));
+    assert_eq!(compared(&files, "b.txt", first), expected);
+
+    // A second change of one of them, and only another name for the other one.
+    let second = save(&mut files, vec![edit("a.txt", "2", "3")]).unwrap();
+    save(&mut files, vec![rename("b.txt", "2", "neu/b.txt", None)]).unwrap();
+    assert_eq!(change_of(&files, "a.txt", "3"), Some((second, false, None)));
+    assert_eq!(
+        change_of(&files, "neu/b.txt", "2"),
+        Some((first, false, None))
+    );
+    // The history has not seen yet what the teacher just saved.
+    desk.write("a.txt", "3 und mehr");
+    let outdated = Some((second, true, None));
+    assert_eq!(change_of(&files, "a.txt", "3 und mehr"), outdated);
+    let expected = pair(("a.txt", "2"), ("a.txt", "3"));
+    assert_eq!(compared(&files, "a.txt", second), expected);
+
+    // Without the second change, the first one is the newest, and the teacher's work is in the history.
+    files.undo(second).unwrap();
+    assert_eq!(desk.read("a.txt"), "2");
+    assert_eq!(change_of(&files, "a.txt", "2"), Some((first, false, None)));
+    assert_eq!(compared(&files, "a.txt", second), Err(Problem::Unknown));
+    assert!(history(&mut files, "a.txt").contains(&some(Event::Outside, "3 und mehr")));
+
+    // A new name together with a new content.
+    let both = rename("c.txt", "1", "d.txt", Some("2"));
+    let answer = save(&mut files, vec![both]).unwrap();
+    let renamed = Some((answer, false, Some("c.txt".into())));
+    assert_eq!(change_of(&files, "d.txt", "2"), renamed);
+    let expected = pair(("c.txt", "1"), ("d.txt", "2"));
+    assert_eq!(compared(&files, "d.txt", answer), expected);
+    // A new file has nothing to compare with.
+    save(&mut files, vec![create("e.txt", "1")]).unwrap();
+    assert_eq!(change_of(&files, "e.txt", "1"), None);
+}

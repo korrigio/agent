@@ -132,7 +132,7 @@ fn last_plan(items: Vec<Item>) -> Option<LastPlan> {
     let mut carried_out = false;
     for item in items.into_iter().rev() {
         match item {
-            Item::Teacher { text } => said.push(text),
+            Item::Teacher { text, .. } => said.push(text),
             Item::TidiedUp { .. } => carried_out = true,
             Item::Planned(plan) => {
                 return Some(LastPlan {

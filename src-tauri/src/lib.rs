@@ -104,6 +104,7 @@ fn commands() -> Builder<tauri::Wry> {
             window::undo_change,
             window::open_file,
             window::show_document,
+            window::compare_change,
             window::draw_pages,
             window::file_stamp,
             window::leave_document,

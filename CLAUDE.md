@@ -96,6 +96,11 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
 - What the teacher looks at beside a chat is in `src-tauri/src/agent/show.rs`; it uses little of the shared memory, so that
   the agent does not wait. The PDFs from which pages are drawn are kept in `src-tauri/src/pages/kept.rs` until the app is
   started again. The window asks every second whether the shown file has changed (`src/DocumentView.tsx`).
+- A place that the teacher marks (`src-tauri/src/agent/places.rs`) is stored with their message in thousandths of the page. The
+  picture for the model is made when the work begins, from the version that the teacher saw. In `Message::Teacher` only
+  `text` counts as words of the teacher; what the app adds is in `note`.
+- What the agent changed is compared page by page by what the pages look like (`src-tauri/src/pages/compare.rs`). The window
+  undoes a change from there only when it is the last one in the class.
 - The bar on the left is the same on every page (`src/Bar.tsx`); `src/App.tsx` decides which page stands beside it. A chat
   and a new one use the same message field (`src/MessageField.tsx`).
 - Colours are only the variables at the top of `src/style.css`, which come from Korrigio's website; icons are from Lucide. A button that is

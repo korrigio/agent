@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
-import { commands, type DrawnPage, type Unshown } from "./bindings.ts";
+import { type Area, commands, type DrawnPage, type Unshown } from "./bindings.ts";
+import { Frame, PageOf } from "./PageOf.tsx";
 import { ask, explain } from "./problems.ts";
+import { useFrame } from "./useFrame.ts";
 
 /** The app draws at most so many pages in one call, see `DRAWN_AT_ONCE` in `src-tauri/src/agent/show.rs`. */
 const AT_ONCE = 5;
@@ -8,6 +10,9 @@ const AT_ONCE = 5;
 const BESIDE = 2;
 /** Pictures of pages further away than this are dropped. */
 const FAR = 30;
+
+/** A marked place on one of the pages. */
+export type Mark = { page: number; area: Area; number: number };
 
 /** What is known about a page. */
 type Page = {
@@ -21,13 +26,18 @@ type Page = {
  * The pages of a document. Every one has its place from the beginning, and only those that the teacher sees get a picture,
  * so that a long document is there at once.
  */
-export function Pages({ name, version, sizes, zoom, onPage }: {
+export function Pages({ name, version, sizes, zoom, start, marks, marking, onPage }: {
   name: string;
   version: string;
   /** Width and height of every page. */
   sizes: [number, number][];
   /** The width of a page, as a part of the width of the panel. */
   zoom: number;
+  /** Goes to this page, counted from 1. Another object means that it is wanted again. */
+  start?: { page?: number };
+  marks: Mark[];
+  /** The teacher marks places. */
+  marking: { onMark: (page: number, area: Area) => void; onEnd: () => void } | null;
   /** The teacher sees this page, counted from 1. */
   onPage: (page: number) => void;
 }) {
@@ -133,6 +143,10 @@ export function Pages({ name, version, sizes, zoom, onPage }: {
     const at = all?.[Math.min(page, all.length) - 1] as HTMLElement | undefined;
     if (at && box.current) box.current.scrollTop = at.offsetTop + above * at.offsetHeight;
   }, []);
+  useLayoutEffect(() => {
+    if (start?.page) place.current = { page: start.page, above: 0 };
+    goBack();
+  }, [start, goBack]);
   useLayoutEffect(goBack, [zoom, sizes, goBack]);
   useEffect(() => {
     const observer = new ResizeObserver(goBack);
@@ -140,32 +154,45 @@ export function Pages({ name, version, sizes, zoom, onPage }: {
     return () => observer.disconnect();
   }, [goBack]);
 
+  const frame = useFrame({
+    page: () => place.current.page,
+    onMark: (page, area) => marking?.onMark(page, area),
+    onEnd: () => marking?.onEnd(),
+  });
+  const beingDrawn = marking && frame.drawn;
+
   return (
     <div
       className="pages"
       ref={box}
       onScroll={onScroll}
+      onKeyDown={marking ? frame.onKeyDown : undefined}
       tabIndex={0}
       role="region"
       aria-label={`Seiten von ${name}`}
     >
-      <ol ref={list} style={{ width: `${zoom * 100}%` }}>
+      <ol
+        ref={list}
+        className={marking ? "marking" : undefined}
+        style={{ width: `${zoom * 100}%` }}
+        {...(marking ? frame.handlers : {})}
+      >
         {sizes.map(([width, height], index) => {
           const page = index + 1;
           const drawn = pages.get(page)?.drawn;
           return (
-            <li key={page} data-page={page} style={{ aspectRatio: `${width} / ${height}` }}>
-              {typeof drawn === "object" && <img src={drawn.picture} alt={`Seite ${page}`} />}
-              {typeof drawn === "object" && drawn.incomplete && (
-                <p>Auf dieser Seite fehlt hier etwas.</p>
-              )}
-              {typeof drawn === "string" && (
-                <p>
-                  Seite {page} {drawn === "tooLarge"
-                    ? "ist zu groß, um sie hier zu zeigen."
-                    : "lässt sich hier nicht zeigen."}
-                </p>
-              )}
+            <li
+              key={page}
+              className="paper"
+              data-page={page}
+              style={{ aspectRatio: `${width} / ${height}` }}
+            >
+              <PageOf page={page} drawn={drawn}>
+                {marks.filter((mark) => mark.page === page).map(({ area, number }) => (
+                  <Frame key={number} area={area} number={number} />
+                ))}
+                {beingDrawn?.page === page && <Frame area={beingDrawn.area} />}
+              </PageOf>
             </li>
           );
         })}

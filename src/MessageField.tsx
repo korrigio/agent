@@ -1,7 +1,9 @@
 import { ExternalLink, SendHorizontal } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useState } from "react";
 import { USAGE } from "./Accounts.tsx";
-import { commands, type Service } from "./bindings.ts";
+import { commands, type MarkedPlace, type Service } from "./bindings.ts";
+import { MarksToSend } from "./Marks.tsx";
+import type { Marked } from "./places.ts";
 import { ask, explainAi } from "./problems.ts";
 
 /** Where the teacher writes to the agent, in a chat and at the beginning of a new one. */
@@ -9,6 +11,7 @@ export function MessageField(
   {
     place,
     drafts,
+    marked,
     placeholder,
     disabled = false,
     hidden = false,
@@ -21,6 +24,8 @@ export function MessageField(
     place: string;
     /** Messages that were not sent yet, by place. */
     drafts: Map<string, string>;
+    /** The places in documents that go with the text. */
+    marked?: Marked;
     placeholder: string;
     disabled?: boolean;
     /** Something else stands in its place for a moment. */
@@ -31,8 +36,8 @@ export function MessageField(
     below?: ReactNode;
     /** Stands above the field. */
     children?: ReactNode;
-    /** Says whether the text is on its way. Otherwise it stays in the field. */
-    onSend: (text: string) => Promise<boolean>;
+    /** Says whether the text and the places are on their way. Otherwise they stay here. */
+    onSend: (text: string, places: MarkedPlace[]) => Promise<boolean>;
   },
 ) {
   const [draft, setDraft] = useState(drafts.get(place) ?? "");
@@ -47,7 +52,11 @@ export function MessageField(
     const text = draft.trim();
     if (!text || instead || sending || disabled) return;
     setSending(true);
-    if (await onSend(text)) write("");
+    const places = marked?.places ?? [];
+    if (await onSend(text, places)) {
+      write("");
+      marked?.onSent(places);
+    }
     setSending(false);
   };
 
@@ -68,6 +77,7 @@ export function MessageField(
       }}
     >
       {children}
+      {marked && <MarksToSend {...marked} />}
       <textarea
         aria-label="Nachricht"
         placeholder={placeholder}

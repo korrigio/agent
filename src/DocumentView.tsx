@@ -1,11 +1,28 @@
-import { ArrowLeft, ExternalLink, LoaderCircle, X, ZoomIn, ZoomOut } from "lucide-react";
+import {
+  ArrowLeft,
+  ExternalLink,
+  FileDiff,
+  LoaderCircle,
+  SquareDashedMousePointer,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
 import { useEffect, useState } from "react";
-import { commands, type Document } from "./bindings.ts";
+import {
+  type Area,
+  commands,
+  type Document_Serialize as Document,
+  type LastChange,
+  type MarkedPlace,
+} from "./bindings.ts";
+import { Comparison } from "./Comparison.tsx";
 import { nameOf } from "./Files.tsx";
 import { IconButton } from "./IconButton.tsx";
 import { Pages } from "./Pages.tsx";
+import { MAX_PLACES } from "./places.ts";
 import { ask, explain, explainUnshown } from "./problems.ts";
-import { useAction } from "./useAction.ts";
+import { changeAnd, useAction } from "./useAction.ts";
 
 /** How often the app looks whether the file has changed, in milliseconds. */
 const INTERVAL = 1000;
@@ -21,6 +38,8 @@ function useDocument(classId: number, path: string) {
   const [shown, setShown] = useState<Document | null>(null);
   /** Why the newest version is missing. */
   const [problem, setProblem] = useState<string | null>(null);
+  /** How often the teacher has changed the file here. */
+  const [changes, setChanges] = useState(0);
 
   useEffect(() => {
     let isHere = true;
@@ -73,25 +92,45 @@ function useDocument(classId: number, path: string) {
       clearTimeout(timer);
       globalThis.removeEventListener("focus", onFocus);
     };
-  }, [classId, path]);
-  return { shown, problem };
+  }, [classId, path, changes]);
+  return { shown, problem, readAgain: () => setChanges((count) => count + 1) };
 }
 
 /** One file of the class with all its pages, over the list of the files. */
-export function DocumentView({ classId, path, onBack, onClose }: {
-  classId: number;
-  path: string;
-  /** Goes to the list of the files. */
-  onBack: () => void;
-  onClose: () => void;
-}) {
-  const { shown, problem } = useDocument(classId, path);
+export function DocumentView(
+  { classId, path, start, places, lastChange, onMark, onChanged, onRenamed, onBack, onClose }: {
+    classId: number;
+    path: string;
+    /** Goes to a page of it. */
+    start?: { page?: number };
+    /** Everything that is marked for the next message, also in other documents. */
+    places: MarkedPlace[];
+    /** The only change in the class that can be undone at the moment. Undefined until the app has looked. */
+    lastChange: LastChange | null | undefined;
+    onMark: (place: MarkedPlace) => void;
+    /** The teacher has undone something here. */
+    onChanged: () => Promise<void>;
+    /** The file has this path again. */
+    onRenamed: (path: string) => void;
+    /** Goes to the list of the files. */
+    onBack: () => void;
+    onClose: () => void;
+  },
+) {
+  const { shown, problem, readAgain } = useDocument(classId, path);
   const [zoom, setZoom] = useState(0);
   /** The page that the teacher sees, counted from 1. */
   const [page, setPage] = useState(1);
   /** The address of a picture that the window cannot show. */
   const [broken, setBroken] = useState<string | null>(null);
-  const { busy, problem: openProblem, run } = useAction();
+  const { busy, problem: actionProblem, run } = useAction();
+  const [isMarking, setIsMarking] = useState(false);
+  /** The change that the teacher compares. */
+  const [compared, setCompared] = useState<number | null>(null);
+  // The teacher wants to see a page and not the comparison.
+  useEffect(() => {
+    if (start?.page) setCompared(null);
+  }, [start]);
   const name = nameOf(path);
 
   const open = (
@@ -107,11 +146,41 @@ export function DocumentView({ classId, path, onBack, onClose }: {
       <ExternalLink />Öffnen
     </button>
   );
-  const message = openProblem ?? problem;
+  const message = actionProblem ?? problem;
   const content = shown?.content;
   const isDamaged = content?.kind === "picture" && content.value === broken;
   const reason = isDamaged ? "damaged" : content?.kind === "nothing" ? content.value : null;
   const hasContent = content !== undefined && reason === null;
+
+  const change = shown?.change ?? null;
+  const isComparing = change !== null && change.answer === compared;
+  const undo = () => {
+    if (!change) return;
+    const { answer, renamedFrom } = change;
+    void changeAnd(run, onChanged)(() => commands.undoChange(classId, answer), () => {
+      setCompared(null);
+      if (renamedFrom === null) readAgain();
+      else onRenamed(renamedFrom);
+    });
+  };
+
+  const isFull = places.length >= MAX_PLACES;
+  const version = content?.kind === "pages" ? content.value.version : null;
+  /** The number of a place is that at the message field. On another version it can be somewhere else. */
+  const marks = places
+    .map((place, index) => ({ ...place, number: index + 1 }))
+    .filter((place) => place.path === path && place.version === version);
+  const mark = (page: number, area: Area) => {
+    if (version !== null) onMark({ path, version, page, area });
+  };
+  const markingHint = () => {
+    if (isFull) return "Mehr Stellen passen nicht in eine Nachricht.";
+    if (marks.length > 0) {
+      return "Schreib im Chat, was sich dort ändern soll. Du kannst noch weitere Stellen markieren.";
+    }
+    return "Zieh mit der Maus einen Rahmen um die Stelle. Mit der Eingabetaste markierst du die " +
+      "ganze Seite.";
+  };
   return (
     <section className="document" aria-label={name} aria-busy={busy}>
       <header>
@@ -123,7 +192,7 @@ export function DocumentView({ classId, path, onBack, onClose }: {
         {open}
         {hasContent && (
           <>
-            {content.kind === "pages" && (
+            {content.kind === "pages" && !isComparing && (
               <span>
                 Seite {Math.min(page, content.value.sizes.length)} von {content.value.sizes.length}
               </span>
@@ -145,6 +214,30 @@ export function DocumentView({ classId, path, onBack, onClose }: {
           </>
         )}
       </div>
+      {hasContent && content.kind === "pages" && (
+        <div className="document-tools">
+          <button
+            type="button"
+            aria-pressed={isMarking && !isComparing}
+            onClick={() => {
+              setIsMarking(isComparing || !isMarking);
+              setCompared(null);
+            }}
+          >
+            <SquareDashedMousePointer />Stelle markieren
+          </button>
+          {change && (
+            <button
+              type="button"
+              aria-pressed={isComparing}
+              onClick={() => setCompared(isComparing ? null : change.answer)}
+            >
+              <FileDiff />Was hat sich geändert?
+            </button>
+          )}
+        </div>
+      )}
+      {isMarking && !isComparing && version !== null && <p role="status">{markingHint()}</p>}
       {message && <p role="alert">{message}</p>}
       {reason && <p role="status">{explainUnshown(reason)}</p>}
       {!content && !problem && (
@@ -152,8 +245,29 @@ export function DocumentView({ classId, path, onBack, onClose }: {
           <LoaderCircle />Die Seiten werden vorbereitet …
         </p>
       )}
-      {hasContent && content.kind === "pages" && (
-        <Pages name={name} {...content.value} zoom={ZOOMS[zoom]} onPage={setPage} />
+      {hasContent && isComparing && (
+        <Comparison
+          key={change.answer}
+          classId={classId}
+          path={path}
+          name={name}
+          change={change}
+          canUndo={lastChange === undefined ? null : lastChange?.answer === change.answer}
+          busy={busy}
+          zoom={ZOOMS[zoom]}
+          onUndo={undo}
+        />
+      )}
+      {hasContent && content.kind === "pages" && !isComparing && (
+        <Pages
+          name={name}
+          {...content.value}
+          zoom={ZOOMS[zoom]}
+          start={start}
+          marks={marks}
+          marking={isMarking && !isFull ? { onMark: mark, onEnd: () => setIsMarking(false) } : null}
+          onPage={setPage}
+        />
       )}
       {hasContent && content.kind === "picture" && (
         <div className="pages" tabIndex={0} role="region" aria-label={`Bild ${name}`}>

@@ -178,7 +178,7 @@ beforeEach(() => {
       tell = (step) => progress.onmessage(step);
       const known = chats.find(({ id }) => id === chat)!;
       const live = known.state === "working" ? { text: "", waiting: null } : null;
-      const said = [{ kind: "teacher" as const, text: `Gesagt in ${known.name}` }];
+      const said = [{ kind: "teacher" as const, text: `Gesagt in ${known.name}`, places: [] }];
       const items = [...said, ...more];
       const value = {
         choice: { model: "astra" as const, effort: "balanced" as const },
@@ -1261,7 +1261,7 @@ test("a search finds chats of all classes and opens one at the message", async (
   expect(list.closest("[hidden]")).not.toBeNull();
 
   fireEvent.click(button(/^Chat 1/));
-  const message = await screen.findByText("Gesagt in Chat 1");
+  const message = (await screen.findByText("Gesagt in Chat 1")).parentElement!;
   await vi.waitFor(() => expect(message.className).toContain("sought"));
   expect(scrolled.mock.contexts).toContain(message);
   // The results stay for the next one, until the field is empty again.

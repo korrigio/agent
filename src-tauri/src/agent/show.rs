@@ -12,8 +12,10 @@ use tokio_util::sync::CancellationToken;
 
 use super::Agent;
 use super::shared::{PAGES, TEACHER};
-use crate::files::{Problem, Version};
-use crate::pages::{Limits, PageSize, PagesError, Pdf, ending_of, has_pages};
+use crate::files::{FileChange, Files, Problem, Version, version_of};
+use crate::pages::{
+    Difference, Limits, Look, PageSize, PagesError, Pdf, differences, ending_of, has_pages,
+};
 use crate::workspace::File;
 
 /// Pages for the window in one call. More of them would keep the memory for too long.
@@ -41,6 +43,8 @@ pub struct Document {
     /// Size and time of the file before it was read. With another one there is something new to show.
     pub stamp: String,
     pub content: Content,
+    /// What the agent has changed in it last. Only for a file with pages.
+    pub change: Option<FileChange>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Type)]
@@ -74,6 +78,21 @@ pub struct DrawnPage {
     pub picture: String,
     /// Something on the page could not be drawn.
     pub incomplete: bool,
+}
+
+/// What a change of the agent has made different in a document.
+#[derive(Clone, Debug, PartialEq, Serialize, Type)]
+#[serde(rename_all = "camelCase", tag = "kind", content = "value")]
+pub enum Comparison {
+    /// The window asks for the pictures of both versions, see `draw_pages`.
+    Pages {
+        before: Version,
+        after: Version,
+        differences: Vec<Difference>,
+        /// Pages of the new version that look the same, but on which something could not be drawn.
+        uncertain: Vec<u32>,
+    },
+    Nothing(Unshown),
 }
 
 /// Why something cannot be shown. Its own program may still open it.
@@ -112,6 +131,8 @@ pub struct Viewed {
     /// Ends the work for this file when the teacher goes on to another one.
     left: CancellationToken,
     pdf: Option<(Version, Arc<Pdf>)>,
+    /// Both versions, if the teacher compares them.
+    compared: Vec<(Version, Arc<Pdf>)>,
 }
 
 impl Agent {
@@ -170,21 +191,34 @@ impl Agent {
         let stamp = self.file_stamp(class, path.clone()).await?;
         let ending = ending_of(&path);
         let kind = PICTURES.iter().find(|(known, _)| *known == ending);
+        let mut change = None;
         let content = if kind.is_none() && !has_pages(&path) {
             Content::Nothing(Unshown::UnknownKind)
         } else {
-            let read = self.files.with(move |files| files.open_file(class, &path));
+            let file = path.clone();
+            let read = self.files.with(move |files| files.open_file(class, &file));
             match (read.await, kind) {
                 (Err(Problem::TooLarge(_)), _) => Content::Nothing(Unshown::TooLarge),
                 (Err(problem), _) => return Err(problem),
                 (Ok(opened), Some((_, media_type))) => picture(media_type, &opened.file.bytes),
                 (Ok(opened), None) => {
-                    let pages = self.pages_of(opened.version, &opened.file, left).await;
-                    pages.unwrap_or_else(|error| Content::Nothing(error.into()))
+                    let version = opened.version.clone();
+                    let find = move |files: &mut Files| files.change_of(class, &path, &version);
+                    match self.pages_of(opened.version, &opened.file, left).await {
+                        Ok(pages) => {
+                            change = self.files.with(find).await?;
+                            pages
+                        }
+                        Err(error) => Content::Nothing(error.into()),
+                    }
                 }
             }
         };
-        Ok(Document { stamp, content })
+        Ok(Document {
+            stamp,
+            content,
+            change,
+        })
     }
 
     async fn pages_of(
@@ -224,11 +258,97 @@ impl Agent {
         }
     }
 
-    /// Pictures of pages of the shown document, counted from 1. Nothing if this version is not shown any more.
+    /// Compares the shown document before and after a change of the agent. Nothing if the teacher has gone on before it was
+    /// ready.
+    pub async fn compare_change(
+        &self,
+        class: u32,
+        path: String,
+        answer: u32,
+    ) -> Result<Option<Comparison>, Problem> {
+        let left = {
+            let viewed = self.viewed();
+            if viewed.file != Some((class, path.clone())) {
+                return Ok(None);
+            }
+            viewed.left.clone()
+        };
+        tokio::select! {
+            biased;
+            () = left.cancelled() => Ok(None),
+            compared = self.compared(class, path, answer, &left) => compared.map(Some),
+        }
+    }
+
+    async fn compared(
+        &self,
+        class: u32,
+        path: String,
+        answer: u32,
+        left: &CancellationToken,
+    ) -> Result<Comparison, Problem> {
+        let read = move |files: &mut Files| files.compared(class, &path, answer);
+        let versions = self.files.with(read).await?;
+        let compare = async {
+            let (mut pdfs, mut looks) = (Vec::new(), Vec::new());
+            for file in &versions {
+                let pdf = self.converted(file).await?;
+                looks.push(self.looks(&pdf).await?);
+                pdfs.push((version_of(&file.bytes), pdf));
+            }
+            // Long documents take a moment, and nothing else may wait for it.
+            let compare = move || differences(&looks[0], &looks[1]);
+            let compared = tokio::task::spawn_blocking(compare).await;
+            let (differences, uncertain) =
+                compared.map_err(|error| PagesError::App(error.to_string()))?;
+            Ok::<_, PagesError>((pdfs, differences, uncertain))
+        };
+        Ok(match compare.await {
+            Ok((pdfs, differences, uncertain)) => {
+                let [before, after] = [0, 1].map(|at| pdfs[at].0.clone());
+                let mut viewed = self.viewed();
+                // Otherwise they belong to another file by now.
+                if !left.is_cancelled() {
+                    viewed.compared = pdfs;
+                }
+                Comparison::Pages {
+                    before,
+                    after,
+                    differences,
+                    uncertain,
+                }
+            }
+            Err(error) => Comparison::Nothing(error.into()),
+        })
+    }
+
+    /// What all pages look like. Between two runs, others can use the memory.
+    async fn looks(&self, pdf: &Pdf) -> Result<Vec<Look>, PagesError> {
+        let mut looks = Vec::new();
+        loop {
+            let _memory = self.memory_for_teacher(TEACHER).await;
+            let run = self
+                .pages
+                .looks(pdf, looks.len() + 1, self.for_teacher())
+                .await?;
+            let (more, total) = run;
+            if more.is_empty() {
+                return Err(PagesError::App("pages are missing".into()));
+            }
+            looks.extend(more);
+            if looks.len() >= total {
+                return Ok(looks);
+            }
+        }
+    }
+
+    /// Pictures of pages of the shown document or of the compared versions, counted from 1. Nothing if this version is not
+    /// shown any more.
     pub async fn draw_pages(&self, version: &str, first: u32, last: u32) -> Option<Drawing> {
         let (pdf, left) = {
             let viewed = self.viewed();
-            let (_, pdf) = (viewed.pdf.as_ref()).filter(|(shown, _)| shown == version)?;
+            let mut shown = viewed.pdf.iter().chain(&viewed.compared);
+            let (_, pdf) = shown.find(|(shown, _)| shown == version)?;
             (pdf.clone(), viewed.left.clone())
         };
         let last = last.min(first.saturating_add(DRAWN_AT_ONCE - 1));

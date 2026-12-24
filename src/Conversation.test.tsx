@@ -14,7 +14,7 @@ import type {
 import { Conversation } from "./Conversation.tsx";
 import { NewChat } from "./NewChat.tsx";
 
-const QUESTION: Item = { kind: "teacher", text: "Plane eine Stunde." };
+const QUESTION: Item = { kind: "teacher", text: "Plane eine Stunde.", places: [] };
 const agent = (text: string, rest: Partial<Extract<Item, { kind: "agent" }>> = {}): Item => ({
   kind: "agent",
   text,
@@ -143,7 +143,7 @@ test("a new chat begins with the first message", async () => {
   write(" Plane eine Stunde. ");
   await vi.waitFor(() => expect(events.onBegun).toHaveBeenCalledWith(4));
   expect(called("begin_chat")).toEqual([
-    ["begin_chat", { class: 3, choice: ASTRA, text: QUESTION.text }],
+    ["begin_chat", { class: 3, choice: ASTRA, text: QUESTION.text, places: [] }],
   ]);
   expect(input().value).toBe("");
   expect(called("send_message")).toEqual([]);
@@ -166,7 +166,7 @@ test("shows the steps while the agent works and then the answer", async () => {
   write(" Plane eine Stunde. ");
   await vi.waitFor(() =>
     expect(called("send_message")).toEqual([
-      ["send_message", { chat: 4, choice: ASTRA, text: QUESTION.text }],
+      ["send_message", { chat: 4, choice: ASTRA, text: QUESTION.text, places: [] }],
     ])
   );
   await vi.waitFor(() => expect(input().value).toBe(""));
@@ -407,7 +407,12 @@ test("a change counts from the next message on and waits like an unsent text", a
   expect(menu().textContent).toBe("Gemini Helium · Ausgewogen");
   write("Weiter.");
   await vi.waitFor(() =>
-    expect(called("send_message")[0][1]).toEqual({ chat: 4, choice: HELIUM, text: "Weiter." })
+    expect(called("send_message")[0][1]).toEqual({
+      chat: 4,
+      choice: HELIUM,
+      text: "Weiter.",
+      places: [],
+    })
   );
   tell({ kind: "item", value: { kind: "changed", ...HELIUM } });
   await screen.findByText("Weiter mit Google Gemini: Gemini Helium · Ausgewogen");

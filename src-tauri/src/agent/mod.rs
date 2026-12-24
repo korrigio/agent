@@ -9,6 +9,7 @@
 mod commons;
 mod name;
 mod notes;
+mod places;
 mod save;
 mod search;
 mod shared;
@@ -29,16 +30,17 @@ use specta::Type;
 use tokio_util::sync::CancellationToken;
 
 use crate::ai::{self, Ai, Choice, Message, Request, Round, Source, ToolResult};
-use crate::files::{Class, FileService, Files, Problem, Version};
+use crate::files::{Class, FileService, Files, Opened, Problem, Version};
 use crate::pages::Pages;
 use crate::settings::{SettingsFile, Wording};
 use crate::workspace::{self, Workspace};
 pub use commons::Commons;
 pub use notes::{Note, Place, Section};
+pub use places::MarkedPlace;
 pub use search::{FoundChat, FoundMessage};
 pub use shared::State;
 use shared::Working;
-pub use show::{Content, Document, Drawing, DrawnPage, Unshown};
+pub use show::{Comparison, Content, Document, Drawing, DrawnPage, Unshown};
 use store::{Chat, Contents, Step, WorkFile, short_name};
 
 /// Always complete: the model has to know how to plan before its first answer, and also after a long chat was shortened.
@@ -112,6 +114,9 @@ impl Default for Limits {
 pub enum Item {
     Teacher {
         text: String,
+        /// What the teacher has marked in documents and writes about.
+        #[serde(default)]
+        places: Vec<MarkedPlace>,
     },
     Agent {
         text: String,
@@ -320,13 +325,14 @@ impl Agent {
         class: Option<u32>,
         choice: Choice,
         text: &str,
+        places: Vec<MarkedPlace>,
     ) -> Result<(u32, Work), Problem> {
         match class {
             Some(class) => self.check_known(class).await?,
             None => drop(self.enter().await?),
         }
         let mut chat = Chat::new(class, choice);
-        let step = self.teacher_message(&chat, text)?;
+        let step = self.teacher_message(&chat, text, places)?;
         self.store(|store| store.create(&mut chat, step, &short_name(text)))?;
         let working = self.start(chat.id)?;
         Ok((chat.id, Box::pin(self.clone().work(chat, working))))
@@ -338,10 +344,12 @@ impl Agent {
         chat: u32,
         choice: Choice,
         text: &str,
+        places: Vec<MarkedPlace>,
     ) -> Result<Work, Problem> {
         self.enter().await?;
         let working = self.start(chat)?;
         let mut chat = self.store(|store| store.chat(chat))?;
+        let mut step = self.teacher_message(&chat, text, places)?;
         // The services refuse a chat with an open call.
         for call in chat.open_calls() {
             let message = Message::ToolResult(ToolResult {
@@ -352,7 +360,6 @@ impl Agent {
             });
             self.add(&mut chat, message, None)?;
         }
-        let mut step = self.teacher_message(&chat, text)?;
         step.choice = Some(choice).filter(|choice| *choice != chat.choice);
         self.record(&mut chat, step)?;
         Ok(Box::pin(self.clone().work(chat, working)))
@@ -414,10 +421,21 @@ impl Agent {
     }
 
     /// The message for the model. A very long text is a file of which the message has the beginning.
-    fn teacher_message(&self, chat: &Chat, text: &str) -> Result<Step, Problem> {
+    fn teacher_message(
+        &self,
+        chat: &Chat,
+        text: &str,
+        places: Vec<MarkedPlace>,
+    ) -> Result<Step, Problem> {
+        if chat.class.is_none() && !places.is_empty() {
+            return Err(Problem::Unknown);
+        }
         let mut step = Step {
             message: Some(Message::Teacher(text.into())),
-            item: Some(Item::Teacher { text: text.into() }),
+            item: Some(Item::Teacher {
+                text: text.into(),
+                places: places::checked(places),
+            }),
             ..Step::default()
         };
         if let Some((end, _)) = text.char_indices().nth(MAX_MESSAGE_CHARS) {
@@ -434,11 +452,12 @@ impl Agent {
                 name.clone(),
                 WorkFile::new(content, text.len() as u64, None),
             );
-            step.message = Some(Message::Teacher(format!(
+            let beginning = format!(
                 "{}\n\n[This is only the beginning. The whole message is \"{name}\" in your working folder. Read all \
                  of it.]",
                 &text[..end]
-            )));
+            );
+            step.message = Some(Message::Teacher(beginning.into()));
             step.work = Some(work);
         }
         Ok(step)
@@ -470,6 +489,7 @@ impl Agent {
             }
             if !is_current {
                 self.compare_with_folder(chat).await?;
+                self.show_places(chat, stop).await?;
                 is_current = true;
             }
             let changed = shorten::drop_pictures(&mut chat.messages, self.limits.picture_bytes);
@@ -678,9 +698,9 @@ impl Agent {
         let mut notes = Vec::new();
         for (path, file) in &chat.work {
             let Some(base) = &file.base else { continue };
-            let opened = match self.open(chat, path).await {
-                Ok(opened) => opened,
-                Err(Problem::Missing(_) | Problem::NotAllowed(_)) => {
+            let opened = match self.find(chat, path).await? {
+                Found::File(opened) => opened,
+                Found::Gone => {
                     if file.is_saved() {
                         work.remove(path);
                         notes.push(format!("{path} is no longer in the teacher's folders."));
@@ -692,14 +712,8 @@ impl Agent {
                     }
                     continue;
                 }
-                // Something with this one file or its folder. Opening and saving look at it again.
-                Err(
-                    Problem::Open(_)
-                    | Problem::TooLarge(_)
-                    | Problem::FolderUnreadable(_)
-                    | Problem::Failed,
-                ) => continue,
-                Err(problem) => return Err(problem.into()),
+                // Opening and saving look at it again.
+                Found::Unreadable => continue,
             };
             if opened.version == *base {
                 continue;
@@ -738,13 +752,44 @@ impl Agent {
         Ok(())
     }
 
+    /// Looks at a file that the chat already knows.
+    async fn find(&self, chat: &Chat, path: &str) -> Result<Found, Pause> {
+        Ok(Found::of(self.open(chat, path).await)?)
+    }
+
     /// Opens a file of the chat's class.
-    async fn open(&self, chat: &Chat, path: &str) -> Result<crate::files::Opened, Problem> {
+    async fn open(&self, chat: &Chat, path: &str) -> Result<Opened, Problem> {
         let class = chat.class.ok_or(Problem::Unknown)?;
         let path = path.to_owned();
         self.files
             .with(move |files: &mut Files| files.open_file(class, &path))
             .await
+    }
+}
+
+/// What has become of a file that a chat knows.
+#[derive(Debug)]
+enum Found {
+    File(Opened),
+    Gone,
+    /// Something with this one file or its folder, which can pass.
+    Unreadable,
+}
+
+impl Found {
+    /// Every other problem is one of the app or of all files, and the teacher has to know.
+    fn of(opened: Result<Opened, Problem>) -> Result<Self, Problem> {
+        match opened {
+            Ok(opened) => Ok(Self::File(opened)),
+            Err(Problem::Missing(_) | Problem::NotAllowed(_)) => Ok(Self::Gone),
+            Err(
+                Problem::Open(_)
+                | Problem::TooLarge(_)
+                | Problem::FolderUnreadable(_)
+                | Problem::Failed,
+            ) => Ok(Self::Unreadable),
+            Err(problem) => Err(problem),
+        }
     }
 }
 
@@ -757,5 +802,29 @@ async fn unless_stopped<T>(
         biased;
         () = stop.cancelled() => Err(Pause::Stopped),
         done = work => Ok(done),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_file_with_a_problem_does_not_stop_the_work() {
+        let files = || vec!["a.docx".into()];
+        for problem in [Problem::Missing(files()), Problem::NotAllowed(files())] {
+            assert!(matches!(Found::of(Err(problem)), Ok(Found::Gone)));
+        }
+        for problem in [
+            Problem::Open(files()),
+            Problem::TooLarge(files()),
+            Problem::FolderUnreadable(files()),
+            Problem::Failed,
+        ] {
+            assert!(matches!(Found::of(Err(problem)), Ok(Found::Unreadable)));
+        }
+        for problem in [Problem::HistoryUnavailable, Problem::Unfinished] {
+            assert_eq!(Found::of(Err(problem.clone())).unwrap_err(), problem);
+        }
     }
 }

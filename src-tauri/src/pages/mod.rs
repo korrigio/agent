@@ -3,6 +3,7 @@
 //! last documents are kept, so that further pages come at once.
 //! Documents are untrusted, so both run as their own process with limits.
 
+mod compare;
 mod convert;
 mod draw;
 mod kept;
@@ -19,6 +20,8 @@ use crate::files::version_of;
 use crate::workspace::File;
 use kept::{Kept, Key};
 
+pub use compare::{Area, Difference, Side};
+pub(crate) use compare::{Look, differences};
 pub use convert::{Converter, find_libre_office};
 pub(crate) use draw::draw_pages_if_requested;
 pub use draw::{Drawn, PageSize};
@@ -144,6 +147,11 @@ impl Pages {
     /// The document as a PDF, if it was looked at not long ago.
     pub fn kept(&self, document: &File) -> Option<Arc<Pdf>> {
         self.kept.get(&key_of(document))
+    }
+
+    /// This version of a document as a PDF, if it was looked at not long ago. Its name says how it is read.
+    pub fn kept_version(&self, version: &str, name: &str) -> Option<Arc<Pdf>> {
+        self.kept.get(&(version.into(), ending_of(name)))
     }
 
     /// The document as a PDF, which is kept for the next time. `limits` are those of the converter.

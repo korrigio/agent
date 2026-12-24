@@ -6,10 +6,13 @@ import { App } from "./App.tsx";
 import type {
   ChatEntry_Serialize as ChatEntry,
   Class_Serialize as Class,
+  Comparison_Serialize as Comparison,
   Content,
-  Document,
+  Document_Serialize as Document,
   Drawing,
+  FileChange_Serialize as FileChange,
   Item_Serialize as Item,
+  LastChange,
   ListedFile_Serialize as ListedFile,
   Listing_Serialize as Listing,
   Problem,
@@ -53,13 +56,20 @@ let reading: (() => Promise<Document>) | null;
 /** What `file_stamp` returns while it differs from the stamp of the document. */
 let stamp: string | Problem | null;
 /** How `draw_pages` answers. */
-let draw: (first: number, last: number) => Drawing | null | Promise<Drawing>;
+let draw: (first: number, last: number, version: string) => Drawing | null | Promise<Drawing>;
+/** The change of the class that can be undone. */
+let lastChange: LastChange | null;
+/** What `compare_change` returns. */
+let compared: Comparison | Problem | null;
+/** Why a command does not work. */
+let refusals: Record<string, Problem>;
 
 const pages = (count: number, version = "a"): Document => ({
   stamp: version,
+  change: null,
   content: { kind: "pages", value: { version, sizes: Array.from({ length: count }, () => A4) } },
 });
-const only = (content: Content): Document => ({ stamp: "a", content });
+const only = (content: Content): Document => ({ stamp: "a", content, change: null });
 const range = (first: number, last: number) =>
   Array.from({ length: last - first + 1 }, (_, index) => first + index);
 const drawn = (first: number, last: number): Drawing => ({
@@ -71,7 +81,7 @@ const drawn = (first: number, last: number): Drawing => ({
   })),
 });
 const orFail = <T,>(value: T | Problem): T | Promise<never> =>
-  typeof value === "object" && value !== null && "kind" in value
+  typeof value === "object" && value !== null && "kind" in value && !("value" in value)
     ? Promise.reject(value)
     : value as T;
 
@@ -85,7 +95,7 @@ beforeEach(() => {
   calls = [];
   files = [PLAN, `${ROOT}/Globus/1.10 Zeitzonen.pptx`, `${ROOT}/Globus/1.9 Längengrade.pptx`];
   settings = SETTINGS;
-  items = [{ kind: "teacher", text: "Plane eine Stunde." }];
+  items = [{ kind: "teacher", text: "Plane eine Stunde.", places: [] }];
   chats = [4, 5].map((id) => ({
     id,
     class: 7,
@@ -98,6 +108,9 @@ beforeEach(() => {
   stamp = null;
   reading = null;
   draw = drawn;
+  lastChange = null;
+  compared = null;
+  refusals = {};
   Element.prototype.scrollIntoView = () => Promise.resolve();
   vi.stubGlobal(
     "ResizeObserver",
@@ -133,6 +146,7 @@ beforeEach(() => {
   mockIPC((command, input) => {
     const given = input as Record<string, unknown>;
     calls.push([command, given]);
+    if (refusals[command]) return Promise.reject(refusals[command]);
     switch (command) {
       case "list_classes":
         return [geography, maths];
@@ -153,14 +167,23 @@ beforeEach(() => {
       case "list_files": {
         const known = given.class === 7 ? geography : maths;
         const rest = { truncated: false, unreadable: false, missing: [], gone: [] };
-        return { ...known, ...rest, files: files.map(file), last_change: null } satisfies Listing;
+        return {
+          ...known,
+          ...rest,
+          files: files.map(file),
+          last_change: lastChange,
+        } satisfies Listing;
       }
       case "show_document":
         return reading?.() ?? orFail(shown);
       case "file_stamp":
         return orFail(stamp ?? ("stamp" in shown ? shown.stamp : shown));
       case "draw_pages":
-        return draw(given.first as number, given.last as number);
+        return draw(given.first as number, given.last as number, given.version as string);
+      case "compare_change":
+        return orFail(compared);
+      case "begin_chat":
+        return 5;
       default:
         return null;
     }
@@ -330,7 +353,7 @@ test("the files of the chat come first", async () => {
   act(() => tell({ kind: "item", value: { kind: "opened", files: [`${ROOT}/Neu/7.docx`] } }));
   expect(names()[0]).toBe("7.docxNeu");
   // Another chat has its own.
-  items = [{ kind: "teacher", text: "Etwas anderes." }];
+  items = [{ kind: "teacher", text: "Etwas anderes.", places: [] }];
   await click(/^Chat 5/);
   await screen.findByText("Etwas anderes.");
   expect(screen.queryByRole("region", { name: "In diesem Chat" })).toBeNull();
@@ -519,7 +542,7 @@ test("a larger page stays where the teacher was", async () => {
 test("a new version that cannot be shown is read only once", async () => {
   await showPlan();
   await pagesOfPlan();
-  shown = { stamp: "b", content: { kind: "nothing", value: "damaged" } };
+  shown = { ...only({ kind: "nothing", value: "damaged" }), stamp: "b" };
   await wait(6);
   await screen.findByText(
     "Diese Datei lässt sich hier nicht zeigen. Vielleicht ist sie beschädigt.",
@@ -594,4 +617,330 @@ test("says for every reason why a file cannot be shown, and offers its program",
     cleanup();
   }
   expect(new Set(texts).size).toBe(5);
+});
+
+/** Draws on a page that is shown in this size, between two points in shares of it. */
+function drag(page: number, [fromX, fromY]: number[], [toX, toY]: number[], width = 400) {
+  const target = document.querySelector<HTMLElement>(`[data-page="${page}"]`)!;
+  const [left, top, height] = [30, 1000, width * 842 / 595];
+  target.getBoundingClientRect = () => ({ left, top, width, height }) as DOMRect;
+  const list = target.parentElement!;
+  list.setPointerCapture = vi.fn();
+  const send = (on: Element, type: string, x: number, y: number) =>
+    fireEvent(
+      on,
+      new MouseEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        clientX: left + x * width,
+        clientY: top + y * height,
+      }),
+    );
+  send(target, "pointerdown", fromX, fromY);
+  // The mouse is already somewhere else.
+  send(list, "pointermove", toX, toY);
+  return () => send(list, "pointerup", toX, toY);
+}
+
+const marks = () =>
+  screen.queryAllByRole("list", { name: "Markierte Stellen" }).map((list) =>
+    within(list).getAllByRole("listitem").map((one) => one.textContent)
+  );
+const frames = () =>
+  [...document.querySelectorAll<HTMLElement>(".frame")].map((frame) => [
+    frame.closest<HTMLElement>(".paper")?.dataset.page,
+    frame.textContent,
+    frame.style.left,
+    frame.style.width,
+  ]);
+const field = () => screen.getByLabelText<HTMLTextAreaElement>("Nachricht");
+const send = (text: string) => {
+  fireEvent.change(field(), { target: { value: text } });
+  fireEvent.click(button("Senden"));
+};
+const markOf = (page: number, area: number[], version = "a") => {
+  const [left, top, width, height] = area;
+  return { path: PLAN, version, page, area: { left, top, width, height } };
+};
+
+test("a frame on a page goes with the next message, whatever size the page has", async () => {
+  await showPlan();
+  await pagesOfPlan();
+  // Without the button nothing is marked.
+  drag(2, [0.1, 0.1], [0.5, 0.5])();
+  expect(marks()).toEqual([]);
+  await click("Stelle markieren");
+  screen.getByText(/^Zieh mit der Maus einen Rahmen/);
+  const end = drag(4, [0.5, 0.4], [0.2, 0.1]);
+  expect(frames()).toEqual([["4", "", "20%", "30%"]]);
+  end();
+  screen.getByText(/^Schreib im Chat, was sich dort ändern soll/);
+  // The same place on a page of half the size, and one that goes beyond the edge of its page.
+  drag(5, [0.2, 0.1], [0.5, 0.4], 200)();
+  drag(6, [0.9, 0.9], [3, 3])();
+  expect(marks()).toEqual([[
+    "1Seite 4 in „Plan.docx“",
+    "2Seite 5 in „Plan.docx“",
+    "3Seite 6 in „Plan.docx“",
+  ]]);
+  expect(frames().map(([page, number]) => [page, number]))
+    .toEqual([["4", "1"], ["5", "2"], ["6", "3"]]);
+
+  await click("Stelle 1 entfernen");
+  expect(frames().map(([page, number]) => [page, number])).toEqual([["5", "1"], ["6", "2"]]);
+  // It is not lost when the message cannot be sent.
+  refusals = { send_message: { kind: "agentWorks" } };
+  send("1 größer, 2 weg.");
+  await screen.findByRole("alert");
+  expect(marks()[0].length).toBe(2);
+  refusals = {};
+  fireEvent.click(button("Senden"));
+  await vi.waitFor(() => expect(marks()).toEqual([]));
+  expect(frames()).toEqual([]);
+  expect(called("send_message").at(-1)).toMatchObject({
+    text: "1 größer, 2 weg.",
+    places: [markOf(5, [200, 100, 300, 300]), markOf(6, [900, 900, 100, 100])],
+  });
+});
+
+test("a click marks a small part of the page and the keyboard the whole one", async () => {
+  await showPlan();
+  const pages = await pagesOfPlan();
+  await click("Stelle markieren");
+  drag(1, [0.5, 0.02], [0.503, 0.02])();
+  fireEvent.keyDown(pages, { key: "Enter" });
+  // A frame that is given up, and then the end of marking.
+  const end = drag(3, [0.1, 0.1], [0.5, 0.5]);
+  fireEvent.keyDown(pages, { key: "Escape" });
+  end();
+  expect(button("Stelle markieren").getAttribute("aria-pressed")).toBe("true");
+  fireEvent.keyDown(pages, { key: "Escape" });
+  expect(button("Stelle markieren").getAttribute("aria-pressed")).toBe("false");
+  fireEvent.keyDown(pages, { key: "Enter" });
+  send("Hier.");
+  await vi.waitFor(() =>
+    expect(called("send_message").at(-1)?.places).toEqual([
+      markOf(1, [450, 0, 103, 70]),
+      markOf(1, [0, 0, 1000, 1000]),
+    ])
+  );
+});
+
+test("places wait for their chat, and only ten fit into a message", async () => {
+  await showPlan();
+  const pages = await pagesOfPlan();
+  await click("Stelle markieren");
+  fireEvent.keyDown(pages, { key: "Enter" });
+  await click(/^Chat 5/);
+  await vi.waitFor(() => expect(marks()).toEqual([]));
+  await click(/^Chat 4/);
+  await vi.waitFor(() => expect(marks()[0].length).toBe(1));
+  for (let press = 0; press < 12; press += 1) {
+    fireEvent.keyDown(await pagesOfPlan(), { key: "Enter" });
+  }
+  expect(marks()[0].length).toBe(10);
+  screen.getByText("Mehr Stellen passen nicht in eine Nachricht.");
+  await click("Stelle 10 entfernen");
+  fireEvent.keyDown(await pagesOfPlan(), { key: "Enter" });
+  expect(marks()[0].length).toBe(10);
+});
+
+test("a new chat begins with a marked place", async () => {
+  settings = { ...SETTINGS, files: { open: true, width: 440 } };
+  render(<App />);
+  await click("8b Geografie");
+  await click("Plan.docx");
+  await click("Stelle markieren");
+  fireEvent.keyDown(await pagesOfPlan(), { key: "Enter" });
+  send("Mach diese Seite kürzer.");
+  await vi.waitFor(() =>
+    expect(called("begin_chat").at(-1)?.places).toEqual([markOf(1, [0, 0, 1000, 1000])])
+  );
+  await screen.findByText("Plane eine Stunde.");
+  expect(marks()).toEqual([]);
+});
+
+test("a newer version does not show the frame of an older one", async () => {
+  await showPlan();
+  await click("Stelle markieren");
+  fireEvent.keyDown(await pagesOfPlan(), { key: "Enter" });
+  expect(frames().length).toBe(1);
+  shown = pages(100, "b");
+  await wait(3);
+  expect(frames()).toEqual([]);
+  // The agent learns from the version that the page may have changed.
+  send("Hier.");
+  await vi.waitFor(() => expect(called("send_message").at(-1)?.places).toHaveLength(1));
+  expect(called("send_message").at(-1)?.places).toMatchObject([{ version: "a" }]);
+});
+
+test("a message shows its places, and a click goes to the page", async () => {
+  const places = [markOf(40, [0, 0, 100, 100]), markOf(2, [0, 0, 100, 100])];
+  items = [{ kind: "teacher", text: "Plane eine Stunde.", places }];
+  const scrolled = vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(
+    function (this: HTMLElement) {
+      return Number(this.dataset.page ?? 0) * 500;
+    },
+  );
+  await start();
+  await click("Seite 40 in „Plan.docx“");
+  const pages = await pagesOfPlan();
+  expect(pages.scrollTop).toBe(40 * 500);
+  await click("Seite 2 in „Plan.docx“");
+  expect(pages.scrollTop).toBe(2 * 500);
+  scrolled.mockRestore();
+});
+
+const CHANGE: FileChange = {
+  answer: 12,
+  description: "Aufgabe 2 gekürzt.",
+  at: 1_766_000_000,
+  renamedFrom: null,
+  isOutdated: false,
+};
+const LAST: LastChange = { answer: 12, description: "Aufgabe 2 gekürzt.", at: 1_766_000_000 };
+const side = (page: number) => ({ page, size: A4 });
+const DIFFERENT: Comparison = {
+  kind: "pages",
+  value: {
+    before: "alt",
+    after: "a",
+    differences: [
+      { before: side(2), after: side(2), area: { left: 100, top: 200, width: 300, height: 50 } },
+      { before: side(3), after: null, area: null },
+      { before: null, after: side(7), area: null },
+      { before: side(7), after: side(8), area: null },
+    ],
+    uncertain: [],
+  },
+};
+
+/** jsdom has no layout, so this says that all pages of the comparison are visible. */
+let seePages: () => void;
+
+/** Shows what the agent has changed in the plan. */
+async function compare(change: Partial<FileChange> = {}, last: LastChange | null = LAST) {
+  shown = { ...pages(9), change: { ...CHANGE, ...change } };
+  lastChange = last;
+  const Observer = globalThis.IntersectionObserver;
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      all: Element[] = [];
+      constructor(tell: (entries: object[]) => void) {
+        const old = new Observer(tell as IntersectionObserverCallback);
+        this.observe = (target) => {
+          this.all.push(target);
+          old.observe(target);
+        };
+        seePages = () =>
+          act(() => tell(this.all.map((target) => ({ target, isIntersecting: true }))));
+      }
+      observe: (target: Element) => void;
+      disconnect() {}
+    },
+  );
+  await showPlan();
+  await click("Was hat sich geändert?");
+}
+
+test("shows changed, added and removed pages before and after", async () => {
+  compared = DIFFERENT;
+  draw = (first, last, version) =>
+    version === "alt" && first === 3 ? { kind: "nothing", value: "tooLarge" } : {
+      kind: "pages",
+      value: [{
+        page: first,
+        picture: `data:image/jpeg;base64,${version}${last}`,
+        incomplete: false,
+      }],
+    };
+  await compare();
+  const region = await screen.findByRole("region", { name: "Vergleich von Plan.docx" });
+  expect(called("compare_change")).toEqual([{ class: 7, path: PLAN, answer: 12 }]);
+  expect(within(region).getAllByRole("heading").map((one) => one.textContent)).toEqual([
+    "Seite 2 ist anders",
+    "Seite 3 ist weg",
+    "Seite 7 ist neu",
+    "Seite 8 (vorher Seite 7) ist anders",
+  ]);
+  expect(within(region).getAllByRole("figure").map((one) => one.textContent))
+    .toEqual(["Vorher", "Nachher", "Vorher", "Nachher", "Vorher", "Nachher"]);
+  within(region).getByText("Alle anderen Seiten sind gleich geblieben.");
+  // The same frame on both.
+  expect(frames().map(([, , left, width]) => [left, width]))
+    .toEqual([["10%", "30%"], ["10%", "30%"]]);
+  await vi.waitFor(() => {
+    seePages();
+    expect(pictures()).toEqual(["alt2", "a2", "a7", "alt7", "a8"]);
+  });
+  within(region).getByText("Seite 3 ist zu groß, um sie hier zu zeigen.");
+
+  // Marking needs the pages of the document again.
+  await click("Stelle markieren");
+  await pagesOfPlan();
+  screen.getByText(/^Zieh mit der Maus einen Rahmen/);
+});
+
+test("undoes the change from the comparison and shows the file as it is then", async () => {
+  compared = DIFFERENT;
+  await compare({ isOutdated: true });
+  screen.getByText("Danach wurde die Datei noch einmal geändert. Das siehst du hier nicht.");
+  const change = screen.getByRole("region", { name: "Änderung des Agenten" });
+  expect(change.textContent).toContain("Aufgabe 2 gekürzt.");
+  // A program has the file open.
+  refusals = { undo_change: { kind: "open", files: ["Plan.docx"] } };
+  const undo = () => within(change).getByRole("button", { name: "Rückgängig machen" });
+  await within(change).findByRole("button");
+  fireEvent.click(undo());
+  const problem = explain({ kind: "open", files: ["Plan.docx"] });
+  await screen.findByText(problem);
+  await screen.findByRole("region", { name: "Vergleich von Plan.docx" });
+
+  refusals = {};
+  shown = pages(3, "vorher");
+  lastChange = null;
+  const before = called("list_files").length;
+  await vi.waitFor(() => expect((undo() as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(undo());
+  await pagesOfPlan();
+  await screen.findByText("Seite 1 von 3");
+  expect(called("undo_change").at(-1)).toEqual({ class: 7, answer: 12 });
+  expect(called("list_files").length).toBe(before + 1);
+  expect(screen.queryByRole("button", { name: "Was hat sich geändert?" })).toBeNull();
+  expect(screen.queryByText(problem)).toBeNull();
+});
+
+test("a file that also got another name is shown under its old one after undoing", async () => {
+  compared = DIFFERENT;
+  await compare({ renamedFrom: `${ROOT}/Entwurf.docx` });
+  const change = screen.getByRole("region", { name: "Änderung des Agenten" });
+  fireEvent.click(await within(change).findByRole("button", { name: "Rückgängig machen" }));
+  await screen.findByRole("region", { name: "Entwurf.docx" });
+  const path = `${ROOT}/Entwurf.docx`;
+  await vi.waitFor(() => expect(called("show_document").at(-1)).toEqual({ class: 7, path }));
+});
+
+test("undoes nothing that would take back something else", async () => {
+  compared = DIFFERENT;
+  await compare({}, { ...LAST, answer: 13 });
+  const change = screen.getByRole("region", { name: "Änderung des Agenten" });
+  await within(change).findByText(/^Diese Änderung ist nicht die letzte in dieser Klasse/);
+  expect(within(change).queryByRole("button")).toBeNull();
+});
+
+test("says when there is nothing to compare", async () => {
+  const same = { before: "alt", after: "a", differences: [], uncertain: [3, 5] };
+  for (
+    const [result, expected] of [
+      [{ kind: "pages", value: same }, /kein Unterschied zu sehen.*Auf Seite 3 und 5 kann die App/],
+      [{ kind: "nothing", value: "locked" }, /lassen sich nicht vergleichen. Diese Datei ist mit/],
+      [{ kind: "historyUnavailable" }, new RegExp(explain({ kind: "historyUnavailable" }))],
+    ] as [Comparison | Problem, RegExp][]
+  ) {
+    compared = result;
+    await compare();
+    await screen.findByText(expected);
+    cleanup();
+  }
 });

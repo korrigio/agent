@@ -53,16 +53,24 @@ pub fn tokens(messages: &[Message]) -> u64 {
 
 /// Tokens that shortening would remove.
 pub fn removable(messages: &[Message]) -> u64 {
-    messages
-        .iter()
-        .filter(|message| !is_conversation(message))
-        .map(estimate)
-        .sum()
+    let seen = seen(messages);
+    let removed = messages.iter().enumerate().map(|(position, message)| {
+        match message {
+            // What they wrote stays, but not the pictures that the model has seen.
+            Message::Teacher(said) if position < seen => {
+                said.pictures.len() as u64 * TOKENS_PER_PICTURE
+            }
+            _ if is_conversation(message) => 0,
+            _ => estimate(message),
+        }
+    });
+    removed.sum()
 }
 
 fn estimate(message: &Message) -> u64 {
     let (chars, pictures) = match message {
-        Message::Teacher(text) | Message::App(text) => (text.len(), 0),
+        Message::Teacher(said) => (said.text.len() + said.note.len(), said.pictures.len()),
+        Message::App(text) => (text.len(), 0),
         Message::Model(round) => (round.sent_chars(), 0),
         Message::ToolResult(result) => (result.text.len(), result.pictures.len()),
     };
@@ -81,9 +89,16 @@ fn is_conversation(message: &Message) -> bool {
 pub fn shortened(chat: &Chat, notes: Option<&str>) -> Vec<Message> {
     let mut room = MAX_ANSWERS;
     let mut kept: Vec<Message> = Vec::new();
-    for message in chat.messages.iter().rev() {
+    let seen = seen(&chat.messages);
+    for (position, message) in chat.messages.iter().enumerate().rev() {
         match message {
-            Message::Teacher(_) => kept.push(message.clone()),
+            Message::Teacher(_) => {
+                let mut message = message.clone();
+                if position < seen {
+                    remove_pictures(&mut message);
+                }
+                kept.push(message);
+            }
             Message::Model(round) if is_conversation(message) => {
                 // The first answer that does not fit ends the list, so that there is no gap in the middle.
                 let length = round.text.len();
@@ -137,31 +152,67 @@ pub fn describe(work: &Work) -> String {
 /// Removes the oldest pictures if all together are larger than `limit`, down to half of it. The model has not seen the ones after its last
 /// round yet, so they stay. Returns the messages that changed.
 pub fn drop_pictures(messages: &mut [Message], limit: usize) -> Vec<usize> {
-    let size = |message: &Message| match message {
-        Message::ToolResult(result) => result.pictures.iter().map(|one| one.sent_bytes()).sum(),
-        _ => 0,
+    let size = |message: &Message| -> usize {
+        let pictures = match message {
+            Message::ToolResult(result) => &result.pictures,
+            Message::Teacher(said) => &said.pictures,
+            Message::App(_) | Message::Model(_) => return 0,
+        };
+        pictures.iter().map(|one| one.sent_bytes()).sum()
     };
     if messages.iter().map(size).sum::<usize>() <= limit {
         return Vec::new();
     }
-    let last_round = messages
-        .iter()
-        .rposition(|message| matches!(message, Message::Model(_)));
+    let seen = seen(messages);
     let mut kept = 0;
     let mut changed = Vec::new();
     for (position, message) in messages.iter_mut().enumerate().rev() {
         let bytes = size(message);
         kept += bytes;
-        let is_new = last_round.is_none_or(|last| position > last);
-        if bytes > 0
-            && !is_new
-            && kept > limit / 2
-            && let Message::ToolResult(result) = message
-        {
-            result.pictures.clear();
-            result.text += PICTURES_GONE;
+        if bytes > 0 && position < seen && kept > limit / 2 {
+            remove_pictures(message);
             changed.push(position);
         }
     }
     changed
+}
+
+/// How many messages the model has seen for sure: all up to its last round.
+fn seen(messages: &[Message]) -> usize {
+    let last = (messages.iter()).rposition(|message| matches!(message, Message::Model(_)));
+    last.map_or(0, |last| last + 1)
+}
+
+fn remove_pictures(message: &mut Message) {
+    let (pictures, text) = match message {
+        Message::ToolResult(result) => (&mut result.pictures, &mut result.text),
+        Message::Teacher(said) => (&mut said.pictures, &mut said.note),
+        Message::App(_) | Message::Model(_) => return,
+    };
+    if !pictures.is_empty() {
+        pictures.clear();
+        *text += PICTURES_GONE;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ai::{Picture, PictureFormat};
+
+    #[test]
+    fn counts_only_what_shortening_removes() {
+        let marked = || {
+            let mut message = Message::Teacher("Hier größer.".into());
+            if let Message::Teacher(said) = &mut message {
+                said.pictures = vec![Picture::new(PictureFormat::Jpeg, b"jpg"); 2];
+            }
+            message
+        };
+        let answer = Message::Model(Round::only_text("Fertig."));
+        assert_eq!(removable(&[marked()]), 0, "the model has not seen them yet");
+        let seen = [marked(), answer.clone(), marked()];
+        assert_eq!(removable(&seen), 2 * TOKENS_PER_PICTURE);
+        assert_eq!(removable(&[answer, Message::App("x".repeat(300))]), 100);
+    }
 }

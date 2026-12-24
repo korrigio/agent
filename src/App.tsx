@@ -10,6 +10,7 @@ import {
   commands,
   type FilesPanel_Serialize as FilesSettings,
   type Item_Serialize as Item,
+  type MarkedPlace,
   type Service,
   type Settings_Serialize as Settings,
 } from "./bindings.ts";
@@ -17,7 +18,7 @@ import { Chat } from "./Chat.tsx";
 import { LatestChats } from "./ChatList.tsx";
 import { LooseChats } from "./LooseChats.tsx";
 import type { Access } from "./models.ts";
-import { NewChat } from "./NewChat.tsx";
+import { NewChat, newIn } from "./NewChat.tsx";
 import { Notes } from "./Notes.tsx";
 import { OpenClass } from "./OpenClass.tsx";
 import { compare } from "./Files.tsx";
@@ -28,6 +29,7 @@ import { useAction } from "./useAction.ts";
 import { Help, Welcome } from "./Welcome.tsx";
 
 const NO_CHATS: ChatEntry[] = [];
+const NO_PLACES: MarkedPlace[] = [];
 const SERVICES: Service[] = ["chatGpt", "gemini"];
 /** The panel with the files as long as there are no settings, see `FilesPanel` in `src-tauri/src/settings.rs`. */
 const CLOSED: FilesSettings = { open: false, width: 440 };
@@ -59,8 +61,10 @@ export function App() {
   const [readNow, setReadNow] = useState<Service[]>([]);
   /** How the teacher has arranged the panel with the files since the app was started. It counts also when it cannot be stored. */
   const [arranged, setArranged] = useState<FilesSettings | null>(null);
-  /** The document beside the chats of a class. */
-  const [shown, setShown] = useState<{ classId: number; path: string } | null>(null);
+  /** The document beside the chats of a class, and a page of it to go to. */
+  const [shown, setShown] = useState<{ classId: number; path: string; page?: number } | null>(null);
+  /** Marked places that were not sent yet, like `drafts`. */
+  const [marks, setMarks] = useState<ReadonlyMap<string, MarkedPlace[]>>(new Map());
   /** The files of the chat that was opened last. */
   const [used, setUsed] = useState<{ chat: number; paths: string[] } | null>(null);
   const onItems = useCallback(
@@ -177,6 +181,18 @@ export function App() {
     const next = { ...files, ...changed };
     setArranged(next);
     void change(() => ({ files: next }));
+  };
+
+  /** The message that the marked places beside this chat go with. */
+  const message = chat === null ? newIn(openId) : `${chat}`;
+  const places = (filed && marks.get(message)) || NO_PLACES;
+  const changePlaces = (changed: (places: MarkedPlace[]) => MarkedPlace[]) =>
+    setMarks((known) => new Map(known).set(message, changed(known.get(message) ?? NO_PLACES)));
+  const marked = {
+    places,
+    onRemove: (place: MarkedPlace) => changePlaces((all) => all.filter((one) => one !== place)),
+    onSent: (sent: MarkedPlace[]) =>
+      changePlaces((all) => all.filter((one) => !sent.includes(one))),
   };
 
   /** A chat is gone. If it is the open one, a new one takes its place; the teacher can have opened another one meanwhile. */
@@ -322,6 +338,7 @@ export function App() {
           classId={openId}
           wanted={wanted}
           {...talking}
+          marked={marked}
           onBegun={(chat) => go({ kind: "chat", classId: openId, chat })}
         />
       );
@@ -334,12 +351,13 @@ export function App() {
         entry={entry}
         place={view}
         {...talking}
+        marked={marked}
         onConnect={() => go({ kind: "settings" })}
         onDeleted={() => onDeleted(chat)}
         onItems={onItems}
         onOpenFile={known
-          ? (path) => {
-            setShown({ classId: known.id, path });
+          ? (path, page) => {
+            setShown({ classId: known.id, path, page });
             if (!files.open) arrange({ open: true });
           }
           : null}
@@ -372,7 +390,9 @@ export function App() {
           known={filed}
           chats={chats ?? NO_CHATS}
           ofChat={used !== null && used.chat === chat ? used.paths : []}
-          path={shown?.classId === filed.id ? shown.path : null}
+          shown={shown?.classId === filed.id ? shown : null}
+          places={places}
+          onMark={(place) => changePlaces((all) => [...all, place])}
           width={files.width}
           onShow={(path) => setShown(path === null ? null : { classId: filed.id, path })}
           onWidth={(width) => arrange({ width })}

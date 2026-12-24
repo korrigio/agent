@@ -16,6 +16,7 @@ use tokio::sync::{Notify, mpsc};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+use super::chat::Said;
 use super::http::{LOGGED, Limits};
 use super::*;
 
@@ -2041,4 +2042,52 @@ async fn no_secret_reaches_the_log() {
             .iter()
             .all(|line| !line.contains("SECRET") && !line.contains("code-9"))
     );
+}
+
+#[tokio::test]
+async fn both_services_get_pictures_with_a_message_of_the_teacher() {
+    let simulated = Simulated::connected().await;
+    let said = Said {
+        text: "Hier größer.".into(),
+        note: "Seite 2".into(),
+        pictures: vec![Picture::new(PictureFormat::Jpeg, b"jpg")],
+    };
+    // As it comes back from the store. Before there were pictures, only the text was stored.
+    let stored = json!([{ "Teacher": "Hallo." }, { "Teacher": said }]).to_string();
+    let messages: Vec<Message> = serde_json::from_str(&stored).unwrap();
+    assert_eq!(
+        messages,
+        [Message::Teacher("Hallo.".into()), Message::Teacher(said)]
+    );
+    let note = format!("{}Seite 2", chat::FROM_APP);
+    for service in BOTH {
+        simulated.plan(path_of(service), whole(service, "Ja."));
+        simulated.ask(service, &messages).await.0.unwrap();
+        let sent = simulated.seen(path_of(service))[0].json();
+        match service {
+            Service::ChatGpt => {
+                assert_eq!(sent["input"][1]["content"], "Hallo.");
+                let content = json!([
+                    { "type": "input_text", "text": "Hier größer." },
+                    { "type": "input_text", "text": note },
+                    { "type": "input_image", "image_url": "data:image/jpeg;base64,anBn" },
+                ]);
+                assert_eq!(
+                    sent["input"][2],
+                    json!({ "role": "user", "content": content })
+                );
+            }
+            Service::Gemini => {
+                assert_eq!(sent["contents"][0]["parts"], json!([{ "text": "Hallo." }]));
+                let parts = json!([
+                    { "text": "Hier größer." }, { "text": note },
+                    { "inlineData": { "mimeType": "image/jpeg", "data": "anBn" } },
+                ]);
+                assert_eq!(
+                    sent["contents"][1],
+                    json!({ "role": "user", "parts": parts })
+                );
+            }
+        }
+    }
 }

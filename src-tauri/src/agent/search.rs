@@ -169,7 +169,7 @@ impl Store {
 /// What the teacher or the agent said, as it was written. Results of tools and the content of files are not searched.
 fn said(item: &Item) -> Option<&str> {
     match item {
-        Item::Teacher { text } | Item::Agent { text, .. } => Some(text),
+        Item::Teacher { text, .. } | Item::Agent { text, .. } => Some(text),
         _ => None,
     }
 }

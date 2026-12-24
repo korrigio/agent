@@ -26,6 +26,7 @@ impl Agent {
                 return;
             }
         };
+        let beginning: String = first.chars().take(READ_CHARS).collect();
         let request = Request {
             chat: Uuid::new_v4(),
             choice: Choice {
@@ -33,7 +34,7 @@ impl Agent {
                 effort: Effort::Fast,
             },
             instructions: &format!("{INSTRUCTIONS} {}", self.wording()),
-            messages: &[Message::Teacher(first.chars().take(READ_CHARS).collect())],
+            messages: &[Message::Teacher(beginning.into())],
             tools: &[],
             web_search: false,
         };
