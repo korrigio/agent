@@ -560,7 +560,7 @@ it and `drain-findings.sh` works through it.
 ## 2026-12-24 — filed through the inbox spool
 
 ### 2026-12-24 — Formulas in the chat look like formulas
-* **ID:** f-20261224-06 · **Status:** open · **Area:** app · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261224-06 · **Status:** handled · **Area:** app · **Root:** - · **Entry:** lens · **Blocked:** none
 
 * **Defect:** the chat shows formulas as raw text. In the first real test the agent wrote "φ = E_pot/q", and the teacher saw exactly these characters. For mathematics, physics and chemistry this is hard to read as soon as there is a fraction, a root or an index. `src-tauri/src/agent/instructions.md` forbids LaTeX, because the window cannot show it.
 * **Where:** `src/Items.tsx` (`Markdown`), `src-tauri/src/agent/instructions.md` (the line about formulas), `notices/`.
@@ -572,6 +572,12 @@ it and `drain-findings.sh` works through it.
 * **What differs here:** the link rule of `Markdown` in `src/Items.tsx` stays; Korrigio's `a` opens every link. `remark-math` reads a single dollar sign as a formula, so prices need the test above.
 * **Licence:** Korrigio's repository is not public. Felix proposed the reuse, and its history names only him as the author of these files. The copied parts are published here under GPL-3.0; nothing else from that repository, such as internal notes in comments, comes along.
 <!-- ledger-meta {"command":"annotate","effect_lines":3,"effect_sha256":"1577e8c46c8e55c985985039df5d833118ea3fecc264776ece9ff8042f47d230","input_sha256":"af165604daead6ae0651e532108ccc9700842280c8aea23c78956ed1aca7676d","kind":"mutation-receipt","operation":"af142c4ad5d9e6af43c3b02adf9c6f8f076a98ce0b9f5a5e611df24e16c43252","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-06"],"target":"f-20261224-06","v":1} -->
+
+* **Done (2026-12-24, 6cd9e59):** the agent writes formulas between two dollar signs on each side, chemical ones with `\ce`, and the chat draws them with KaTeX (`src/Formula.tsx`, `src/remarkFormulas.ts`). A single dollar sign stays a price. A formula contains no link, picture or HTML. A wrong or unfinished formula stays readable text and leaves the rest of the message alone. Notes, plans and descriptions keep plain signs. The licences name KaTeX, its fonts (OFL-1.1), mhchem (Apache-2.0) and remark-math. The decision is d-20261224-08.
+* **Looked at for reuse:** Korrigio's `src/lib/math/render-safe-latex.ts` also uses KaTeX. Its conversion of formulas into words is made for texts that teachers type and was not taken.
+* **Known limit:** when the signs do not stand alone on their lines and a later line begins with `- ` or `+ `, Markdown takes this line for a list. The instructions tell the agent to put the signs on their own lines when a formula has several.
+* **Proof:** tests for a formula in a sentence, on its own line, with several lines, in lists and quotes, a chemical one, half and wrong ones, prices, code, and formulas with a link, a picture and HTML; six mutations each turned a test red. Screenshots of a physics answer from the production build under the app's Content-Security-Policy were looked at in light and dark. Run 51558038369 is green on Linux and Windows; macOS is not proven for the app (no machine free, two attempts cancelled).
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"b1ea855fb93c0eca3fdebd7652e1aedd45c41edd39992fa73b8339c7bc3cf46a","header_sha256":"2aeb684b3ce1bd8e7472fe5a38865f21fb2ab1b23a1ef99ecd5822075c1b656a","header_status":"handled","input_sha256":"80a90e2a01822abc95b2180242f61e95807a128c67ebbfae90b97553127ec009","kind":"mutation-receipt","operation":"c69577f3cdd90a46e6df61a1a8372765682cdf8fce8a19380831906849dc07ce","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-06"],"target":"f-20261224-06","v":1} -->
 
 ---
 
