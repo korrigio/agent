@@ -483,3 +483,21 @@ it and `drain-findings.sh` works through it.
 * **Open question:** in which form does the other service get the steps of the first one, so that it can go on in the middle of a task and nothing is done twice or lost?
 * **Found by:** Felix in the first real test, 2026-12-24
 * **Impact class:** behaviour
+
+---
+
+## 2026-12-24 — filed through the inbox spool
+
+### 2026-12-24 — Files and documents in a panel beside the chat
+* **ID:** f-20261224-04 · **Status:** open · **Area:** app · **Root:** - · **Entry:** build · **Blocked:** none
+
+* **Defect:** all files of a class stand below the chats in the left bar, in the same style. 27 files already fill the page, and a class can have hundreds. A click opens another program, so that a teacher with one screen cannot see the document and the chat together. Read "The window" in `docs/CONCEPT.md` first.
+* **Felix, 2026-12-24:** "There are a lot of files listed on the left. This looks a bit confusing, don't you think? Or it's at least overwhelming and not clear where the distinction between the chat and the files is." And: "there should be at least the possibility to see them in a sidebar. [...] They show a right sidebar that I can expand and can collapse. and then I can see the document right there. I think this would be very useful for teachers who only have one screen and want to work in the chat and see the documents at the same time."
+* **Where:** `src/ClassPage.tsx`, `src/Files.tsx`, `src/Items.tsx` (names of files in the chat), `src-tauri/src/window.rs`, `src-tauri/src/pages/` (page pictures, today only for the agent), `src-tauri/src/files/`.
+* **Depends on:** the entry about the start page and the settings, which makes the left bar. If that is not handled, do not start: set `Blocked` to `waits-for-earlier-step`.
+* **Goal:** (1) The files leave the left bar. It keeps the classes, the chats and what the entry about the start page put there. (2) A panel on the right opens, closes and changes its width, and remembers this. It shows the folders of the class closed at first, a search by name, and the files that this chat made, changed or read at the top. The history of a file, restoring and undoing are there too. (3) A click on a file, in the panel or in the chat, shows its pages there: Word, PowerPoint, PDF and pictures. A button opens it in its own program. A file that cannot be shown says so and offers that button. (4) The document renews itself after a change by the agent or outside the app and stays at the same page. (5) Long documents and folders with hundreds of files stay quick. The programs for page pictures keep their limits (`pages::run`) and their share of memory (`Agent::memory`), and the agent's work does not wait long because the teacher looks at something. (6) In a small window the panel lies over the chat instead of squeezing it.
+* **Not part of it:** editing in the panel; marking a place and comparing, which have their own entry.
+* **Proof:** tests for a class with 500 files in many folders, a file that changes while it is shown, a damaged and a locked file, a document with 100 pages, and a file of another class that cannot be shown; screenshots with the panel open and closed, wide and in a small window, light and dark. Time until the first page of a real presentation is measured and reported.
+* **Open question:** are pages shown as pictures from the existing converter good and quick enough to read, and where are they kept so that they do not have to be made each time?
+* **Found by:** Felix in the first real test, 2026-12-24
+* **Impact class:** behaviour
