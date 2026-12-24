@@ -517,3 +517,17 @@ it and `drain-findings.sh` works through it.
 * **Open question:** how are pages of two versions matched when a page was added or removed in between?
 * **Found by:** proposal in the session with Felix, 2026-12-24
 * **Impact class:** behaviour
+
+---
+
+## 2026-12-24 — filed through the inbox spool
+
+### 2026-12-24 — Formulas in the chat look like formulas
+* **ID:** f-20261224-06 · **Status:** open · **Area:** app · **Root:** - · **Entry:** lens · **Blocked:** none
+
+* **Defect:** the chat shows formulas as raw text. In the first real test the agent wrote "φ = E_pot/q", and the teacher saw exactly these characters. For mathematics, physics and chemistry this is hard to read as soon as there is a fraction, a root or an index. `src-tauri/src/agent/instructions.md` forbids LaTeX, because the window cannot show it.
+* **Where:** `src/Items.tsx` (`Markdown`), `src-tauri/src/agent/instructions.md` (the line about formulas), `notices/`.
+* **Goal:** the agent writes formulas in a fixed notation, and the chat shows them properly, also chemical ones, in light and dark. Korrigio's website uses KaTeX for this. Incomplete formulas while the text arrives, and wrong ones, show readable text and never break the message. Prices and other text with a dollar sign stay as they are. The rule about links in `Markdown` stays, and a formula cannot load anything from the internet or open a link.
+* **Proof:** tests for a formula in a line and one of its own, a chemical one, a half and a wrong one, a price, and a formula that tries to contain a link or a picture; a screenshot of a physics answer in light and dark.
+* **Found by:** screenshot of Felix's first real test, 2026-12-24
+* **Impact class:** behaviour
