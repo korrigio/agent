@@ -367,7 +367,7 @@ it and `drain-findings.sh` works through it.
 <!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"705ca6a31fcf9dd6cd2de6826cc2797785188b5bc03c8f0668a92aeb51d6d9ae","header_sha256":"0c3bcb68208acc635f297bbd39fdb239eeb1f1cb0bd2d6c411a6f9d3de565e49","header_status":"handled","input_sha256":"54df546c7db3fc0617dc12f8d52d6eafd2d891b8633f6c4bd92742ce7a834efa","kind":"mutation-receipt","operation":"0e8f1815624f13b02b0e17c5468c4e9b9bc41d9db26adb5055014bfe1c29572c","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-15"],"target":"f-20261223-15","v":1} -->
 
 ### 2026-12-23 — Many chats: see them all, resume them, and let several work at once
-* **ID:** f-20261223-16 · **Status:** open · **Area:** agent · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20261223-16 · **Status:** handled · **Area:** agent · **Root:** - · **Entry:** build · **Blocked:** none
 
 * **Defect:** each folder has one chat. "Neuer Chat" closes the old one, and the window offers no way back to it, although `chats.db` still has it. The agent works in only one chat at a time (`State::working`), and while it does, no other folder can be chosen.
 * **Felix, 2026-12-23:** "it should be possible to have many sessions in parallel, like it is in Hermes currently. For example, in one session I prepare one class and in the other chat I prepare another class, because teachers have many classes and it sometimes takes a long while". And: "there should be a dashboard, something where I can see my older chats and can resume them whenever I want."
@@ -379,6 +379,12 @@ it and `drain-findings.sh` works through it.
 * **Open question:** which work may run at the same time and which has to wait, so that no chat blocks another and the computer has enough memory?
 * **Found by:** Felix, 2026-12-23; part 2 of the build order in the concept
 * **Impact class:** behaviour
+* **Handled 2026-12-24** in 6d78347 and 8451abf (plan with two rounds of review, decision d-20261224-05). All eight goals: the start page shows all chats by class with name, time and state, also those closed before; several chats in a class, named by the model, renamed and deleted by the teacher; chats without a class that can be given one; several chats work at the same time, each one can be stopped alone, and every page shows what works or is new elsewhere; each request names only its own class; a second chat builds on what the first one saved; Python and page pictures of all chats together use at most 2 GB, and a chat says when it waits; after the end of the app every chat goes on where it stopped.
+* **Answer to the open question:** requests to the AI run side by side, operations on files one after the other, programs share 2 GB in the order in which they come.
+* **Proof:** 14 more tests than before with a simulated service in `src-tauri/tests/agent.rs`, 10 more for the window. Screenshots of the start page with no, 6 and 40 chats from the real window code were looked at, and the built app was started once with prepared chats. Not tried: a real AI account.
+* **CI run:** 51494650319; the run before it, 51491892973, was red on Linux because a test waited only 10 seconds for two programs.
+* **Rejected:** working on by itself after a restart; events instead of one ordered channel; a budget that follows the memory of the computer.
+<!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"66f1b30506c4d626029640b509d2dc1138f44cd087f1ab26724256587407e4fa","header_sha256":"c58300206b4133b6df1b8e331e1e9860a7acbcba02dfae9386790a0746acd701","header_status":"handled","input_sha256":"cd2bd082ae9032e8ba072ded1421cc3d97de36f1464166bc1fbaa57bf44a9817","kind":"mutation-receipt","operation":"1f836510fc4c448578b823c9c3274b9ae69558a70518009b1327d0301076bc0a","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-16"],"target":"f-20261223-16","v":1} -->
 
 ### 2026-12-23 — Visible memory for the teacher, subjects, classes and series
 * **ID:** f-20261223-17 · **Status:** open · **Area:** agent · **Root:** - · **Entry:** build · **Blocked:** none
