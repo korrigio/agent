@@ -33,6 +33,24 @@ the current step is in [docs/plans/](docs/plans/).
 - ChatGPT and Gemini are the only AI services.
 - The interface is German and must be understood without technical knowledge.
 
+## Reuse before building
+
+Much of what this app needs exists already. Before you plan or build a feature, search for that feature in these projects and
+say in the plan or the closing note what you found and what you took. Reuse what fits, or use it as a reference; write it new
+when it does not fit this app. The projects are only read, never changed from here. On a computer without these folders this
+section does not apply.
+
+| Project | Has, for example | Licence |
+| --- | --- | --- |
+| ChessRiddle Studio, `~/Projekte/chessfable`. Search the headings of `docs/coach.md`; it is too long to read whole. | chats, choice of models, pictures in the chat, voice input (`src-tauri/src/speech/capture.rs`), setup by talking, memory, calendar, all in Tauri and React | GPL-3.0, itself a fork of En Croissant |
+| Korrigio, `~/Projekte/correction-app/frontend/web/` | formulas, page and PDF viewer, upload, settings (`src/`), colours (`DESIGN.md`), logo (`public/korrigio_logo_transparent.png`), icons (`lucide-react`) | not public |
+| Hermes, `~/.hermes/hermes-agent`. Python and Electron, so mostly a reference. | agent loop, change of models, and in `apps/desktop/` document preview beside the chat, messages of the computer, search in chats | MIT; check the licence of each skill |
+
+Korrigio's code is not public. Felix agreed on 2026-12-24 that small parts are published here, such as helper functions and
+single components with what they need; they are then under this repository's licence. Take only what the feature needs, without
+internal comments, addresses or secrets. Korrigio's server, its prompts, how it corrects and grades, and anything about its customers stay there. Ask Felix before
+taking a larger part. The logo may be used in this app but is not under GPL-3.0; whoever adds it says so in `README.md`.
+
 ## Rules of the code
 
 - The agent's code runs only through `workspace/start.mjs` or `src-tauri/src/workspace.rs`. Both use the
