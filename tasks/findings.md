@@ -205,6 +205,9 @@ it and `drain-findings.sh` works through it.
 * **Proof:** `git check-attr merge` prints `ledger-append` for both. In a disposable clone two branches that each appended an entry merged cleanly and `findings.py check` passed, for each of the two ledgers. The same merge of `tasks/findings.md` without the two lines ended in a conflict.
 <!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"1ff693d13041ee6d453419d1e55963545ee10cf8d0e888be41ae05f14faf599f","header_sha256":"692fe4858dc6bf45549085e4200f62d318b4da0df8eda7e76f943332b49dd564","header_status":"handled","input_sha256":"197e17e83726422374e9d25d4896c2b4490e74d08769590cc0d4f9ed01113b38","kind":"mutation-receipt","operation":"d7b474224e10848b89338e05388a25a11429af547e4bbdc7dd637ea1e99755fe","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-08"],"target":"f-20261223-08","v":1} -->
 
+* **CI (2026-12-24):** run 51526667863 is green on Linux and Windows, and for the macOS `workspace` job. The macOS `app` job was cancelled in both attempts because no machine was free: macOS not proven.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"62647b4b141b7272459f1d4d3f4e1d356a926cc68d909332e8d0ce4b1378ce14","input_sha256":"ec3b3f154d9ec1d36eafd78ae5734d6d5b8ea4f7a4bc85f042261321d41631d0","kind":"mutation-receipt","operation":"4b9c31b3efeca84064d13c752a15ba79b31b48c98e9c32dcf596780474ed3c28","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-08"],"target":"f-20261223-08","v":1} -->
+
 ### 2026-12-23 — Supply the licence texts of Deno, Python and the libraries with the app
 * **ID:** f-20261223-09 · **Status:** handled · **Area:** workflow · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** 9e7d1588-bd3f-4bf1-9aa4-e3337893c964
