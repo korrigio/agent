@@ -31,8 +31,8 @@ RESULT = HERE / "Lizenzen.txt"
 # notices.test.mjs compares these files with the hashes at the end of the result.
 INPUTS = [
     "LICENSE", "converter/LICENSE-ONLYOFFICE.txt", "converter/NOTICE.txt", "converter/fetch.mjs", "converter/lock.json",
-    "notices/generate.py", "notices/inside.json", "package.json", "pnpm-lock.yaml", "src-tauri/Cargo.lock",
-    "src-tauri/Cargo.toml", "src-tauri/rust-toolchain.toml",
+    "notices/generate.py", "notices/inside.json", "package.json", "pnpm-lock.yaml", "speech/lock.json",
+    "src-tauri/Cargo.lock", "src-tauri/Cargo.toml", "src-tauri/rust-toolchain.toml",
     "workspace/office/LICENSE-HERMES.txt", "workspace/office/NOTICE.txt", "workspace/runtime-lock.json",
     *sorted(path.relative_to(ROOT).as_posix() for path in (HERE / "texts").iterdir()),
 ]
@@ -261,6 +261,15 @@ def converter_parts():
     return parts
 
 
+def speech_parts():
+    """The model that the teacher loads. The libraries for it are a part of the crate sherpa-onnx-sys."""
+    lock = json.loads(read("speech/lock.json"))
+    crate = f"sherpa-onnx-sys {lock['libraries']['version']}"
+    if crate not in INSIDE:
+        fail(f"notices/inside.json does not say what is compiled into {crate}, the libraries in speech/lock.json")
+    return inside_parts(lock["model"]["name"], required=True)
+
+
 def inside_parts(name, required=False):
     """What inside.json says about the parts compiled into a package."""
 
@@ -325,6 +334,7 @@ def collect():
                 part("Hermes Agent", "MIT", "https://github.com/NousResearch/hermes-agent", office)
             ],
             "Umwandlung von Office-Dateien in PDF": converter_parts(),
+            "Spracherkennung, die die App erst lädt, wenn du sprechen möchtest": speech_parts(),
         }
     # An update must not keep a list that was made for another version.
     if unused := sorted(INSIDE.keys() - USED):

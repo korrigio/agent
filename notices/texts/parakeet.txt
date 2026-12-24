@@ -1,0 +1,7 @@
+Parakeet TDT 0.6B v3
+Copyright (c) 2025 NVIDIA Corporation
+
+Licensed under the Creative Commons Attribution 4.0 International licence.
+Original: https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3
+Changed by the sherpa-onnx project (Fangjun Kuang): converted to the ONNX format and reduced to 8-bit numbers.
+Changed version: https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8

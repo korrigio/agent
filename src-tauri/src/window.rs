@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::ipc::{Channel, IpcResponse};
 use tauri::{Manager, State};
@@ -17,6 +17,7 @@ use crate::ai::{self, Account, Accounts, Ai, Choice};
 use crate::files::{Class, Entry, FileService, Listing, Problem};
 use crate::intake::{self, Drag, Drops, FileSource};
 use crate::settings::{Settings, SettingsFile};
+use crate::speech::{Dictation, DictationProblem, LoadProblem, Speech};
 
 type Service<'a> = State<'a, Arc<FileService>>;
 type TheAgent<'a> = State<'a, Arc<Agent>>;
@@ -452,6 +453,74 @@ pub async fn delete_note(agent: TheAgent<'_>, note: u32) -> Result<(), Problem> 
 #[tauri::command]
 pub async fn set_subject(agent: TheAgent<'_>, class: u32, name: String) -> Result<(), Problem> {
     agent.set_subject(class, &name).await
+}
+
+/// What writes down the words of the teacher.
+#[derive(Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SpeechModel {
+    is_ready: bool,
+    /// What has to be loaded, in bytes.
+    size: u32,
+}
+
+#[tauri::command]
+pub async fn speech_model(speech: State<'_, Arc<Speech>>) -> Result<SpeechModel, Problem> {
+    Ok(SpeechModel {
+        is_ready: speech.model.is_ready(),
+        size: bytes(speech.model.size()),
+    })
+}
+
+/// Loads the model and returns when it is ready. The window learns how many bytes there are.
+#[tauri::command]
+pub async fn load_speech_model(
+    speech: State<'_, Arc<Speech>>,
+    loaded: Channel<u32>,
+) -> Result<(), LoadProblem> {
+    let tell = pass_on(loaded);
+    speech.model.load(|there| tell(bytes(there))).await
+}
+
+#[tauri::command]
+pub async fn stop_loading_speech_model(speech: State<'_, Arc<Speech>>) -> Result<(), Problem> {
+    Ok(speech.model.stop_loading().await?)
+}
+
+#[tauri::command]
+pub async fn remove_speech_model(speech: State<'_, Arc<Speech>>) -> Result<(), Problem> {
+    Ok(speech.model.remove().await?)
+}
+
+/// The window has no larger whole numbers, and the model is far smaller.
+fn bytes(count: u64) -> u32 {
+    count.try_into().unwrap_or(u32::MAX)
+}
+
+/// Opens the microphone. The text comes after `end_dictation`, and nothing of the recording is kept.
+#[tauri::command]
+pub async fn begin_dictation(
+    agent: TheAgent<'_>,
+    speech: State<'_, Arc<Speech>>,
+    dictation: Channel<Dictation>,
+) -> Result<(), DictationProblem> {
+    let tell = Arc::new(pass_on(dictation));
+    let speech = Arc::clone(&speech);
+    speech.begin(Arc::clone(&agent), move |step| tell(step))
+}
+
+/// The teacher has finished speaking.
+#[tauri::command]
+pub async fn end_dictation(speech: State<'_, Arc<Speech>>) -> Result<(), Problem> {
+    speech.end();
+    Ok(())
+}
+
+/// Closes a microphone that the window has forgotten, because its page was loaded again.
+#[tauri::command]
+pub async fn discard_dictation(speech: State<'_, Arc<Speech>>) -> Result<(), Problem> {
+    speech.discard();
+    Ok(())
 }
 
 /// Opens a web page. Nothing else: an address can also start a program.

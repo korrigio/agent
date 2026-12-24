@@ -13,6 +13,7 @@ import type {
 } from "./bindings.ts";
 import { Conversation } from "./Conversation.tsx";
 import { NewChat } from "./NewChat.tsx";
+import type { Speech } from "./useSpeech.ts";
 
 const QUESTION: Item = { kind: "teacher", text: "Plane eine Stunde.", places: [], files: [] };
 const agent = (text: string, rest: Partial<Extract<Item, { kind: "agent" }>> = {}): Item => ({
@@ -95,10 +96,28 @@ const button = (name: string) => screen.getByRole<HTMLButtonElement>("button", {
 const log = () => screen.getByRole("log").textContent;
 const alert = () => screen.queryByRole("alert")?.textContent;
 
+/** Nobody speaks here, see Speak.test.tsx. */
+const SILENT: Speech = {
+  model: null,
+  loaded: null,
+  loadProblem: null,
+  speaking: null,
+  offeredIn: null,
+  problems: new Map(),
+  field: { current: null },
+  load: vi.fn(),
+  stopLoading: vi.fn(),
+  remove: vi.fn(),
+  closeOffer: vi.fn(),
+  begin: vi.fn(),
+  end: vi.fn(),
+};
+
 const talking = (connected: Service[], freeGemini: boolean) => ({
   access: { connected, freeGemini },
   drafts,
   attached: new Map(),
+  speech: SILENT,
   choices,
   noticed: { services: noticed, onRead: events.onRead },
   onConnect: events.onConnect,
@@ -137,6 +156,7 @@ test("a new chat is open for everything that a teacher prepares", async () => {
   // There are no kinds of tasks to choose from.
   expect(screen.getAllByRole("button").map((one) => one.ariaLabel ?? one.textContent)).toEqual([
     "Fotos und Dateien hinzufügen",
+    "Sprechen statt tippen",
     expect.stringContaining("GPT-6.3 Astra"),
     "Senden",
     "Verbrauch ansehen",

@@ -494,7 +494,14 @@ test("explains itself again and shows all settings", async () => {
   await screen.findByRole("heading", { name: "Einstellungen", level: 1 });
   const page = within(screen.getByRole("main"));
   expect(page.getAllByRole("heading", { level: 2 }).map((one) => one.textContent))
-    .toEqual(["KI-Zugänge", "Modell und Gründlichkeit", "Schreibweise", "Gedächtnis", "Lizenzen"]);
+    .toEqual([
+      "KI-Zugänge",
+      "Modell und Gründlichkeit",
+      "Schreibweise",
+      "Sprechen statt tippen",
+      "Gedächtnis",
+      "Lizenzen",
+    ]);
   expect(button("Einstellungen").getAttribute("aria-current")).toBe("page");
 });
 

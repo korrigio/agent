@@ -18,6 +18,7 @@ export function NewChat(
     access,
     drafts,
     attached,
+    speech,
     choices,
     noticed,
     marked,
@@ -65,6 +66,7 @@ export function NewChat(
         hidden={notice !== null}
         drafts={drafts}
         attached={attached}
+        speech={speech}
         marked={marked}
         placeholder="Nächste Woche beginne ich mit Kapitel 1.8. Was schlägst du vor?"
         below={

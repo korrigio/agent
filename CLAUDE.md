@@ -13,6 +13,7 @@ the current step is in [docs/plans/](docs/plans/).
 | `docs/` | concept and plans |
 | `workspace/` | the closed workspace: runs the agent's Python code in Deno and Pyodide; `office/` has its scripts and instructions for Office files |
 | `converter/` | prepares the ONLYOFFICE converter that the app supplies to turn Office files into PDF |
+| `speech/` | pins and prepares the libraries that recognise speech, and pins the model that the teacher loads |
 | `src-tauri/` | the app in Rust: the agent, its window, the file service, the AI connections, page pictures, starting the workspace |
 | `src/` | the window in React; `bindings.ts` is generated from the Rust commands and is its only way to them |
 | `notices/` | `Lizenzen.txt` with the licences of everything the app contains, and the script that writes it |
@@ -105,6 +106,10 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
   their paths to itself: the window only gets numbers, names and previews. They wait in the memory until the message is sent. Then
   they are in the working folder below `Angehängt/` with the mark `added`, and no program of the agent changes them. Pictures are
   made upright and smaller in `src-tauri/src/photo.rs`.
+- Speaking instead of typing is in `src-tauri/src/speech/`. The recording is only in the memory and never in a file or a log.
+  The app starts itself a second time to write it down (`speech/writer.rs`), while the teacher still speaks, and waits for the
+  memory with `memory_to_write_down`. Only `speech/model.rs` loads something large from the internet: with the address, the size
+  and the hash in `speech/lock.json`. The text only goes into the message field, never to the agent by itself (`src/useSpeech.ts`).
 - What the agent changed is compared page by page by what the pages look like (`src-tauri/src/pages/compare.rs`). The window
   undoes a change from there only when it is the last one in the class.
 - The bar on the left is the same on every page (`src/Bar.tsx`); `src/App.tsx` decides which page stands beside it. A chat
@@ -128,6 +133,7 @@ without `NODE_OPTIONS`, whose preload it refuses:
 pnpm install
 env -u NODE_OPTIONS pnpm exec deno task runtime
 env -u NODE_OPTIONS pnpm exec deno task converter
+env -u NODE_OPTIONS pnpm exec deno task speech
 python3 notices/generate.py
 env -u NODE_OPTIONS pnpm exec deno task check
 env -u NODE_OPTIONS pnpm exec deno task test
@@ -135,13 +141,15 @@ pnpm typecheck
 pnpm test
 pnpm build
 cargo test
+cargo test --test speech -- --ignored
 pnpm tauri dev
 pnpm tauri build
 ```
 
-`deno task runtime` and `deno task converter` prepare what the app supplies and `pnpm build` the window that the Rust code contains, so
-both come before `cargo`, which runs in `src-tauri/`. A changed command makes `cargo test` fail once
-and write `src/bindings.ts` again.
+`deno task runtime`, `deno task converter` and `deno task speech` prepare what the app contains and `pnpm build` the window that
+the Rust code contains, so all come before `cargo`, which runs in `src-tauri/`. On Linux it needs `libasound2-dev` for the
+microphone. The test for speech loads 670 MB the first time. A changed command makes `cargo test` fail once and write
+`src/bindings.ts` again.
 
 ## Workflow
 

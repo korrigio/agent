@@ -1410,5 +1410,135 @@
         ]
       }
     ]
+  },
+  {
+    "inside": "sherpa-onnx-sys 1.13.8",
+    "parts": [
+      {
+        "name": "sherpa-onnx 1.13.8",
+        "licence": "Apache-2.0",
+        "source": "https://github.com/k2-fsa/sherpa-onnx/tree/v1.13.8",
+        "texts": [
+          "https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/v1.13.8/LICENSE",
+          "sherpa-onnx.txt"
+        ]
+      },
+      {
+        "name": "ONNX Runtime 1.28.2",
+        "licence": "MIT",
+        "source": "https://github.com/microsoft/onnxruntime/tree/v1.28.2",
+        "texts": [
+          "https://raw.githubusercontent.com/microsoft/onnxruntime/v1.28.2/LICENSE",
+          "https://raw.githubusercontent.com/microsoft/onnxruntime/v1.28.2/ThirdPartyNotices.txt"
+        ]
+      },
+      {
+        "name": "kaldi-native-fbank 1.22.3",
+        "licence": "Apache-2.0",
+        "source": "https://github.com/csukuangfj/kaldi-native-fbank/tree/v1.22.3",
+        "texts": [
+          "https://raw.githubusercontent.com/csukuangfj/kaldi-native-fbank/v1.22.3/LICENSE"
+        ]
+      },
+      {
+        "name": "KISS FFT",
+        "licence": "BSD-3-Clause",
+        "source": "https://github.com/mborgerding/kissfft/tree/febd4caeed32e33ad8b2e0bb5ea77542c40f18ec",
+        "texts": [
+          "https://raw.githubusercontent.com/mborgerding/kissfft/febd4caeed32e33ad8b2e0bb5ea77542c40f18ec/COPYING",
+          "https://raw.githubusercontent.com/mborgerding/kissfft/febd4caeed32e33ad8b2e0bb5ea77542c40f18ec/LICENSES/BSD-3-Clause"
+        ]
+      },
+      {
+        "name": "kaldi-decoder 0.3.0",
+        "licence": "Apache-2.0",
+        "source": "https://github.com/k2-fsa/kaldi-decoder/tree/v0.3.0",
+        "texts": [
+          "https://raw.githubusercontent.com/k2-fsa/kaldi-decoder/v0.3.0/LICENSE"
+        ]
+      },
+      {
+        "name": "kaldifst 1.8.0",
+        "licence": "Apache-2.0",
+        "source": "https://github.com/k2-fsa/kaldifst/tree/v1.8.0",
+        "texts": [
+          "https://raw.githubusercontent.com/k2-fsa/kaldifst/v1.8.0/LICENSE"
+        ]
+      },
+      {
+        "name": "OpenFst 1.8.5",
+        "licence": "Apache-2.0",
+        "source": "https://github.com/csukuangfj/openfst/tree/v1.8.5-2026-07-09",
+        "texts": [
+          "https://raw.githubusercontent.com/csukuangfj/openfst/v1.8.5-2026-07-09/COPYING",
+          "https://raw.githubusercontent.com/spdx/license-list-data/v3.27.0/text/Apache-2.0.txt"
+        ]
+      },
+      {
+        "name": "Eigen 5.0.1",
+        "licence": "MPL-2.0",
+        "source": "https://gitlab.com/libeigen/eigen/-/tree/5.0.1",
+        "texts": [
+          "https://gitlab.com/libeigen/eigen/-/raw/5.0.1/COPYING.MPL2"
+        ]
+      },
+      {
+        "name": "simple-sentencepiece 0.7",
+        "licence": "Apache-2.0",
+        "source": "https://github.com/pkufool/simple-sentencepiece/tree/v0.7",
+        "texts": [
+          "https://raw.githubusercontent.com/pkufool/simple-sentencepiece/v0.7/LICENSE"
+        ]
+      },
+      {
+        "name": "hclust-cpp",
+        "licence": "BSD-2-Clause",
+        "source": "https://github.com/csukuangfj/hclust-cpp/tree/2026-02-25",
+        "texts": [
+          "https://raw.githubusercontent.com/csukuangfj/hclust-cpp/2026-02-25/LICENSE"
+        ]
+      },
+      {
+        "name": "JSON for Modern C++ 3.12.0",
+        "licence": "MIT",
+        "source": "https://github.com/nlohmann/json/tree/v3.12.0",
+        "texts": [
+          "https://raw.githubusercontent.com/nlohmann/json/v3.12.0/LICENSE.MIT"
+        ]
+      },
+      {
+        "name": "piper-phonemize",
+        "licence": "MIT",
+        "source": "https://github.com/csukuangfj/piper-phonemize/tree/f3ff95afc03640bc1399e113e83361192a2fafb4",
+        "texts": [
+          "https://raw.githubusercontent.com/csukuangfj/piper-phonemize/f3ff95afc03640bc1399e113e83361192a2fafb4/LICENSE.md"
+        ]
+      },
+      {
+        "name": "eSpeak NG",
+        "licence": "GPL-3.0-or-later",
+        "source": "https://github.com/csukuangfj/espeak-ng/tree/ed530aa113046142eb5115cf2fc9157854d0ffe1",
+        "texts": [
+          "https://raw.githubusercontent.com/csukuangfj/espeak-ng/ed530aa113046142eb5115cf2fc9157854d0ffe1/COPYING",
+          "https://raw.githubusercontent.com/csukuangfj/espeak-ng/ed530aa113046142eb5115cf2fc9157854d0ffe1/COPYING.APACHE",
+          "https://raw.githubusercontent.com/csukuangfj/espeak-ng/ed530aa113046142eb5115cf2fc9157854d0ffe1/COPYING.BSD2",
+          "https://raw.githubusercontent.com/csukuangfj/espeak-ng/ed530aa113046142eb5115cf2fc9157854d0ffe1/COPYING.UCD"
+        ]
+      }
+    ]
+  },
+  {
+    "inside": "parakeet-tdt-0.6b-v3",
+    "parts": [
+      {
+        "name": "parakeet-tdt-0.6b-v3",
+        "licence": "CC-BY-4.0",
+        "source": "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3",
+        "texts": [
+          "parakeet.txt",
+          "https://raw.githubusercontent.com/spdx/license-list-data/v3.27.0/text/CC-BY-4.0.txt"
+        ]
+      }
+    ]
   }
 ]

@@ -24,10 +24,14 @@ image = { version = "0.25", default-features = false, features = ["bmp", "gif", 
 jpeg-encoder = "0.7.1"
 keyring = "4"
 reqwest = { version = "0.13", features = ["json", "form"] }
+# The microphone. Playing sounds is not needed.
+rodio = { version = "0.23", default-features = false, features = ["recording"] }
 rusqlite = { version = "0.44", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
+# Recognises speech. The version belongs to the libraries in speech/lock.json.
+sherpa-onnx = { version = "=1.13.8", default-features = false, features = ["static"] }
 # Release candidates that belong together; an update is made on purpose.
 specta = { version = "=2.0.0-rc.29", features = ["derive"] }
 sysinfo = { version = "0.40.5", default-features = false, features = ["system"] }

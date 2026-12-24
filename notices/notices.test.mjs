@@ -1,4 +1,5 @@
 import project from "../package.json" with { type: "json" };
+import speech from "../speech/lock.json" with { type: "json" };
 import lock from "../workspace/runtime-lock.json" with { type: "json" };
 import { check } from "../workspace/testing.mjs";
 
@@ -43,11 +44,15 @@ Deno.test("every part has a licence text", () => {
   }
 });
 
-Deno.test("the licences name every wheel, Pyodide and Deno", () => {
+Deno.test("the licences name every wheel, Pyodide, Deno and what recognises speech", () => {
   const wheels = lock.files.filter(({ file }) => file.endsWith(".whl"));
   check(wheels.length > 0, "no wheel is pinned");
   const sources = wheels.map(({ url }) => `  Quelle: ${url}`);
-  const names = [`Pyodide ${lock.pyodide}`, `Deno ${project.devDependencies.deno}`];
+  const names = [
+    `Pyodide ${lock.pyodide}`,
+    `Deno ${project.devDependencies.deno}`,
+    speech.model.name,
+  ];
   const lines = new Set(notices.split("\n"));
   for (const line of [...names, ...sources]) check(lines.has(line), `missing: ${line}`);
 });

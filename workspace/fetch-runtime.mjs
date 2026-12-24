@@ -1,5 +1,6 @@
 // Prepares what the app supplies: downloads the pinned Python runtime into workspace/runtime, checks every
 // file's hash, and copies the Deno that runs this script to the place where Tauri expects it.
+import { sha256 } from "../converter/archive.mjs";
 import project from "../package.json" with { type: "json" };
 
 if (Deno.version.deno !== project.devDependencies.deno) {
@@ -7,11 +8,6 @@ if (Deno.version.deno !== project.devDependencies.deno) {
 }
 const lock = JSON.parse(await Deno.readTextFile(new URL("./runtime-lock.json", import.meta.url)));
 const target = new URL("./runtime/", import.meta.url);
-
-async function sha256(bytes) {
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-}
 
 await Deno.mkdir(target, { recursive: true });
 await Promise.all(lock.files.map(async ({ file, url, sha256: expected }) => {

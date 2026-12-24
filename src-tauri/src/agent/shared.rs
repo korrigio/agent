@@ -415,4 +415,9 @@ impl Agent {
         let free = self.state.memory.acquire_many(gigabytes).await;
         free.expect("it is never closed")
     }
+
+    /// The same for writing down what the teacher says. That needs up to one and a half gigabytes for a few seconds.
+    pub(crate) async fn memory_to_write_down(&self) -> SemaphorePermit<'_> {
+        self.memory_for_teacher(2).await
+    }
 }

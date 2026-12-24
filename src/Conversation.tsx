@@ -27,6 +27,7 @@ import {
 import type { Marked } from "./places.ts";
 import { ask, explain, explainAi, explainPause } from "./problems.ts";
 import { type Noticed, useNotice } from "./useNotice.tsx";
+import type { Speech } from "./useSpeech.ts";
 
 /** The chat after the next thing that happened in it. */
 function after(talk: Talk | null, step: Progress): Talk | null {
@@ -69,6 +70,7 @@ export type Talking = {
   drafts: Map<string, string>;
   /** Files that were not sent yet, by place. */
   attached: AllAttached;
+  speech: Speech;
   /** Models and levels that were chosen for them. */
   choices: Map<string, Choice>;
   noticed: Noticed;
@@ -91,6 +93,7 @@ export function Conversation(
     access,
     drafts,
     attached,
+    speech,
     choices,
     noticed,
     marked,
@@ -250,6 +253,7 @@ export function Conversation(
         place={`${chat}`}
         drafts={drafts}
         attached={attached}
+        speech={speech}
         marked={marked}
         placeholder="Antworte dem Agenten"
         disabled={!talk || lost}

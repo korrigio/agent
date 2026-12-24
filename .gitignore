@@ -1,6 +1,8 @@
 workspace/runtime/
 converter/runtime/
 converter/unpacked/
+speech/libs/
+speech/unpacked/
 src-tauri/binaries/
 src-tauri/gen/
 target/

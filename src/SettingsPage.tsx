@@ -4,6 +4,8 @@ import { Accounts, type AccountsProps, NoAccountsYet } from "./Accounts.tsx";
 import type { Settings_Serialize as Settings, Wording } from "./bindings.ts";
 import { ModelChoice, Option } from "./ModelMenu.tsx";
 import { type Access, startingChoice } from "./models.ts";
+import { SpeechModel } from "./Speak.tsx";
+import type { Speech } from "./useSpeech.ts";
 
 const WORDINGS: Record<Wording, string> = {
   short: "die Schüler",
@@ -13,7 +15,17 @@ const WORDINGS: Record<Wording, string> = {
 
 /** Everything that the teacher can set, in one place. */
 export function SettingsPage(
-  { accounts, accountsProblem, access, settings, onChange, busy, onOpenNotes, onOpenLicences }: {
+  {
+    accounts,
+    accountsProblem,
+    access,
+    settings,
+    onChange,
+    speech,
+    busy,
+    onOpenNotes,
+    onOpenLicences,
+  }: {
     /** Nothing until they are loaded. */
     accounts: AccountsProps | null;
     /** Why they cannot be loaded. */
@@ -23,6 +35,7 @@ export function SettingsPage(
     settings: Settings | null;
     /** Stores what the teacher changes. Returns why it was not stored. */
     onChange: (changed: Partial<Settings>) => Promise<string | null>;
+    speech: Speech;
     busy: boolean;
     onOpenNotes: () => void;
     onOpenLicences: () => void;
@@ -80,6 +93,10 @@ export function SettingsPage(
           {problem?.of === "wording" && <p role="alert">{problem.text}</p>}
         </section>
       )}
+      <section aria-labelledby="settings-speech">
+        <h2 id="settings-speech">Sprechen statt tippen</h2>
+        <SpeechModel speech={speech} />
+      </section>
       <section aria-labelledby="settings-notes">
         <h2 id="settings-notes">Gedächtnis</h2>
         <p>Was sich der Agent über dich, deine Fächer und deine Klassen merkt.</p>

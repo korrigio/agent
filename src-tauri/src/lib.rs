@@ -9,6 +9,7 @@ mod intake;
 pub mod pages;
 mod photo;
 mod settings;
+pub mod speech;
 mod window;
 pub mod workspace;
 
@@ -28,6 +29,7 @@ use files::FileService;
 use intake::Drops;
 use pages::{Converter, Pages, find_libre_office};
 use settings::SettingsFile;
+use speech::Speech;
 use workspace::{Limits, Outcome, Workspace};
 
 /// Starts the app. With `--check-workspace` it only checks, without a window, that the supplied workspace and
@@ -36,6 +38,7 @@ pub fn main() -> ExitCode {
     let arguments = || std::env::args_os().skip(1);
     if let Some(ended) = child::guard_if_requested(arguments())
         .or_else(|| pages::draw_pages_if_requested(arguments()))
+        .or_else(|| speech::write_down_if_requested(arguments()))
     {
         return ended;
     }
@@ -68,6 +71,7 @@ fn set_up(app: &mut App) -> Result<(), Box<dyn Error>> {
     let files = Arc::new(FileService::new(data.clone()));
     app.manage(Drops::default());
     app.manage(SettingsFile::new(&data));
+    app.manage(Arc::new(Speech::new(&std::env::current_exe()?, &data)));
     app.manage(Arc::new(Agent {
         ai: ai.clone(),
         files: files.clone(),
@@ -91,8 +95,11 @@ fn set_up(app: &mut App) -> Result<(), Box<dyn Error>> {
         .build()?;
     let handle = app.handle().clone();
     window.on_window_event(move |event| {
-        if let WindowEvent::DragDrop(drag) = event {
-            handle.state::<Drops>().handle(drag);
+        match event {
+            WindowEvent::DragDrop(drag) => handle.state::<Drops>().handle(drag),
+            // Nobody can end the recording any more.
+            WindowEvent::Destroyed => handle.state::<Arc<Speech>>().discard(),
+            _ => {}
         }
     });
     Ok(())
@@ -146,6 +153,13 @@ fn commands() -> Builder<tauri::Wry> {
             window::write_note,
             window::delete_note,
             window::set_subject,
+            window::speech_model,
+            window::load_speech_model,
+            window::stop_loading_speech_model,
+            window::remove_speech_model,
+            window::begin_dictation,
+            window::end_dictation,
+            window::discard_dictation,
         ])
         .error_handling(ErrorHandlingMode::Result)
 }

@@ -1,4 +1,13 @@
-import type { AiProblem, Pause, Problem, Refusal, Refused, Unshown } from "./bindings.ts";
+import type {
+  AiProblem,
+  DictationProblem,
+  LoadProblem,
+  Pause,
+  Problem,
+  Refusal,
+  Refused,
+  Unshown,
+} from "./bindings.ts";
 
 type Answer<T, P> = Promise<{ status: "ok"; data: T } | { status: "error"; error: P }>;
 
@@ -164,6 +173,58 @@ export function explainAi(problem: AiProblem): string {
   // Tauri itself can refuse with something else.
   return AI_PROBLEMS[problem] ?? FAILED;
 }
+
+/** Where the teacher allows the microphone. */
+function allowMicrophone(): string {
+  const { userAgent } = navigator;
+  if (userAgent.includes("Windows")) {
+    return "Öffne in den Einstellungen von Windows „Datenschutz und Sicherheit“ und „Mikrofon“ und " +
+      "erlaube dort Desktop-Apps den Zugriff.";
+  }
+  if (userAgent.includes("Mac")) {
+    return "Öffne in den Systemeinstellungen „Datenschutz & Sicherheit“ und „Mikrofon“ und schalte " +
+      "Korrigio Agent dort ein.";
+  }
+  return "Erlaube ihr das Mikrofon in den Einstellungen deines Computers.";
+}
+
+const DICTATION_PROBLEMS: Record<DictationProblem, string> = {
+  noModel: "Die Spracherkennung ist noch nicht geladen.",
+  noMicrophone: "Die App findet kein Mikrofon. Schließe eines an oder wähle es in den " +
+    "Klangeinstellungen deines Computers aus.",
+  notAllowed: "Die App darf dein Mikrofon nicht benutzen. ",
+  nothingHeard:
+    "Es war nichts zu hören. Prüfe in den Klangeinstellungen deines Computers, ob das " +
+    "richtige Mikrofon ausgewählt ist.",
+  microphoneLost:
+    "Die Verbindung zum Mikrofon ist abgebrochen. Der Text geht bis zu dieser Stelle.",
+  timeOver:
+    "Eine Aufnahme dauert höchstens 15 Minuten. Der Text geht bis zu dieser Stelle. Klicke " +
+    "noch einmal auf das Mikrofon, um weiterzusprechen.",
+  incomplete: "Ein Teil deiner Aufnahme ließ sich nicht aufschreiben. An dieser Stelle steht […].",
+  failed: "Deine Aufnahme ließ sich nicht aufschreiben. Versuche es noch einmal.",
+};
+
+/** What the teacher reads when speaking did not work. The longest time is in `src-tauri/src/speech/record.rs`. */
+export function explainDictation(problem: DictationProblem): string {
+  const text = DICTATION_PROBLEMS[problem] ?? FAILED;
+  return problem === "notAllowed" ? text + allowMicrophone() : text;
+}
+
+const LOAD_PROBLEMS: Record<LoadProblem, string> = {
+  unreachable:
+    "Die Verbindung ist abgebrochen. Prüfe deine Internetverbindung. Was schon geladen " +
+    "ist, bleibt erhalten.",
+  changed: "Es ist etwas anderes angekommen als erwartet. Die App hat es gelöscht. Versuche es " +
+    "später noch einmal.",
+  diskFull: "Auf deinem Computer ist nicht genug Platz. Lösche etwas und versuche es noch einmal.",
+  // The teacher stopped it and needs no explanation.
+  stopped: "",
+  failed: FAILED,
+};
+
+/** What the teacher reads when the model for speech was not loaded. */
+export const explainLoading = (problem: LoadProblem): string => LOAD_PROBLEMS[problem] ?? FAILED;
 
 /** What the teacher reads when the agent stopped before it was finished. */
 export function explainPause(pause: Pause): string {

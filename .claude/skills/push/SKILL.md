@@ -22,7 +22,7 @@ material, private names, private paths and credentials.
 
 Select the lenses under the shared policy. `review-correctness` and `review-root-cause` always apply.
 
-Sensitive paths: `workspace/**`, `converter/**`, `src-tauri/src/pages/**`, `.github/workflows/**`, and any code that writes to the teacher's
+Sensitive paths: `workspace/**`, `converter/**`, `speech/**`, `src-tauri/src/pages/**`, `src-tauri/src/speech/**`, `.github/workflows/**`, and any code that writes to the teacher's
 folders, handles sign-in or stores secrets.
 
 ## Checks
@@ -30,12 +30,13 @@ folders, handles sign-in or stores secrets.
 | Changed | Command from the repository root |
 | --- | --- |
 | everything | `git diff --check`, `./scripts/findings.py check`, `env -u KIT_ROOT kit sync --check .` |
-| everything below | `pnpm install --frozen-lockfile`, `env -u NODE_OPTIONS pnpm exec deno task runtime`, `env -u NODE_OPTIONS pnpm exec deno task converter` |
-| `workspace/**`, `converter/**`, `notices/**`, `src/**`, `deno.json`, `package.json`, `pnpm-lock.yaml`, `.github/**` | `env -u NODE_OPTIONS pnpm exec deno task check` |
-| `workspace/**`, `converter/**`, `notices/**`, `LICENSE`, `src-tauri/Cargo.lock`, `src-tauri/Cargo.toml`, `src-tauri/rust-toolchain.toml`, `deno.json`, `package.json`, `pnpm-lock.yaml`, `.github/**` | `env -u NODE_OPTIONS pnpm exec deno task test` |
+| everything below | `pnpm install --frozen-lockfile`, `env -u NODE_OPTIONS pnpm exec deno task runtime`, `env -u NODE_OPTIONS pnpm exec deno task converter`, `env -u NODE_OPTIONS pnpm exec deno task speech` |
+| `workspace/**`, `converter/**`, `speech/**`, `notices/**`, `src/**`, `deno.json`, `package.json`, `pnpm-lock.yaml`, `.github/**` | `env -u NODE_OPTIONS pnpm exec deno task check` |
+| `workspace/**`, `converter/**`, `speech/**`, `notices/**`, `LICENSE`, `src-tauri/Cargo.lock`, `src-tauri/Cargo.toml`, `src-tauri/rust-toolchain.toml`, `deno.json`, `package.json`, `pnpm-lock.yaml`, `.github/**` | `env -u NODE_OPTIONS pnpm exec deno task test` |
 | `src/**`, `index.html`, `vite.config.ts`, `tsconfig.json`, `package.json`, `pnpm-lock.yaml`, `.github/**` | `pnpm typecheck`, `pnpm test`, `pnpm build` |
-| `src-tauri/**`, `workspace/**`, `converter/**`, `src/bindings.ts`, `package.json`, `pnpm-lock.yaml`, `.github/**` | after `pnpm build`, in `src-tauri/`: `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, `cargo test --locked`, where LibreOffice is installed also `cargo test --locked --test pages -- --ignored` |
-| `src-tauri/**`, `workspace/**`, `converter/**`, `notices/**`, `package.json`, `pnpm-lock.yaml`, `.github/**` | `pnpm tauri build` |
+| `src-tauri/**`, `workspace/**`, `converter/**`, `speech/**`, `src/bindings.ts`, `package.json`, `pnpm-lock.yaml`, `.github/**` | after `pnpm build`, in `src-tauri/`: `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, `cargo test --locked`, where LibreOffice is installed also `cargo test --locked --test pages -- --ignored` |
+| `src-tauri/src/speech/**`, `speech/**` | in `src-tauri/`: `cargo test --locked --test speech -- --ignored` (loads 670 MB once) |
+| `src-tauri/**`, `workspace/**`, `converter/**`, `speech/**`, `notices/**`, `package.json`, `pnpm-lock.yaml`, `.github/**` | `pnpm tauri build` |
 
 A new component adds its row here and its job to `.github/workflows/checks.yml` in the same commit.
 

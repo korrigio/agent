@@ -97,6 +97,17 @@ export const commands = {
 	deleteNote: (note: number, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("delete_note", { note }, options)),
 	/** Says which subject a class has, and so which notes about a subject its chats get. */
 	setSubject: (_class: number, name: string, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("set_subject", { class: _class, name }, options)),
+	speechModel: (options?: InvokeOptions) => typedError<SpeechModel, Problem>(__TAURI_INVOKE("speech_model", undefined, options)),
+	/** Loads the model and returns when it is ready. The window learns how many bytes there are. */
+	loadSpeechModel: (loaded: Channel<number>, options?: InvokeOptions) => typedError<null, LoadProblem>(__TAURI_INVOKE("load_speech_model", { loaded }, options)),
+	stopLoadingSpeechModel: (options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("stop_loading_speech_model", undefined, options)),
+	removeSpeechModel: (options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("remove_speech_model", undefined, options)),
+	/** Opens the microphone. The text comes after `end_dictation`, and nothing of the recording is kept. */
+	beginDictation: (dictation: Channel<Dictation_Serialize>, options?: InvokeOptions) => typedError<null, DictationProblem>(__TAURI_INVOKE("begin_dictation", { dictation }, options)),
+	/** The teacher has finished speaking. */
+	endDictation: (options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("end_dictation", undefined, options)),
+	/** Closes a microphone that the window has forgotten, because its page was loaded again. */
+	discardDictation: (options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("discard_dictation", undefined, options)),
 };
 
 /** Built-in Tauri events */
@@ -335,6 +346,45 @@ export type Conversation_Serialize = {
 	/**  Nothing if the agent has finished or is working. */
 	pause: Pause | null,
 };
+
+/**  What the window learns while the teacher speaks and afterwards. */
+export type Dictation = Dictation_Serialize | Dictation_Deserialize;
+
+export type DictationProblem =
+/**  The model has to be loaded first. */
+"noModel" | "noMicrophone" |
+/**  The system does not let the app use the microphone. */
+"notAllowed" | "nothingHeard" |
+/**  The microphone was gone before the teacher had finished. The text ends there. */
+"microphoneLost" |
+/**  The longest time was over. The text ends there. */
+"timeOver" |
+/**  A part of the text is missing and marked. */
+"incomplete" | "failed";
+
+/**  What the window learns while the teacher speaks and afterwards. */
+export type Dictation_Deserialize =
+/**  How loud it was just now, in percent. The first one says that the recording has begun. */
+{ kind: "loudness"; content: number } |
+/**  The microphone is closed, and the rest is being written down. */
+{ kind: "writing" } |
+/**  Always the last one, except when the recording was discarded. */
+{ kind: "ended"; content: {
+	text: string,
+	problem?: DictationProblem | null,
+} };
+
+/**  What the window learns while the teacher speaks and afterwards. */
+export type Dictation_Serialize =
+/**  How loud it was just now, in percent. The first one says that the recording has begun. */
+{ kind: "loudness"; content: number } |
+/**  The microphone is closed, and the rest is being written down. */
+{ kind: "writing" } |
+/**  Always the last one, except when the recording was discarded. */
+{ kind: "ended"; content: {
+	text: string,
+	problem: DictationProblem | null,
+} };
 
 /**  A page that is not the same in both versions. One of them is missing if it was added or removed. */
 export type Difference = Difference_Serialize | Difference_Deserialize;
@@ -692,6 +742,15 @@ export type Live_Serialize = {
 	waiting: Waiting | null,
 };
 
+/**  Why the model was not loaded. */
+export type LoadProblem =
+/**  The connection was lost, also after several tries. What is there already stays for the next time. */
+"unreachable" |
+/**  Something else came than what is pinned. */
+"changed" | "diskFull" |
+/**  The teacher stopped it, or another start has taken its place. */
+"stopped" | "failed";
+
 /**  A part of a page that the teacher has marked. */
 export type MarkedPlace = {
 	path: string,
@@ -892,6 +951,13 @@ export type Side = {
 export type Source = {
 	title: string,
 	url: string,
+};
+
+/**  What writes down the words of the teacher. */
+export type SpeechModel = {
+	isReady: boolean,
+	/**  What has to be loaded, in bytes. */
+	size: number,
 };
 
 /**  A line that the agent would like to store, as the teacher sees it. It has gone through every check that storing it has. */

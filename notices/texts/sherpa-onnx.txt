@@ -1,0 +1,48 @@
+Copyright notices in the source of sherpa-onnx 1.13.8 (sherpa-onnx/csrc and sherpa-onnx/c-api):
+
+Copyright 2009-2011 Karel Vesely; Microsoft Corporation;
+Copyright 2009-2011 Saarland University; Microsoft Corporation
+Copyright 2012-2013 Johns Hopkins University (Author: Daniel Povey);
+Copyright 2013 Pegah Ghahremani
+Copyright 2013 Tanel Alumae
+Copyright 2023 Xiaomi Corporation
+Copyright 2023 Xiaomi Corporation (authors: Fangjun Kuang)
+Copyright 2025 Xiaomi Corporation
+Copyright (c) 2022-2023 cuidc
+Copyright (c) 2022-2023 Xiaomi Corporation
+Copyright (c) 2022-2024 Xiaomi Corporation
+Copyright (c) 2022-2025 Xiaomi Corporation
+Copyright (c) 2022 (authors: Pingfeng Luo)
+Copyright (c) 2022 Xiaomi Corporation
+Copyright (c) 2022 Xiaomi Corporation (authors: Daniel Povey)
+Copyright (c) 2023-2024 Xiaomi Corporation
+Copyright (c) 2023-2025 Xiaomi Corporation
+Copyright (c) 2023 Jingzhao Ou (jingzhao.ou@gmail.com)
+Copyright (c) 2023 Pingfeng Luo
+Copyright (c) 2023 (Pingfeng Luo)
+Copyright (c) 2023 Xiaomi Corporation
+Copyright (c) 2024-2026 Xiaomi Corporation
+Copyright (c) 2024 Jian You (jianyou@cisco.com, Cisco Systems)
+Copyright (c) 2024 Jingzhao Ou (jingzhao.ou@gmail.com)
+Copyright (c) 2024 Sangeet Sagar
+Copyright (c) 2024 Uniphore (Author: Manickavela)
+Copyright (c) 2024 Xiaomi Corporation
+Copyright (c) 2025 M5Stack Technology CO LTD
+Copyright (c) 2025 Pingfeng Luo
+Copyright (c) 2025 Posit Software, PBC
+Copyright (c) 2025 Supertone Inc.
+Copyright (c) 2025 Tilde SIA (Askars Salimbajevs)
+Copyright (c) 2025 Xiaomi Corporation
+Copyright (c) 2025 zengyw
+Copyright (c) 2026 (authors: github.com/nefastosaturo, github.com/nullbio)
+Copyright (c) 2026 Bogdan Radulescu
+Copyright (c) 2026 Ceva Inc
+Copyright (c) 2026 fra-shipper
+Copyright (c) 2026 Kevin Castillo
+Copyright (c) 2026 kyo-zzz
+Copyright (c) 2026 Matias Lin
+Copyright (c) 2026 Milan Leonard
+Copyright (c) 2026 Posit Software, PBC
+Copyright (c) 2026 Xiaomi Corporation
+Copyright (c) 2026 zengyw
+Copyright (c) 2026 zhifu gao

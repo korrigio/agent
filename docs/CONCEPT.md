@@ -120,8 +120,9 @@ keyboard reaches it.
   and without a class. They are copies that belong to the chat: they stay as they are, give no access to the folder they come from
   and go away with the chat. The agent saves them, or what it makes of them, into the class only when the teacher wants it. Large
   photos are made smaller. What is too large or cannot be read is refused at once, with the reason; photos in the format HEIC too. The teacher can
-  speak instead of typing: the text appears in the message field, where it can be corrected, and is never sent by itself.
-  Speech is recognised on the computer, and the recording is not kept.
+  speak instead of typing, up to 15 minutes in one go: the text appears in the message field, where it can be corrected, and is
+  never sent by itself. Speech is recognised on the computer, and the recording is not kept. What is needed for that is loaded once,
+  about 670 MB, when the teacher first wants to speak, and can be deleted in the settings.
 - **Right: files and documents.** A panel that opens, closes and changes its width. It shows the folders of the class with a
   search, and the files of this chat first. A click shows the document there, so that one screen is enough. It
   renews itself when the file changes. Editing happens in Word or PowerPoint, one click away. The teacher
@@ -279,6 +280,11 @@ environment. Automated tests try the ways out on every system.
 chats together use at most 2 GB of memory, so that a laptop with 8 GB stays usable; the others wait their turn, and the
 chat says so. Two chats never overwrite each other's work: the second one builds on the version that the first one saved. What the teacher looks at in the panel uses one of these gigabytes at most, except for a very large document.
 
+**Speech.** Written down by Parakeet TDT 0.6B v3 from NVIDIA with sherpa-onnx, on the teacher's computer. In a comparison on 24 December
+2026 it made the fewest mistakes in German and wrote numbers such as "Klasse 8b" and "Seite 47" rightly. Whisper small, which
+ChessRiddle Studio uses, was much slower and got more school terms wrong; a smaller model lost numbers without a sign. It needs up to
+one and a half gigabytes of the shared memory, for a few seconds every half minute.
+
 **Documents in the panel.** Their pages are pictures from the same converter that the agent uses. It turns a document into a
 PDF, which takes a few seconds, and the app keeps this PDF until it is started again. The pages that the teacher sees are drawn
 from it in a moment.
@@ -307,9 +313,10 @@ is not used. If no tool works for a file, the app says that the layout was not c
 
 | Source | Planned use | Licence |
 | --- | --- | --- |
-| [ChessRiddle Studio](https://github.com/felixabeck/chessriddle-studio) | AI sign-in and connections, document reading, voice input, patterns for memory and calendar | GPL-3.0 |
+| [ChessRiddle Studio](https://github.com/felixabeck/chessriddle-studio) | AI sign-in and connections, document reading, recording for the voice input, patterns for memory and calendar | GPL-3.0 |
 | [Hermes Agent](https://github.com/NousResearch/hermes-agent) | the `microsoft-office` scripts and instructions, and the agent loop as a model | MIT |
 | [ONLYOFFICE](https://github.com/ONLYOFFICE) | converter for page images and old formats, as a separate program | AGPL-3.0 |
+| [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) with [Parakeet](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) | recognises speech; the model is loaded by the teacher | Apache-2.0, CC-BY-4.0 |
 | New | agent loop, closed workspace, classes and context, interface, teaching instructions and templates | GPL-3.0 |
 
 The code for the AI connections is first copied and separated from the chess parts. Once step 1 of

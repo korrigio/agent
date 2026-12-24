@@ -1,5 +1,5 @@
 import { ExternalLink, Paperclip, SendHorizontal } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
 import { USAGE } from "./Accounts.tsx";
 import { type AllAttached, FilesToSend, hasFiles, useAttached } from "./Attached.tsx";
 import { commands, type MarkedPlace, type Service } from "./bindings.ts";
@@ -7,6 +7,8 @@ import { IconButton } from "./IconButton.tsx";
 import { MarksToSend } from "./Marks.tsx";
 import type { Marked } from "./places.ts";
 import { ask, explainAi } from "./problems.ts";
+import { SpeakButton, SpeakStatus } from "./Speak.tsx";
+import { type Speech, useDictation } from "./useSpeech.ts";
 
 /** What the teacher sends to the agent. */
 export type NewMessage = {
@@ -23,6 +25,7 @@ export function MessageField(
     place,
     drafts,
     attached,
+    speech,
     marked,
     placeholder,
     disabled = false,
@@ -38,6 +41,7 @@ export function MessageField(
     drafts: Map<string, string>;
     /** Files that were not sent yet. */
     attached: AllAttached;
+    speech: Speech;
     /** The places in documents that go with the text. */
     marked?: Marked;
     placeholder: string;
@@ -57,12 +61,16 @@ export function MessageField(
   const [draft, setDraft] = useState(drafts.get(place) ?? "");
   const [sending, setSending] = useState(false);
   const files = useAttached({ place, all: attached, takesDrops: !disabled && !hidden });
-  const mayNotSend = disabled || sending || files.isReading || draft.trim() === "";
 
   const write = (text: string) => {
     setDraft(text);
     drafts.set(place, text);
   };
+  const textarea = useRef<HTMLTextAreaElement>(null);
+  const dictating = useDictation({ place, speech, textarea, write });
+  const { speaking } = dictating;
+  const mayNotSend = disabled || sending || files.isReading || speaking !== null ||
+    draft.trim() === "";
 
   const send = async () => {
     if (mayNotSend || instead) return;
@@ -77,11 +85,12 @@ export function MessageField(
     setSending(false);
   };
 
-  const sendWithEnter = (event: KeyboardEvent) => {
+  const onEnter = (event: KeyboardEvent) => {
     // While an accent or a sign is still being put together, Enter only confirms it.
     if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
     event.preventDefault();
-    void send();
+    if (speaking?.phase === "recording") dictating.end();
+    else void send();
   };
 
   return (
@@ -96,13 +105,15 @@ export function MessageField(
       {children}
       <FilesToSend {...files} />
       {marked && <MarksToSend {...marked} />}
+      <SpeakStatus {...dictating} speech={speech} />
       <textarea
+        ref={textarea}
         aria-label="Nachricht"
         placeholder={placeholder}
         rows={3}
         value={draft}
         onChange={(event) => write(event.target.value)}
-        onKeyDown={sendWithEnter}
+        onKeyDown={onEnter}
         onPaste={(event) => {
           if (!hasFiles(event.clipboardData)) return;
           event.preventDefault();
@@ -111,12 +122,15 @@ export function MessageField(
         disabled={disabled}
       />
       <div className="below">
-        <IconButton
-          icon={Paperclip}
-          name="Fotos und Dateien hinzufügen"
-          disabled={disabled}
-          onClick={() => files.add("dialog")}
-        />
+        <span className="ways">
+          <IconButton
+            icon={Paperclip}
+            name="Fotos und Dateien hinzufügen"
+            disabled={disabled}
+            onClick={() => files.add("dialog")}
+          />
+          <SpeakButton {...dictating} disabled={disabled} />
+        </span>
         {below}
         {instead ?? (
           <button

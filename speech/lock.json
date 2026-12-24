@@ -1,0 +1,46 @@
+{
+  "libraries": {
+    "version": "1.13.8",
+    "x86_64-unknown-linux-gnu": {
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-v1.13.8-linux-x64-static-lib.tar.bz2",
+      "sha256": "e1fdc5b67530e15741ef897fa5ffff297056f3bf0c6d829a27af9225a4c4b5a6",
+      "folder": "sherpa-onnx-v1.13.8-linux-x64-static-lib/lib"
+    },
+    "aarch64-apple-darwin": {
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-v1.13.8-osx-arm64-static-lib.tar.bz2",
+      "sha256": "9091bf160dc7fdacedbc906b212badf53c2993f4e5277a0e03998e96c31d60da",
+      "folder": "sherpa-onnx-v1.13.8-osx-arm64-static-lib/lib"
+    },
+    "x86_64-pc-windows-msvc": {
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-v1.13.8-win-x64-static-MD-Release-lib.tar.bz2",
+      "sha256": "a0f44cd91486e448c2be1f1d3662edb4f473ca3cb38a803cee158760cc588428",
+      "folder": "sherpa-onnx-v1.13.8-win-x64-static-MD-Release-lib/lib"
+    }
+  },
+  "model": {
+    "name": "parakeet-tdt-0.6b-v3",
+    "address": "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/1b9656b62082e659d631466eedad15e7fa75b2e0",
+    "files": [
+      {
+        "name": "encoder.int8.onnx",
+        "size": 653312901,
+        "sha256": "75746d7d8c3c386eb12e4a853f97bc821c577f2635aba078777ed3466c5dfd2f"
+      },
+      {
+        "name": "decoder.int8.onnx",
+        "size": 11845274,
+        "sha256": "0222a86147299d4dee90edf95b6d13827edb42ad8b7c9cf0b2582f030937c0b5"
+      },
+      {
+        "name": "joiner.int8.onnx",
+        "size": 6355277,
+        "sha256": "cbd02f3696e9944970111fb439d9c3fd365a80374565f13f2b9c7007d253fc98"
+      },
+      {
+        "name": "tokens.txt",
+        "size": 93939,
+        "sha256": "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d"
+      }
+    ]
+  }
+}

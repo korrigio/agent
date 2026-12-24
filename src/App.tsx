@@ -27,6 +27,7 @@ import { FilesButton, filesOf, FilesPanel } from "./FilesPanel.tsx";
 import { ask, explain } from "./problems.ts";
 import { SettingsPage } from "./SettingsPage.tsx";
 import { useAction } from "./useAction.ts";
+import { useSpeech } from "./useSpeech.ts";
 import { Help, Welcome } from "./Welcome.tsx";
 
 const NO_CHATS: ChatEntry[] = [];
@@ -59,6 +60,7 @@ export function App() {
   const [drafts] = useState(() => new Map<string, string>());
   /** The files for them. */
   const [attached] = useState<AllAttached>(() => new Map());
+  const speech = useSpeech(drafts);
   const [choices] = useState(() => new Map<string, Choice>());
   /** The notices that were read since the app was started, also when that cannot be stored. */
   const [readNow, setReadNow] = useState<Service[]>([]);
@@ -291,6 +293,7 @@ export function App() {
             access={access}
             settings={settings}
             onChange={(changed) => change(() => changed)}
+            speech={speech}
             busy={busy}
             onOpenNotes={() => go({ kind: "notes", classId: null })}
             onOpenLicences={openLicences}
@@ -343,6 +346,7 @@ export function App() {
       access,
       drafts,
       attached,
+      speech,
       choices,
       noticed,
     };

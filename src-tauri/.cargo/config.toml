@@ -1,0 +1,3 @@
+# Where `deno task speech` puts the libraries for recognising speech. Without this, the crate would download them unchecked.
+[env]
+SHERPA_ONNX_LIB_DIR = { value = "../speech/libs", relative = true }
