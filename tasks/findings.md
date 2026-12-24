@@ -786,3 +786,18 @@ it and `drain-findings.sh` works through it.
 * **Proof:** the test `a_stranger_with_the_number_of_a_member_as_its_parent_is_left_alone` has the old process, a real child and grandchild and the reused number. It passes here and in the job `app (windows-latest)` of CI run 51612412963 (commit 73cb2f4), which is green. That run's app job on macOS got no machine: macOS not proven.
 * **Known limit:** `sysinfo` gives the start in whole seconds, so a stranger that started in the same second as the program with its parent's number is still taken for a child. Nobody has seen this, and it is not filed. That this defect caused the red run 51599175951 is still not proven.
 <!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"b4a845288612abf1f63a380ec201a160442ac3fe91e571bf37e258d66cc00b0c","header_sha256":"8162fdfb77a82f89cd6a9680ecfe52de9e3344593aa68b9c667e29b8f50b9f6b","header_status":"handled","input_sha256":"ad3c444a3039b1b76f2b2176180c7af90942ec41ba6cb96f07a938ccdf069bf1","kind":"mutation-receipt","operation":"3237c49e5f2179a0b636cf641a082a28d08dfdbb9aaad2507b1a14006132e7d5","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-13"],"target":"f-20261224-13","v":1} -->
+
+---
+
+## 2026-12-24 — filed through the inbox spool
+
+### 2026-12-24 — Python's cache beside findings.py makes the tree look changed
+* **ID:** f-20261224-14 · **Status:** open · **Area:** app · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** 53c2b110-5e68-459f-a4a6-0c995f1edff6
+
+* **Defect:** `.gitignore` does not name `__pycache__/`. Something that imports `scripts/findings.py` leaves `scripts/__pycache__/findings.cpython-314.pyc` there, and git shows it as an untracked file.
+* **Failure scenario:** in the drain session of f-20261224-05 two complete push gates were green on 601f864 and e934e85, and neither counted as proof, because their `tree-status` named this file. The whole gate had to run a third time. The next drain in this checkout meets the same.
+* **Goal:** `__pycache__/` is in `.gitignore`.
+* **Proof:** `python3 -c "import sys; sys.path.insert(0, 'scripts'); import findings"` leaves `git status --porcelain --untracked-files=all` empty.
+* **Found by:** drain session 53c2b110-5e68-459f-a4a6-0c995f1edff6, 2026-12-24
+* **Impact class:** tooling
