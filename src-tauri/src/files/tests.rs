@@ -1153,7 +1153,12 @@ fn survives_the_teacher_at(
                     assert!(kept, "{case}: {text} is lost");
                 }
                 if result.is_err() {
-                    for (path, text) in old.iter().filter(|(path, _)| path.as_str() != name) {
+                    // On macOS both spellings are the same file, so the teacher wrote into the original one.
+                    let is_other = |path: &str| match cfg!(target_os = "macos") {
+                        true => names::comparable(path) != names::comparable(name),
+                        false => path != name,
+                    };
+                    for (path, text) in old.iter().filter(|(path, _)| is_other(path)) {
                         assert_eq!(all.get(path), Some(text), "{case}: {path}");
                     }
                 }
