@@ -170,6 +170,12 @@ it and `drain-findings.sh` works through it.
 * **From f-20261223-14 (2026-12-24), only a real account can show:** look for the lines "AI: ChatGPT answered with …" in the output of the app. If the 5-hour limit and the weekly limit are among them, file an entry that shows them at the chat, as Felix asked. If no such line appears, OpenAI does not send them.
 <!-- ledger-meta {"command":"annotate","effect_lines":2,"effect_sha256":"33a122dfcf832a7bf0805703d38c5240c3d0731400db0e84aff0d2c54612d19b","input_sha256":"d181379f792bb4f8b698aa0c8d109ff6b7d0a04f71c00fbc5e12d8b18a6c3218","kind":"mutation-receipt","operation":"51bde9605d312e1bc7b2ddb12f64f76f3def2c66be4ad20d0825d4e4d496e0fd","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-06"],"target":"f-20261223-06","v":1} -->
 
+* **First test with real accounts (Felix, 2026-12-24, build b2dd369 on Linux):** the sign-in with ChatGPT works, and his plan gives `gpt-6.2-sol`. In one chat it listed, opened and looked at 15 pages of his material and suggested a goal; it asked for a decision before making a file. Google refuses a key without billing for `gemini-4-neon` with HTTP 429, `free_tier` and `limit: 0`, so the free plan is recognised. `gemini-helium` takes the app's tools and pictures in their results; five rounds with tools and an answer with four different ideas worked. Once it was refused with HTTP 503 "high demand", and the chat went on.
+* **Usage:** four rounds with ChatGPT wrote no line "AI: ChatGPT answered with …". OpenAI sends no numbers about the 5-hour and the weekly limit with these answers, so the link to its page stays.
+* **Not seen yet:** a file made with a real account and Felix's judgement of it, a second message in the same chat, a change after his own edit, web search, a reached limit, a sign-in that expired, and everything else on the lists above.
+* **What he wants changed** is filed as separate entries of 2026-12-24. The lessons are judged again after those are built.
+<!-- ledger-meta {"command":"annotate","effect_lines":4,"effect_sha256":"2b94635b1f622c9e62278e92682ab1c5343ae2bc750c0921f4fe8a9e03402403","input_sha256":"789498527304b4c37ba46ef3b50ec9d73ea409453ebc73a41d8052d67eacfa1d","kind":"mutation-receipt","operation":"1952951eec08441a66a4a2c6e65cf06a6e4c1ba93e3711262549155c409a2d63","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-06"],"target":"f-20261223-06","v":1} -->
+
 ---
 
 ## 2026-12-23 — filed through the inbox spool
