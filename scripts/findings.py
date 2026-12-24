@@ -1,5 +1,5 @@
 #!/usr/bin/env -S uv run --script
-# agent-kit-sha256: c649d559b19368acad85dc05277facd018bd97034829801856d135205e25ef19
+# agent-kit-sha256: 541c8eece0be49e142b5b1d4fb3060dc1a9fb67c5993d861f18ca0b5c5fcad0f
 # /// script
 # requires-python = ">=3.14"
 # ///
@@ -106,6 +106,8 @@ EFFECTIVE_FOLLOW_UP_CONTRACT_LEVEL = 5
 # Level 6 gates the counts-line wording "human precondition" (was "Felix
 # precondition"); lower declared levels keep the historical bytes.
 HUMAN_WORDING_CONTRACT_LEVEL = 6
+# Level 7 gates `next` excluding findings that another local branch or the upstream closed.
+UNPUBLISHED_CLOSURE_CONTRACT_LEVEL = 7
 
 
 def _parse_supervisor_contract_level(value: str | None) -> int | None:
@@ -159,6 +161,12 @@ def _effective_follow_up_enabled() -> bool:
     """Keep historical ancestry and annotation admission for lower declared levels."""
     level = supervisor_contract_level()
     return level is None or level >= EFFECTIVE_FOLLOW_UP_CONTRACT_LEVEL
+
+
+def _unpublished_closure_enabled() -> bool:
+    """Keep lower-level selection while hiding closures not merged here from new callers."""
+    level = supervisor_contract_level()
+    return level is None or level >= UNPUBLISHED_CLOSURE_CONTRACT_LEVEL
 
 
 # Named so the formatter cannot rewrite them. `ruff format` at target-version py314
@@ -5352,6 +5360,74 @@ def _pick_claim_reason(directory: Path, fid: str, record: dict[str, object] | No
     )
 
 
+def _closing_operations(finding: Finding) -> list[str]:
+    """Identify the entry's closures by the one receipt field no later write refreshes."""
+    operations: list[str] = []
+    for line in _unfenced_body(finding).splitlines():
+        if not line.startswith(LEDGER_META_PREFIX):
+            continue
+        try:
+            data = json.loads(line[len(LEDGER_META_PREFIX):-len(LEDGER_META_SUFFIX)])
+            closing = data["command"] == "close" or (
+                data["command"] == "set-header"
+                and data["options"]["headers"].get("Status") in STATUSES - {"open"}
+            )
+            if closing:
+                operations.append(data["operation"])
+        except (ValueError, KeyError, TypeError, AttributeError):
+            continue  # Damaged metadata identifies no closure.
+    return operations
+
+
+def _unpublished_closures(ledger: Path, findings: list[Finding]) -> dict[str, str]:
+    """Map findings open here to the unmerged local branch or upstream that closed them.
+
+    A pick claim ends at the closing session's cluster boundary, possibly hours before
+    its commit is pushed; the commit itself is already in the clone's shared refs. A
+    closure whose receipt this ledger also holds was reopened here and hides nothing.
+    """
+    open_here = {finding.id: finding for finding in findings if finding.status == "open"}
+    if not open_here or not _unpublished_closure_enabled():
+        return {}
+    root = _require_git_toplevel()
+    relative = next(path for path, kind in MERGE_DRIVER_LEDGERS.items() if kind == "findings")
+    if _canonical_ledger_path(root / relative) != _canonical_ledger_path(ledger):
+        return {}
+    if _git_for_ledger(root, "rev-parse", "--quiet", "--verify", "HEAD^{commit}").returncode != 0:
+        return {}  # No commit yet, so nothing can be unmerged.
+    # Fails without output for a detached HEAD and for an absent or deleted upstream.
+    upstream = _git_for_ledger(
+        root, "rev-parse", "--quiet", "--verify", "--symbolic-full-name", "@{upstream}"
+    ).stdout.split()
+    listing = _allocation_git(
+        root, "for-each-ref", "--no-merged", "HEAD", "--format=%(objectname) %(refname)",
+        "refs/heads", *upstream,
+    ).stdout
+    closures: dict[str, str] = {}
+    seen: set[str] = set()
+    for record in listing.splitlines():
+        commit, ref = record.split(" ", 1)
+        blob = _head_file_blob(root, commit, relative, strict=True)
+        if blob is None or blob in seen:
+            continue
+        seen.add(blob)
+        text = _allocation_git(root, "cat-file", "blob", blob).stdout
+        # Ledgers reach many megabytes, so parse only one whose header lines show a closure.
+        headers = (HEADER_RE.match(line) for line in text.splitlines() if line.startswith("* **ID:** "))
+        if not any(
+            match and match["id"] in open_here and match["status"] != "open" for match in headers
+        ):
+            continue
+        for closed in parse(ledger, text=text)[0]:
+            if closed.status == "open" or closed.id not in open_here or closed.id in closures:
+                continue
+            operations = _closing_operations(closed)
+            if operations and operations[-1] in _closing_operations(open_here[closed.id]):
+                continue
+            closures[closed.id] = ref
+    return closures
+
+
 def _write_pick_claims(
     directory: Path, ids: list[str], owner: tuple[int, int],
     records: dict[str, dict[str, object] | None], label: str,
@@ -5472,6 +5548,12 @@ def _cmd_next_selection(
     except LedgerError as exc:
         print(f"refusing to pick while {exc}", file=sys.stderr)
         return NextSelection(1, [])
+    # The caller read the pick claims first: a closure is committed before its claim
+    # is released, so this order cannot miss both.
+    closures = _unpublished_closures(args.ledger, findings)
+    held = {
+        fid: f"closed on {ref}, not merged here" for fid, ref in closures.items()
+    } | dict(pick_claims)
     waiting_rows = _waiting_rows(findings)
     cells = None
     tooling_areas = load_tooling_areas_from_text(text)
@@ -5481,7 +5563,7 @@ def _cmd_next_selection(
     if _impact_queue_enabled():
         cells = _impact_cells(
             findings,
-            excluded_ids=set(answers_claim_ids) | set(pick_claims),
+            excluded_ids=set(answers_claim_ids) | set(held),
             tooling_areas=tooling_areas,
             exclude_tooling=exclude_tooling, tooling_pin=tooling_pin,
         )
@@ -5490,7 +5572,7 @@ def _cmd_next_selection(
         )
     else:
         clusters, pickable, grouped, key_by_id = _ranked_clusters(
-            findings, excluded_ids=set(answers_claim_ids) | set(pick_claims),
+            findings, excluded_ids=set(answers_claim_ids) | set(held),
             tooling_areas=tooling_areas, exclude_tooling=exclude_tooling,
             tooling_pin=tooling_pin,
         )
@@ -5507,8 +5589,8 @@ def _cmd_next_selection(
         if chosen is None:
             print(f"no finding with id {args.pin}", file=sys.stderr)
             return NextSelection(1, [])
-        if args.pin in pick_claims:
-            print(f"{args.pin} is not pickable ({pick_claims[args.pin]})", file=sys.stderr)
+        if args.pin in held:
+            print(f"{args.pin} is not pickable ({held[args.pin]})", file=sys.stderr)
             return NextSelection(1, [])
         if args.pin in answers_claim_ids:
             claim_reason = (
@@ -5543,6 +5625,13 @@ def _cmd_next_selection(
         members = grouped[key]
         reason = f"pinned: {args.pin}"
     else:
+        for ref in dict.fromkeys(closures.values()):
+            fids = " ".join(fid for fid, closing_ref in closures.items() if closing_ref == ref)
+            print(
+                f"NOTE not offered, closed on {ref} but not merged here: {fids}. "
+                "Merge that branch, or delete it if it is abandoned",
+                file=sys.stderr,
+            )
         requested_entry = getattr(args, "entry", None)
         remaining: list[tuple[tuple[str, str], list[Finding]]] = []
         for candidate_key, candidate_members in clusters:
