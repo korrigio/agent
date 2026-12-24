@@ -1,6 +1,6 @@
 import { Channel } from "@tauri-apps/api/core";
 import { CircleCheck, ExternalLink, LogIn, Plug, RotateCcw, Unplug } from "lucide-react";
-import { type FormEvent, type ReactNode, useCallback, useState } from "react";
+import { type FormEvent, type ReactNode, useCallback, useRef, useState } from "react";
 import {
   type Account_Serialize as Account,
   type Accounts_Serialize as AccountsOfTeacher,
@@ -23,13 +23,24 @@ type Message = { service: Service; text: string; settings?: boolean };
 export function useAccounts() {
   const [accounts, setAccounts] = useState<AccountsOfTeacher | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const started = useRef(0);
+  const ended = useRef(0);
+  /** Reads them again, after something has changed. */
   const renew = useCallback(async () => {
+    const turn = ++started.current;
     const result = await ask(commands.aiAccounts(), explainAi);
+    ended.current++;
+    // What was read before the change does not count any more.
+    if (turn !== started.current) return;
     if ("message" in result) return setProblem(result.message);
     setProblem(null);
     setAccounts(result.data);
   }, []);
-  return { accounts, problem, renew };
+  /** The same when nothing is known to have changed: the computer does not ask for a password twice. */
+  const look = useCallback(() => {
+    if (started.current === ended.current) void renew();
+  }, [renew]);
+  return { accounts, problem, renew, look };
 }
 
 export type AccountsProps = {
@@ -41,6 +52,20 @@ export type AccountsProps = {
   /** A service was connected that was not connected before. */
   onConnected: (service: Service, free: boolean) => void;
 };
+
+/** Stands where the accounts are needed until they are loaded. The computer can ask for a password before that. */
+export function NoAccountsYet({ problem }: {
+  /** Why they cannot be loaded. */
+  problem: string | null;
+}) {
+  if (problem) return <p role="alert">{problem}</p>;
+  return (
+    <p role="status" className="late">
+      Korrigio Agent wartet auf den Passwortspeicher deines Computers. Dort liegt dein Zugang zur
+      KI. Fragt dein Computer nach einem Passwort, dann gib es ein.
+    </p>
+  );
+}
 
 /** Takes the place of a chat as long as no AI is connected. */
 export function Connect(props: AccountsProps) {

@@ -1,5 +1,5 @@
 import { Brain, Scale } from "lucide-react";
-import { Accounts, type AccountsProps } from "./Accounts.tsx";
+import { Accounts, type AccountsProps, NoAccountsYet } from "./Accounts.tsx";
 
 /** Everything that the teacher can set, in one place. */
 export function SettingsPage({ accounts, accountsProblem, busy, onOpenNotes, onOpenLicences }: {
@@ -16,9 +16,7 @@ export function SettingsPage({ accounts, accountsProblem, busy, onOpenNotes, onO
       <h1>Einstellungen</h1>
       <section aria-labelledby="settings-ai">
         <h2 id="settings-ai">KI-Zugänge</h2>
-        {accounts
-          ? <Accounts {...accounts} />
-          : accountsProblem && <p role="alert">{accountsProblem}</p>}
+        {accounts ? <Accounts {...accounts} /> : <NoAccountsYet problem={accountsProblem} />}
       </section>
       <section aria-labelledby="settings-notes">
         <h2 id="settings-notes">Gedächtnis</h2>

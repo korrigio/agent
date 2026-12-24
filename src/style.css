@@ -702,6 +702,18 @@ button.more {
   font-size: 1.25rem;
 }
 
+/* Only for those who wait for longer than a moment. */
+.late {
+  color: var(--ink-soft);
+  animation: appear 0s 1s backwards;
+}
+
+@keyframes appear {
+  from {
+    visibility: hidden;
+  }
+}
+
 /* The message field stands in the middle, where nothing else is yet. */
 .new-chat {
   margin: auto;

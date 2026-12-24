@@ -1,6 +1,6 @@
 import type { Channel } from "@tauri-apps/api/core";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Account_Serialize as Account, AiProblem } from "./bindings.ts";
 import { App } from "./App.tsx";
@@ -256,6 +256,46 @@ test("says in the settings that the accounts cannot be read again", async () => 
   click("Verstanden");
   await heading("Einstellungen");
   expect(await message()).toBe(explainAi("failed"));
+});
+
+/** The next reading of the accounts waits until the returned function is called. It gives what is known now. */
+function holdAccounts() {
+  const known = structuredClone(accounts);
+  let finish = () => {};
+  answers.ai_accounts = () => new Promise((resolve) => (finish = () => resolve(known)));
+  return () => finish();
+}
+
+test("says what it waits for while the computer asks for a password", async () => {
+  accounts.chatGpt = CHATGPT;
+  const unlock = holdAccounts();
+  show();
+  await screen.findByText(/wartet auf den Passwortspeicher/);
+  // Another page does not make it ask a second time.
+  click("Einstellungen");
+  await heading("Einstellungen");
+  screen.getByText(/wartet auf den Passwortspeicher/);
+  click("Startseite");
+  expect(called("ai_accounts")).toHaveLength(1);
+  unlock();
+  await heading("Was möchtest du vorbereiten?");
+  expect(screen.queryByText(/wartet auf den Passwortspeicher/)).toBeNull();
+});
+
+test("what was read before a change does not bring an account back", async () => {
+  accounts.gemini = GEMINI;
+  await showSettings();
+  await vi.waitFor(() => expect(called("ai_accounts")).toHaveLength(2));
+  const finishOld = holdAccounts();
+  click("So funktioniert's");
+  click("Einstellungen");
+  await vi.waitFor(() => expect(called("ai_accounts")).toHaveLength(3));
+  delete answers.ai_accounts;
+  accounts.gemini = NONE;
+  fireEvent.click(card("Google Gemini").getByRole("button", { name: "Trennen" }));
+  await screen.findByLabelText("Gemini-Schlüssel");
+  await act(() => Promise.resolve(finishOld()));
+  expect(key()).toBeDefined();
 });
 
 test("says so when the accounts cannot be read at all", async () => {

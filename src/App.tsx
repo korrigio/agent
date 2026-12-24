@@ -1,7 +1,7 @@
 import { Channel } from "@tauri-apps/api/core";
 import { ArrowLeft } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
-import { Connect, Notice, useAccounts } from "./Accounts.tsx";
+import { Connect, NoAccountsYet, Notice, useAccounts } from "./Accounts.tsx";
 import { Bar, type View } from "./Bar.tsx";
 import {
   type ChatEntry_Serialize as ChatEntry,
@@ -36,7 +36,7 @@ export function App() {
   const [settings, setSettings] = useState<Settings | null>(null);
   /** Why there are no settings. Then none are stored either, and the app works without them. */
   const [settingsProblem, setSettingsProblem] = useState<string | null>(null);
-  const { accounts, problem: accountsProblem, renew: renewAccounts } = useAccounts();
+  const { accounts, problem: accountsProblem, renew: renewAccounts, look } = useAccounts();
   const [view, setView] = useState<View>({ kind: "start" });
   /** What the teacher has chosen on the start page for the next chat: a class, null for none, or nothing chosen yet. */
   const [startClass, setStartClass] = useState<number | null>();
@@ -66,7 +66,7 @@ export function App() {
   }, [view, renew]);
 
   // A service can have ended the sign-in while the agent worked.
-  useEffect(() => void renewAccounts(), [view, renewAccounts]);
+  useEffect(look, [view, look]);
 
   // The chats can only be opened with the classes. From then on the app tells every change.
   const canWatch = classes !== null;
@@ -208,7 +208,7 @@ export function App() {
           </>
         );
     }
-    if (!accountsProps) return accountsProblem && <p role="alert">{accountsProblem}</p>;
+    if (!accountsProps) return <NoAccountsYet problem={accountsProblem} />;
     // Until everything is known, the start page would only appear for a moment.
     if (!(settings || settingsProblem) || !(chats || chatsProblem)) return null;
     if (view.kind === "start" && settings && !settings.introduced && !isSetUp) {
