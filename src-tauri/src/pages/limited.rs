@@ -147,24 +147,9 @@ impl Family {
         {
             self.members.insert(self.first, first.start_time());
         }
-        loop {
-            let system = &self.system;
-            let is_member = |id: Pid| {
-                let started = self.members.get(&id);
-                started.is_some()
-                    && started == system.process(id).map(|it| it.start_time()).as_ref()
-            };
-            let joined: Vec<_> = system
-                .processes()
-                .iter()
-                .filter(|(id, process)| !is_member(**id) && process.parent().is_some_and(is_member))
-                .map(|(id, process)| (*id, process.start_time()))
-                .collect();
-            if joined.is_empty() {
-                return;
-            }
-            self.members.extend(joined);
-        }
+        let processes = self.system.processes().iter();
+        let all = processes.map(|(id, process)| (*id, (process.parent(), process.start_time())));
+        join(&mut self.members, &all.collect());
     }
 
     fn running(&self) -> impl Iterator<Item = &sysinfo::Process> {
@@ -183,11 +168,69 @@ impl Family {
     }
 }
 
+/// Adds everything that the members have started. `all` has the parent of each process and the time it started.
+///
+/// Windows still names a parent that ended long ago, and gives its number to a new process. So a process that is older than its
+/// parent is a stranger, for example the teacher's Word, and must never be ended.
+fn join(members: &mut HashMap<Pid, u64>, all: &HashMap<Pid, (Option<Pid>, u64)>) {
+    loop {
+        let is_member = |id: &Pid| {
+            let started = members.get(id);
+            started.is_some() && started == all.get(id).map(|(_, started)| started)
+        };
+        let joined: Vec<_> = (all.iter())
+            .filter(|(id, (parent, started))| {
+                let is_child =
+                    |parent: &Pid| is_member(parent) && members.get(parent) <= Some(started);
+                !is_member(id) && parent.as_ref().is_some_and(is_child)
+            })
+            .map(|(id, (_, started))| (*id, *started))
+            .collect();
+        if joined.is_empty() {
+            return;
+        }
+        members.extend(joined);
+    }
+}
+
 impl Drop for Family {
     fn drop(&mut self) {
         self.refresh();
         for process in self.running() {
             process.kill();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stranger_with_the_number_of_a_member_as_its_parent_is_left_alone() {
+        // The number, that of the parent, and the time of the start.
+        let all = [
+            (1, None, 10),
+            (20, Some(1), 500),
+            (21, Some(20), 500),
+            (22, Some(21), 507),
+            // Their parent had the number 20 or 22 long ago, and 30 belongs to 31.
+            (30, Some(20), 499),
+            (31, Some(30), 600),
+            (32, Some(22), 506),
+            (40, Some(1), 600),
+        ];
+        let id = Pid::from_u32;
+        let all = all.map(|(own, parent, started)| (id(own), (parent.map(id), started)));
+        let all = HashMap::from(all);
+        let members = |mut members: HashMap<Pid, u64>| {
+            join(&mut members, &all);
+            let mut members: Vec<_> = members.into_keys().map(Pid::as_u32).collect();
+            members.sort_unstable();
+            members
+        };
+        assert_eq!(members(HashMap::from([(id(20), 500)])), [20, 21, 22]);
+        // The program has ended, and something else has its number now.
+        assert_eq!(members(HashMap::from([(id(20), 400)])), [20]);
     }
 }
