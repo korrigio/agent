@@ -10,11 +10,12 @@ use tauri::{Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::agent::{
-    Agent, ChatEntry, Comparison, Document, Drawing, FoundChat, MarkedPlace, Place, Progress,
-    Section,
+    Added, Agent, ChatEntry, Comparison, Document, Drawing, FoundChat, MarkedPlace, Place,
+    Progress, Section,
 };
 use crate::ai::{self, Account, Accounts, Ai, Choice};
 use crate::files::{Class, Entry, FileService, Listing, Problem};
+use crate::intake::{self, Drag, Drops, FileSource};
 use crate::settings::{Settings, SettingsFile};
 
 type Service<'a> = State<'a, Arc<FileService>>;
@@ -330,6 +331,34 @@ fn pass_on<T: IpcResponse + Send + 'static>(channel: Channel<T>) -> impl Fn(T) +
     }
 }
 
+/// Takes photos and files for a message with which the files `beside` already wait. They are read at once, and those that
+/// are of no use are refused.
+#[tauri::command]
+pub async fn add_files(
+    window: tauri::Window,
+    drops: State<'_, Drops>,
+    agent: TheAgent<'_>,
+    source: FileSource,
+    beside: Vec<u32>,
+) -> Result<Added, Problem> {
+    let chosen = intake::take(source, window, &drops).await?;
+    Ok(agent.add_files(chosen, &beside).await)
+}
+
+/// Forgets files that waited for a message.
+#[tauri::command]
+pub async fn remove_files(agent: TheAgent<'_>, files: Vec<u32>) -> Result<(), Problem> {
+    agent.remove_files(&files);
+    Ok(())
+}
+
+/// Tells from now on when files are dragged over the window or dropped.
+#[tauri::command]
+pub async fn watch_drops(drops: State<'_, Drops>, drag: Channel<Drag>) -> Result<(), Problem> {
+    drops.watch(drag);
+    Ok(())
+}
+
 /// Begins a chat, with or without a class, and returns its number. The agent works on its own from then on.
 #[tauri::command]
 pub async fn begin_chat(
@@ -338,8 +367,10 @@ pub async fn begin_chat(
     choice: Choice,
     text: String,
     places: Vec<MarkedPlace>,
+    files: Vec<u32>,
 ) -> Result<u32, Problem> {
-    let (chat, work) = agent.begin(class, choice, &text, places).await?;
+    let begun = agent.begin(class, choice, &text, places, &files);
+    let (chat, work) = begun.await?;
     tauri::async_runtime::spawn(work);
     Ok(chat)
 }
@@ -352,8 +383,10 @@ pub async fn send_message(
     choice: Choice,
     text: String,
     places: Vec<MarkedPlace>,
+    files: Vec<u32>,
 ) -> Result<(), Problem> {
-    tauri::async_runtime::spawn(agent.send(chat, choice, &text, places).await?);
+    let work = agent.send(chat, choice, &text, places, &files).await?;
+    tauri::async_runtime::spawn(work);
     Ok(())
 }
 

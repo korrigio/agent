@@ -5,6 +5,15 @@ use unicode_normalization::UnicodeNormalization;
 /// Longest name that every usual file system accepts, in bytes.
 const MAX_NAME: usize = 255;
 
+/// Longer is no ending.
+const MAX_ENDING: usize = 10;
+
+/// Stays free for a number that is put behind a name, for example " (2)".
+const ROOM_FOR_NUMBER: usize = 10;
+
+/// How the paths of files begin that the teacher has added to a chat. No linked folder gets this name.
+pub const ADDED: &str = "Angehängt";
+
 /// Names beginning with a dot, which includes the lock files of LibreOffice and the app's own helper files,
 /// and the lock files of Office.
 pub fn is_hidden(name: &str) -> bool {
@@ -50,6 +59,37 @@ pub fn is_portable(name: &str) -> bool {
         && !name.ends_with(['.', ' '])
         && !name.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|'])
         && !name.contains(char::is_control)
+}
+
+/// A name that works everywhere and is not hidden, as close as possible to this one.
+pub fn portable(name: &str) -> String {
+    let allowed = |sign: char| match sign {
+        '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '-',
+        sign if sign.is_control() => ' ',
+        sign => sign,
+    };
+    let name: String = name.nfc().map(allowed).collect();
+    let hides = |sign: char| sign.is_whitespace() || matches!(sign, '.' | '~' | '$');
+    let name = name.trim_start_matches(hides);
+    let is_no_end = |sign: char| sign.is_whitespace() || sign == '.';
+    let name = name.trim_end_matches(is_no_end);
+    let (stem, ending) = match name.rsplit_once('.') {
+        Some((stem, ending)) if ending.len() <= MAX_ENDING => (stem, format!(".{ending}")),
+        _ => (name, String::new()),
+    };
+    let mut end = stem.len().min(MAX_NAME - ending.len() - ROOM_FOR_NUMBER);
+    while !stem.is_char_boundary(end) {
+        end -= 1;
+    }
+    let name = match stem[..end].trim_end_matches(is_no_end) {
+        "" => format!("Datei{ending}"),
+        stem => format!("{stem}{ending}"),
+    };
+    match is_portable(&name) {
+        true => name,
+        // The name of a device, for example "con.txt".
+        false => format!("Datei {name}"),
+    }
 }
 
 /// The lock files with which Office and LibreOffice mark an open document. Word leaves out the first one or
@@ -128,6 +168,33 @@ mod tests {
         ];
         for name in signs.iter().chain(&names) {
             assert!(!is_portable(name), "{name:?}");
+        }
+    }
+
+    #[test]
+    fn makes_names_that_work_everywhere() {
+        for (name, expected) in [
+            ("Längengrade (neu), 1.8.docx", "Längengrade (neu), 1.8.docx"),
+            ("Bildschirmfoto 12:30.png", "Bildschirmfoto 12-30.png"),
+            ("a\nb.txt", "a b.txt"),
+            (".versteckt.pdf", "versteckt.pdf"),
+            ("~$Plan.docx", "Plan.docx"),
+            ("Tafel. ", "Tafel"),
+            ("con.txt", "Datei con.txt"),
+            ("U\u{308}bung.docx", "Übung.docx"),
+            ("...", "Datei"),
+            ("", "Datei"),
+        ] {
+            assert_eq!(portable(name), expected, "{name:?}");
+        }
+        let long = portable(&format!("{}.docx", "ä".repeat(200)));
+        assert!(is_portable(&long) && long.ends_with("ä.docx") && long.len() > 200);
+        // Cut right behind a dot.
+        let cut = format!("{}.abcdefghijk", "a".repeat(244));
+        assert_eq!(portable(&cut), "a".repeat(244));
+        for name in ["a:b", "NUL", "a?.docx", ".a", "COM1.docx", "a\0b", &cut] {
+            let name = portable(name);
+            assert!(is_portable(&name) && parts(&name).is_some(), "{name:?}");
         }
     }
 

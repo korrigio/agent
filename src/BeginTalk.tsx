@@ -28,7 +28,8 @@ export function BeginTalk({ classId, wanted, access, noticed, onBegun, onDecline
   const { begin, notice, problem } = useBegin({ classId, choice, access, noticed, onBegun });
   const start = async () => {
     setBusy(true);
-    await begin(classId === null ? ABOUT_TEACHER : ABOUT_CLASS, []);
+    const text = classId === null ? ABOUT_TEACHER : ABOUT_CLASS;
+    await begin({ text, places: [], files: [] });
     setBusy(false);
   };
   if (notice) return notice;

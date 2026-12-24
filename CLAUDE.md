@@ -22,7 +22,7 @@ the current step is in [docs/plans/](docs/plans/).
 ## Rules of the product
 
 - The teacher has many chats, and several work at the same time. A chat belongs to one class or, until the teacher chooses
-  one, to none; then it reaches no folder.
+  one, to none; then it reaches no folder, only files that the teacher adds to the chat.
 - A chat is not tied to one lesson: it can be about a series, an exam, a worksheet, a correction or only an idea.
 - A new lesson starts with its goal and concept, not with files. Having no material is the normal case. Slides are one
   of many possibilities, never the default.
@@ -101,6 +101,10 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
 - A place that the teacher marks (`src-tauri/src/agent/places.rs`) is stored with their message in thousandths of the page. The
   picture for the model is made when the work begins, from the version that the teacher saw. In `Message::Teacher` only
   `text` counts as words of the teacher; what the app adds is in `note`.
+- Photos and files that the teacher adds (`src-tauri/src/agent/added.rs`) come in through `src-tauri/src/intake.rs`, which keeps
+  their paths to itself: the window only gets numbers, names and previews. They wait in the memory until the message is sent. Then
+  they are in the working folder below `Angehängt/` with the mark `added`, and no program of the agent changes them. Pictures are
+  made upright and smaller in `src-tauri/src/photo.rs`.
 - What the agent changed is compared page by page by what the pages look like (`src-tauri/src/pages/compare.rs`). The window
   undoes a change from there only when it is the last one in the class.
 - The bar on the left is the same on every page (`src/Bar.tsx`); `src/App.tsx` decides which page stands beside it. A chat

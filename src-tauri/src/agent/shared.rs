@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use tokio::sync::{Semaphore, SemaphorePermit};
 use tokio_util::sync::CancellationToken;
 
+use super::added::WaitingFiles;
 use super::show::Viewed;
 use super::store::{Chat, Ending, Step, Store, short_name};
 use super::{
@@ -38,6 +39,7 @@ pub struct State {
     memory: Semaphore,
     /// The document that the teacher looks at.
     pub(super) viewed: Mutex<Viewed>,
+    pub(super) waiting: Mutex<WaitingFiles>,
 }
 
 impl Default for State {
@@ -46,6 +48,7 @@ impl Default for State {
             shared: Mutex::default(),
             memory: Semaphore::new(MEMORY),
             viewed: Mutex::default(),
+            waiting: Mutex::default(),
         }
     }
 }
@@ -165,9 +168,19 @@ pub struct Working {
     agent: Arc<Agent>,
     chat: u32,
     pub stop: CancellationToken,
+    /// Why the chat had stopped before.
+    earlier: Option<Pause>,
 }
 
 impl Working {
+    /// Nothing was done after all, so the chat is as it was before.
+    pub fn undone(self) {
+        if let Some(pause) = &self.earlier {
+            let mut shared = self.agent.shared();
+            shared.pauses.insert(self.chat, pause.clone());
+        }
+    }
+
     /// The work has ended by itself or was stopped.
     pub fn end(self, pause: Option<Pause>) {
         let mut shared = self.agent.shared();
@@ -270,12 +283,13 @@ impl Agent {
             live: Live::default(),
         };
         shared.running.insert(chat, running);
-        shared.pauses.remove(&chat);
+        let earlier = shared.pauses.remove(&chat);
         shared.turned(chat);
         Ok(Working {
             agent: self.clone(),
             chat,
             stop,
+            earlier,
         })
     }
 

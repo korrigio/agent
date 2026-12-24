@@ -95,7 +95,7 @@ beforeEach(() => {
   calls = [];
   files = [PLAN, `${ROOT}/Globus/1.10 Zeitzonen.pptx`, `${ROOT}/Globus/1.9 Längengrade.pptx`];
   settings = SETTINGS;
-  items = [{ kind: "teacher", text: "Plane eine Stunde.", places: [] }];
+  items = [{ kind: "teacher", text: "Plane eine Stunde.", places: [], files: [] }];
   chats = [4, 5].map((id) => ({
     id,
     class: 7,
@@ -336,7 +336,11 @@ test("five hundred files are closed at first and found by their names", async ()
 test("the files of the chat come first", async () => {
   files.push(...range(1, 7).map((number) => `${ROOT}/Neu/${number}.docx`));
   items = [
-    { kind: "opened", files: [PLAN, ...range(1, 6).map((one) => `${ROOT}/Neu/${one}.docx`)] },
+    {
+      kind: "opened",
+      files: [PLAN, ...range(1, 6).map((one) => `${ROOT}/Neu/${one}.docx`)],
+      added: [],
+    },
     { kind: "lookedAt", file: `${ROOT}/noch nicht da.docx` },
     { kind: "saved", description: "Neu.", files: [`${ROOT}/weg.docx`, PLAN], unchecked: [] },
   ];
@@ -350,10 +354,12 @@ test("the files of the chat come first", async () => {
   await click("Weitere 2 anzeigen");
   expect(names().length).toBe(7);
   // The next step of the agent brings the next file.
-  act(() => tell({ kind: "item", value: { kind: "opened", files: [`${ROOT}/Neu/7.docx`] } }));
+  act(() =>
+    tell({ kind: "item", value: { kind: "opened", files: [`${ROOT}/Neu/7.docx`], added: [] } })
+  );
   expect(names()[0]).toBe("7.docxNeu");
   // Another chat has its own.
-  items = [{ kind: "teacher", text: "Etwas anderes.", places: [] }];
+  items = [{ kind: "teacher", text: "Etwas anderes.", places: [], files: [] }];
   await click(/^Chat 5/);
   await screen.findByText("Etwas anderes.");
   expect(screen.queryByRole("region", { name: "In diesem Chat" })).toBeNull();
@@ -362,7 +368,7 @@ test("the files of the chat come first", async () => {
 test("a file of the chat is known by the name that tidying gave it", () => {
   const plan = { answer: 1, copies: [], newFolders: [], unsure: [] };
   const items = [
-    { kind: "opened", files: ["8b/a.docx"] },
+    { kind: "opened", files: ["8b/a.docx"], added: [] },
     {
       kind: "planned",
       ...plan,
@@ -776,7 +782,7 @@ test("a newer version does not show the frame of an older one", async () => {
 
 test("a message shows its places, and a click goes to the page", async () => {
   const places = [markOf(40, [0, 0, 100, 100]), markOf(2, [0, 0, 100, 100])];
-  items = [{ kind: "teacher", text: "Plane eine Stunde.", places }];
+  items = [{ kind: "teacher", text: "Plane eine Stunde.", places, files: [] }];
   const scrolled = vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(
     function (this: HTMLElement) {
       return Number(this.dataset.page ?? 0) * 500;

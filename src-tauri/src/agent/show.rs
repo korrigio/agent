@@ -376,7 +376,7 @@ impl Agent {
     }
 
     /// For the programs that draw pages.
-    fn for_teacher(&self) -> Limits {
+    pub(super) fn for_teacher(&self) -> Limits {
         let limits = self.pages.limits.within(bytes(TEACHER));
         Limits {
             time: limits.time.min(DRAWING_TIME),

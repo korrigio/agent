@@ -14,7 +14,7 @@ use super::shared::{PAGES, PYTHON};
 use super::store::{Chat, Work, WorkFile};
 use super::{Agent, Item, Pause, shorten, unless_stopped};
 use crate::ai::{Picture, PictureFormat, Tool, ToolCall};
-use crate::files::{Files, Problem};
+use crate::files::{Files, Problem, version_of};
 use crate::frames::is_plain_path;
 use crate::pages::{PAGES_AT_ONCE, PagesError, Seen};
 use crate::workspace::{self, File, Outcome, WorkspaceError};
@@ -42,7 +42,6 @@ pub const EARLIER: &str = "vorher";
 /// The tools that use the teacher's folders.
 const NEED_CLASS: &[&str] = &[
     "list_files",
-    "open_files",
     "save",
     "find_copies",
     "offer_tidying",
@@ -165,8 +164,9 @@ pub fn tools() -> Vec<Tool> {
         tool(
             "open_files",
             "Copies files of the teacher into your working folder, under the same path, and returns their \
-             text. Always gives you the current version. An unsaved version of yours moves to \"vorher/\".",
-            json!({ "paths": texts("Paths as list_files shows them, at most 20.") }),
+             text. Always gives you the current version. An unsaved version of yours moves to \"vorher/\". Also returns the \
+             text of files that the teacher has added to the chat.",
+            json!({ "paths": texts("Paths as list_files shows them, or those of added files, at most 20.") }),
             &["paths"],
         ),
         tool(
@@ -455,7 +455,19 @@ impl Agent {
         let mut work = chat.work.clone();
         let mut text = String::new();
         let mut opened: Vec<File> = Vec::new();
+        let mut added = Vec::new();
+        let mut without_class = false;
         for path in arguments.paths.into_iter().collect::<BTreeSet<_>>() {
+            if let Some(file) = chat.work.get(&path).filter(|file| file.added) {
+                let bytes = self.content(chat, &file.content)?;
+                added.push(path.clone());
+                opened.push(File { name: path, bytes });
+                continue;
+            }
+            if chat.class.is_none() {
+                without_class = true;
+                continue;
+            }
             let file = match self.open(chat, &path).await {
                 Ok(file) => file,
                 Err(problem) => {
@@ -501,13 +513,22 @@ impl Agent {
                 bytes: file.file.bytes,
             });
         }
+        if without_class {
+            text += match opened.is_empty() {
+                true => NO_CLASS,
+                false => {
+                    "The other files were not opened, because this chat belongs to no class.\n"
+                }
+            };
+        }
         if opened.is_empty() {
             return Ok(Done::only(text));
         }
-        let files: Vec<String> = opened.iter().map(|file| file.name.clone()).collect();
+        let files = opened.iter().map(|file| file.name.clone());
+        let files = files.filter(|name| !added.contains(name)).collect();
         text += &self.texts(&opened, stop).await?;
         Ok(Done {
-            item: Some(Item::Opened { files }),
+            item: Some(Item::Opened { files, added }),
             work: Some(work),
             ..Done::only(text)
         })
@@ -624,8 +645,15 @@ impl Agent {
         };
         let mut work = Work::new();
         let mut changes = String::new();
+        let mut untouched = BTreeSet::new();
         for file in ran.files {
             let known = chat.work.get(&file.name);
+            if let Some(known) = known.filter(|known| known.added) {
+                if version_of(&file.bytes) == known.content {
+                    untouched.insert(file.name);
+                }
+                continue;
+            }
             let content = self.put(chat, &file.bytes)?;
             let entry = match known {
                 Some(known) if known.content == content => known.clone(),
@@ -637,6 +665,17 @@ impl Agent {
                 }
             };
             work.insert(file.name, entry);
+        }
+        // What the teacher has added stays, whatever the program did.
+        for (path, file) in chat.work.iter().filter(|(_, file)| file.added) {
+            work.insert(path.clone(), file.clone());
+            if !untouched.contains(path) {
+                let _ = writeln!(
+                    changes,
+                    "still as the teacher added it: {path}. Files of the teacher in this folder cannot be changed or deleted. \
+                     Write your version to another path."
+                );
+            }
         }
         if let Err(refusal) = check(&work) {
             return Ok(Done::only(format!(

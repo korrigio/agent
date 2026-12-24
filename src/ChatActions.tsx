@@ -108,8 +108,8 @@ export function ChatActions({ chat, children, onDeleted }: {
       {deleting && (
         <div role="alert">
           <p>
-            Der Chat verschwindet für immer, auch was der Agent darin noch nicht gespeichert hat.
-            Die Dateien in deinen Ordnern bleiben.
+            Der Chat verschwindet für immer, auch hinzugefügte Dateien und was der Agent darin noch
+            nicht gespeichert hat. Die Dateien in deinen Ordnern bleiben.
           </p>
           <div className="actions">
             <button type="button" className="danger" onClick={remove} disabled={busy || works}>

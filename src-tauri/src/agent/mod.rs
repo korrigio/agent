@@ -6,6 +6,7 @@
 //! Several chats work at the same time. Each one works on its own, and the window only watches: `shared.rs` has what all
 //! of them use together.
 
+mod added;
 mod commons;
 mod name;
 mod notes;
@@ -31,10 +32,11 @@ use specta::Type;
 use tokio_util::sync::CancellationToken;
 
 use crate::ai::{self, Ai, Choice, Message, Request, Round, Source, ToolResult};
-use crate::files::{Class, FileService, Files, Opened, Problem, Version};
+use crate::files::{Class, FileService, Files, Opened, Problem, Version, version_of};
 use crate::pages::Pages;
 use crate::settings::{SettingsFile, Wording};
 use crate::workspace::{self, Workspace};
+pub use added::{Added, Chosen, Refusal, Refused, SentFile, WaitingFile};
 pub use commons::Commons;
 pub use notes::{Note, Place, Section, SuggestedNote};
 pub use places::MarkedPlace;
@@ -42,7 +44,7 @@ pub use search::{FoundChat, FoundMessage};
 pub use shared::State;
 use shared::Working;
 pub use show::{Comparison, Content, Document, Drawing, DrawnPage, Unshown};
-use store::{Chat, Contents, Step, WorkFile, short_name};
+use store::{Chat, Contents, Enclosed, Step, WorkFile, short_name};
 
 /// Always complete: the model has to know how to plan before its first answer, and also after a long chat was shortened.
 /// What it needs only for making documents is in `workspace/office/` and is read before the first file.
@@ -63,8 +65,8 @@ and texts in several parts.";
 const SEARCH_OFF: &str = "Web search is not available with the teacher's account. Go on without it, and say so \
 where it matters. Do not guess what you would have looked up.";
 const WITHOUT_CLASS: &str = "It belongs to no class yet, so there is no folder of the teacher: you can neither list \
-nor open their files nor save. Everything else works: talking, planning, the web, pictures, Python and your working \
-folder. When a task needs a file of the teacher, or when they want to have a file, tell them to choose the class on the \
+nor open their files nor save. Everything else works: talking, planning, the web, pictures, Python, your working \
+folder and the files that the teacher adds to the chat. When a task needs a file of the teacher, or when they want to have a file, tell them to choose the class on the \
 left beside this chat. Do not ask for a class otherwise.";
 /// For the chat and for documents. What the teacher has chosen comes before it.
 const WORDING: &str = "This is for your messages and for every document. When the teacher wants another form in this \
@@ -118,6 +120,9 @@ pub enum Item {
         /// What the teacher has marked in documents and writes about.
         #[serde(default)]
         places: Vec<MarkedPlace>,
+        /// What the teacher has added to the message.
+        #[serde(default)]
+        files: Vec<SentFile>,
     },
     Agent {
         text: String,
@@ -127,7 +132,11 @@ pub enum Item {
     },
     Listed,
     Opened {
+        /// Files of the class.
         files: Vec<String>,
+        /// Files that the teacher has added to the chat. The window has nowhere to show them.
+        #[serde(default)]
+        added: Vec<String>,
     },
     Calculated,
     LookedAt {
@@ -333,14 +342,16 @@ impl Agent {
         choice: Choice,
         text: &str,
         places: Vec<MarkedPlace>,
+        files: &[u32],
     ) -> Result<(u32, Work), Problem> {
         match class {
             Some(class) => self.check_known(class).await?,
             None => drop(self.enter().await?),
         }
         let mut chat = Chat::new(class, choice);
-        let step = self.teacher_message(&chat, text, places)?;
+        let step = self.teacher_message(&chat, text, places, files)?;
         self.store(|store| store.create(&mut chat, step, &short_name(text)))?;
+        self.remove_files(files);
         let working = self.start(chat.id)?;
         Ok((chat.id, Box::pin(self.clone().work(chat, working))))
     }
@@ -352,11 +363,25 @@ impl Agent {
         choice: Choice,
         text: &str,
         places: Vec<MarkedPlace>,
+        files: &[u32],
     ) -> Result<Work, Problem> {
         self.enter().await?;
         let working = self.start(chat)?;
+        self.go_on(working, |agent| {
+            agent.store_message(chat, choice, text, places, files)
+        })
+    }
+
+    fn store_message(
+        &self,
+        chat: u32,
+        choice: Choice,
+        text: &str,
+        places: Vec<MarkedPlace>,
+        files: &[u32],
+    ) -> Result<Chat, Problem> {
         let mut chat = self.store(|store| store.chat(chat))?;
-        let mut step = self.teacher_message(&chat, text, places)?;
+        let mut step = self.teacher_message(&chat, text, places, files)?;
         // The services refuse a chat with an open call.
         for call in chat.open_calls() {
             let message = Message::ToolResult(ToolResult {
@@ -369,13 +394,34 @@ impl Agent {
         }
         step.choice = Some(choice).filter(|choice| *choice != chat.choice);
         self.record(&mut chat, step)?;
-        Ok(Box::pin(self.clone().work(chat, working)))
+        self.remove_files(files);
+        Ok(chat)
     }
 
     /// Goes on with a chat that was paused, from now on with this choice.
     pub async fn resume(self: &Arc<Self>, chat: u32, choice: Choice) -> Result<Work, Problem> {
         self.enter().await?;
         let working = self.start(chat)?;
+        self.go_on(working, |agent| agent.chosen(chat, choice))
+    }
+
+    /// Works in a chat as soon as it is prepared. If that fails, it stays as it was before.
+    fn go_on(
+        self: &Arc<Self>,
+        working: Working,
+        prepare: impl FnOnce(&Self) -> Result<Chat, Problem>,
+    ) -> Result<Work, Problem> {
+        match prepare(self) {
+            Ok(chat) => Ok(Box::pin(self.clone().work(chat, working))),
+            Err(problem) => {
+                working.undone();
+                Err(problem)
+            }
+        }
+    }
+
+    /// The chat, which from now on works with this choice.
+    fn chosen(&self, chat: u32, choice: Choice) -> Result<Chat, Problem> {
         let mut chat = self.store(|store| store.chat(chat))?;
         if choice != chat.choice {
             // Without a message, so that open calls stay the last thing that the model said.
@@ -385,7 +431,7 @@ impl Agent {
             };
             self.record(&mut chat, step)?;
         }
-        Ok(Box::pin(self.clone().work(chat, working)))
+        Ok(chat)
     }
 
     /// Gives a chat without a class one. From then on the agent reaches the folders of this class.
@@ -427,26 +473,24 @@ impl Agent {
         Contents::of(&self.data, &chat.key).read(version)
     }
 
-    /// The message for the model. A very long text is a file of which the message has the beginning.
+    /// The message for the model. A very long text is a file of which the message has the beginning. What the teacher has
+    /// marked and added is explained when the work begins.
     fn teacher_message(
         &self,
         chat: &Chat,
         text: &str,
         places: Vec<MarkedPlace>,
+        files: &[u32],
     ) -> Result<Step, Problem> {
         if chat.class.is_none() && !places.is_empty() {
             return Err(Problem::Unknown);
         }
-        let mut step = Step {
-            message: Some(Message::Teacher(text.into())),
-            item: Some(Item::Teacher {
-                text: text.into(),
-                places: places::checked(places),
-            }),
-            ..Step::default()
-        };
+        let files = self.waiting_files(files)?;
+        let mut contents: Vec<&[u8]> = files.iter().map(|file| file.bytes()).collect();
+        let mut work = chat.work.clone();
+        let sent = added::put_into(&mut work, &files);
+        let mut message = Message::Teacher(text.into());
         if let Some((end, _)) = text.char_indices().nth(MAX_MESSAGE_CHARS) {
-            let mut work = chat.work.clone();
             // Not the name of a file and not that of a folder either.
             let is_free = |name: &String| {
                 let taken = |path: &String| path.split('/').next() == Some(name.as_str());
@@ -454,7 +498,8 @@ impl Agent {
             };
             let mut names = (1..).map(|number| format!("Nachricht {number}.txt"));
             let name = names.find(is_free).expect("there is always a next number");
-            let content = self.put(chat, text.as_bytes())?;
+            contents.push(text.as_bytes());
+            let content = version_of(text.as_bytes());
             work.insert(
                 name.clone(),
                 WorkFile::new(content, text.len() as u64, None),
@@ -464,10 +509,58 @@ impl Agent {
                  of it.]",
                 &text[..end]
             );
-            step.message = Some(Message::Teacher(beginning.into()));
-            step.work = Some(work);
+            message = Message::Teacher(beginning.into());
         }
-        Ok(step)
+        if !contents.is_empty() && (tools::check(&work).is_err() || !added::has_room(&work)) {
+            return Err(Problem::ChatFull);
+        }
+        for content in &contents {
+            self.put(chat, content)?;
+        }
+        Ok(Step {
+            message: Some(message),
+            item: Some(Item::Teacher {
+                text: text.into(),
+                places: places::checked(places),
+                files: sent,
+            }),
+            work: (!contents.is_empty()).then_some(work),
+            choice: None,
+        })
+    }
+
+    /// Tells the model what the teacher has marked and added in the messages that it has not seen yet.
+    async fn explain_enclosed(
+        &self,
+        chat: &mut Chat,
+        stop: &CancellationToken,
+    ) -> Result<(), Pause> {
+        for enclosed in self.store(|store| store.enclosed(chat))? {
+            let Enclosed {
+                position,
+                places,
+                files,
+            } = enclosed;
+            let (mut note, mut pictures) = match places.is_empty() {
+                true => (String::new(), Vec::new()),
+                false => self.describe_places(chat, &places, stop).await?,
+            };
+            if !files.is_empty() {
+                if !note.is_empty() {
+                    note += "\n\n";
+                }
+                let taken: usize = pictures.iter().map(|one| one.sent_bytes()).sum();
+                let taken = taken + shorten::unseen_pictures(&chat.messages);
+                // The other half is for what the agent looks at before its next answer.
+                let room = (self.limits.picture_bytes / 2).saturating_sub(taken);
+                self.describe_added(chat, &files, room, &mut note, &mut pictures)?;
+            }
+            if let Message::Teacher(said) = &mut chat.messages[position] {
+                (said.note, said.pictures) = (note, pictures);
+            }
+            self.store(|store| store.rewrite(chat, &[position]))?;
+        }
+        Ok(())
     }
 
     async fn work(self: Arc<Self>, mut chat: Chat, working: Working) {
@@ -496,7 +589,7 @@ impl Agent {
             }
             if !is_current {
                 self.compare_with_folder(chat).await?;
-                self.show_places(chat, stop).await?;
+                self.explain_enclosed(chat, stop).await?;
                 is_current = true;
             }
             let changed = shorten::drop_pictures(&mut chat.messages, self.limits.picture_bytes);

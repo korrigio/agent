@@ -11,7 +11,19 @@ export const newIn = (classId: number | null) => `new in ${classId}`;
 
 /** A chat before its first message, on the start page or in a class. */
 export function NewChat(
-  { classId, classChoice, wanted, access, drafts, choices, noticed, marked, onBegun, children }: {
+  {
+    classId,
+    classChoice,
+    wanted,
+    access,
+    drafts,
+    attached,
+    choices,
+    noticed,
+    marked,
+    onBegun,
+    children,
+  }: {
     /** The class in which it begins. */
     classId: number | null;
     /** The start page lets the teacher choose the class. */
@@ -52,6 +64,7 @@ export function NewChat(
         place={place}
         hidden={notice !== null}
         drafts={drafts}
+        attached={attached}
         marked={marked}
         placeholder="Nächste Woche beginne ich mit Kapitel 1.8. Was schlägst du vor?"
         below={
@@ -81,7 +94,8 @@ export function NewChat(
       <div className="about">
         {classChoice && classId === null && (
           <p>
-            Ohne Klasse kommt der Agent an keine Dateien. {classChoice.classes.length > 0
+            Ohne Klasse kommt der Agent nur an Dateien, die du hier hinzufügst.{" "}
+            {classChoice.classes.length > 0
               ? "Du kannst dem Chat später eine Klasse geben."
               : "Mit „Neue Klasse“ wählst du einen Ordner für ihn aus."}
           </p>

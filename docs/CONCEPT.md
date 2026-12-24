@@ -116,7 +116,10 @@ keyboard reaches it.
 
 - **Left: classes and chats.** The same bar on every page, also with the settings and "So funktioniert's". A chat is renamed
   and deleted right there. A search finds words in all chats.
-- **Middle: the chat.** Formulas look like formulas. Photos and files can be dragged in, pasted or chosen. The teacher can
+- **Middle: the chat.** Formulas look like formulas. Photos and files can be dragged in, pasted or chosen, also before the first message
+  and without a class. They are copies that belong to the chat: they stay as they are, give no access to the folder they come from
+  and go away with the chat. The agent saves them, or what it makes of them, into the class only when the teacher wants it. Large
+  photos are made smaller. What is too large or cannot be read is refused at once, with the reason; photos in the format HEIC too. The teacher can
   speak instead of typing: the text appears in the message field, where it can be corrected, and is never sent by itself.
   Speech is recognised on the computer, and the recording is not kept.
 - **Right: files and documents.** A panel that opens, closes and changes its width. It shows the folders of the class with a
@@ -219,8 +222,8 @@ the teacher edits it afterwards, taking the change back keeps their work.
 - Overview of all classes, each linked to one or more folders on the computer. The teacher can allow
   the folder with the lessons without the folders for class lists and exams beside it.
 - Many chats for each class, with the context loaded automatically. Each class shows its chats with their state, and
-  several work at the same time. What the start page shows is in "The window". A chat can also begin without a class; then it reaches no files until the teacher chooses
-  one.
+  several work at the same time. What the start page shows is in "The window". A chat can also begin without a class; then it reaches only files that the teacher adds to it,
+  until they choose one.
 - Creating and editing PowerPoint and Word files
 - Reading PDF files, including scanned pages, which the AI reads as pictures
 - Reading other formats such as `.odt`, `.doc` and `.ppt` where the converter can open them, otherwise a

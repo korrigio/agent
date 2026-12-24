@@ -25,7 +25,7 @@ use specta::Type;
 use crate::workspace;
 use classes::paths;
 pub use classes::{Class, LinkedFolder};
-pub(crate) use disk::write_whole;
+pub(crate) use disk::{Unread, read_chosen, write_whole};
 use history::version_of_file;
 use history::{
     Answer, AnswerKind, AnswerState, Document, Edit, Event, History, Place, Seen, Transition,
@@ -33,6 +33,7 @@ use history::{
 pub use history::{Entry, FileChange, LastChange, Version};
 pub(crate) use history::{now, version_of};
 pub use listing::{Found, ListedFile};
+pub(crate) use names::{ADDED, comparable, portable};
 use save::{check_folders, missing_folders, problem_with};
 pub use service::FileService;
 
@@ -90,6 +91,10 @@ pub enum Problem {
     AgentWorks,
     /// The agent can remember no more lines here.
     NotesFull,
+    /// The working folder of this chat has no room for what the teacher adds.
+    ChatFull,
+    /// The clipboard of the system cannot be read.
+    NoClipboard,
     AlreadyRunning,
     HistoryUnavailable,
     NoProgram,

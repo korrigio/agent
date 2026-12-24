@@ -1,16 +1,28 @@
-import { ExternalLink, SendHorizontal } from "lucide-react";
+import { ExternalLink, Paperclip, SendHorizontal } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useState } from "react";
 import { USAGE } from "./Accounts.tsx";
+import { type AllAttached, FilesToSend, hasFiles, useAttached } from "./Attached.tsx";
 import { commands, type MarkedPlace, type Service } from "./bindings.ts";
+import { IconButton } from "./IconButton.tsx";
 import { MarksToSend } from "./Marks.tsx";
 import type { Marked } from "./places.ts";
 import { ask, explainAi } from "./problems.ts";
+
+/** What the teacher sends to the agent. */
+export type NewMessage = {
+  text: string;
+  /** Marked in documents. */
+  places: MarkedPlace[];
+  /** The numbers of the files that wait for it. */
+  files: number[];
+};
 
 /** Where the teacher writes to the agent, in a chat and at the beginning of a new one. */
 export function MessageField(
   {
     place,
     drafts,
+    attached,
     marked,
     placeholder,
     disabled = false,
@@ -24,6 +36,8 @@ export function MessageField(
     place: string;
     /** Messages that were not sent yet, by place. */
     drafts: Map<string, string>;
+    /** Files that were not sent yet. */
+    attached: AllAttached;
     /** The places in documents that go with the text. */
     marked?: Marked;
     placeholder: string;
@@ -36,12 +50,14 @@ export function MessageField(
     below?: ReactNode;
     /** Stands above the field. */
     children?: ReactNode;
-    /** Says whether the text and the places are on their way. Otherwise they stay here. */
-    onSend: (text: string, places: MarkedPlace[]) => Promise<boolean>;
+    /** Says whether the message is on its way. Otherwise everything stays here. */
+    onSend: (message: NewMessage) => Promise<boolean>;
   },
 ) {
   const [draft, setDraft] = useState(drafts.get(place) ?? "");
   const [sending, setSending] = useState(false);
+  const files = useAttached({ place, all: attached, takesDrops: !disabled && !hidden });
+  const mayNotSend = disabled || sending || files.isReading || draft.trim() === "";
 
   const write = (text: string) => {
     setDraft(text);
@@ -49,13 +65,14 @@ export function MessageField(
   };
 
   const send = async () => {
-    const text = draft.trim();
-    if (!text || instead || sending || disabled) return;
+    if (mayNotSend || instead) return;
     setSending(true);
     const places = marked?.places ?? [];
-    if (await onSend(text, places)) {
+    const sent = files.files;
+    if (await onSend({ text: draft.trim(), places, files: sent.map(({ id }) => id) })) {
       write("");
       marked?.onSent(places);
+      files.onSent(sent);
     }
     setSending(false);
   };
@@ -77,6 +94,7 @@ export function MessageField(
       }}
     >
       {children}
+      <FilesToSend {...files} />
       {marked && <MarksToSend {...marked} />}
       <textarea
         aria-label="Nachricht"
@@ -85,15 +103,26 @@ export function MessageField(
         value={draft}
         onChange={(event) => write(event.target.value)}
         onKeyDown={sendWithEnter}
+        onPaste={(event) => {
+          if (!hasFiles(event.clipboardData)) return;
+          event.preventDefault();
+          void files.add("clipboard");
+        }}
         disabled={disabled}
       />
       <div className="below">
+        <IconButton
+          icon={Paperclip}
+          name="Fotos und Dateien hinzufügen"
+          disabled={disabled}
+          onClick={() => files.add("dialog")}
+        />
         {below}
         {instead ?? (
           <button
             type="submit"
             className="primary"
-            disabled={disabled || sending || draft.trim() === ""}
+            disabled={mayNotSend}
           >
             <SendHorizontal />Senden
           </button>

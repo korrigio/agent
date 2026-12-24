@@ -22,7 +22,9 @@ export function LooseChats({ classes, ...props }: { classes: Class[] } & OpenPro
         <MessageSquare />
         <h1>Ohne Klasse</h1>
       </div>
-      <p>Hier kommt der Agent an keine Dateien und kann keine speichern.</p>
+      <p>
+        Hier kommt der Agent nur an Dateien, die du im Chat hinzufügst, und kann keine speichern.
+      </p>
       {open && <Assign key={open.id} chat={open} classes={classes} />}
       <div className="bar-links">
         <BarLink

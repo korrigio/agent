@@ -166,6 +166,16 @@ impl PictureFormat {
         }
     }
 
+    /// The format that an ending in small letters promises.
+    pub fn named(ending: &str) -> Option<Self> {
+        match ending {
+            "png" => Some(Self::Png),
+            "jpg" | "jpeg" => Some(Self::Jpeg),
+            "webp" => Some(Self::Webp),
+            _ => None,
+        }
+    }
+
     pub fn ending(self) -> &'static str {
         match self {
             Self::Png => "png",

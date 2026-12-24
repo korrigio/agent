@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { type Choice, commands, type MarkedPlace } from "./bindings.ts";
+import { type Choice, commands } from "./bindings.ts";
 import type { Talking } from "./Conversation.tsx";
+import type { NewMessage } from "./MessageField.tsx";
 import { serviceOf } from "./models.ts";
 import { ask, explain } from "./problems.ts";
 import { useNotice } from "./useNotice.tsx";
@@ -15,10 +16,10 @@ export function useBegin({ classId, choice, access, noticed, onBegun }: {
   const { mayGoTo, notice } = useNotice(noticed, access.freeGemini);
 
   /** Says whether the message is on its way. */
-  const begin = async (text: string, places: MarkedPlace[]) => {
+  const begin = async ({ text, places, files }: NewMessage) => {
     setProblem(null);
     if (!await mayGoTo(serviceOf(choice))) return false;
-    const result = await ask(commands.beginChat(classId, choice, text, places), explain);
+    const result = await ask(commands.beginChat(classId, choice, text, places, files), explain);
     if ("message" in result) {
       setProblem(result.message);
       return false;

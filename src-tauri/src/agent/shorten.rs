@@ -140,6 +140,7 @@ pub fn describe(work: &Work) -> String {
     }
     let lines = work.iter().map(|(path, file)| {
         let state = match &file.base {
+            _ if file.added => "added by the teacher, only in this chat",
             None => "new, not saved",
             Some(_) if file.is_saved() => "the same in the teacher's folders",
             Some(_) => "changed by you, not saved",
@@ -152,22 +153,14 @@ pub fn describe(work: &Work) -> String {
 /// Removes the oldest pictures if all together are larger than `limit`, down to half of it. The model has not seen the ones after its last
 /// round yet, so they stay. Returns the messages that changed.
 pub fn drop_pictures(messages: &mut [Message], limit: usize) -> Vec<usize> {
-    let size = |message: &Message| -> usize {
-        let pictures = match message {
-            Message::ToolResult(result) => &result.pictures,
-            Message::Teacher(said) => &said.pictures,
-            Message::App(_) | Message::Model(_) => return 0,
-        };
-        pictures.iter().map(|one| one.sent_bytes()).sum()
-    };
-    if messages.iter().map(size).sum::<usize>() <= limit {
+    if messages.iter().map(picture_bytes).sum::<usize>() <= limit {
         return Vec::new();
     }
     let seen = seen(messages);
     let mut kept = 0;
     let mut changed = Vec::new();
     for (position, message) in messages.iter_mut().enumerate().rev() {
-        let bytes = size(message);
+        let bytes = picture_bytes(message);
         kept += bytes;
         if bytes > 0 && position < seen && kept > limit / 2 {
             remove_pictures(message);
@@ -175,6 +168,20 @@ pub fn drop_pictures(messages: &mut [Message], limit: usize) -> Vec<usize> {
         }
     }
     changed
+}
+
+/// How much of a request the pictures take up that the model has not seen yet.
+pub fn unseen_pictures(messages: &[Message]) -> usize {
+    messages[seen(messages)..].iter().map(picture_bytes).sum()
+}
+
+fn picture_bytes(message: &Message) -> usize {
+    let pictures = match message {
+        Message::ToolResult(result) => &result.pictures,
+        Message::Teacher(said) => &said.pictures,
+        Message::App(_) | Message::Model(_) => return 0,
+    };
+    pictures.iter().map(|one| one.sent_bytes()).sum()
 }
 
 /// How many messages the model has seen for sure: all up to its last round.

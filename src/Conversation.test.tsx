@@ -14,7 +14,7 @@ import type {
 import { Conversation } from "./Conversation.tsx";
 import { NewChat } from "./NewChat.tsx";
 
-const QUESTION: Item = { kind: "teacher", text: "Plane eine Stunde.", places: [] };
+const QUESTION: Item = { kind: "teacher", text: "Plane eine Stunde.", places: [], files: [] };
 const agent = (text: string, rest: Partial<Extract<Item, { kind: "agent" }>> = {}): Item => ({
   kind: "agent",
   text,
@@ -98,6 +98,7 @@ const alert = () => screen.queryByRole("alert")?.textContent;
 const talking = (connected: Service[], freeGemini: boolean) => ({
   access: { connected, freeGemini },
   drafts,
+  attached: new Map(),
   choices,
   noticed: { services: noticed, onRead: events.onRead },
   onConnect: events.onConnect,
@@ -134,8 +135,12 @@ test("a new chat is open for everything that a teacher prepares", async () => {
   expect(text).toMatch(/erst eine Idee besprechen, ganz ohne Dateien/);
   expect(text).not.toMatch(/Präsentation|Folien/);
   // There are no kinds of tasks to choose from.
-  expect(screen.getAllByRole("button").map((one) => one.textContent))
-    .toEqual(["GPT-6.3 Astra · Ausgewogen", "Senden", "Verbrauch ansehen"]);
+  expect(screen.getAllByRole("button").map((one) => one.ariaLabel ?? one.textContent)).toEqual([
+    "Fotos und Dateien hinzufügen",
+    expect.stringContaining("GPT-6.3 Astra"),
+    "Senden",
+    "Verbrauch ansehen",
+  ]);
 });
 
 test("a new chat begins with the first message", async () => {
@@ -143,7 +148,7 @@ test("a new chat begins with the first message", async () => {
   write(" Plane eine Stunde. ");
   await vi.waitFor(() => expect(events.onBegun).toHaveBeenCalledWith(4));
   expect(called("begin_chat")).toEqual([
-    ["begin_chat", { class: 3, choice: ASTRA, text: QUESTION.text, places: [] }],
+    ["begin_chat", { class: 3, choice: ASTRA, text: QUESTION.text, places: [], files: [] }],
   ]);
   expect(input().value).toBe("");
   expect(called("send_message")).toEqual([]);
@@ -180,7 +185,7 @@ test("shows the steps while the agent works and then the answer", async () => {
   write(" Plane eine Stunde. ");
   await vi.waitFor(() =>
     expect(called("send_message")).toEqual([
-      ["send_message", { chat: 4, choice: ASTRA, text: QUESTION.text, places: [] }],
+      ["send_message", { chat: 4, choice: ASTRA, text: QUESTION.text, places: [], files: [] }],
     ])
   );
   await vi.waitFor(() => expect(input().value).toBe(""));
@@ -414,7 +419,7 @@ test("a change counts from the next message on and waits like an unsent text", a
   expect(document.body.textContent)
     .toContain("Ab deiner nächsten Nachricht nutzt dieser Chat dein Google-Konto");
   // The agent works on as before.
-  expect(calls.map(([name]) => name)).toEqual(["open_chat"]);
+  expect(calls.map(([name]) => name)).toEqual(["watch_drops", "open_chat"]);
   cleanup();
   stored = talk([QUESTION, agent("Fertig.")]);
   await show(BOTH);
@@ -426,6 +431,7 @@ test("a change counts from the next message on and waits like an unsent text", a
       choice: HELIUM,
       text: "Weiter.",
       places: [],
+      files: [],
     })
   );
   tell({ kind: "item", value: { kind: "changed", ...HELIUM } });
@@ -541,7 +547,7 @@ test("says in plain words what the agent did", async () => {
   stored = talk([
     QUESTION,
     { kind: "listed" },
-    { kind: "opened", files: ["Globus/a.docx", "b.pdf"] },
+    { kind: "opened", files: ["Globus/a.docx", "b.pdf"], added: [] },
     { kind: "calculated" },
     { kind: "calculated" },
     { kind: "lookedAt", file: "Globus/a.docx" },

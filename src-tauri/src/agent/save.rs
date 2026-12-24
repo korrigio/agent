@@ -56,7 +56,7 @@ impl Agent {
             Err(refusal) => return Ok(Done::only(refusal)),
         };
         let mut work = chat.work.clone();
-        for one in &planned {
+        for one in planned.iter().filter(|one| !one.file.added) {
             work.remove(&one.path);
         }
         for one in &planned {
@@ -65,6 +65,7 @@ impl Agent {
                 one.to.clone(),
                 WorkFile {
                     base,
+                    added: false,
                     ..one.file.clone()
                 },
             );
@@ -184,6 +185,10 @@ impl Agent {
         stop: &CancellationToken,
     ) -> Result<Look, Pause> {
         let file = one.file;
+        if file.added {
+            // It is the teacher's own.
+            return Ok(Look::Known);
+        }
         // The name it gets decides, not one that it only had in the working folder.
         let ending = Path::new(&one.to).extension().and_then(OsStr::to_str);
         let ending = ending.unwrap_or_default().to_lowercase();

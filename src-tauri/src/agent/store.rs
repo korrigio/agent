@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::tools::EARLIER;
-use super::{Item, MarkedPlace, SEARCH_OFF, notes, search, tidy};
+use super::{Item, MarkedPlace, SEARCH_OFF, SentFile, notes, search, tidy};
 use crate::ai::{Choice, Message, Service, ToolCall};
 use crate::files::{Class, Problem, Version, now, version_of, write_whole};
 
@@ -59,6 +59,9 @@ pub struct WorkFile {
     pub looked_at: BTreeSet<usize>,
     /// How many pages it has, as soon as this is known.
     pub pages: Option<usize>,
+    /// The teacher has added it to this chat. It stays as it is.
+    #[serde(default)]
+    pub added: bool,
 }
 
 impl WorkFile {
@@ -69,6 +72,7 @@ impl WorkFile {
             base,
             looked_at: BTreeSet::new(),
             pages: None,
+            added: false,
         }
     }
 
@@ -90,6 +94,14 @@ pub struct Chat {
     /// Where each of them is stored.
     steps: Vec<i64>,
     pub work: Work,
+}
+
+/// What the teacher has sent with a message and the model does not know yet.
+pub struct Enclosed {
+    /// Of the message among all messages of the chat.
+    pub position: usize,
+    pub places: Vec<MarkedPlace>,
+    pub files: Vec<SentFile>,
 }
 
 /// How far a chat is.
@@ -525,29 +537,33 @@ impl Store {
         Ok(())
     }
 
-    /// Messages of the teacher since the last round with marked places that the model does not know yet, by position.
-    pub fn marked(&self, chat: &Chat) -> Result<Vec<(usize, Vec<MarkedPlace>)>, Problem> {
-        let mut marked = Vec::new();
+    /// Marked places and files of the teacher's messages since the last round, the newest first.
+    pub fn enclosed(&self, chat: &Chat) -> Result<Vec<Enclosed>, Problem> {
+        let mut enclosed = Vec::new();
         for (position, message) in chat.messages.iter().enumerate().rev() {
             match message {
                 Message::Model(_) => break,
                 Message::Teacher(said) if said.note.is_empty() => {
                     let query = "SELECT item FROM steps WHERE id = ?";
                     let step = [chat.steps[position]];
-                    // After shortening, the message is stored without the item. By then its places are known.
+                    // After shortening, the message is stored without the item. By then the model knows them.
                     let item: Option<String> =
                         (self.database).query_row(query, step, |row| row.get(0))?;
                     if let Some(item) = item
-                        && let Item::Teacher { places, .. } = from_json(&item)?
-                        && !places.is_empty()
+                        && let Item::Teacher { places, files, .. } = from_json(&item)?
+                        && !(places.is_empty() && files.is_empty())
                     {
-                        marked.push((position, places));
+                        enclosed.push(Enclosed {
+                            position,
+                            places,
+                            files,
+                        });
                     }
                 }
                 _ => {}
             }
         }
-        Ok(marked)
+        Ok(enclosed)
     }
 
     /// Stores messages that were changed without moving them.

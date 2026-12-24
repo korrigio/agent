@@ -11,7 +11,7 @@ use tokio_util::sync::CancellationToken;
 use super::shared::PAGES;
 use super::store::Chat;
 use super::{Agent, Found, Pause, unless_stopped};
-use crate::ai::{Message, Picture, PictureFormat};
+use crate::ai::{Picture, PictureFormat};
 use crate::files::Version;
 use crate::pages::{Area, PagePicture, PagesError};
 
@@ -53,23 +53,7 @@ pub(super) fn checked(places: Vec<MarkedPlace>) -> Vec<MarkedPlace> {
 }
 
 impl Agent {
-    /// Tells the model which places the teacher has marked in the messages that it has not seen yet.
-    pub(super) async fn show_places(
-        &self,
-        chat: &mut Chat,
-        stop: &CancellationToken,
-    ) -> Result<(), Pause> {
-        for (position, places) in self.store(|store| store.marked(chat))? {
-            let (note, pictures) = self.describe_places(chat, &places, stop).await?;
-            if let Message::Teacher(said) = &mut chat.messages[position] {
-                (said.note, said.pictures) = (note, pictures);
-            }
-            self.store(|store| store.rewrite(chat, &[position]))?;
-        }
-        Ok(())
-    }
-
-    async fn describe_places(
+    pub(super) async fn describe_places(
         &self,
         chat: &Chat,
         places: &[MarkedPlace],
@@ -129,7 +113,7 @@ impl Agent {
             note.push('\n');
         }
         if !pictures.is_empty() {
-            note += "The pictures show whole pages as they were when the teacher marked them. The app has drawn the red \
+            note += "These pictures show whole pages as they were when the teacher marked them. The app has drawn the red \
                      frames; they are not in the document.\n";
         }
         note += "Before you change something there, open the file and look at the page as it is now, also when it was not \

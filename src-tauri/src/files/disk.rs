@@ -4,7 +4,7 @@
 
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, ErrorKind, Write};
+use std::io::{self, ErrorKind, Read, Write};
 use std::path::Path;
 
 use super::names;
@@ -77,6 +77,39 @@ pub fn is_open(path: &Path) -> io::Result<bool> {
 /// Whether an operation failed because another program has the file open.
 pub fn is_in_use(error: &io::Error) -> bool {
     system::is_in_use(error)
+}
+
+/// Why a file that the teacher has chosen cannot be read.
+#[derive(Debug)]
+pub enum Unread {
+    Folder,
+    TooLarge,
+    Failed(io::Error),
+}
+
+impl From<io::Error> for Unread {
+    fn from(error: io::Error) -> Self {
+        Self::Failed(error)
+    }
+}
+
+/// Reads a file that the teacher has chosen, wherever it is, if it has at most `limit` bytes.
+pub fn read_chosen(path: &Path, limit: u64) -> Result<Vec<u8>, Unread> {
+    // Anything else, for example a pipe, could keep the app waiting for ever.
+    let found = fs::metadata(path)?;
+    if found.is_dir() {
+        return Err(Unread::Folder);
+    }
+    if !found.is_file() {
+        return Err(io::Error::from(ErrorKind::InvalidInput).into());
+    }
+    let mut bytes = Vec::new();
+    // It can grow meanwhile.
+    File::open(path)?.take(limit + 1).read_to_end(&mut bytes)?;
+    match bytes.len() as u64 > limit {
+        true => Err(Unread::TooLarge),
+        false => Ok(bytes),
+    }
 }
 
 /// Writes a file in the app's own folder, which is made if needed. Under its name there is always a whole content: the old

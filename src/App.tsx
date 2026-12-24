@@ -2,6 +2,7 @@ import { Channel } from "@tauri-apps/api/core";
 import { ArrowLeft } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Connect, NoAccountsYet, Notice, useAccounts } from "./Accounts.tsx";
+import { type AllAttached, forget } from "./Attached.tsx";
 import { Bar, type View } from "./Bar.tsx";
 import {
   type ChatEntry_Serialize as ChatEntry,
@@ -56,6 +57,8 @@ export function App() {
   const [chatsProblem, setChatsProblem] = useState<string | null>(null);
   /** Messages that were not sent yet, by view. */
   const [drafts] = useState(() => new Map<string, string>());
+  /** The files for them. */
+  const [attached] = useState<AllAttached>(() => new Map());
   const [choices] = useState(() => new Map<string, Choice>());
   /** The notices that were read since the app was started, also when that cannot be stored. */
   const [readNow, setReadNow] = useState<Service[]>([]);
@@ -200,12 +203,15 @@ export function App() {
   };
 
   /** A chat is gone. If it is the open one, a new one takes its place; the teacher can have opened another one meanwhile. */
-  const onDeleted = (deleted: number) =>
+  const onDeleted = (deleted: number) => {
+    forget(attached.get(`${deleted}`) ?? []);
+    attached.delete(`${deleted}`);
     setView((now) =>
       now.kind === "chat" && now.chat === deleted
         ? { kind: "chat", classId: openId, chat: null }
         : now
     );
+  };
 
   const openContents = () => {
     const props = { chats: chats ?? NO_CHATS, chat, onGo: go, onOpenChat: openChat, onDeleted };
@@ -336,6 +342,7 @@ export function App() {
     const talking = {
       access,
       drafts,
+      attached,
       choices,
       noticed,
     };

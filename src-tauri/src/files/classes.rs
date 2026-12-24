@@ -117,8 +117,9 @@ fn free_name(folder: &Path, linked: &[LinkedFolder]) -> String {
         name => name,
     };
     let is_free = |name: &String| {
-        let mut linked = linked.iter();
-        linked.all(|known| names::comparable(&known.name) != names::comparable(name))
+        let mut taken = linked.iter().map(|known| known.name.as_str());
+        let is_other = |known: &str| names::comparable(known) != names::comparable(name);
+        is_other(names::ADDED) && taken.all(is_other)
     };
     let numbered = (2..).map(|number| format!("{name} ({number})"));
     let mut names = std::iter::once(name.to_owned()).chain(numbered);

@@ -2,18 +2,18 @@ import { Channel } from "@tauri-apps/api/core";
 import { ArrowLeftRight, LoaderCircle, Play, Plug, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { NAMES } from "./Accounts.tsx";
+import type { AllAttached } from "./Attached.tsx";
 import {
   type Choice,
   commands,
   type Conversation_Serialize as Talk,
   type Item_Serialize as Item,
-  type MarkedPlace,
   type Progress_Serialize as Progress,
   type Service,
   type Waiting,
 } from "./bindings.ts";
 import { Items, Markdown, type OpenFile } from "./Items.tsx";
-import { MessageField, PlanInUse, UsageLink } from "./MessageField.tsx";
+import { MessageField, type NewMessage, PlanInUse, UsageLink } from "./MessageField.tsx";
 import { ModelMenu, useChosen } from "./ModelMenu.tsx";
 import {
   type Access,
@@ -67,6 +67,8 @@ export type Talking = {
   access: Access;
   /** Messages that were not sent yet, by place. */
   drafts: Map<string, string>;
+  /** Files that were not sent yet, by place. */
+  attached: AllAttached;
   /** Models and levels that were chosen for them. */
   choices: Map<string, Choice>;
   noticed: Noticed;
@@ -84,7 +86,19 @@ function nameOfWay(way: Choice, now: Choice): string {
 
 /** One chat. The agent works on when the teacher leaves it. */
 export function Conversation(
-  { chat, access, drafts, choices, noticed, marked, onConnect, place, onItems, onOpenFile }: {
+  {
+    chat,
+    access,
+    drafts,
+    attached,
+    choices,
+    noticed,
+    marked,
+    onConnect,
+    place,
+    onItems,
+    onOpenFile,
+  }: {
     chat: number;
     /** The message to begin with, as its place among all items. Another object means that it is wanted again. */
     place?: { item?: number | null };
@@ -156,9 +170,9 @@ export function Conversation(
     choose(null);
     return true;
   };
-  const send = async (text: string, places: MarkedPlace[]) =>
+  const send = async ({ text, places, files }: NewMessage) =>
     next !== undefined &&
-    await goOn(next, () => commands.sendMessage(chat, next, text, places));
+    await goOn(next, () => commands.sendMessage(chat, next, text, places, files));
   const resume = (choice: Choice) => goOn(choice, () => commands.continueChat(chat, choice));
 
   const stop = async () => {
@@ -235,6 +249,7 @@ export function Conversation(
         hidden={notice !== null}
         place={`${chat}`}
         drafts={drafts}
+        attached={attached}
         marked={marked}
         placeholder="Antworte dem Agenten"
         disabled={!talk || lost}

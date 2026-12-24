@@ -1,4 +1,4 @@
-import type { AiProblem, Pause, Problem, Unshown } from "./bindings.ts";
+import type { AiProblem, Pause, Problem, Refusal, Refused, Unshown } from "./bindings.ts";
 
 type Answer<T, P> = Promise<{ status: "ok"; data: T } | { status: "error"; error: P }>;
 
@@ -56,6 +56,12 @@ export function explain(problem: Problem): string {
       return "Der Agent arbeitet hier gerade. Warte, bis er fertig ist, oder halte ihn an.";
     case "notesFull":
       return "Hier ist kein Platz mehr für eine neue Zeile. Ändere oder lösche zuerst eine andere.";
+    case "chatFull":
+      return "Dieser Chat hat keinen Platz mehr dafür. Nimm Dateien aus der Nachricht oder beginne " +
+        "einen neuen Chat.";
+    case "noClipboard":
+      return "Die Zwischenablage lässt sich gerade nicht lesen. Speichere das Bild als Datei und " +
+        "füge es mit der Büroklammer hinzu.";
     case "historyUnavailable":
       return "Die gespeicherten Fassungen und Chats lassen sich nicht laden. Starte die App noch " +
         "einmal.";
@@ -77,6 +83,31 @@ const UNSHOWN: Record<Unshown, string> = {
 
 /** What the teacher reads in place of a document. */
 export const explainUnshown = (reason: Unshown) => UNSHOWN[reason];
+
+/** Why files were not added, as a sentence after their names. The limits are in `src-tauri/src/agent/added.rs`. */
+const REFUSALS: Record<Refusal, string> = {
+  tooMany: "In eine Nachricht passen höchstens 10 Dateien.",
+  tooLarge: "Das ist zu groß. Eine Datei darf höchstens 50 MB haben.",
+  tooLargeTogether: "Alle Dateien eines Chats zusammen dürfen höchstens 100 MB haben.",
+  folder: "Das ist ein Ordner. Füge die Dateien darin einzeln hinzu.",
+  empty: "Darin steht nichts.",
+  heic: "Das Format HEIC kann die App nicht lesen. Speichere das Foto als JPG und füge es noch " +
+    "einmal hinzu. Am iPhone stellst du unter „Kamera“ und „Formate“ auf „Maximale " +
+    "Kompatibilität“, dann sind neue Fotos JPG.",
+  recording: "Videos und Tonaufnahmen kann der Agent nicht ansehen oder anhören.",
+  locked: "Ein Passwort schützt den Inhalt. Entferne es und füge die Datei noch einmal hinzu.",
+  damaged: "Der Inhalt lässt sich nicht lesen. Vielleicht ist er beschädigt.",
+  unreadable: "Der Computer gibt den Inhalt nicht her. Speichere die Datei zuerst bei dir.",
+};
+
+/** What the teacher reads about files that were not added, each reason once. */
+export function explainRefused(refused: Refused[]): string[] {
+  const reasons = [...new Set(refused.map(({ reason }) => reason))];
+  return reasons.map((reason) => {
+    const files = refused.filter((one) => one.reason === reason).map(({ name }) => name);
+    return `Nicht hinzugefügt: ${names(files)}. ${REFUSALS[reason]}`;
+  });
+}
 
 export const FAILED = "Das hat nicht geklappt. Versuche es noch einmal.";
 

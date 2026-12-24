@@ -22,6 +22,7 @@ import type { ReactNode } from "react";
 import ReactMarkdown, { type Components, type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { NAMES } from "./Accounts.tsx";
+import { FilesOfMessage } from "./Attached.tsx";
 import type { Item_Serialize as Item, Source } from "./bindings.ts";
 import { FileIcon } from "./FileIcon.tsx";
 import { nameOf } from "./Files.tsx";
@@ -87,6 +88,7 @@ export function Items({ items, onOpenFile, onOpenLink }: {
       return (
         <div className="teacher" data-item={place} key={index}>
           <p>{said.text}</p>
+          <FilesOfMessage files={said.files} />
           <MarksOfMessage places={said.places} onOpen={onOpenFile} />
         </div>
       );
@@ -139,7 +141,12 @@ function StepText({ step, onOpenFile }: { step: Step; onOpenFile: OpenFile }) {
     case "opened":
       return (
         <>
-          Gelesen: <Files paths={step.files} onOpen={onOpenFile} />
+          Gelesen: {onOpenFile === null ? names([...step.files, ...step.added]) : (
+            <>
+              <Files paths={step.files} onOpen={onOpenFile} />
+              {names(step.added)}
+            </>
+          )}
         </>
       );
     case "compared":

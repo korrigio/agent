@@ -5,7 +5,9 @@ pub mod ai;
 mod child;
 pub mod files;
 mod frames;
+mod intake;
 pub mod pages;
+mod photo;
 mod settings;
 mod window;
 pub mod workspace;
@@ -17,12 +19,13 @@ use std::sync::Arc;
 
 use tauri::utils::platform::{external_bin_dir, resource_dir};
 use tauri::webview::{NewWindowResponse, WebviewWindowBuilder};
-use tauri::{App, Env, Manager, PackageInfo};
+use tauri::{App, Env, Manager, PackageInfo, WindowEvent};
 use tauri_specta::{Builder, ErrorHandlingMode, collect_commands};
 
 use agent::{Agent, Commons};
 use ai::{Ai, SystemKeyStore};
 use files::FileService;
+use intake::Drops;
 use pages::{Converter, Pages, find_libre_office};
 use settings::SettingsFile;
 use workspace::{Limits, Outcome, Workspace};
@@ -63,6 +66,7 @@ fn set_up(app: &mut App) -> Result<(), Box<dyn Error>> {
         app: app.config().identifier.clone(),
     }));
     let files = Arc::new(FileService::new(data.clone()));
+    app.manage(Drops::default());
     app.manage(SettingsFile::new(&data));
     app.manage(Arc::new(Agent {
         ai: ai.clone(),
@@ -78,13 +82,19 @@ fn set_up(app: &mut App) -> Result<(), Box<dyn Error>> {
     app.manage(files);
     let window = app.config().app.windows.first().cloned();
     let window = window.ok_or("the configuration has no window")?;
-    WebviewWindowBuilder::from_config(app, &window)?
+    let window = WebviewWindowBuilder::from_config(app, &window)?
         // The links in the search suggestions of Google want a new window.
         .on_new_window(|address, _| {
             let _ = window::open_in_browser(address.as_str());
             NewWindowResponse::Deny
         })
         .build()?;
+    let handle = app.handle().clone();
+    window.on_window_event(move |event| {
+        if let WindowEvent::DragDrop(drag) = event {
+            handle.state::<Drops>().handle(drag);
+        }
+    });
     Ok(())
 }
 
@@ -121,6 +131,9 @@ fn commands() -> Builder<tauri::Wry> {
             window::watch_chats,
             window::search_chats,
             window::open_chat,
+            window::add_files,
+            window::remove_files,
+            window::watch_drops,
             window::begin_chat,
             window::send_message,
             window::continue_chat,

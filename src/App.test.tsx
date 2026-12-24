@@ -96,6 +96,7 @@ type Command =
   | "open_licences"
   | "read_settings"
   | "write_settings"
+  | "watch_drops"
   | "begin_chat"
   | "send_message"
   | "see_chat"
@@ -155,6 +156,7 @@ beforeEach(() => {
     open_licences: () => null,
     read_settings: () => SETTINGS,
     write_settings: () => null,
+    watch_drops: () => null,
     begin_chat: () => 1,
     send_message: () => null,
     see_chat: () => null,
@@ -178,7 +180,12 @@ beforeEach(() => {
       tell = (step) => progress.onmessage(step);
       const known = chats.find(({ id }) => id === chat)!;
       const live = known.state === "working" ? { text: "", waiting: null } : null;
-      const said = [{ kind: "teacher" as const, text: `Gesagt in ${known.name}`, places: [] }];
+      const said = [{
+        kind: "teacher" as const,
+        text: `Gesagt in ${known.name}`,
+        places: [],
+        files: [],
+      }];
       const items = [...said, ...more];
       const value = {
         choice: { model: "astra" as const, effort: "balanced" as const },
@@ -421,7 +428,7 @@ test("the first start ends with a talk if the teacher likes", async () => {
   const text = "Lern mich kennen: Stell mir ein paar Fragen zu mir und meinem Unterricht.";
   const choice = { model: "astra", effort: "balanced" };
   expect(called("begin_chat")).toEqual([
-    ["begin_chat", { class: null, choice, text, places: [] }],
+    ["begin_chat", { class: null, choice, text, places: [], files: [] }],
   ]);
   await vi.waitFor(() =>
     expect(called("write_settings").at(-1)).toEqual(
@@ -496,7 +503,7 @@ test("the start page begins a chat in the chosen class or in none", async () => 
   const choice = await screen.findByLabelText<HTMLSelectElement>("Klasse");
   // With several classes the app does not guess.
   expect(choice.value).toBe("");
-  screen.getByText(/^Ohne Klasse kommt der Agent an keine Dateien/);
+  screen.getByText(/^Ohne Klasse kommt der Agent nur an Dateien, die du hier hinzufügst/);
   fireEvent.change(choice, { target: { value: "2" } });
   expect(screen.queryByText(/^Ohne Klasse kommt/)).toBeNull();
   fireEvent.change(screen.getByLabelText("Nachricht"), { target: { value: "Los." } });
