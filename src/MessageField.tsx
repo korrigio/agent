@@ -6,13 +6,25 @@ import { ask, explainAi } from "./problems.ts";
 
 /** Where the teacher writes to the agent, in a chat and at the beginning of a new one. */
 export function MessageField(
-  { place, drafts, placeholder, disabled = false, instead, below, children, onSend }: {
+  {
+    place,
+    drafts,
+    placeholder,
+    disabled = false,
+    hidden = false,
+    instead,
+    below,
+    children,
+    onSend,
+  }: {
     /** What the text is for. It waits there until it is sent. */
     place: string;
     /** Messages that were not sent yet, by place. */
     drafts: Map<string, string>;
     placeholder: string;
     disabled?: boolean;
+    /** Something else stands in its place for a moment. */
+    hidden?: boolean;
     /** Takes the place of the button for sending. A text can be prepared meanwhile, but not sent. */
     instead?: ReactNode;
     /** Stands below the field, beside the button. */
@@ -49,6 +61,7 @@ export function MessageField(
   return (
     <form
       className="composer"
+      hidden={hidden}
       onSubmit={(event) => {
         event.preventDefault();
         void send();
@@ -89,15 +102,18 @@ const PLANS: Record<Service | "free", string> = {
 
 type OnProblem = (message: string | null) => void;
 
-export function PlanInUse({ service, freeGemini, onProblem }: {
+export function PlanInUse({ service, freeGemini, isNext = false, onProblem }: {
   service: Service;
   /** Gemini is used with Google's free plan. */
   freeGemini: boolean;
+  /** Only from the next message on. */
+  isNext?: boolean;
   onProblem: OnProblem;
 }) {
+  const plan = PLANS[service === "gemini" && freeGemini ? "free" : service];
   return (
     <p className="plan">
-      Dieser Chat nutzt {PLANS[service === "gemini" && freeGemini ? "free" : service]}.{" "}
+      {isNext ? "Ab deiner nächsten Nachricht nutzt dieser Chat" : "Dieser Chat nutzt"} {plan}.{" "}
       <UsageLink service={service} onProblem={onProblem} />
     </p>
   );

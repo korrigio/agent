@@ -35,6 +35,76 @@ pub enum Service {
     Gemini,
 }
 
+/// The models that the teacher can choose. `src/models.ts` has their names and says what speaks for each of them.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum Model {
+    Astra,
+    Sol,
+    Helium,
+    /// Only with billing.
+    Neon,
+}
+
+impl Model {
+    pub fn service(self) -> Service {
+        match self {
+            Self::Astra | Self::Sol => Service::ChatGpt,
+            Self::Helium | Self::Neon => Service::Gemini,
+        }
+    }
+
+    /// The name that the service knows.
+    fn id(self) -> &'static str {
+        match self {
+            Self::Astra => "gpt-6.3-astra",
+            Self::Sol => "gpt-6.2-sol",
+            Self::Helium => "gemini-helium",
+            Self::Neon => "gemini-4-neon",
+        }
+    }
+}
+
+/// How thoroughly the model thinks before it answers.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum Effort {
+    Fast,
+    Balanced,
+    Thorough,
+}
+
+impl Effort {
+    /// The same words for both services.
+    fn level(self) -> &'static str {
+        match self {
+            Self::Fast => "low",
+            Self::Balanced => "medium",
+            Self::Thorough => "high",
+        }
+    }
+}
+
+/// What a chat works with. Only the teacher changes it.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Type)]
+pub struct Choice {
+    pub model: Model,
+    pub effort: Effort,
+}
+
+impl Choice {
+    /// What Felix recommends for a service, also for chats from before there was a choice.
+    pub fn recommended(service: Service) -> Self {
+        Self {
+            model: match service {
+                Service::ChatGpt => Model::Astra,
+                Service::Gemini => Model::Helium,
+            },
+            effort: Effort::Balanced,
+        }
+    }
+}
+
 /// Why something with an AI service did not work.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Type)]
 #[serde(rename = "AiProblem", rename_all = "camelCase")]
@@ -51,7 +121,8 @@ pub enum Problem {
     LimitReached,
     CreditsUsedUp,
     KeyRejected,
-    /// The key belongs to an account without billing, and the free plan does not work with it either.
+    /// The key belongs to an account without billing. The free plan does not have the model, or does not work with the key
+    /// at all.
     BillingNeeded,
     /// This ChatGPT account may not be used from other apps.
     NotEligible,
@@ -62,6 +133,8 @@ pub enum Problem {
     NotConnected,
     NoBrowser,
     ModelUnavailable,
+    /// The plan does not allow this thoroughness with the model.
+    EffortUnavailable,
     /// The service refuses to search the web. Without the search the request can work.
     SearchUnavailable,
     /// The same, because Google's free plan has no search.
@@ -82,7 +155,7 @@ pub enum Account {
     NotConnected,
     Connected {
         email: Option<String>,
-        /// Google's free plan: a smaller model with a daily limit and without web search.
+        /// Google's free plan: one model with a daily limit and without web search.
         free: bool,
     },
     /// The service ended the sign-in. The teacher has to sign in again.
@@ -200,12 +273,11 @@ impl Ai {
     /// problem later, that text is not part of the chat.
     pub async fn round(
         &self,
-        service: Service,
         request: &Request<'_>,
         on_text: &mut OnText<'_>,
         cancellation: &CancellationToken,
     ) -> Result<Round, Problem> {
-        match service {
+        match request.choice.model.service() {
             Service::ChatGpt => self.chatgpt.round(request, on_text, cancellation).await,
             Service::Gemini => self.gemini.round(request, on_text, cancellation).await,
         }

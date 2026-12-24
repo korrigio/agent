@@ -1,10 +1,11 @@
 import { Channel } from "@tauri-apps/api/core";
 import { ArrowLeft } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Connect, NoAccountsYet, Notice, useAccounts } from "./Accounts.tsx";
 import { Bar, type View } from "./Bar.tsx";
 import {
   type ChatEntry_Serialize as ChatEntry,
+  type Choice,
   type Class_Serialize as Class,
   commands,
   type Service,
@@ -13,6 +14,7 @@ import {
 import { Chat } from "./Chat.tsx";
 import { LatestChats } from "./ChatList.tsx";
 import { LooseChats } from "./LooseChats.tsx";
+import type { Access } from "./models.ts";
 import { NewChat } from "./NewChat.tsx";
 import { Notes } from "./Notes.tsx";
 import { OpenClass } from "./OpenClass.tsx";
@@ -47,6 +49,9 @@ export function App() {
   const [chatsProblem, setChatsProblem] = useState<string | null>(null);
   /** Messages that were not sent yet, by view. */
   const [drafts] = useState(() => new Map<string, string>());
+  const [choices] = useState(() => new Map<string, Choice>());
+  /** The notices that were read since the app was started, also when that cannot be stored. */
+  const [readNow, setReadNow] = useState<Service[]>([]);
   const { busy, problem, setProblem, run } = useAction();
 
   const renew = useCallback(async () => {
@@ -80,15 +85,26 @@ export function App() {
   useEffect(() => {
     void ask(commands.readSettings(), explain).then((result) => {
       if ("message" in result) setSettingsProblem(result.message);
-      else setSettings(result.data);
+      else setSettings(stored.current = result.data);
     });
   }, []);
-  /** Settings count as soon as they are stored. Returns why they are not. */
-  const change = useCallback(async (next: Settings) => {
-    const result = await ask(commands.writeSettings(next), explain);
-    if ("message" in result) return result.message;
-    setSettings(next);
-    return null;
+  const stored = useRef<Settings | null>(null);
+  const changes = useRef<Promise<unknown>>(Promise.resolve());
+  /**
+   * Changes the settings, one change after the other. They count as soon as they are stored. Returns why they are not. Without
+   * settings there is nothing to change.
+   */
+  const change = useCallback((changed: (now: Settings) => Partial<Settings>) => {
+    const done = changes.current.then(async () => {
+      if (!stored.current) return null;
+      const next = { ...stored.current, ...changed(stored.current) };
+      const result = await ask(commands.writeSettings(next), explain);
+      if ("message" in result) return result.message;
+      setSettings(stored.current = next);
+      return null;
+    });
+    changes.current = done;
+    return done;
   }, []);
 
   const connected = SERVICES.filter((service) => accounts?.[service].state === "connected");
@@ -98,7 +114,7 @@ export function App() {
   const isSetUp = (connected.length > 0 && hasClass) || hasChat;
   useEffect(() => {
     // If it cannot be stored, the next start tries it again. The teacher has asked for nothing here.
-    if (isSetUp && settings && !settings.introduced) void change({ ...settings, introduced: true });
+    if (isSetUp && settings && !settings.introduced) void change(() => ({ introduced: true }));
   }, [isSetUp, settings, change]);
 
   const classNames = useMemo(
@@ -176,9 +192,30 @@ export function App() {
     onConnected: (service: Service, free: boolean) => setNotice({ service, free }),
   };
 
+  const gemini = accounts?.gemini;
+  const access: Access = {
+    connected,
+    freeGemini: gemini?.state === "connected" && gemini.free,
+  };
+  const onRead = (service: Service) => {
+    setReadNow((known) => [...known, service]);
+    void change(({ noticed }) => ({ noticed: [...new Set([...noticed, service])] }))
+      .then((message) => message && setSettingsProblem(message));
+  };
+
   const page = (): ReactNode => {
     if (!classes) return listProblem && <p role="alert">{listProblem}</p>;
-    if (notice) return <Notice {...notice} onClose={() => setNotice(null)} />;
+    if (notice) {
+      return (
+        <Notice
+          {...notice}
+          onRead={() => {
+            onRead(notice.service);
+            setNotice(null);
+          }}
+        />
+      );
+    }
     switch (view.kind) {
       case "help":
         return <Help />;
@@ -187,6 +224,9 @@ export function App() {
           <SettingsPage
             accounts={accountsProps}
             accountsProblem={accountsProblem}
+            access={access}
+            settings={settings}
+            onChoose={(choice) => change(() => ({ newChats: choice }))}
             busy={busy}
             onOpenNotes={() => go({ kind: "notes", classId: null })}
             onOpenLicences={openLicences}
@@ -219,17 +259,18 @@ export function App() {
           classes={classes}
           busy={busy}
           onChooseFolder={create}
-          onSkipFolder={() => run(() => change({ ...settings, introduced: true }))}
+          onSkipFolder={() => run(() => change(() => ({ introduced: true })))}
         />
       );
     }
     if (connected.length === 0) return <Connect {...accountsProps} />;
-    const { gemini } = accountsProps.accounts;
-    const service = {
-      connected,
-      freeGemini: gemini.state === "connected" && gemini.free,
+    const talking = {
+      access,
       drafts,
+      choices,
+      noticed: { services: [...settings?.noticed ?? [], ...readNow], onRead },
     };
+    const wanted = settings?.newChats;
     if (view.kind === "start") {
       const only = classes.length === 1 ? classes[0].id : null;
       const isThere = startClass === null || classes.some(({ id }) => id === startClass);
@@ -237,8 +278,9 @@ export function App() {
       return (
         <NewChat
           classId={classId}
-          choice={{ classes, onChoose: setStartClass }}
-          {...service}
+          classChoice={{ classes, onChoose: setStartClass }}
+          wanted={wanted}
+          {...talking}
           onBegun={(chat) => {
             setStartClass(undefined);
             go({ kind: "chat", classId, chat });
@@ -253,7 +295,8 @@ export function App() {
         <NewChat
           key={openId}
           classId={openId}
-          {...service}
+          wanted={wanted}
+          {...talking}
           onBegun={(chat) => go({ kind: "chat", classId: openId, chat })}
         />
       );
@@ -264,7 +307,8 @@ export function App() {
         key={chat}
         chat={chat}
         entry={entry}
-        {...service}
+        {...talking}
+        onConnect={() => go({ kind: "settings" })}
         onDeleted={() => onDeleted(chat)}
         onOpenFile={known
           ? (path) =>

@@ -14,7 +14,7 @@ use korrigio_agent::agent::{
     self, Agent, ChatEntry, ChatState, Commons, Conversation, Item, Limits, Live, Pause, Place,
     Progress, Section, Waiting, Work,
 };
-use korrigio_agent::ai::{Ai, KeyStore, Problem as AiProblem, Service};
+use korrigio_agent::ai::{Ai, Choice, Effort, KeyStore, Model, Problem as AiProblem, Service};
 use korrigio_agent::files::{FileService, Files, Problem};
 use korrigio_agent::pages::Pages;
 use korrigio_agent::workspace::Workspace;
@@ -304,7 +304,8 @@ struct World {
     chat: Mutex<Option<u32>>,
     /// What the window learned about it.
     seen: Arc<Mutex<Vec<Progress>>>,
-    service: Service,
+    /// What the teacher has chosen for the next message.
+    choice: Choice,
 }
 
 const REPOSITORY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
@@ -386,7 +387,7 @@ impl World {
             class,
             chat: Mutex::default(),
             seen: Arc::default(),
-            service: Service::Gemini,
+            choice: Choice::recommended(Service::Gemini),
         }
     }
 
@@ -422,9 +423,12 @@ impl World {
     async fn send(&self, text: &str) -> Conversation {
         let known = *self.chat.lock().unwrap();
         let (chat, work) = match known {
-            Some(chat) => (chat, self.agent.send(chat, text).await.unwrap()),
+            Some(chat) => (
+                chat,
+                self.agent.send(chat, self.choice, text).await.unwrap(),
+            ),
             None => {
-                let begun = self.agent.begin(Some(self.class), self.service, text);
+                let begun = self.agent.begin(Some(self.class), self.choice, text);
                 begun.await.unwrap()
             }
         };
@@ -434,7 +438,7 @@ impl World {
 
     /// Begins another chat, which works on its own.
     async fn begin(&self, class: Option<u32>, text: &str) -> (u32, JoinHandle<()>) {
-        let (chat, work) = self.agent.begin(class, self.service, text).await.unwrap();
+        let (chat, work) = self.agent.begin(class, self.choice, text).await.unwrap();
         (chat, tokio::spawn(work))
     }
 
@@ -472,7 +476,7 @@ impl World {
     }
 
     async fn resume(&self) -> Conversation {
-        let work = self.agent.resume(self.chat()).await.unwrap();
+        let work = self.agent.resume(self.chat(), self.choice).await.unwrap();
         self.watch(self.chat(), work).await
     }
 
@@ -662,7 +666,7 @@ deck.save("{DECK}")
         say("Fertig: Präsentation und Arbeitsblatt liegen im Ordner."),
     ])
     .await;
-    world.service = service;
+    world.choice = Choice::recommended(service);
     let chat = world.finish("Plane eine Stunde zu Längengraden.").await;
     assert_eq!(world.files(), [SHEET, DECK].map(below));
     let read = r#"
@@ -676,7 +680,7 @@ print([slide.shapes.title.text for slide in Presentation("8b/Globus/Längengrade
         unchecked: vec![],
     };
     assert_eq!(chat.items.iter().filter(|item| **item == saved).count(), 1);
-    assert_eq!(chat.service, service);
+    assert_eq!(chat.choice, world.choice);
     assert!(
         matches!(chat.items.last(), Some(Item::Agent { text, .. }) if text.starts_with("Fertig"))
     );
@@ -1554,7 +1558,7 @@ async fn shortens_a_chat_with_chatgpt_and_leaves_out_only_the_oldest_answers() {
         ..small()
     };
     let mut world = World::with(vec![], limits).await;
-    world.service = Service::ChatGpt;
+    world.choice = Choice::recommended(Service::ChatGpt);
     // The two newest answers just fit.
     let [second, third] =
         [("b", 40_000), ("c", 60_000)].map(|(letter, count)| letter.repeat(count));
@@ -1906,7 +1910,14 @@ async fn saves_a_file_from_the_top_of_the_working_folder() {
     assert_eq!(world.files(), ["Plan.txt"]);
 }
 
-/// Makes the database as it was when a new chat closed the one before.
+/// Makes the database as it was when a chat had a service and the app chose the model.
+const TO_FORMAT_5: &str = r#"
+    ALTER TABLE chats ADD COLUMN service TEXT NOT NULL DEFAULT '"gemini"';
+    UPDATE chats SET service = '"chatGpt"' WHERE choice LIKE '%astra%';
+    ALTER TABLE chats DROP COLUMN choice;
+    PRAGMA user_version = 5;"#;
+
+/// Makes the database as it was when a new chat closed the one before, after `TO_FORMAT_5`.
 const TO_FORMAT_2: &str = "
     DROP TABLE notes;
     DROP TABLE subjects; DROP TABLE tidying;
@@ -1934,6 +1945,7 @@ async fn an_old_chat_goes_on_in_its_class() {
     let folder = world.path("").canonicalize().unwrap();
     let folder = folder.to_str().unwrap().trim_end_matches(['/', '\\']);
     let database = world.database();
+    database.execute_batch(TO_FORMAT_5).unwrap();
     database.execute_batch(TO_FORMAT_2).unwrap();
     database
         .execute_batch(
@@ -2021,7 +2033,7 @@ async fn several_chats_work_at_the_same_time() {
         world.list().await.iter().filter(|it| working(it)).count(),
         3
     );
-    let again = world.agent.send(one, "Noch etwas.").await;
+    let again = world.agent.send(one, world.choice, "Noch etwas.").await;
     assert_eq!(again.err(), Some(Problem::AgentWorks));
 
     world.agent.stop(two);
@@ -2117,7 +2129,9 @@ async fn two_working_chats_go_on_after_the_app_was_closed() {
     for chat in [one.0, two.0] {
         assert_eq!(world.state(chat).await, ChatState::Paused);
         assert_eq!(world.shown(chat).await.pause, Some(Pause::Interrupted));
-        works.push(tokio::spawn(world.agent.resume(chat).await.unwrap()));
+        works.push(tokio::spawn(
+            world.agent.resume(chat, world.choice).await.unwrap(),
+        ));
     }
     for work in works {
         work.await.unwrap();
@@ -2158,7 +2172,7 @@ async fn programs_wait_until_there_is_enough_memory() {
     world.agent.stop(three);
     third.await.unwrap();
     assert_eq!(world.shown(three).await.pause, Some(Pause::Stopped));
-    let third = tokio::spawn(world.agent.resume(three).await.unwrap());
+    let third = tokio::spawn(world.agent.resume(three, world.choice).await.unwrap());
     until("it waits again", async || {
         waits().await == Some(Waiting::Turn)
     })
@@ -2223,7 +2237,7 @@ async fn a_chat_that_is_opened_in_the_middle_shows_everything_once() {
     };
     let now = |live, pause| {
         Progress::Now(Conversation {
-            service: Service::Gemini,
+            choice: world.choice,
             items: vec![said.clone(), Item::Calculated],
             live,
             pause,
@@ -2269,7 +2283,13 @@ async fn a_chat_without_a_class_reaches_files_only_after_it_got_one() {
     assert_eq!((entry.class, entry.state), (None, ChatState::Asks));
 
     world.then(vec![Reply::Hang]);
-    let work = tokio::spawn(world.agent.send(chat, "Moment.").await.unwrap());
+    let work = tokio::spawn(
+        world
+            .agent
+            .send(chat, world.choice, "Moment.")
+            .await
+            .unwrap(),
+    );
     requested(&world, 5).await;
     let early = world.agent.assign(chat, world.class).await;
     assert_eq!(early, Err(Problem::AgentWorks));
@@ -2286,7 +2306,11 @@ async fn a_chat_without_a_class_reaches_files_only_after_it_got_one() {
         save(&["8b/neu.txt"]),
         say("Fertig."),
     ]);
-    let work = world.agent.send(chat, "Zur 8b.").await.unwrap();
+    let work = world
+        .agent
+        .send(chat, world.choice, "Zur 8b.")
+        .await
+        .unwrap();
     work.await;
     assert_eq!(world.shown(chat).await.pause, None);
     assert!(world.results()[4].contains("eins"));
@@ -2312,7 +2336,12 @@ async fn the_chats_of_a_removed_class_stay_without_a_class() {
     remove().await.unwrap();
     assert_eq!(world.list().await[0].class, None);
     world.then(vec![call("list_files", json!({})), say("Welche Klasse?")]);
-    world.agent.send(chat, "Weiter.").await.unwrap().await;
+    world
+        .agent
+        .send(chat, world.choice, "Weiter.")
+        .await
+        .unwrap()
+        .await;
     assert!(world.results()[1].contains("belongs to no class"));
 
     // The app ended just after a class was removed and before its chats lost it.
@@ -2326,10 +2355,7 @@ async fn the_chats_of_a_removed_class_stay_without_a_class() {
     drop(files);
     world.restart();
     assert_eq!(world.list().await[0].class, None);
-    let gone = world
-        .agent
-        .begin(Some(class), Service::Gemini, "Neu.")
-        .await;
+    let gone = world.agent.begin(Some(class), world.choice, "Neu.").await;
     assert_eq!(gone.err(), Some(Problem::Unknown));
     assert_eq!(world.files(), ["a.txt"]);
 }
@@ -2399,7 +2425,7 @@ async fn the_model_names_a_chat_and_the_teacher_can_change_it() {
     let answer = say("„**Kapitel 1.8: Einstieg**“.\nGut?");
     world.script.names.lock().unwrap().push_back(answer);
     world.then(vec![after(&gate, say("Gern."))]);
-    let work = tokio::spawn(world.agent.send(chat, "Also?").await.unwrap());
+    let work = tokio::spawn(world.agent.send(chat, world.choice, "Also?").await.unwrap());
     until("the model names it", async || {
         name().await == "Kapitel 1.8: Einstieg"
     })
@@ -2414,7 +2440,12 @@ async fn the_model_names_a_chat_and_the_teacher_can_change_it() {
     // Nobody asks for a name any more.
     world.script.names.lock().unwrap().push_back(say("Anders"));
     world.then(vec![say("Ja.")]);
-    world.agent.send(chat, "Und?").await.unwrap().await;
+    world
+        .agent
+        .send(chat, world.choice, "Und?")
+        .await
+        .unwrap()
+        .await;
     assert_eq!(name().await, "Vektoren 1.8");
     assert_eq!(world.script.names.lock().unwrap().len(), 1);
 }
@@ -2453,6 +2484,7 @@ async fn a_closed_chat_from_before_appears_and_goes_on() {
     world.finish("Plane eine Stunde über den Globus.").await;
     world.restart();
     let database = world.database();
+    database.execute_batch(TO_FORMAT_5).unwrap();
     database.execute_batch(TO_FORMAT_2).unwrap();
     database
         .execute_batch(
@@ -2588,7 +2620,7 @@ async fn work_that_breaks_off_leaves_a_chat_that_can_go_on() {
     }
     assert_eq!(world.state(chat).await, ChatState::Paused);
     world.then(vec![say("Fertig.")]);
-    world.agent.resume(chat).await.unwrap().await;
+    world.agent.resume(chat, world.choice).await.unwrap().await;
     assert_eq!(world.shown(chat).await.pause, None);
 }
 
@@ -3150,6 +3182,7 @@ async fn chats_from_before_the_notes_go_on() {
     world.restart();
     let before =
         "DROP TABLE notes; DROP TABLE subjects; DROP TABLE tidying; PRAGMA user_version = 3;";
+    world.database().execute_batch(TO_FORMAT_5).unwrap();
     world.database().execute_batch(before).unwrap();
     // This is the first thing that happens after the start.
     let write = world
@@ -3599,4 +3632,259 @@ async fn a_plan_can_be_carried_out_after_the_chat_was_shortened() {
     assert!(chat.items.contains(&Item::Shortened));
     assert_eq!(was_tidied(&chat), 1, "{:#?}", world.results());
     assert_eq!(world.files(), ["Neu/a.txt"]);
+}
+
+const GEMINI: Choice = Choice {
+    model: Model::Helium,
+    effort: Effort::Balanced,
+};
+const CHATGPT: Choice = Choice {
+    model: Model::Astra,
+    effort: Effort::Thorough,
+};
+
+/// What the newest request to ChatGPT has after the instructions, each step with its kind and its text, name or result.
+fn steps_for_chatgpt(world: &World) -> Vec<(String, String)> {
+    let request = world.requests().pop().unwrap();
+    let steps = request["input"].as_array().unwrap()[1..].iter();
+    let text = |value: &Value| match value.as_str() {
+        Some(text) => text.to_owned(),
+        None => value.to_string(),
+    };
+    let step = |step: &Value| match step["type"].as_str() {
+        Some("function_call") => ("call".into(), text(&step["name"])),
+        Some("function_call_output") => ("result".into(), text(&step["output"])),
+        _ => (text(&step["role"]), text(&step["content"])),
+    };
+    steps.map(step).collect()
+}
+
+fn count(chat: &Conversation, is_it: impl Fn(&Item) -> bool) -> usize {
+    chat.items.iter().filter(|item| is_it(item)).count()
+}
+
+/// The teacher reaches Google's limit, and later a file is open in another program while a call waits. Each time the other
+/// service takes over in the middle of the task.
+#[tokio::test]
+async fn another_service_goes_on_in_the_middle_of_a_task() {
+    let mut world = World::new(vec![
+        call("list_files", json!({})),
+        python("from PIL import Image; Image.new('L', (9, 9)).save('8b/Karte.png')\nopen('8b/a.txt', 'a').write('eins')"),
+        look("8b/Karte.png"),
+        save(&["8b/a.txt", "8b/Karte.png"]),
+        quota(),
+    ])
+    .await;
+    world.choice = GEMINI;
+    let chat = world.send("Mach eine Karte.").await;
+    assert_eq!(chat.pause, Some(Pause::Ai(AiProblem::LimitReached)));
+    assert_eq!((chat.choice, world.requests().len()), (GEMINI, 5));
+
+    // ChatGPT gets everything that was done, and goes on after it.
+    world.choice = CHATGPT;
+    world.then(vec![
+        python("open('8b/a.txt', 'a').write(' zwei')"),
+        save(&["8b/a.txt"]),
+    ]);
+    let lock = world.path(".~lock.a.txt#");
+    std::fs::write(&lock, "").unwrap();
+    let chat = world.resume().await;
+    let open = Some(Pause::Files(Problem::Open(vec!["8b/a.txt".into()])));
+    assert_eq!((chat.choice, chat.pause), (CHATGPT, open));
+    let request = &world.requests()[5];
+    assert_eq!(request["model"], "gpt-6.3-astra");
+    assert_eq!(request["reasoning"]["effort"], "high");
+    let steps = steps_for_chatgpt(&world);
+    let kinds: Vec<_> = steps.iter().map(|(kind, _)| kind.as_str()).collect();
+    let done = ["call", "result"];
+    assert_eq!(kinds, [&["user"][..], &done.repeat(5)].concat());
+    let names: Vec<_> = steps.iter().filter(|(kind, _)| kind == "call").collect();
+    let names: Vec<_> = names.iter().map(|(_, name)| name.as_str()).collect();
+    let expected = [
+        "list_files",
+        "run_python",
+        "look_at_pages",
+        "save",
+        "run_python",
+    ];
+    assert_eq!(names, expected);
+    assert!(
+        steps[6].1.contains("data:image/png;base64,"),
+        "{}",
+        steps[6].1
+    );
+    assert!(steps[8].1.starts_with("Saved"), "{}", steps[8].1);
+
+    // Gemini does the call that ChatGPT left open, once, and then has its own steps and those of ChatGPT.
+    std::fs::remove_file(lock).unwrap();
+    world.choice = GEMINI;
+    world.then(vec![say("Fertig.")]);
+    let chat = world.resume().await;
+    assert_eq!((chat.choice, chat.pause.clone()), (GEMINI, None));
+    let text = std::fs::read_to_string(world.path("a.txt")).unwrap();
+    assert_eq!(text, "eins zwei");
+    let results = world.results();
+    assert_eq!(results.len(), 6, "{results:#?}");
+    assert!(results[5].starts_with("Saved"), "{results:#?}");
+    assert_eq!(world.pictures(), 1);
+    let request = world.requests().pop().unwrap();
+    let foreign = request
+        .to_string()
+        .matches("skip_thought_signature_validator")
+        .count();
+    assert_eq!(foreign, 2, "only the two calls of ChatGPT");
+    assert!(request.get("input").is_none());
+
+    // The teacher sees each change once and in its place, and nothing was done twice.
+    assert_eq!(count(&chat, |item| matches!(item, Item::Calculated)), 2);
+    assert_eq!(count(&chat, |item| matches!(item, Item::Saved { .. })), 2);
+    let changed = |item: &&Item| matches!(item, Item::Changed(_));
+    let changes: Vec<_> = chat.items.iter().filter(changed).collect();
+    assert_eq!(changes, [&Item::Changed(CHATGPT), &Item::Changed(GEMINI)]);
+    let place = chat
+        .items
+        .iter()
+        .position(|item| *item == Item::Changed(CHATGPT));
+    assert!(matches!(chat.items[place.unwrap() - 1], Item::Saved { .. }));
+    // The window learns the change before what follows from it, also with a message.
+    world.choice = CHATGPT;
+    world.then(vec![say("Gern.")]);
+    let chat = world.finish("Danke.").await;
+    let last = &chat.items[chat.items.len() - 3..];
+    assert_eq!(last[0], Item::Changed(CHATGPT));
+    assert_eq!(
+        last[1],
+        Item::Teacher {
+            text: "Danke.".into()
+        }
+    );
+    let seen = world.seen.lock().unwrap().clone();
+    let position = |item: &Item| {
+        let step = Progress::Item(item.clone());
+        seen.iter().rposition(|seen| *seen == step).unwrap()
+    };
+    assert!(position(&last[0]) < position(&last[1]));
+    // The same choice again is no change.
+    world.then(vec![say("Bitte.")]);
+    let again = world.finish("Tschüss.").await;
+    assert_eq!(again.items.len(), chat.items.len() + 2);
+}
+
+#[tokio::test]
+async fn another_service_goes_on_after_the_chat_was_shortened() {
+    let limits = Limits {
+        tokens: 1_000,
+        worth_removing: 50,
+        ..small()
+    };
+    let mut world = World::with(vec![], limits).await;
+    let full = |reply| Reply::Counted(5_000, Box::new(reply));
+    world.then(vec![
+        say(IDEAS),
+        full(python(
+            "open('8b/neu.txt', 'w').write('neu'); print('x' * 600)",
+        )),
+        say("Notiz: Das Schiff heißt Aurora."),
+        say("Fertig."),
+        say("Gern."),
+    ]);
+    world.finish(GOAL).await;
+    let chat = world.finish(DECISION).await;
+    assert!(chat.items.contains(&Item::Shortened));
+    world.choice = CHATGPT;
+    world.finish("Weiter.").await;
+    let steps = steps_for_chatgpt(&world);
+    let expected = [
+        ("user", GOAL),
+        ("assistant", IDEAS),
+        ("user", DECISION),
+        ("user", steps[3].1.as_str()),
+        ("assistant", "Fertig."),
+        ("user", "Weiter."),
+    ];
+    let steps: Vec<_> = (steps.iter())
+        .map(|(kind, text)| (kind.as_str(), text.as_str()))
+        .collect();
+    assert_eq!(steps, expected);
+    let notes = steps[3].1;
+    assert!(notes.contains("Notiz: Das Schiff heißt Aurora."), "{notes}");
+    assert!(notes.contains("8b/neu.txt (new, not saved)"), "{notes}");
+}
+
+/// Google's free plan has no search. ChatGPT has one, and must not read that there is none.
+#[tokio::test]
+async fn the_search_comes_and_goes_with_the_service() {
+    let mut world = World::new(["Eins.", "Zwei.", "Drei.", "Vier."].map(say).into()).await;
+    let ai = Ai::simulated(Keys { free: true }, &world.origin);
+    Arc::get_mut(&mut world.agent).unwrap().ai = Arc::new(ai);
+    let off = |chat: &Conversation| count(chat, |item| *item == Item::SearchOff { free: true });
+    let request = |world: &World| world.requests().pop().unwrap().to_string();
+    let note = "Web search is not available";
+
+    let chat = world.finish("Los.").await;
+    assert_eq!(off(&chat), 1);
+    assert!(request(&world).contains(note) && !request(&world).contains("googleSearch"));
+    world.choice = CHATGPT;
+    world.finish("Weiter.").await;
+    assert!(request(&world).contains("web_search") && !request(&world).contains(note));
+    // Also not after the chat was read again.
+    world.restart();
+    let ai = Ai::simulated(Keys { free: true }, &world.origin);
+    Arc::get_mut(&mut world.agent).unwrap().ai = Arc::new(ai);
+    world.finish("Und?").await;
+    assert!(request(&world).contains("web_search") && !request(&world).contains(note));
+    world.choice = GEMINI;
+    let chat = world.finish("Zurück.").await;
+    assert_eq!(off(&chat), 2);
+    assert!(request(&world).contains(note) && !request(&world).contains("googleSearch"));
+    // Another level of the same service does not try it again.
+    world.choice.effort = Effort::Fast;
+    world.then(vec![say("Fünf.")]);
+    let chat = world.finish("Kurz.").await;
+    assert_eq!(off(&chat), 2);
+    assert_eq!(world.requests().len(), 5);
+}
+
+#[tokio::test]
+async fn a_refused_level_waits_for_another_choice() {
+    let refusal = json!({ "error": {
+        "code": "subscription_sharing_unsupported_capability", "param": "reasoning.effort", "message": "No.",
+    } });
+    let mut world = World::new(vec![Reply::Refuse(400, refusal), say("Fertig.")]).await;
+    world.choice = CHATGPT;
+    let chat = world.send("Los.").await;
+    let refused = Some(Pause::Ai(AiProblem::EffortUnavailable));
+    assert_eq!((chat.choice, chat.pause), (CHATGPT, refused));
+    world.choice.effort = Effort::Balanced;
+    let chat = world.resume().await;
+    assert_eq!((chat.choice, chat.pause), (world.choice, None));
+    assert_eq!(world.requests()[1]["reasoning"]["effort"], "medium");
+}
+
+/// A chat from before there was a choice has a service and rounds that do not say which model wrote them.
+#[tokio::test]
+async fn chats_from_before_the_choice_go_on_with_the_recommended_model() {
+    for service in [Service::ChatGpt, Service::Gemini] {
+        let mut world = World::new(vec![call("list_files", json!({})), say("Fertig.")]).await;
+        world.choice = Choice::recommended(service);
+        world.finish("Los.").await;
+        world.restart();
+        world.database().execute_batch(TO_FORMAT_5).unwrap();
+        let name = serde_json::to_string(&service).unwrap();
+        let old = format!(
+            "UPDATE steps SET message = json_set(json_remove(message, '$.Model.model'), '$.Model.service', json('{name}'))
+             WHERE message LIKE '{{\"Model\"%'"
+        );
+        assert_eq!(world.database().execute(&old, []).unwrap(), 2);
+        let chat = world.shown(world.chat()).await;
+        assert_eq!((chat.choice, chat.pause), (world.choice, None));
+        world.then(vec![say("Gern.")]);
+        assert_eq!(world.finish("Weiter.").await.items.len(), 5);
+        let request = world.requests().pop().unwrap();
+        let steps = match service {
+            Service::ChatGpt => request["input"].as_array().unwrap().len() - 1,
+            Service::Gemini => request["contents"].as_array().unwrap().len(),
+        };
+        assert_eq!(steps, 5, "{request}");
+    }
 }

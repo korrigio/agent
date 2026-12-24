@@ -98,7 +98,9 @@ const AI_PROBLEMS: Record<AiProblem, string> = {
     "melde dich dann neu an.",
   notConnected: "Es ist keine KI verbunden. Verbinde deinen Zugang in den Einstellungen.",
   noBrowser: "Der Browser lässt sich nicht öffnen. Starte ihn selbst und versuche es noch einmal.",
-  modelUnavailable: "Dein KI-Zugang enthält das Modell nicht, das Korrigio Agent benutzt.",
+  modelUnavailable: "Dein KI-Zugang enthält dieses Modell nicht.",
+  effortUnavailable:
+    "Dein KI-Zugang erlaubt diese Gründlichkeit mit diesem Modell nicht. Wähle eine andere.",
   searchUnavailable: "Die Suche im Internet ist mit deinem KI-Zugang nicht verfügbar.",
   searchNotInPlan: "Der kostenlose Zugang von Google kann nicht im Internet suchen.",
   cutOff: "Die Antwort ist zu lang geworden und bricht ab.",

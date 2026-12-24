@@ -13,8 +13,8 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::tools::EARLIER;
-use super::{Item, notes, tidy};
-use crate::ai::{Message, Service, ToolCall};
+use super::{Item, SEARCH_OFF, notes, tidy};
+use crate::ai::{Choice, Message, Service, ToolCall};
 use crate::files::{Class, Problem, Version, now, version_of, write_whole};
 
 /// Format 1. The current one is made from it step by step, also for a new database.
@@ -83,7 +83,7 @@ pub struct Chat {
     pub key: Uuid,
     /// Without one it reaches no folder of the teacher.
     pub class: Option<u32>,
-    pub service: Service,
+    pub choice: Choice,
     pub web_search: bool,
     /// What the model gets with the next request.
     pub messages: Vec<Message>,
@@ -121,12 +121,12 @@ impl Ending {
 
 impl Chat {
     /// A chat that is not stored yet.
-    pub fn new(class: Option<u32>, service: Service) -> Self {
+    pub fn new(class: Option<u32>, choice: Choice) -> Self {
         Self {
             id: 0,
             key: Uuid::new_v4(),
             class,
-            service,
+            choice,
             web_search: true,
             messages: Vec::new(),
             steps: Vec::new(),
@@ -168,6 +168,9 @@ pub struct Step {
     pub item: Option<Item>,
     /// The working folder after it, if it changed.
     pub work: Option<Work>,
+    /// What the chat works with from this step on, if it is something else than before. It is stored together with an item
+    /// that says it, before the step.
+    pub choice: Option<Choice>,
 }
 
 /// A chat without what was said in it.
@@ -175,7 +178,7 @@ pub struct Head {
     pub id: u32,
     pub key: Uuid,
     pub class: Option<u32>,
-    pub service: Service,
+    pub choice: Choice,
     pub web_search: bool,
     pub name: String,
     /// When its last step was stored. Nothing for a chat from before the app kept this.
@@ -185,7 +188,7 @@ pub struct Head {
     pub seen: bool,
 }
 
-const HEADS: &str = "SELECT id, key, class, service, web_search, name, at, ending, seen FROM chats";
+const HEADS: &str = "SELECT id, key, class, choice, web_search, name, at, ending, seen FROM chats";
 
 /// The contents of one chat's working folder. They are files of their own, so that nobody has to wait for the database
 /// while a large one is written.
@@ -248,7 +251,7 @@ impl Store {
         database.pragma_update(None, "synchronous", "FULL")?;
         database.pragma_update(None, "foreign_keys", true)?;
         let format: i32 = database.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        if !(0..=5).contains(&format) {
+        if !(0..=6).contains(&format) {
             eprintln!("the chats have the unknown format {format}");
             return Err(Problem::HistoryUnavailable);
         }
@@ -268,6 +271,9 @@ impl Store {
         if format < 5 {
             let table = tidy::TABLE;
             database.execute_batch(&format!("BEGIN; {table} PRAGMA user_version = 5; COMMIT;"))?;
+        }
+        if format < 6 {
+            to_format_6(&mut database)?;
         }
         let mut store = Self {
             database,
@@ -310,7 +316,7 @@ impl Store {
             id,
             key: head.key,
             web_search: head.web_search,
-            ..Chat::new(head.class, head.service)
+            ..Chat::new(head.class, head.choice)
         };
         let query = "SELECT id, message FROM steps
                      WHERE chat = ? AND in_context AND message IS NOT NULL ORDER BY id";
@@ -328,10 +334,10 @@ impl Store {
     pub fn create(&mut self, chat: &mut Chat, step: Step, name: &str) -> Result<(), Problem> {
         let change = self.database.transaction()?;
         let query =
-            "INSERT INTO chats (key, class, service, web_search, name) VALUES (?, ?, ?, ?, ?)
+            "INSERT INTO chats (key, class, choice, web_search, name) VALUES (?, ?, ?, ?, ?)
                      RETURNING id";
-        let (key, service) = (chat.key.to_string(), to_json(&chat.service));
-        let values = params![key, chat.class, service, chat.web_search, name];
+        let (key, choice) = (chat.key.to_string(), to_json(&chat.choice));
+        let values = params![key, chat.class, choice, chat.web_search, name];
         chat.id = change.query_row(query, values, |row| row.get(0))?;
         let stored = store_step(&change, chat, &step)?;
         change.commit()?;
@@ -350,8 +356,20 @@ impl Store {
     /// Stores a step completely or not at all, and then takes it over into `chat`.
     pub fn add(&mut self, chat: &mut Chat, step: Step) -> Result<(), Problem> {
         let change = self.database.transaction()?;
+        let outdated = match step.choice {
+            Some(choice) => store_choice(&change, chat, choice)?,
+            None => Vec::new(),
+        };
         let stored = store_step(&change, chat, &step)?;
         change.commit()?;
+        if let Some(choice) = step.choice {
+            chat.web_search |= choice.model.service() != chat.choice.model.service();
+            chat.choice = choice;
+            for position in outdated.into_iter().rev() {
+                chat.steps.remove(position);
+                chat.messages.remove(position);
+            }
+        }
         self.take_over(chat, step, stored);
         Ok(())
     }
@@ -641,6 +659,19 @@ fn to_format_3(database: &mut Connection) -> Result<(), Problem> {
     Ok(change.commit()?)
 }
 
+/// Until format 5 a chat had a service, and the app chose the model.
+fn to_format_6(database: &mut Connection) -> Result<(), Problem> {
+    let change = database.transaction()?;
+    change.execute_batch("ALTER TABLE chats ADD COLUMN choice TEXT NOT NULL DEFAULT ''")?;
+    for service in [Service::ChatGpt, Service::Gemini] {
+        let choice = to_json(&Choice::recommended(service));
+        let query = "UPDATE chats SET choice = ? WHERE service = ?";
+        change.execute(query, params![choice, to_json(&service)])?;
+    }
+    change.execute_batch("ALTER TABLE chats DROP COLUMN service; PRAGMA user_version = 6;")?;
+    Ok(change.commit()?)
+}
+
 /// A text as a name: one line, not too long, cut between words.
 pub fn short_name(text: &str) -> String {
     let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -661,13 +692,38 @@ fn head(row: &Row<'_>) -> Result<Head, Problem> {
         id: row.get(0)?,
         key: Uuid::parse_str(&text(1)?).map_err(|_| damaged("the key of a chat"))?,
         class: row.get(2)?,
-        service: from_json(&text(3)?)?,
+        choice: from_json(&text(3)?)?,
         web_search: row.get(4)?,
         name: row.get(5)?,
         at: row.get(6)?,
         ending: from_json(&text(7)?)?,
         seen: row.get(8)?,
     })
+}
+
+/// Stores what the chat works with from now on. Another service may be able to search the web, so the notes that say the
+/// opposite leave the context. Returns their positions.
+fn store_choice(
+    change: &Transaction<'_>,
+    chat: &Chat,
+    choice: Choice,
+) -> Result<Vec<usize>, Problem> {
+    let query = "UPDATE chats SET choice = ? WHERE id = ?";
+    change.execute(query, params![to_json(&choice), chat.id])?;
+    add_step(change, chat.id, None, Some(&Item::Changed(choice)))?;
+    if choice.model.service() == chat.choice.model.service() {
+        return Ok(Vec::new());
+    }
+    change.execute("UPDATE chats SET web_search = 1 WHERE id = ?", [chat.id])?;
+    let messages = chat.messages.iter().enumerate();
+    let outdated =
+        messages.filter(|(_, it)| matches!(it, Message::App(text) if text == SEARCH_OFF));
+    let outdated: Vec<usize> = outdated.map(|(position, _)| position).collect();
+    for &position in &outdated {
+        let query = "UPDATE steps SET in_context = 0, message = NULL WHERE id = ?";
+        change.execute(query, [chat.steps[position]])?;
+    }
+    Ok(outdated)
 }
 
 /// Stores everything of a step and returns where its message is.
@@ -759,7 +815,7 @@ mod tests {
     #[test]
     fn only_a_question_at_the_end_waits_for_the_teacher() {
         let ending = |text: &str| {
-            let round = Round::only_text(Service::Gemini, text);
+            let round = Round::only_text(text);
             Ending::of(Some(&Message::Model(round)))
         };
         for text in [

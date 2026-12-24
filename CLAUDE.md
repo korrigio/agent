@@ -61,6 +61,10 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
 - What the model writes is untrusted as well (`src-tauri/src/agent/`). A wrong argument or a refusal is a result that it
   can correct; only what the teacher has to solve pauses the chat. A tool never takes an address from the model: it
   could carry the teacher's files to a stranger.
+- Models and levels are the enums in `src-tauri/src/ai/mod.rs`; `src/models.ts` has their names and what helps after a
+  refusal. What a model put out goes back only to exactly this model. Every other one gets the round from the app's own
+  fields (`Round::items_for`), so nothing that is stored changes when the teacher changes the AI.
+- Whatever sends content to a service asks `useNotice` before. The app never changes the model or the service by itself.
 - Every step of a chat is stored before the next one begins, and a call without a result is done again after a pause or a
   crash. So doing a tool twice must be harmless.
 - The workspace is ended by closing the input of its guard (`src-tauri/src/child.rs`), never by killing the guard.

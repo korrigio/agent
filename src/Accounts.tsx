@@ -1,6 +1,6 @@
 import { Channel } from "@tauri-apps/api/core";
 import { CircleCheck, ExternalLink, LogIn, Plug, RotateCcw, Unplug } from "lucide-react";
-import { type FormEvent, type ReactNode, useCallback, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import {
   type Account_Serialize as Account,
   type Accounts_Serialize as AccountsOfTeacher,
@@ -314,15 +314,22 @@ function State({ account, busy, whenNotConnected, onShowUsage, onDisconnect, onR
 const COMPANIES: Record<Service, string> = { chatGpt: "OpenAI", gemini: "Google" };
 
 /** Says once where the teacher's content goes. */
-export function Notice({ service, free, onClose }: {
+export function Notice({ service, free, onRead, onCancel }: {
   service: Service;
   /** Google's free plan. */
   free: boolean;
-  onClose: () => void;
+  onRead: () => void;
+  /** Something waits for the answer. Otherwise the service was just connected. */
+  onCancel?: () => void;
 }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  // It comes in place of what the teacher just used, and is read from its beginning.
+  useEffect(() => heading.current?.focus(), []);
   return (
     <section className="page notice" aria-label="Hinweis">
-      <h2>{NAMES[service]} ist verbunden</h2>
+      <h2 ref={heading} tabIndex={-1}>
+        {onCancel ? `Bevor es mit ${NAMES[service]} losgeht` : `${NAMES[service]} ist verbunden`}
+      </h2>
       <p>
         Was der Agent für eine Aufgabe braucht, geht an {COMPANIES[service]}: {free
           ? "deine Nachrichten und die Inhalte der Dateien, die er dafür öffnet."
@@ -349,7 +356,12 @@ export function Notice({ service, free, onClose }: {
           </p>
         )}
       <p>Sucht er freie Bilder, gehen die Suchwörter an Wikimedia Commons.</p>
-      <button type="button" className="primary" onClick={onClose}>Verstanden</button>
+      <div className="actions">
+        <button type="button" className="primary" onClick={onRead}>
+          Verstanden
+        </button>
+        {onCancel && <button type="button" onClick={onCancel}>Abbrechen</button>}
+      </div>
     </section>
   );
 }

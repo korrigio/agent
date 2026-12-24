@@ -11,6 +11,7 @@ import type {
   Listing_Serialize as Listing,
   Problem,
   Progress_Serialize as Progress,
+  Settings_Serialize as Settings,
 } from "./bindings.ts";
 import { explain } from "./problems.ts";
 
@@ -64,6 +65,10 @@ const entries = [
   entry(2, { description: "Abschnitt 1.4 ergänzt" }),
   entry(1, { event: "original" }),
 ];
+
+/** Those of a teacher who knows the app. */
+const SETTINGS: Settings = { introduced: true, newChats: null, noticed: ["chatGpt", "gemini"] };
+const FIRST_START: Settings = { introduced: false, newChats: null, noticed: [] };
 
 type Command =
   | "list_classes"
@@ -129,7 +134,7 @@ beforeEach(() => {
     open_file: () => null,
     sign_in_chatgpt: () => null,
     open_licences: () => null,
-    read_settings: () => ({ introduced: true }),
+    read_settings: () => SETTINGS,
     write_settings: () => null,
     begin_chat: () => 1,
     send_message: () => null,
@@ -153,7 +158,12 @@ beforeEach(() => {
       const known = chats.find(({ id }) => id === chat)!;
       const live = known.state === "working" ? { text: "", waiting: null } : null;
       const items = [{ kind: "teacher" as const, text: `Gesagt in ${known.name}` }];
-      const value = { service: "chatGpt" as const, items, live, pause: null };
+      const value = {
+        choice: { model: "astra" as const, effort: "balanced" as const },
+        items,
+        live,
+        pause: null,
+      };
       return progress.onmessage({ kind: "now", value });
     }
     return answers[command as Command]();
@@ -261,7 +271,7 @@ const WELCOME = { name: "Willkommen bei Korrigio Agent" };
 
 test("the first start explains the app and leads to the first class", async () => {
   accounts = { chatGpt: NONE, gemini: NONE };
-  answers.read_settings = () => ({ introduced: false });
+  answers.read_settings = () => FIRST_START;
   answers.list_classes = () => [];
   answers.list_files = () => ({ ...listing, name: "Unterricht 8b" });
   render(<App />);
@@ -282,7 +292,9 @@ test("the first start explains the app and leads to the first class", async () =
   await screen.findByRole("heading", { name: "ChatGPT ist verbunden" });
   await click("Verstanden");
   await screen.findByText("Verbunden mit ChatGPT");
-  expect(called("write_settings")).toEqual([]);
+  const noticed: Settings["noticed"] = ["chatGpt"];
+  const read = { ...FIRST_START, noticed };
+  expect(called("write_settings")).toEqual([["write_settings", { settings: read }]]);
   // The teacher cancels first.
   answers.create_class = () => null;
   await click("Ordner auswählen");
@@ -305,21 +317,22 @@ test("the first start explains the app and leads to the first class", async () =
   expect(heading()).toBe("8b Geografie");
   expect(screen.queryByLabelText(/Wie heißt die Klasse|Name der Klasse/)).toBeNull();
   expect(called("write_settings")).toEqual([
-    ["write_settings", { settings: { introduced: true } }],
+    ["write_settings", { settings: read }],
+    ["write_settings", { settings: { ...read, introduced: true } }],
   ]);
   await click("Startseite");
   await screen.findByRole("heading", START);
 });
 
 test("the first start goes on without a folder, and later starts do not explain again", async () => {
-  answers.read_settings = () => ({ introduced: false });
+  answers.read_settings = () => FIRST_START;
   answers.list_classes = () => [];
   render(<App />);
   await screen.findByText("Verbunden mit ChatGPT");
   await click("Erst einmal ohne Ordner");
   await screen.findByRole("heading", START);
   expect(called("write_settings")).toEqual([
-    ["write_settings", { settings: { introduced: true } }],
+    ["write_settings", { settings: { ...FIRST_START, introduced: true } }],
   ]);
   // There is no class to choose from.
   expect(screen.queryByLabelText("Klasse")).toBeNull();
@@ -327,7 +340,7 @@ test("the first start goes on without a folder, and later starts do not explain 
 
   // The sign-in has expired since then.
   accounts.chatGpt = { state: "expired", email: null };
-  answers.read_settings = () => ({ introduced: true });
+  answers.read_settings = () => SETTINGS;
   render(<App />);
   await screen.findByRole("heading", { name: "Verbinde eine KI" });
   expect(screen.queryByRole("heading", WELCOME)).toBeNull();
@@ -335,7 +348,7 @@ test("the first start goes on without a folder, and later starts do not explain 
 
 test("the first start with a class only asks for an AI", async () => {
   accounts = { chatGpt: NONE, gemini: NONE };
-  answers.read_settings = () => ({ introduced: false });
+  answers.read_settings = () => FIRST_START;
   render(<App />);
   await screen.findByRole("heading", WELCOME);
   screen.getByText(/^Eingerichtet: .*8b Geografie/);
@@ -346,7 +359,7 @@ test("the first start with a class only asks for an AI", async () => {
 test("somebody who used the app before is not introduced to it", async () => {
   chats = [chat(1, { class: null })];
   accounts = { chatGpt: NONE, gemini: NONE };
-  answers.read_settings = () => ({ introduced: false });
+  answers.read_settings = () => FIRST_START;
   answers.list_classes = () => [];
   render(<App />);
   await screen.findByRole("heading", { name: "Verbinde eine KI" });
@@ -363,7 +376,7 @@ test("explains itself again and shows all settings", async () => {
   await screen.findByRole("heading", { name: "Einstellungen", level: 1 });
   const page = within(screen.getByRole("main"));
   expect(page.getAllByRole("heading", { level: 2 }).map((one) => one.textContent))
-    .toEqual(["KI-Zugänge", "Gedächtnis", "Lizenzen"]);
+    .toEqual(["KI-Zugänge", "Modell und Gründlichkeit", "Gedächtnis", "Lizenzen"]);
   expect(button("Einstellungen").getAttribute("aria-current")).toBe("page");
 });
 
@@ -425,7 +438,7 @@ test("a class that is gone is no longer chosen on the start page", async () => {
 });
 
 test("says when the settings cannot be stored or read, and works without them", async () => {
-  answers.read_settings = () => ({ introduced: false });
+  answers.read_settings = () => FIRST_START;
   answers.write_settings = fail({ kind: "failed" });
   answers.list_classes = () => [];
   render(<App />);
@@ -442,6 +455,100 @@ test("says when the settings cannot be stored or read, and works without them", 
   expect(alert()).toBe(explain({ kind: "failed" }));
   // What is stored stays as it is.
   expect(called("write_settings")).toEqual([]);
+});
+
+const radio = (name: RegExp) => screen.getByRole<HTMLInputElement>("radio", { name });
+const MENU = /^Modell und Gründlichkeit: /;
+
+test("the settings hold the model and thoroughness for new chats", async () => {
+  accounts.gemini = { state: "connected", email: null, free: false };
+  render(<App />);
+  await click("Einstellungen");
+  expect(radio(/Astra/).checked && radio(/Ausgewogen/).checked).toBe(true);
+  // Two changes at once: the second one is stored after the first one and does not undo it.
+  let store = () => {};
+  answers.write_settings = () => new Promise((done) => store = () => done(null));
+  fireEvent.click(radio(/Neon/));
+  await vi.waitFor(() => expect(called("write_settings").length).toBe(1));
+  const newChats = { model: "neon", effort: "balanced" };
+  expect(called("write_settings")[0][1]).toEqual({ settings: { ...SETTINGS, newChats } });
+  expect(radio(/Astra/).checked).toBe(true);
+  store();
+  await vi.waitFor(() => expect(radio(/Neon/).checked).toBe(true));
+  await click("Startseite");
+  expect((await screen.findByRole("button", { name: MENU })).textContent)
+    .toBe("Gemini 4 Neon · Ausgewogen");
+
+  // What cannot be stored does not count.
+  await click("Einstellungen");
+  answers.write_settings = fail({ kind: "failed" });
+  fireEvent.click(radio(/Sol/));
+  await vi.waitFor(() => expect(alert()).toBe(explain({ kind: "failed" })));
+  expect(radio(/Neon/).checked).toBe(true);
+  answers.write_settings = () => null;
+  fireEvent.click(radio(/Sol/));
+  await vi.waitFor(() => expect(radio(/Sol/).checked).toBe(true));
+  expect(alert()).toBeUndefined();
+});
+
+test("two changes of the settings are stored one after the other", async () => {
+  // The first start ends in the moment in which the teacher has read the notice.
+  accounts = { chatGpt: NONE, gemini: NONE };
+  answers.read_settings = () => FIRST_START;
+  answers.sign_in_chatgpt = () => {
+    accounts.chatGpt = CONNECTED;
+    return null;
+  };
+  let store = () => {};
+  answers.write_settings = () => new Promise((done) => store = () => done(null));
+  render(<App />);
+  await click("Weiter mit ChatGPT");
+  await click("Verstanden");
+  await vi.waitFor(() => expect(called("write_settings").length).toBe(1));
+  store();
+  await vi.waitFor(() => expect(called("write_settings").length).toBe(2));
+  expect(called("write_settings")[1][1])
+    .toEqual({ settings: { ...FIRST_START, introduced: true, noticed: ["chatGpt"] } });
+});
+
+test("a notice that was read counts until the app ends, also when it cannot be stored", async () => {
+  answers.read_settings = () => ({ ...SETTINGS, noticed: [] });
+  answers.write_settings = fail({ kind: "failed" });
+  answers.begin_chat = fail({ kind: "agentWorks" });
+  render(<App />);
+  fireEvent.change(await screen.findByLabelText("Nachricht"), { target: { value: "Los." } });
+  fireEvent.click(button("Senden"));
+  await click("Verstanden");
+  await vi.waitFor(() => expect(called("begin_chat").length).toBe(1));
+  await screen.findByText(explain({ kind: "failed" }));
+  await vi.waitFor(() => expect(button("Senden").disabled).toBe(false));
+  fireEvent.click(button("Senden"));
+  await vi.waitFor(() => expect(called("begin_chat").length).toBe(2));
+});
+
+test("a chosen model waits for its chat, and a missing service is connected in the settings", async () => {
+  accounts.gemini = { state: "connected", email: null, free: false };
+  chats = [chat(1), chat(2)];
+  await start();
+  await click(/^Chat 1/);
+  const model = async () => (await screen.findByRole("button", { name: MENU })).textContent;
+  await vi.waitFor(async () => expect(await model()).toBe("GPT-6.3 Astra · Ausgewogen"));
+  await click(MENU);
+  fireEvent.click(radio(/Helium/));
+  await click(/^Chat 2/);
+  await screen.findByText("Gesagt in Chat 2");
+  expect(await model()).toBe("GPT-6.3 Astra · Ausgewogen");
+  await click(/^Chat 1/);
+  await screen.findByText("Gesagt in Chat 1");
+  expect(await model()).toBe("Gemini Helium · Ausgewogen");
+  cleanup();
+
+  calls = [];
+  accounts = { chatGpt: NONE, gemini: accounts.gemini };
+  await start();
+  await click(/^Chat 1/);
+  await click("ChatGPT verbinden");
+  await screen.findByRole("heading", { name: "Einstellungen", level: 1 });
 });
 
 test("a new class can keep the name of its folder and be changed later", async () => {

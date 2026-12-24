@@ -6,7 +6,7 @@ use uuid::Uuid;
 
 use super::Agent;
 use super::store::short_name;
-use crate::ai::{Message, Request, Service};
+use crate::ai::{Choice, Effort, Message, Model, Request};
 
 const INSTRUCTIONS: &str = "You name chats in an app in which teachers prepare their teaching. You get the first message \
 of a chat. Answer only with a German name for it of two to six words that says what it is about, for example: \
@@ -17,7 +17,7 @@ const READ_CHARS: usize = 2_000;
 
 impl Agent {
     /// Names the chat if nobody has done it yet. When this fails, the next message tries it again.
-    pub(super) async fn give_name(&self, chat: u32, service: Service, stop: &CancellationToken) {
+    pub(super) async fn give_name(&self, chat: u32, model: Model, stop: &CancellationToken) {
         let first = match self.store(|store| store.unnamed(chat)) {
             Ok(Some(first)) => first,
             Ok(None) => return,
@@ -28,12 +28,16 @@ impl Agent {
         };
         let request = Request {
             chat: Uuid::new_v4(),
+            choice: Choice {
+                model,
+                effort: Effort::Fast,
+            },
             instructions: INSTRUCTIONS,
             messages: &[Message::Teacher(first.chars().take(READ_CHARS).collect())],
             tools: &[],
             web_search: false,
         };
-        let answer = self.ai.round(service, &request, &mut |_| {}, stop).await;
+        let answer = self.ai.round(&request, &mut |_| {}, stop).await;
         let named = match answer.map(|round| clean(&round.text)) {
             Ok(name) if name.is_empty() => Err("the answer has no name".into()),
             Ok(name) => self.name(chat, &name).map_err(|it| format!("{it:?}")),

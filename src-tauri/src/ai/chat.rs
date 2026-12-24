@@ -6,17 +6,18 @@
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
 use specta::Type;
 use uuid::Uuid;
 
 use super::http::log;
-use super::{Problem, Service};
+use super::{Choice, Model, Problem};
 
 /// One request to a service: the whole chat so far, because no service keeps it.
 pub struct Request<'a> {
     /// Stays the same for all requests of a chat, so that the service recognises what it has read before.
     pub chat: Uuid,
+    pub choice: Choice,
     pub instructions: &'a str,
     pub messages: &'a [Message],
     pub tools: &'a [Tool],
@@ -135,7 +136,9 @@ impl Picture {
 /// A complete answer of the model. Without tool calls it is the model's last word.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Round {
-    pub(super) service: Service,
+    /// The service's name of the model that wrote it. Nothing for a round from before the app kept this.
+    #[serde(default)]
+    pub(super) model: String,
     pub text: String,
     pub tool_calls: Vec<ToolCall>,
     /// The web pages the text refers to. They have to be shown with it as links.
@@ -143,15 +146,23 @@ pub struct Round {
     /// HTML from Google with further searches. Its terms ask to show it unchanged with the text.
     pub search_suggestions: Option<String>,
     pub usage: Usage,
-    /// What the service put out. It goes back unchanged with the next request.
+    /// What the service put out. It goes back unchanged with the next request to the same model.
     pub(super) items: Vec<Value>,
 }
 
 impl Round {
-    pub(super) fn new(service: Service) -> Self {
+    pub(super) fn new(model: Model) -> Self {
         Self {
-            service,
-            text: String::new(),
+            model: model.id().into(),
+            ..Self::only_text("")
+        }
+    }
+
+    /// An earlier answer of which only the text is left. Every model can read it.
+    pub fn only_text(text: &str) -> Self {
+        Self {
+            model: String::new(),
+            text: text.into(),
             tool_calls: Vec::new(),
             sources: Vec::new(),
             search_suggestions: None,
@@ -160,33 +171,29 @@ impl Round {
         }
     }
 
-    /// An earlier answer of which only the text is left.
-    pub fn only_text(service: Service, text: &str) -> Self {
-        Self {
-            text: text.into(),
-            items: vec![match service {
-                Service::ChatGpt => json!({ "role": "assistant", "content": text }),
-                Service::Gemini => json!({ "text": text }),
-            }],
-            ..Self::new(service)
-        }
-    }
-
-    /// The characters of everything that goes back to the service.
+    /// Roughly the characters of everything that goes back to the service.
     pub fn sent_chars(&self) -> usize {
+        if self.items.is_empty() {
+            let calls = self.tool_calls.iter().map(|call| call.arguments.len());
+            return self.text.len() + calls.sum::<usize>();
+        }
         self.items.iter().map(|item| item.to_string().len()).sum()
     }
 
-    /// The items for the service they came from. Another service cannot read them.
-    pub(super) fn items_for(&self, service: Service) -> Result<&[Value], Problem> {
-        if self.service == service {
-            return Ok(&self.items);
+    /// What this model wrote itself, as it came. Another one can read neither the thoughts nor the searches in it, also when
+    /// it is from the same service, and gets the text and the calls in the form that `say` and `call` give them.
+    pub(super) fn items_for(
+        &self,
+        model: Model,
+        say: impl FnOnce(&str) -> Value,
+        call: impl FnMut((usize, &ToolCall)) -> Value,
+    ) -> Vec<Value> {
+        if self.model == model.id() && !self.items.is_empty() {
+            return self.items.clone();
         }
-        log(
-            &format!("a chat with {:?} was sent to {service:?}", self.service),
-            &[],
-        );
-        Err(Problem::Failed)
+        let text = (!self.text.is_empty()).then(|| say(&self.text));
+        let calls = self.tool_calls.iter().enumerate().map(call);
+        text.into_iter().chain(calls).collect()
     }
 
     /// Adds a tool call. Without its id the result could not be given back.
@@ -200,7 +207,7 @@ impl Round {
         let (id, name) = (text(id), text(name));
         if id.is_empty() || name.is_empty() {
             log(
-                &format!("{:?} called a tool without a name or an id", self.service),
+                &format!("{} called a tool without a name or an id", self.model),
                 &[],
             );
             return Err(Problem::Failed);
@@ -230,7 +237,7 @@ impl Round {
     pub(super) fn finished(self) -> Result<Self, Problem> {
         if self.text.is_empty() && self.tool_calls.is_empty() {
             log(
-                &format!("{:?} ended its answer without any content", self.service),
+                &format!("{} ended its answer without any content", self.model),
                 &[],
             );
             return Err(Problem::Failed);

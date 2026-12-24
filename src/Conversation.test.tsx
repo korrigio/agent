@@ -3,6 +3,8 @@ import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type {
+  AiProblem,
+  Choice,
   Conversation_Serialize as Talk,
   Item_Serialize as Item,
   Pause,
@@ -26,8 +28,11 @@ const saved: Item = {
   files: ["Globus/Blatt.docx"],
   unchecked: [],
 };
+const ASTRA: Choice = { model: "astra", effort: "balanced" };
+const HELIUM: Choice = { model: "helium", effort: "balanced" };
+const BOTH: Service[] = ["chatGpt", "gemini"];
 const talk = (items: Item[], pause: Pause | null = null): Talk => ({
-  service: "chatGpt",
+  choice: ASTRA,
   items,
   live: null,
   pause,
@@ -46,13 +51,18 @@ const now = (value: Talk) => tell({ kind: "now", value });
 /** Why commands do not work. */
 let refusals: Record<string, unknown>;
 let drafts: Map<string, string>;
-const events = { onBegun: vi.fn(), onOpenFile: vi.fn() };
+let choices: Map<string, Choice>;
+/** The services whose notice the teacher has read. */
+let noticed: Service[];
+const events = { onBegun: vi.fn(), onOpenFile: vi.fn(), onRead: vi.fn(), onConnect: vi.fn() };
 
 beforeEach(() => {
   calls = [];
   stored = null;
   refusals = {};
   drafts = new Map();
+  choices = new Map();
+  noticed = [...BOTH];
   mockIPC((command, input) => {
     calls.push([command, input as Record<string, unknown>]);
     if (refusals[command]) return Promise.reject(refusals[command]);
@@ -79,12 +89,30 @@ const button = (name: string) => screen.getByRole<HTMLButtonElement>("button", {
 const log = () => screen.getByRole("log").textContent;
 const alert = () => screen.queryByRole("alert")?.textContent;
 
-async function show(connected: Service[] = ["chatGpt"], freeGemini = false) {
-  const props = { connected, freeGemini, drafts };
-  if (!stored) return render(<NewChat classId={3} {...props} onBegun={events.onBegun} />);
+const talking = (connected: Service[], freeGemini: boolean) => ({
+  access: { connected, freeGemini },
+  drafts,
+  choices,
+  noticed: { services: noticed, onRead: events.onRead },
+  onConnect: events.onConnect,
+});
+
+async function show(
+  connected: Service[] = ["chatGpt"],
+  freeGemini = false,
+  wanted: Choice | null = null,
+) {
+  const props = talking(connected, freeGemini);
+  if (!stored) {
+    return render(<NewChat classId={3} wanted={wanted} {...props} onBegun={events.onBegun} />);
+  }
   render(<Conversation chat={4} {...props} onOpenFile={events.onOpenFile} />);
-  await vi.waitFor(() => expect(input().disabled).toBe(!connected.includes(stored!.service)));
+  await vi.waitFor(() => expect(screen.queryByRole("button", { name: /^Modell/ })).not.toBeNull());
 }
+
+/** The button that shows what the chat works with, and opens the choice. */
+const menu = () => screen.getByRole<HTMLButtonElement>("button", { name: /^Modell und/ });
+const radio = (name: RegExp) => screen.getByRole<HTMLInputElement>("radio", { name });
 
 function write(text: string) {
   fireEvent.change(input(), { target: { value: text } });
@@ -99,7 +127,7 @@ test("a new chat is open for everything that a teacher prepares", async () => {
   expect(text).not.toMatch(/Präsentation|Folien/);
   // There are no kinds of tasks to choose from.
   expect(screen.getAllByRole("button").map((one) => one.textContent))
-    .toEqual(["Senden", "Verbrauch ansehen"]);
+    .toEqual(["GPT-6.3 Astra · Ausgewogen", "Senden", "Verbrauch ansehen"]);
 });
 
 test("a new chat begins with the first message", async () => {
@@ -107,7 +135,7 @@ test("a new chat begins with the first message", async () => {
   write(" Plane eine Stunde. ");
   await vi.waitFor(() => expect(events.onBegun).toHaveBeenCalledWith(4));
   expect(called("begin_chat")).toEqual([
-    ["begin_chat", { class: 3, service: "chatGpt", text: QUESTION.text }],
+    ["begin_chat", { class: 3, choice: ASTRA, text: QUESTION.text }],
   ]);
   expect(input().value).toBe("");
   expect(called("send_message")).toEqual([]);
@@ -129,7 +157,9 @@ test("shows the steps while the agent works and then the answer", async () => {
   await show();
   write(" Plane eine Stunde. ");
   await vi.waitFor(() =>
-    expect(called("send_message")).toEqual([["send_message", { chat: 4, text: QUESTION.text }]])
+    expect(called("send_message")).toEqual([
+      ["send_message", { chat: 4, choice: ASTRA, text: QUESTION.text }],
+    ])
   );
   await vi.waitFor(() => expect(input().value).toBe(""));
   now(working([]));
@@ -197,7 +227,7 @@ test("stops, says why the agent paused, and goes on", async () => {
     await vi.waitFor(() => expect(alert()).toMatch(text));
     fireEvent.click(button("Weiter"));
     await vi.waitFor(() => expect(called("continue_chat").length).toBe(index + 1));
-    expect(called("continue_chat")[index][1]).toEqual({ chat: 4 });
+    expect(called("continue_chat")[index][1]).toEqual({ chat: 4, choice: ASTRA });
     now(working([QUESTION]));
     await vi.waitFor(() => expect(alert()).toBeUndefined());
   }
@@ -227,8 +257,9 @@ test("says which plan the chat uses and where the rest of it can be seen", async
   ];
   for (const [service, free, text, page] of plans) {
     calls = [];
-    stored = { ...talk([QUESTION], { kind: "ai", problem: "limitReached" }), service };
-    await show(["chatGpt", "gemini"], free);
+    const choice = service === "gemini" ? HELIUM : ASTRA;
+    stored = { ...talk([QUESTION], { kind: "ai", problem: "limitReached" }), choice };
+    await show(BOTH, free);
     await screen.findByText(text);
     // The message about the limit offers the same page and does not say when it goes on.
     expect(alert()).toMatch(/Limit deines KI-Zugangs ist erreicht. Was noch übrig ist, siehst du/);
@@ -248,7 +279,7 @@ test("says which plan the chat uses and where the rest of it can be seen", async
   // The service of this chat is not connected any more.
   stored = talk([QUESTION], { kind: "stopped" });
   await show(["gemini"]);
-  await screen.findByText(/Verbinde ChatGPT in den Einstellungen wieder/);
+  await screen.findByText(/läuft mit ChatGPT, und das ist nicht mehr verbunden/);
   expect(screen.queryByText(/Dieser Chat nutzt/)).toBeNull();
   expect(screen.queryByRole("button", { name: "Verbrauch ansehen" })).toBeNull();
 });
@@ -275,9 +306,7 @@ test("says why a chat cannot be shown", async () => {
   render(
     <Conversation
       chat={4}
-      connected={["chatGpt"]}
-      freeGemini={false}
-      drafts={drafts}
+      {...talking(["chatGpt"], false)}
       onOpenFile={events.onOpenFile}
     />,
   );
@@ -298,22 +327,186 @@ test("only sends a finished text", async () => {
   await vi.waitFor(() => expect(called("begin_chat").length).toBe(1));
 });
 
-test("a chat begins with the chosen service and stays with it", async () => {
-  await show(["chatGpt", "gemini"]);
-  expect(screen.getByRole<HTMLInputElement>("radio", { name: "ChatGPT" }).checked).toBe(true);
-  fireEvent.click(screen.getByRole("radio", { name: "Google Gemini" }));
+test("one menu shows the model and offers what the teacher can use", async () => {
+  await show(BOTH);
+  expect(menu().textContent).toBe("GPT-6.3 Astra · Ausgewogen");
+  expect(screen.queryByRole("radio")).toBeNull();
+  fireEvent.click(menu());
+  const groups = () =>
+    screen.getAllByRole("group").filter((one) => one.tagName === "FIELDSET").map((group) =>
+      within(group).getAllByRole("radio").map((one) => one.closest("label")!.textContent)
+    );
+  const levels = ["Schnell, weniger gründlich", "AusgewogenEmpfohlen", "Gründlich, dauert länger"];
+  const chatGpt = ["GPT-6.3 AstraEmpfohlen", "GPT-6.2 SolVerbraucht weniger von deinem Abo"];
+  expect(groups()).toEqual([
+    chatGpt,
+    ["Gemini HeliumEmpfohlen", "Gemini 4 NeonStärker, kostet aber mehr"],
+    levels,
+  ]);
+  expect(radio(/Astra/).checked && radio(/Ausgewogen/).checked).toBe(true);
+  fireEvent.click(radio(/Neon/));
+  fireEvent.click(radio(/^Gründlich/));
+  expect(menu().textContent).toBe("Gemini 4 Neon · Gründlich, dauert länger");
+  expect(document.body.textContent).toContain("Dieser Chat nutzt dein Google-Konto");
+  fireEvent.keyDown(radio(/Neon/), { key: "Escape" });
+  expect(screen.queryByRole("radio")).toBeNull();
+  expect(document.activeElement).toBe(menu());
+  fireEvent.click(menu());
+  fireEvent.pointerDown(input());
+  expect(screen.queryByRole("radio")).toBeNull();
   write("Los.");
-  await vi.waitFor(() => expect(called("begin_chat")[0][1]).toMatchObject({ service: "gemini" }));
+  await vi.waitFor(() =>
+    expect(called("begin_chat")[0][1]).toMatchObject({
+      choice: { model: "neon", effort: "thorough" },
+    })
+  );
+  cleanup();
+  // Google's free plan has only one model.
+  await show(["gemini"], true);
+  fireEvent.click(menu());
+  expect(groups()).toEqual([
+    ["Gemini HeliumKostenloser Zugang, ohne Suche im Internet"],
+    levels,
+  ]);
+});
+
+test("a new chat begins with the choice of the settings, if it can be used", async () => {
+  const wanted: Choice = { model: "neon", effort: "fast" };
+  await show(BOTH, false, wanted);
+  expect(menu().textContent).toBe("Gemini 4 Neon · Schnell, weniger gründlich");
+  cleanup();
+  await show(["gemini"], true, wanted);
+  expect(menu().textContent).toBe("Gemini Helium · Schnell, weniger gründlich");
+  cleanup();
+  await show(["chatGpt"], false, wanted);
+  expect(menu().textContent).toBe("GPT-6.3 Astra · Schnell, weniger gründlich");
+});
+
+test("a change counts from the next message on and waits like an unsent text", async () => {
+  stored = working([QUESTION]);
+  await show(BOTH);
+  fireEvent.click(menu());
+  expect(document.body.textContent).toContain("gilt ab deiner nächsten Nachricht");
+  fireEvent.click(radio(/Helium/));
+  expect(document.body.textContent)
+    .toContain("Ab deiner nächsten Nachricht nutzt dieser Chat dein Google-Konto");
+  // The agent works on as before.
+  expect(calls.map(([name]) => name)).toEqual(["open_chat"]);
+  cleanup();
+  stored = talk([QUESTION, agent("Fertig.")]);
+  await show(BOTH);
+  expect(menu().textContent).toBe("Gemini Helium · Ausgewogen");
+  write("Weiter.");
+  await vi.waitFor(() =>
+    expect(called("send_message")[0][1]).toEqual({ chat: 4, choice: HELIUM, text: "Weiter." })
+  );
+  tell({ kind: "item", value: { kind: "changed", ...HELIUM } });
+  await screen.findByText("Weiter mit Google Gemini: Gemini Helium · Ausgewogen");
+  await vi.waitFor(() => expect(choices.size).toBe(0));
+  expect(menu().textContent).toBe("Gemini Helium · Ausgewogen");
+  expect(document.body.textContent).toContain("Dieser Chat nutzt dein Google-Konto");
+});
+
+test("the notice comes before the first content for a service", async () => {
+  noticed = ["chatGpt"];
+  stored = talk([QUESTION], { kind: "ai", problem: "limitReached" });
+  await show(BOTH, true);
+  const heading = () => screen.queryByRole("heading", { name: /^Bevor es mit Google Gemini/ });
+  // The offer after a limit, and an ordinary message.
+  fireEvent.click(button("Mit Google Gemini weitermachen"));
+  await vi.waitFor(() => expect(heading()).not.toBeNull());
+  expect(document.body.textContent).toMatch(/geht an Google: deine Nachrichten/);
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(button("Weiter").disabled).toBe(true);
+  fireEvent.click(button("Abbrechen"));
+  await vi.waitFor(() => expect(heading()).toBeNull());
+  fireEvent.click(menu());
+  fireEvent.click(radio(/Helium/));
+  write("Und jetzt?");
+  await vi.waitFor(() => expect(heading()).not.toBeNull());
+  fireEvent.click(button("Abbrechen"));
+  await vi.waitFor(() => expect(heading()).toBeNull());
+  expect(input().value).toBe("Und jetzt?");
+  await vi.waitFor(() => expect(button("Senden").disabled).toBe(false));
+  expect(events.onRead).not.toHaveBeenCalled();
+  expect(called("continue_chat").concat(called("send_message"))).toEqual([]);
+
+  fireEvent.click(button("Senden"));
+  await vi.waitFor(() => expect(heading()).not.toBeNull());
+  fireEvent.click(button("Verstanden"));
+  await vi.waitFor(() => expect(called("send_message").length).toBe(1));
+  expect(events.onRead).toHaveBeenCalledExactlyOnceWith("gemini");
+  expect(called("send_message")[0][1]).toMatchObject({ choice: HELIUM });
+  await vi.waitFor(() => expect(input().value).toBe(""));
   cleanup();
 
-  stored = talk([QUESTION], { kind: "stopped" });
-  calls = [];
-  await show(["gemini"]);
+  // A new chat as well.
+  stored = null;
+  noticed = [];
+  await show();
+  write("Los.");
+  await screen.findByRole("heading", { name: "Bevor es mit ChatGPT losgeht" });
+  expect(called("begin_chat")).toEqual([]);
+  fireEvent.click(button("Verstanden"));
+  await vi.waitFor(() => expect(called("begin_chat").length).toBe(1));
+});
+
+test("offers what works after a problem and does nothing by itself", async () => {
+  const offers = async (
+    problem: AiProblem,
+    choice: Choice,
+    connected: Service[],
+    freeGemini = false,
+  ) => {
+    cleanup();
+    calls = [];
+    stored = { ...talk([QUESTION], { kind: "ai", problem }), choice };
+    await show(connected, freeGemini);
+    const buttons = within(screen.getByRole("alert")).getAllByRole("button");
+    return buttons.map((one) => one.textContent).filter((name) => name !== "Verbrauch ansehen");
+  };
+  const NEON: Choice = { model: "neon", effort: "balanced" };
+  const other = "Mit Google Gemini weitermachen";
+  expect(await offers("limitReached", ASTRA, BOTH)).toEqual(["Weiter", other]);
+  expect(await offers("rateLimited", HELIUM, BOTH)).toEqual(["Weiter", "Mit ChatGPT weitermachen"]);
+  expect(await offers("limitReached", HELIUM, ["gemini"])).toEqual(["Weiter", "ChatGPT verbinden"]);
+  fireEvent.click(button("ChatGPT verbinden"));
+  expect(events.onConnect).toHaveBeenCalledOnce();
+  expect(await offers("overloaded", ASTRA, ["chatGpt"])).toEqual(["Weiter"]);
+  expect(await offers("tooLong", ASTRA, BOTH)).toEqual(["Weiter"]);
+  expect(await offers("modelUnavailable", ASTRA, BOTH))
+    .toEqual(["Weiter", "Mit GPT-6.2 Sol weitermachen", other]);
+  expect(await offers("billingNeeded", NEON, ["gemini"], true))
+    .toEqual(["Weiter", "Mit Gemini Helium weitermachen", "ChatGPT verbinden"]);
+  const fast = "Mit „Schnell, weniger gründlich“ weitermachen";
+  const level = (effort: Choice["effort"]) =>
+    offers("effortUnavailable", { ...ASTRA, effort }, BOTH);
+  expect(await level("fast")).toEqual(["Weiter", "Mit „Ausgewogen“ weitermachen"]);
+  expect(await level("balanced")).toEqual(["Weiter", fast]);
+  expect(await level("thorough")).toEqual(["Weiter", "Mit „Ausgewogen“ weitermachen", fast]);
+  expect(alert()).toMatch(/erlaubt diese Gründlichkeit mit diesem Modell nicht/);
+  expect(called("continue_chat")).toEqual([]);
+  fireEvent.click(button(fast));
   await vi.waitFor(() =>
-    expect(screen.queryByText(/Verbinde ChatGPT in den Einstellungen wieder/)).not.toBeNull()
+    expect(called("continue_chat").map(([, input]) => input))
+      .toEqual([{ chat: 4, choice: { model: "astra", effort: "fast" } }])
   );
+});
+
+test("a chat goes on with the other service when its own is not connected any more", async () => {
+  stored = talk([QUESTION], { kind: "stopped" });
+  await show(["gemini"]);
+  await screen.findByText(/läuft mit ChatGPT, und das ist nicht mehr verbunden/);
   expect(input().disabled && button("Weiter").disabled).toBe(true);
-  expect(screen.queryByRole("radio")).toBeNull();
+  fireEvent.click(button("ChatGPT verbinden"));
+  expect(events.onConnect).toHaveBeenCalledOnce();
+  fireEvent.click(button("Mit Google Gemini weitermachen"));
+  expect(input().disabled || button("Weiter").disabled).toBe(false);
+  expect(called("continue_chat")).toEqual([]);
+  fireEvent.click(button("Weiter"));
+  await vi.waitFor(() =>
+    expect(called("continue_chat").map(([, input]) => input)).toEqual([{ chat: 4, choice: HELIUM }])
+  );
 });
 
 test("says in plain words what the agent did", async () => {
@@ -357,9 +550,7 @@ test("names saved files without a link when their class is gone", async () => {
   render(
     <Conversation
       chat={4}
-      connected={["chatGpt"]}
-      freeGemini={false}
-      drafts={drafts}
+      {...talking(["chatGpt"], false)}
       onOpenFile={null}
     />,
   );

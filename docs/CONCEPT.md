@@ -235,8 +235,8 @@ the teacher edits it afterwards, taking the change back keeps their work.
   a daily limit and no choice of the model. When it is connected, the app says so, names the daily limit, says that it may not be
   enough for a whole lesson, and that ChatGPT or Gemini with billing gives more.
 - When a limit or an error interrupts a task, the files and the progress stay and the chat can
-  continue later, or at once with the other AI service (planned)
-- One menu at the message field for the model and the thoroughness (planned). A recommended model is already chosen:
+  continue later, or at once with the other AI service
+- One menu at the message field for the model and the thoroughness. A recommended model is already chosen:
 
   | Access | Recommended | Also possible |
   | --- | --- | --- |
@@ -246,8 +246,7 @@ the teacher edits it afterwards, taking the change back keeps their work.
 
   The names of the three levels say what they cost in quality, so that nobody takes the fast one for the best one: "Schnell, weniger gründlich", "Ausgewogen"
   (already chosen) and "Gründlich, dauert länger".
-- A chat can change to the other AI service at any time and goes on with everything that was said and made
-  (planned). The app never changes by itself, because that uses another account and sends the chat to another company.
+- A chat can change to the other AI service at any time and goes on with everything that was said and made. The app never changes by itself, because that uses another account and sends the chat to another company.
 - German user interface
 - Windows, macOS and Linux, on teachers' own computers
 

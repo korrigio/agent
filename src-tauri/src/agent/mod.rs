@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 use tokio_util::sync::CancellationToken;
 
-use crate::ai::{self, Ai, Message, Request, Round, Service, Source, ToolResult};
+use crate::ai::{self, Ai, Choice, Message, Request, Round, Source, ToolResult};
 use crate::files::{Class, FileService, Files, Problem, Version};
 use crate::pages::Pages;
 use crate::workspace::{self, Workspace};
@@ -154,6 +154,8 @@ pub enum Item {
         free: bool,
     },
     Shortened,
+    /// From here on the agent works with another model or another thoroughness, because the teacher wanted it.
+    Changed(Choice),
 }
 
 /// What the window learns about the chat that is open.
@@ -212,8 +214,8 @@ impl From<Problem> for Pause {
 #[derive(Clone, Debug, PartialEq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Conversation {
-    /// The service with which it began and stays.
-    pub service: Service,
+    /// What the agent works with. For the next message the teacher can choose something else.
+    pub choice: Choice,
     pub items: Vec<Item>,
     /// Nothing if the agent does not work in it.
     pub live: Option<Live>,
@@ -303,26 +305,31 @@ impl Agent {
             .await
     }
 
-    /// Begins a chat with a message of the teacher. It stays with the service.
+    /// Begins a chat with a message of the teacher.
     pub async fn begin(
         self: &Arc<Self>,
         class: Option<u32>,
-        service: Service,
+        choice: Choice,
         text: &str,
     ) -> Result<(u32, Work), Problem> {
         match class {
             Some(class) => self.check_known(class).await?,
             None => drop(self.enter().await?),
         }
-        let mut chat = Chat::new(class, service);
+        let mut chat = Chat::new(class, choice);
         let step = self.teacher_message(&chat, text)?;
         self.store(|store| store.create(&mut chat, step, &short_name(text)))?;
         let working = self.start(chat.id)?;
         Ok((chat.id, Box::pin(self.clone().work(chat, working))))
     }
 
-    /// Adds a message of the teacher to a chat.
-    pub async fn send(self: &Arc<Self>, chat: u32, text: &str) -> Result<Work, Problem> {
+    /// Adds a message of the teacher to a chat. From then on the agent works with this choice.
+    pub async fn send(
+        self: &Arc<Self>,
+        chat: u32,
+        choice: Choice,
+        text: &str,
+    ) -> Result<Work, Problem> {
         self.enter().await?;
         let working = self.start(chat)?;
         let mut chat = self.store(|store| store.chat(chat))?;
@@ -336,16 +343,25 @@ impl Agent {
             });
             self.add(&mut chat, message, None)?;
         }
-        let step = self.teacher_message(&chat, text)?;
+        let mut step = self.teacher_message(&chat, text)?;
+        step.choice = Some(choice).filter(|choice| *choice != chat.choice);
         self.record(&mut chat, step)?;
         Ok(Box::pin(self.clone().work(chat, working)))
     }
 
-    /// Goes on with a chat that was paused.
-    pub async fn resume(self: &Arc<Self>, chat: u32) -> Result<Work, Problem> {
+    /// Goes on with a chat that was paused, from now on with this choice.
+    pub async fn resume(self: &Arc<Self>, chat: u32, choice: Choice) -> Result<Work, Problem> {
         self.enter().await?;
         let working = self.start(chat)?;
-        let chat = self.store(|store| store.chat(chat))?;
+        let mut chat = self.store(|store| store.chat(chat))?;
+        if choice != chat.choice {
+            // Without a message, so that open calls stay the last thing that the model said.
+            let step = Step {
+                choice: Some(choice),
+                ..Step::default()
+            };
+            self.record(&mut chat, step)?;
+        }
         Ok(Box::pin(self.clone().work(chat, working)))
     }
 
@@ -374,7 +390,7 @@ impl Agent {
         let step = Step {
             message: Some(message),
             item,
-            work: None,
+            ..Step::default()
         };
         self.record(chat, step)
     }
@@ -393,7 +409,7 @@ impl Agent {
         let mut step = Step {
             message: Some(Message::Teacher(text.into())),
             item: Some(Item::Teacher { text: text.into() }),
-            work: None,
+            ..Step::default()
         };
         if let Some((end, _)) = text.char_indices().nth(MAX_MESSAGE_CHARS) {
             let mut work = chat.work.clone();
@@ -421,9 +437,9 @@ impl Agent {
 
     async fn work(self: Arc<Self>, mut chat: Chat, working: Working) {
         // The name comes beside the work, and nobody waits for it.
-        let (id, service) = (chat.id, chat.service);
+        let (id, model) = (chat.id, chat.choice.model);
         let naming = async {
-            self.give_name(id, service, &working.stop).await;
+            self.give_name(id, model, &working.stop).await;
             std::future::pending().await
         };
         let ended = tokio::select! {
@@ -519,6 +535,7 @@ impl Agent {
                 })),
                 item: done.item,
                 work: done.work,
+                choice: None,
             };
             self.record(chat, step)?;
         }
@@ -553,14 +570,13 @@ impl Agent {
                 };
                 let request = Request {
                     chat: chat.key,
+                    choice: chat.choice,
                     instructions,
                     messages: &chat.messages,
                     tools: &tools,
                     web_search: chat.web_search && request.is_none(),
                 };
-                self.ai
-                    .round(chat.service, &request, &mut on_text, stop)
-                    .await
+                self.ai.round(&request, &mut on_text, stop).await
             };
             if request.is_some() {
                 chat.messages.pop();
@@ -679,8 +695,8 @@ impl Agent {
         if work != chat.work || !notes.is_empty() {
             let step = Step {
                 message: (!notes.is_empty()).then(|| Message::App(notes.join("\n"))),
-                item: None,
                 work: Some(work),
+                ..Step::default()
             };
             self.record(chat, step)?;
         }

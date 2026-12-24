@@ -102,7 +102,7 @@ impl Shared {
             None => Some(Pause::Interrupted),
         };
         Ok(Conversation {
-            service: head.service,
+            choice: head.choice,
             items,
             live,
             pause,
@@ -211,7 +211,11 @@ impl Agent {
     pub(super) fn record(&self, chat: &mut Chat, step: Step) -> Result<(), Problem> {
         let mut shared = self.shared();
         let item = step.item.clone();
+        let changed = step.choice.map(Item::Changed);
         shared.store()?.add(chat, step)?;
+        if let Some(changed) = changed {
+            shared.tell(chat.id, Progress::Item(changed));
+        }
         if let Some(item) = item {
             let is_seen_elsewhere = matches!(
                 item,

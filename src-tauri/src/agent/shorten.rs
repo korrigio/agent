@@ -90,7 +90,7 @@ pub fn shortened(chat: &Chat, notes: Option<&str>) -> Vec<Message> {
                 let fits = length <= room;
                 room = if fits { room - length } else { 0 };
                 if fits {
-                    kept.push(Message::Model(Round::only_text(chat.service, &round.text)));
+                    kept.push(Message::Model(Round::only_text(&round.text)));
                 }
             }
             _ => {}

@@ -17,17 +17,17 @@ use tokio_util::sync::CancellationToken;
 use url::Url;
 use uuid::Uuid;
 
-use super::chat::{FROM_APP, Message, OnText, Request, Round, Text, ToolResult};
+use super::chat::{FROM_APP, Message, OnText, Request, Round, Text, ToolCall, ToolResult};
 use super::http::{
     Http, Refusal, log, log_usage, read_short, send, send_short, unless_cancelled, unreachable,
 };
 use super::key_store::Keys;
 use super::sign_in::{Attempt, identity};
 use super::sse::Events;
-use super::{Account, Problem, Service};
+use super::{Account, Problem};
 
-/// OpenAI's model for everyday work and agents. The one above it uses up a plan much faster.
-const MODEL: &str = "gpt-6.2-sol";
+/// Where the app's tools are. The plan accepts them only in a namespace.
+const NAMESPACE: &str = "app";
 
 /// The entries in the key store.
 const ACCOUNT: &str = "chatgpt";
@@ -330,10 +330,10 @@ impl ChatGpt {
         on_text: &mut OnText<'_>,
         cancellation: &CancellationToken,
     ) -> Result<Round, Problem> {
-        let body = body(request)?;
+        let body = body(request);
         let (response, token) = self.ask(&body, request, cancellation).await?;
         let mut events = Events::new(response, self.0.http.limits);
-        let mut round = Round::new(Service::ChatGpt);
+        let mut round = Round::new(request.choice.model);
         let mut text = Text::new(on_text);
         while let Some(event) = events.next(cancellation).await? {
             let event: Value = serde_json::from_str(&event).map_err(|_| {
@@ -556,7 +556,7 @@ impl Inner {
 
 /// The request in the shape for which OpenAI remembers the beginning of a chat: the instructions as the first message
 /// and the chat as key. The plan accepts the app's tools only in a namespace.
-fn body(request: &Request<'_>) -> Result<Value, Problem> {
+fn body(request: &Request<'_>) -> Value {
     let mut input = vec![json!({ "role": "developer", "content": request.instructions })];
     for message in request.messages {
         match message {
@@ -564,7 +564,9 @@ fn body(request: &Request<'_>) -> Result<Value, Problem> {
             Message::App(note) => {
                 input.push(json!({ "role": "user", "content": format!("{FROM_APP}{note}") }));
             }
-            Message::Model(round) => input.extend_from_slice(round.items_for(Service::ChatGpt)?),
+            Message::Model(round) => {
+                input.extend(round.items_for(request.choice.model, foreign_text, foreign_call));
+            }
             Message::ToolResult(result) => input.push(tool_result(result)),
         }
     }
@@ -590,13 +592,14 @@ fn body(request: &Request<'_>) -> Result<Value, Problem> {
             .collect();
         tools.push(json!({
             "type": "namespace",
-            "name": "app",
+            "name": NAMESPACE,
             "description": "Work with the teacher's files.",
             "tools": functions,
         }));
     }
     let mut body = json!({
-        "model": MODEL,
+        "model": request.choice.model.id(),
+        "reasoning": { "effort": request.choice.effort.level() },
         "input": input,
         "store": false,
         "stream": true,
@@ -606,7 +609,20 @@ fn body(request: &Request<'_>) -> Result<Value, Problem> {
     if !tools.is_empty() {
         body["tools"] = tools.into();
     }
-    Ok(body)
+    body
+}
+
+/// An answer of another model.
+fn foreign_text(text: &str) -> Value {
+    json!({ "role": "assistant", "content": text })
+}
+
+/// A call of another model. It has no `id`: with one, OpenAI asks for the thoughts that belong to it.
+fn foreign_call((_, call): (usize, &ToolCall)) -> Value {
+    json!({
+        "type": "function_call", "call_id": call.id, "namespace": NAMESPACE, "name": call.name,
+        "arguments": call.arguments,
+    })
 }
 
 fn tool_result(result: &ToolResult) -> Value {
@@ -713,11 +729,19 @@ fn classify(refusal: &Refusal, web_search: bool) -> Problem {
     if web_search && matches!(status, 0 | 400 | 403) && about_search {
         return Problem::SearchUnavailable;
     }
+    if matches!(status, 0 | 400 | 403 | 404) {
+        // The only thing that the app sets there is how thoroughly the model thinks.
+        if param.starts_with("reasoning") {
+            return Problem::EffortUnavailable;
+        }
+        if param == "model" {
+            return Problem::ModelUnavailable;
+        }
+    }
     if let Some(problem) = by_code(&refusal.code) {
         return problem;
     }
     match status {
-        400 | 404 if param == "model" => Problem::ModelUnavailable,
         // With a code it is about the request, without one about the plan, the country or the school's rules.
         403 if refusal.code.is_empty() => Problem::NotEligible,
         413 => Problem::TooLong,

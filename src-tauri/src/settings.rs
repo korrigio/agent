@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
+use crate::ai::{Choice, Service};
 use crate::files::{Problem, write_whole};
 
 /// Every field needs a default, so that the file of an older version still counts.
@@ -16,6 +17,10 @@ use crate::files::{Problem, write_whole};
 pub struct Settings {
     /// The first start is over: the teacher has connected an AI and chosen a folder, or goes on without a folder.
     pub introduced: bool,
+    /// What new chats work with. Without it they take what is recommended.
+    pub new_chats: Option<Choice>,
+    /// The services of which the teacher has read where their content goes.
+    pub noticed: Vec<Service>,
 }
 
 pub struct SettingsFile(PathBuf);
@@ -55,9 +60,19 @@ mod tests {
         let data = tempfile::tempdir().unwrap();
         let file = SettingsFile::new(&data.path().join("not there yet"));
         assert_eq!(file.read().unwrap(), Settings::default());
-        let introduced = Settings { introduced: true };
-        file.write(&introduced).unwrap();
-        assert_eq!(file.read().unwrap(), introduced);
+        let introduced = Settings {
+            introduced: true,
+            ..Settings::default()
+        };
+        let all = Settings {
+            new_chats: Some(Choice::recommended(Service::Gemini)),
+            noticed: vec![Service::Gemini],
+            ..introduced.clone()
+        };
+        for settings in [&introduced, &all] {
+            file.write(settings).unwrap();
+            assert_eq!(file.read().unwrap(), *settings);
+        }
         file.write(&Settings::default()).unwrap();
         assert_eq!(file.read().unwrap(), Settings::default());
 

@@ -10,7 +10,7 @@ use tauri::{Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::agent::{Agent, ChatEntry, Place, Progress, Section};
-use crate::ai::{self, Account, Accounts, Ai};
+use crate::ai::{self, Account, Accounts, Ai, Choice};
 use crate::files::{Class, Entry, FileService, Listing, Problem};
 use crate::settings::{Settings, SettingsFile};
 
@@ -279,25 +279,30 @@ fn pass_on<T: IpcResponse + Send + 'static>(channel: Channel<T>) -> impl Fn(T) +
 pub async fn begin_chat(
     agent: TheAgent<'_>,
     class: Option<u32>,
-    service: ai::Service,
+    choice: Choice,
     text: String,
 ) -> Result<u32, Problem> {
-    let (chat, work) = agent.begin(class, service, &text).await?;
+    let (chat, work) = agent.begin(class, choice, &text).await?;
     tauri::async_runtime::spawn(work);
     Ok(chat)
 }
 
-/// Returns as soon as the message is stored.
+/// Returns as soon as the message is stored. From then on the chat works with this choice.
 #[tauri::command]
-pub async fn send_message(agent: TheAgent<'_>, chat: u32, text: String) -> Result<(), Problem> {
-    tauri::async_runtime::spawn(agent.send(chat, &text).await?);
+pub async fn send_message(
+    agent: TheAgent<'_>,
+    chat: u32,
+    choice: Choice,
+    text: String,
+) -> Result<(), Problem> {
+    tauri::async_runtime::spawn(agent.send(chat, choice, &text).await?);
     Ok(())
 }
 
-/// Goes on after a pause.
+/// Goes on after a pause, from then on with this choice.
 #[tauri::command]
-pub async fn continue_chat(agent: TheAgent<'_>, chat: u32) -> Result<(), Problem> {
-    tauri::async_runtime::spawn(agent.resume(chat).await?);
+pub async fn continue_chat(agent: TheAgent<'_>, chat: u32, choice: Choice) -> Result<(), Problem> {
+    tauri::async_runtime::spawn(agent.resume(chat, choice).await?);
     Ok(())
 }
 

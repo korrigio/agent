@@ -9,16 +9,19 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
-use super::chat::{FROM_APP, Message, OnText, Request, Round, Text, ToolResult};
+use super::chat::{FROM_APP, Message, OnText, Request, Round, Text, ToolCall, ToolResult};
 use super::http::{Http, Refusal, log, send, send_short, unless_cancelled};
 use super::key_store::Keys;
 use super::sse::Events;
-use super::{Account, Problem, Service};
+use super::{Account, Model, Problem};
 
-/// Google's model for demanding everyday work. It needs an account with billing, as does the web search.
-const MODEL: &str = "gemini-4-neon";
-/// The best model of Google's free plan, for keys without billing.
-const FREE_MODEL: &str = "gemini-helium";
+/// Google does not say whether a key has billing. A request to this model needs it.
+const NEEDS_BILLING: Model = Model::Neon;
+/// The model of Google's free plan.
+const FREE: Model = Model::Helium;
+/// Takes the place of the signature with which Gemini proves its own calls, for calls of another model. See
+/// <https://aistudio.google.com/docs/thought-signatures?generate-content=true>.
+const FOREIGN_CALL: &str = "skip_thought_signature_validator";
 /// The entry in the key store.
 const KEY: &str = "gemini";
 /// Google's keys are much shorter. Longer is something else that was pasted.
@@ -30,14 +33,8 @@ const TRIAL_TOKENS: u32 = 16;
 #[derive(Serialize, Deserialize)]
 struct Kept {
     key: String,
-    /// The key had no billing when it was connected.
+    /// The key had no billing when it was connected. Then there is one model and no web search.
     free: bool,
-}
-
-impl Kept {
-    fn model(&self) -> &'static str {
-        if self.free { FREE_MODEL } else { MODEL }
-    }
 }
 
 pub(super) struct Gemini {
@@ -78,10 +75,10 @@ impl Gemini {
             key: key.into(),
             free: false,
         };
-        match self.try_out(&kept).await {
+        match self.try_out(&kept, NEEDS_BILLING).await {
             Err(Problem::BillingNeeded) => {
                 kept.free = true;
-                self.try_out(&kept).await?;
+                self.try_out(&kept, FREE).await?;
             }
             tried => tried?,
         }
@@ -93,15 +90,15 @@ impl Gemini {
         })
     }
 
-    async fn try_out(&self, kept: &Kept) -> Result<(), Problem> {
+    async fn try_out(&self, kept: &Kept, model: Model) -> Result<(), Problem> {
         let body = json!({
             "contents": [{ "role": "user", "parts": [{ "text": "Hallo" }] }],
             "generationConfig": { "maxOutputTokens": TRIAL_TOKENS },
         });
-        let response = send_short(self.post("generateContent", kept, &body)?).await?;
+        let response = send_short(self.post("generateContent", kept, model, &body)?).await?;
         if !response.status().is_success() {
             let refusal = Refusal::read(response).await;
-            refusal.log(&format!("a key for {}", kept.model()), &[&kept.key]);
+            refusal.log(&format!("a key for {}", model.id()), &[&kept.key]);
             return Err(classify(&refusal, kept.free, false));
         }
         Ok(())
@@ -111,11 +108,17 @@ impl Gemini {
         self.keys.delete(KEY).await
     }
 
-    fn post(&self, method: &str, kept: &Kept, body: &Value) -> Result<RequestBuilder, Problem> {
+    fn post(
+        &self,
+        method: &str,
+        kept: &Kept,
+        model: Model,
+        body: &Value,
+    ) -> Result<RequestBuilder, Problem> {
         // In the address the key would end up in logs.
         let mut key = HeaderValue::from_str(&kept.key).map_err(|_| Problem::KeyRejected)?;
         key.set_sensitive(true);
-        let address = format!("{}/models/{}:{method}", self.api, kept.model());
+        let address = format!("{}/models/{}:{method}", self.api, model.id());
         let post = self.http.post(&address)?;
         Ok(post.header("x-goog-api-key", key).json(body))
     }
@@ -127,19 +130,24 @@ impl Gemini {
         cancellation: &CancellationToken,
     ) -> Result<Round, Problem> {
         let kept = self.kept().await?;
+        let model = request.choice.model;
+        // Google would only answer that a limit is reached.
+        if kept.free && model != FREE {
+            return Err(Problem::BillingNeeded);
+        }
         if kept.free && request.web_search {
             return Err(Problem::SearchNotInPlan);
         }
-        let body = body(request)?;
-        let post = self.post("streamGenerateContent?alt=sse", &kept, &body)?;
+        let body = body(request);
+        let post = self.post("streamGenerateContent?alt=sse", &kept, model, &body)?;
         let response = send(post, cancellation).await?;
         if !response.status().is_success() {
             let refusal = unless_cancelled(cancellation, Refusal::read(response)).await?;
-            refusal.log(&format!("a request to {}", kept.model()), &[&kept.key]);
+            refusal.log(&format!("a request to {}", model.id()), &[&kept.key]);
             return Err(classify(&refusal, kept.free, request.web_search));
         }
         let mut events = Events::new(response, self.http.limits);
-        let mut round = Round::new(Service::Gemini);
+        let mut round = Round::new(model);
         let mut text = Text::new(on_text);
         let mut complete = false;
         loop {
@@ -157,7 +165,7 @@ impl Gemini {
             // Gemini can put an error into a list.
             if event.get(0).unwrap_or(&event).get("error").is_some() {
                 let refusal = Refusal::from_body(&event);
-                refusal.log(&format!("an answer of {}", kept.model()), &[&kept.key]);
+                refusal.log(&format!("an answer of {}", model.id()), &[&kept.key]);
                 return Err(classify(&refusal, kept.free, request.web_search));
             }
             complete |= accept(&event, &mut round, &mut text)?;
@@ -173,7 +181,7 @@ impl Gemini {
 
 /// Web search and the app's tools work together in one request, if Gemini may show its searches in the answer and
 /// gets them back unchanged with the next request.
-fn body(request: &Request<'_>) -> Result<Value, Problem> {
+fn body(request: &Request<'_>) -> Value {
     let mut contents: Vec<Value> = Vec::new();
     let mut results: Vec<Value> = Vec::new();
     for message in request.messages {
@@ -183,7 +191,8 @@ fn body(request: &Request<'_>) -> Result<Value, Problem> {
                 continue;
             }
             Message::Model(round) => {
-                json!({ "role": "model", "parts": round.items_for(Service::Gemini)? })
+                let parts = round.items_for(request.choice.model, foreign_text, foreign_call);
+                json!({ "role": "model", "parts": parts })
             }
             Message::Teacher(text) => json!({ "role": "user", "parts": [{ "text": text }] }),
             Message::App(note) => {
@@ -221,6 +230,7 @@ fn body(request: &Request<'_>) -> Result<Value, Problem> {
     let mut body = json!({
         "systemInstruction": { "parts": [{ "text": request.instructions }] },
         "contents": contents,
+        "generationConfig": { "thinkingConfig": { "thinkingLevel": request.choice.effort.level() } },
     });
     if !tools.is_empty() {
         body["tools"] = tools.into();
@@ -228,7 +238,25 @@ fn body(request: &Request<'_>) -> Result<Value, Problem> {
     if request.web_search {
         body["toolConfig"] = json!({ "includeServerSideToolInvocations": true });
     }
-    Ok(body)
+    body
+}
+
+/// An answer of another model.
+fn foreign_text(text: &str) -> Value {
+    json!({ "text": text })
+}
+
+/// A call of another model. Gemini asks for a signature at the first one of each round.
+fn foreign_call((position, call): (usize, &ToolCall)) -> Value {
+    // What is no object was refused by the tool, and its result says why.
+    let arguments = serde_json::from_str(&call.arguments).ok();
+    let arguments = arguments.filter(Value::is_object).unwrap_or(json!({}));
+    let mut part =
+        json!({ "functionCall": { "id": call.id, "name": call.name, "args": arguments } });
+    if position == 0 {
+        part["thoughtSignature"] = FOREIGN_CALL.into();
+    }
+    part
 }
 
 fn tool_result(result: &ToolResult) -> Value {
@@ -347,6 +375,9 @@ fn classify(refusal: &Refusal, free_plan: bool, web_search: bool) -> Problem {
         // A key without billing has a limit of zero for a model that is not in the free plan.
         429 if free && (!free_plan || says(&["limit: 0"])) => Problem::BillingNeeded,
         400 | 403 | 429 if about_search => Problem::SearchUnavailable,
+        400 if says(&["thinking level", "thinking_level", "thinkinglevel"]) => {
+            Problem::EffortUnavailable
+        }
         429 if says(&["per_day", "perday", "per day", "daily"]) => Problem::LimitReached,
         429 => Problem::RateLimited,
         402 => Problem::CreditsUsedUp,

@@ -1,6 +1,6 @@
-import type { ChatEntry_Serialize as ChatEntry, Service } from "./bindings.ts";
+import type { ChatEntry_Serialize as ChatEntry } from "./bindings.ts";
 import { ChatActions } from "./ChatActions.tsx";
-import { Conversation } from "./Conversation.tsx";
+import { Conversation, type Talking } from "./Conversation.tsx";
 import type { OpenFile } from "./Items.tsx";
 
 /** The open chat below its name. */
@@ -8,12 +8,9 @@ export function Chat({ chat, entry, onDeleted, ...conversation }: {
   chat: number;
   /** Nothing until the list of the chats has it. */
   entry?: ChatEntry;
-  connected: Service[];
-  freeGemini: boolean;
-  drafts: Map<string, string>;
   onDeleted: () => void;
   onOpenFile: OpenFile;
-}) {
+} & Talking) {
   return (
     <>
       {entry && (

@@ -198,9 +198,9 @@ const TOKEN: &str = "/token";
 const REVOKE: &str = "/revoke";
 const RESPONSES: &str = "/responses";
 const CONNECT: &str = "/models/gemini-4-neon:generateContent";
-const GEMINI: &str = "/models/gemini-4-neon:streamGenerateContent";
+const NEON: &str = "/models/gemini-4-neon:streamGenerateContent";
 const CONNECT_FREE: &str = "/models/gemini-helium:generateContent";
-const GEMINI_FREE: &str = "/models/gemini-helium:streamGenerateContent";
+const GEMINI: &str = "/models/gemini-helium:streamGenerateContent";
 
 /// What the key store has for a Gemini key.
 fn gemini_entry(key: &str, free: bool) -> String {
@@ -282,9 +282,27 @@ impl Simulated {
         messages: &[Message],
         cancellation: &CancellationToken,
     ) -> (Result<Round, Problem>, String) {
+        let choice = Choice::recommended(service);
+        self.ask_with_choice(choice, messages, cancellation).await
+    }
+
+    /// One round with this model and thoroughness.
+    async fn ask_for(&self, choice: Choice, messages: &[Message]) -> Result<Round, Problem> {
+        let cancellation = CancellationToken::new();
+        let asked = self.ask_with_choice(choice, messages, &cancellation);
+        asked.await.0
+    }
+
+    async fn ask_with_choice(
+        &self,
+        choice: Choice,
+        messages: &[Message],
+        cancellation: &CancellationToken,
+    ) -> (Result<Round, Problem>, String) {
         let tools = [run_python()];
         let request = Request {
             chat: CHAT,
+            choice,
             instructions: "Du planst Unterricht.",
             messages,
             tools: &tools,
@@ -292,10 +310,7 @@ impl Simulated {
         };
         let mut arrived = String::new();
         let mut on_text = |text: &str| arrived.push_str(text);
-        let round = self
-            .ai
-            .round(service, &request, &mut on_text, cancellation)
-            .await;
+        let round = self.ai.round(&request, &mut on_text, cancellation).await;
         (round, arrived)
     }
 }
@@ -471,7 +486,7 @@ async fn chatgpt_searches_calls_a_tool_and_reads_its_picture() {
     assert_eq!(
         first,
         json!({
-            "model": "gpt-6.2-sol", "input": [instructions, teacher], "store": false, "stream": true,
+            "model": "gpt-6.3-astra", "reasoning": { "effort": "medium" }, "input": [instructions, teacher], "store": false, "stream": true,
             "include": ["reasoning.encrypted_content"], "prompt_cache_key": CHAT, "tools": tools,
         })
     );
@@ -584,6 +599,7 @@ async fn gemini_searches_calls_tools_and_reads_their_pictures() {
         json!({
             "systemInstruction": { "parts": [{ "text": "Du planst Unterricht." }] },
             "contents": [teacher], "tools": tools,
+            "generationConfig": { "thinkingConfig": { "thinkingLevel": "medium" } },
             "toolConfig": { "includeServerSideToolInvocations": true },
         })
     );
@@ -613,6 +629,7 @@ async fn without_tools_and_search_nothing_of_them_is_sent() {
         let messages = question();
         let request = Request {
             chat: CHAT,
+            choice: Choice::recommended(service),
             instructions: "Kurz.",
             messages: &messages,
             tools: &[],
@@ -621,7 +638,7 @@ async fn without_tools_and_search_nothing_of_them_is_sent() {
         let cancellation = CancellationToken::new();
         let round = simulated
             .ai
-            .round(service, &request, &mut |_| {}, &cancellation)
+            .round(&request, &mut |_| {}, &cancellation)
             .await;
         assert_eq!(round.unwrap().text, "Ja.");
         let sent = simulated.seen(path_of(service))[0].json();
@@ -641,6 +658,7 @@ async fn ask_with(simulated: &Simulated, service: Service, with: Only) -> Result
     let messages = question();
     let request = Request {
         chat: CHAT,
+        choice: Choice::recommended(service),
         instructions: "Kurz.",
         messages: &messages,
         tools: if with == Only::Tool { &tools } else { &[] },
@@ -648,8 +666,7 @@ async fn ask_with(simulated: &Simulated, service: Service, with: Only) -> Result
     };
     let cancellation = CancellationToken::new();
     let ai = &simulated.ai;
-    ai.round(service, &request, &mut |_| {}, &cancellation)
-        .await
+    ai.round(&request, &mut |_| {}, &cancellation).await
 }
 
 #[tokio::test]
@@ -797,21 +814,255 @@ async fn cancelling_ends_a_round_at_once() {
     }
 }
 
+const MODELS: [Model; 4] = [Model::Astra, Model::Sol, Model::Helium, Model::Neon];
+
+fn path_of_model(model: Model) -> &'static str {
+    match model {
+        Model::Neon => NEON,
+        other => path_of(other.service()),
+    }
+}
+
 #[tokio::test]
-async fn a_round_of_one_service_is_not_sent_to_the_other() {
+async fn each_model_is_asked_with_the_chosen_level() {
     let simulated = Simulated::connected().await;
-    for (from, to) in [
-        (Service::ChatGpt, Service::Gemini),
-        (Service::Gemini, Service::ChatGpt),
-    ] {
-        simulated.plan(path_of(from), whole(from, "Hallo."));
-        let (round, _) = simulated.ask(from, &question()).await;
+    let names = [
+        "gpt-6.3-astra",
+        "gpt-6.2-sol",
+        "gemini-helium",
+        "gemini-4-neon",
+    ];
+    for (model, name) in MODELS.into_iter().zip(names) {
+        for (effort, level) in [
+            (Effort::Fast, "low"),
+            (Effort::Balanced, "medium"),
+            (Effort::Thorough, "high"),
+        ] {
+            let path = path_of_model(model);
+            simulated.plan(path, whole(model.service(), "Ja."));
+            let choice = Choice { model, effort };
+            let round = simulated.ask_for(choice, &question()).await;
+            assert_eq!(round.unwrap().model, name);
+            let sent = simulated.seen(path).pop().unwrap().json();
+            let place = match model.service() {
+                Service::ChatGpt => {
+                    assert_eq!(sent["model"], name);
+                    "/reasoning/effort"
+                }
+                Service::Gemini => "/generationConfig/thinkingConfig/thinkingLevel",
+            };
+            assert_eq!(sent.pointer(place).unwrap(), level, "{name}");
+        }
+    }
+}
+
+/// Signs that only the service that wrote them can read.
+const SECRETS: [&str; 4] = [
+    "secret-thought",
+    "secret-search",
+    "secret-id",
+    "secret-html",
+];
+
+/// An answer with thoughts, a search, a text and two calls, the second one with arguments that are no JSON if the service
+/// can write that.
+fn busy(service: Service) -> Answer {
+    let [thought, search, id, html] = SECRETS;
+    match service {
+        Service::ChatGpt => {
+            let call = |number: u32, arguments: &str| {
+                done(&json!({
+                    "type": "function_call", "id": format!("{id}-{number}"), "call_id": format!("c{number}"),
+                    "namespace": "app", "name": "run_python", "arguments": arguments,
+                }))
+            };
+            let content = json!([{ "type": "output_text", "text": "Ich rechne." }]);
+            stream(&[
+                done(&json!({ "type": "reasoning", "id": id, "encrypted_content": thought })),
+                done(&json!({ "type": "web_search_call", "id": search })),
+                delta("Ich rechne."),
+                done(
+                    &json!({ "type": "message", "id": id, "role": "assistant", "content": content }),
+                ),
+                call(1, r#"{"code":"1"}"#),
+                call(2, "{ half"),
+                completed(),
+            ])
+        }
+        Service::Gemini => {
+            let found = json!({ "id": search, "response": { "search_suggestions": html } });
+            let call = |number: u32| json!({ "id": format!("c{number}"), "name": "run_python", "args": { "code": "1" } });
+            stream(&[stopped(
+                &json!([
+                    { "text": thought, "thought": true },
+                    { "toolCall": { "id": search }, "thoughtSignature": thought },
+                    { "toolResponse": found, "thoughtSignature": thought },
+                    { "text": "Ich rechne." },
+                    { "functionCall": call(1), "thoughtSignature": thought },
+                    { "functionCall": call(2) },
+                ]),
+                "STOP",
+            )])
+        }
+    }
+}
+
+/// A model that takes over in the middle of a task gets what was said, called and found out, in the form of its own service,
+/// and nothing that only the model before can read. That one gets its own round back as it was.
+#[tokio::test]
+async fn another_model_gets_the_steps_in_its_own_form() {
+    let simulated = Simulated::connected().await;
+    let ask = async |model: Model, messages: &[Message]| {
+        let effort = Effort::Balanced;
+        let round = simulated.ask_for(Choice { model, effort }, messages).await;
+        let sent = simulated.seen(path_of_model(model)).pop().unwrap().json();
+        (round.unwrap(), sent)
+    };
+    for from in MODELS {
+        simulated.plan(path_of_model(from), busy(from.service()));
+        let (round, _) = ask(from, &question()).await;
+        let own = round.items.clone();
+        let result = |call: &str, pictures| {
+            Message::ToolResult(ToolResult {
+                call: call.into(),
+                tool: "run_python".into(),
+                text: "Seite 1".into(),
+                pictures,
+            })
+        };
         let mut messages = question();
-        messages.push(Message::Model(round.unwrap()));
-        let before = simulated.seen(path_of(to)).len();
-        let (round, _) = simulated.ask(to, &messages).await;
-        assert_eq!(round, Err(Problem::Failed));
-        assert_eq!(simulated.seen(path_of(to)).len(), before);
+        messages.extend([
+            Message::Model(round),
+            result("c1", vec![Picture::new(PictureFormat::Png, b"png")]),
+            result("c2", vec![]),
+        ]);
+        // As it is stored.
+        let stored = serde_json::to_string(&messages).unwrap();
+        let messages: Vec<Message> = serde_json::from_str(&stored).unwrap();
+        for to in MODELS {
+            simulated.plan(path_of_model(to), whole(to.service(), "Fertig."));
+            let (_, sent) = ask(to, &messages).await;
+            let steps = match to.service() {
+                Service::ChatGpt => &sent["input"].as_array().unwrap()[2..],
+                Service::Gemini => &sent["contents"].as_array().unwrap()[1..],
+            };
+            if from == to {
+                match to.service() {
+                    Service::ChatGpt => assert_eq!(steps[..own.len()], own),
+                    Service::Gemini => assert_eq!(steps[0]["parts"], json!(own)),
+                }
+                continue;
+            }
+            let text = sent.to_string();
+            for secret in SECRETS {
+                assert!(!text.contains(secret), "{from:?} to {to:?}: {text}");
+            }
+            let is_broken = from.service() == Service::ChatGpt;
+            let expected = match to.service() {
+                Service::ChatGpt => {
+                    let second = if is_broken {
+                        "{ half"
+                    } else {
+                        r#"{"code":"1"}"#
+                    };
+                    let call = |id: &str, arguments: &str| {
+                        json!({
+                            "type": "function_call", "call_id": id, "namespace": "app", "name": "run_python",
+                            "arguments": arguments,
+                        })
+                    };
+                    let picture = json!([
+                        { "type": "input_text", "text": "Seite 1" },
+                        { "type": "input_image", "image_url": "data:image/png;base64,cG5n" },
+                    ]);
+                    json!([
+                        { "role": "assistant", "content": "Ich rechne." },
+                        call("c1", r#"{"code":"1"}"#),
+                        call("c2", second),
+                        { "type": "function_call_output", "call_id": "c1", "output": picture },
+                        { "type": "function_call_output", "call_id": "c2", "output": "Seite 1" },
+                    ])
+                }
+                Service::Gemini => {
+                    let second = if is_broken {
+                        json!({})
+                    } else {
+                        json!({ "code": "1" })
+                    };
+                    let answered = |id: &str| json!({ "id": id, "name": "run_python", "response": { "output": "Seite 1" } });
+                    let mut first = answered("c1");
+                    first["parts"] =
+                        json!([{ "inlineData": { "mimeType": "image/png", "data": "cG5n" } }]);
+                    json!([
+                        { "role": "model", "parts": [
+                            { "text": "Ich rechne." },
+                            {
+                                "functionCall": { "id": "c1", "name": "run_python", "args": { "code": "1" } },
+                                "thoughtSignature": "skip_thought_signature_validator",
+                            },
+                            { "functionCall": { "id": "c2", "name": "run_python", "args": second } },
+                        ] },
+                        { "role": "user", "parts": [
+                            { "functionResponse": first }, { "functionResponse": answered("c2") },
+                        ] },
+                    ])
+                }
+            };
+            assert_eq!(json!(steps), expected, "{from:?} to {to:?}");
+        }
+    }
+}
+
+/// A long chat is shortened by this size.
+#[tokio::test]
+async fn a_round_without_its_own_items_counts_as_what_is_sent_for_it() {
+    assert_eq!(Round::only_text("Fertig.").sent_chars(), 7);
+    let mut round = Round::only_text("Ich rechne.");
+    let call = json!("c1");
+    round.add_call(&call, &call, "{}".into()).unwrap();
+    assert_eq!(round.sent_chars(), 13);
+    round.items.push(json!("x".repeat(98)));
+    assert_eq!(round.sent_chars(), 100);
+}
+
+/// Before there was a choice, a round only named its service, and nobody knows its model any more.
+#[tokio::test]
+async fn rounds_from_before_the_choice_can_be_read_by_every_model() {
+    let simulated = Simulated::connected().await;
+    let round = |service: &str, item: Value| {
+        let round = json!({
+            "service": service, "text": "Ja.", "tool_calls": [], "sources": [], "search_suggestions": null,
+            "usage": { "input": 1, "output": 1 }, "items": [item],
+        });
+        serde_json::from_value::<Message>(json!({ "Model": round })).unwrap()
+    };
+    let [thought, ..] = SECRETS;
+    let mut messages = question();
+    messages.extend([
+        round("chatGpt", json!({ "encrypted_content": thought })),
+        round(
+            "gemini",
+            json!({ "text": "Ja.", "thoughtSignature": thought }),
+        ),
+    ]);
+    for model in MODELS {
+        simulated.plan(path_of_model(model), whole(model.service(), "Fertig."));
+        let effort = Effort::Balanced;
+        let asked = simulated.ask_for(Choice { model, effort }, &messages).await;
+        assert_eq!(asked.unwrap().text, "Fertig.");
+        let sent = simulated.seen(path_of_model(model)).pop().unwrap().json();
+        assert!(!sent.to_string().contains(thought));
+        let (steps, expected) = match model.service() {
+            Service::ChatGpt => (
+                &sent["input"].as_array().unwrap()[2..],
+                json!({ "role": "assistant", "content": "Ja." }),
+            ),
+            Service::Gemini => (
+                &sent["contents"].as_array().unwrap()[1..],
+                json!({ "role": "model", "parts": [{ "text": "Ja." }] }),
+            ),
+        };
+        assert_eq!(steps, [expected.clone(), expected]);
     }
 }
 
@@ -863,6 +1114,16 @@ async fn refusals_of_chatgpt_are_told_apart() {
             json!({ "error": { "message": "web_search is disabled" } }),
             Problem::SearchUnavailable,
         ),
+        (
+            400,
+            openai(unsupported, "reasoning.effort"),
+            Problem::EffortUnavailable,
+        ),
+        (
+            400,
+            openai("unsupported_value", "reasoning"),
+            Problem::EffortUnavailable,
+        ),
         (400, openai(unsupported, "tools[1]"), Problem::Failed),
         (400, openai(unsupported, "model"), Problem::ModelUnavailable),
         (
@@ -895,6 +1156,14 @@ async fn refusals_of_chatgpt_are_told_apart() {
         (
             json!({ "type": "error", "code": "server_error", "message": "No." }),
             Problem::Overloaded,
+        ),
+        (
+            json!({ "type": "error", "code": "invalid_value", "param": "reasoning.effort" }),
+            Problem::EffortUnavailable,
+        ),
+        (
+            json!({ "type": "error", "code": "invalid_value", "param": "model" }),
+            Problem::ModelUnavailable,
         ),
         (incomplete("max_output_tokens"), Problem::CutOff),
         (incomplete("content_filter"), Problem::Blocked),
@@ -963,6 +1232,15 @@ async fn refusals_of_gemini_are_told_apart() {
             400,
             google(
                 "INVALID_ARGUMENT",
+                "Thinking level HIGH is not supported for this model.",
+                "",
+            ),
+            Problem::EffortUnavailable,
+        ),
+        (
+            400,
+            google(
+                "INVALID_ARGUMENT",
                 "The input token count (9) exceeds the maximum number of tokens allowed (8).",
                 "",
             ),
@@ -1019,6 +1297,10 @@ async fn refusals_of_gemini_are_told_apart() {
         (
             json!({ "promptFeedback": { "blockReason": "SAFETY" } }),
             Problem::Blocked,
+        ),
+        (
+            google("INVALID_ARGUMENT", "Unsupported thinking_level.", ""),
+            Problem::EffortUnavailable,
         ),
         (
             json!([google("UNAVAILABLE", "High demand.", "")]),
@@ -1547,11 +1829,18 @@ async fn a_key_without_billing_uses_the_free_model_without_web_search() {
     // The agent then asks again without the search. Google does not have to refuse it first.
     let searching = ask_with(&simulated, Service::Gemini, Only::Search).await;
     assert_eq!(searching, Err(Problem::SearchNotInPlan));
-    assert!(simulated.seen(GEMINI_FREE).is_empty());
-    simulated.plan(GEMINI_FREE, whole(Service::Gemini, "Ja."));
+    assert!(simulated.seen(GEMINI).is_empty());
+    simulated.plan(GEMINI, whole(Service::Gemini, "Ja."));
     let round = ask_with(&simulated, Service::Gemini, Only::Tool).await;
     assert_eq!(round.unwrap().text, "Ja.");
-    assert!(simulated.seen(GEMINI).is_empty());
+    // A chat can still have the other model from the time of another key. Google does not have to refuse that either.
+    let neon = Choice {
+        model: Model::Neon,
+        effort: Effort::Balanced,
+    };
+    let round = simulated.ask_for(neon, &question()).await;
+    assert_eq!(round, Err(Problem::BillingNeeded));
+    assert!(simulated.seen(NEON).is_empty());
 
     // Reaching a limit is normal here and does not mean that billing is needed.
     for (limit, quota, problem) in [
@@ -1559,7 +1848,7 @@ async fn a_key_without_billing_uses_the_free_model_without_web_search() {
         (5, PER_MINUTE, Problem::RateLimited),
         (0, PER_DAY, Problem::BillingNeeded),
     ] {
-        simulated.plan(GEMINI_FREE, Answer::Json(429, free_limit(limit, quota)));
+        simulated.plan(GEMINI, Answer::Json(429, free_limit(limit, quota)));
         let round = ask_with(&simulated, Service::Gemini, Only::Tool).await;
         assert_eq!(round, Err(problem), "{limit} {quota}");
     }

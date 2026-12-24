@@ -1,8 +1,9 @@
 import { Channel } from "@tauri-apps/api/core";
-import { LoaderCircle, Play, Square } from "lucide-react";
+import { ArrowLeftRight, LoaderCircle, Play, Plug, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { NAMES } from "./Accounts.tsx";
 import {
+  type Choice,
   commands,
   type Conversation_Serialize as Talk,
   type Progress_Serialize as Progress,
@@ -11,7 +12,18 @@ import {
 } from "./bindings.ts";
 import { Items, Markdown, type OpenFile } from "./Items.tsx";
 import { MessageField, PlanInUse, UsageLink } from "./MessageField.tsx";
+import { ModelMenu, useChosen } from "./ModelMenu.tsx";
+import {
+  type Access,
+  EFFORTS,
+  isSame,
+  MODELS,
+  otherService,
+  serviceOf,
+  waysOut,
+} from "./models.ts";
 import { ask, explain, explainAi, explainPause } from "./problems.ts";
+import { type Noticed, useNotice } from "./useNotice.tsx";
 
 /** The chat after the next thing that happened in it. */
 function after(talk: Talk | null, step: Progress): Talk | null {
@@ -26,7 +38,14 @@ function after(talk: Talk | null, step: Progress): Talk | null {
     case "waiting":
       return { ...talk, live: { ...live, waiting: step.value } };
     case "item":
-      return { ...talk, items: [...talk.items, step.value], live: { text: "", waiting: null } };
+      return {
+        ...talk,
+        choice: step.value.kind === "changed"
+          ? { model: step.value.model, effort: step.value.effort }
+          : talk.choice,
+        items: [...talk.items, step.value],
+        live: { text: "", waiting: null },
+      };
   }
 }
 
@@ -40,16 +59,31 @@ const WAITING: Record<Waiting, string> = {
 /** Nearer to the end than this, the text scrolls along. */
 const NEAR_END = 80;
 
-/** One chat. The agent works on when the teacher leaves it. */
-export function Conversation({ chat, connected, freeGemini, drafts, onOpenFile }: {
-  chat: number;
-  /** The services that can be used. */
-  connected: Service[];
-  freeGemini: boolean;
+/** What every place needs where the teacher talks with the agent. */
+export type Talking = {
+  access: Access;
   /** Messages that were not sent yet, by place. */
   drafts: Map<string, string>;
-  onOpenFile: OpenFile;
-}) {
+  /** Models and levels that were chosen for them. */
+  choices: Map<string, Choice>;
+  noticed: Noticed;
+  /** Goes to where a service can be connected. */
+  onConnect: () => void;
+};
+
+/** What a chat would go on with, as part of a sentence. */
+function nameOfWay(way: Choice, now: Choice): string {
+  if (serviceOf(way) !== serviceOf(now)) return NAMES[serviceOf(way)];
+  return way.model === now.model ? `„${EFFORTS[way.effort].name}“` : MODELS[way.model].name;
+}
+
+/** One chat. The agent works on when the teacher leaves it. */
+export function Conversation(
+  { chat, access, drafts, choices, noticed, onConnect, onOpenFile }: {
+    chat: number;
+    onOpenFile: OpenFile;
+  } & Talking,
+) {
   const [talk, setTalk] = useState<Talk | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -75,21 +109,34 @@ export function Conversation({ chat, connected, freeGemini, drafts, onOpenFile }
     if (atEnd.current && list.current) list.current.scrollTop = list.current.scrollHeight;
   }, [talk]);
 
-  const service = talk?.service;
-  const lost = service !== undefined && !connected.includes(service);
+  const [chosen, choose] = useChosen(`${chat}`, choices);
+  const { mayGoTo, notice } = useNotice(noticed, access.freeGemini);
+  const isConnected = (choice: Choice) => access.connected.includes(serviceOf(choice));
+  /** What the next message goes to. */
+  const next = chosen && isConnected(chosen) ? chosen : talk?.choice;
+  const service = next && serviceOf(next);
+  const lost = next !== undefined && !isConnected(next);
   const live = talk?.live;
 
-  const send = async (text: string) => {
+  /** Does something from which on the agent works with this choice. Says whether it was done. */
+  const goOn = async (choice: Choice, command: () => ReturnType<typeof commands.sendMessage>) => {
     setProblem(null);
+    if (!await mayGoTo(serviceOf(choice))) return false;
     atEnd.current = true;
-    const result = await ask(commands.sendMessage(chat, text), explain);
-    if (!("message" in result)) return true;
-    setProblem(result.message);
-    return false;
+    const result = await ask(command(), explain);
+    if ("message" in result) {
+      setProblem(result.message);
+      return false;
+    }
+    choose(null);
+    return true;
   };
+  const send = async (text: string) =>
+    next !== undefined && await goOn(next, () => commands.sendMessage(chat, next, text));
+  const resume = (choice: Choice) => goOn(choice, () => commands.continueChat(chat, choice));
 
-  const command = async (answer: ReturnType<typeof commands.continueChat>) => {
-    const result = await ask(answer, explain);
+  const stop = async () => {
+    const result = await ask(commands.stopChat(chat), explain);
     setProblem("message" in result ? result.message : null);
   };
 
@@ -97,6 +144,14 @@ export function Conversation({ chat, connected, freeGemini, drafts, onOpenFile }
     const result = await ask(commands.openLink(address), explainAi);
     setProblem("message" in result ? result.message : null);
   };
+
+  const ways = talk?.pause?.kind === "ai" ? waysOut(talk.pause.problem, talk.choice, access) : null;
+  const connect = (service: Service) => (
+    <button type="button" onClick={onConnect}>
+      <Plug />
+      {NAMES[service]} verbinden
+    </button>
+  );
 
   return (
     <>
@@ -121,21 +176,37 @@ export function Conversation({ chat, connected, freeGemini, drafts, onOpenFile }
             <p>
               {explainPause(talk.pause)}{" "}
               {talk.pause.kind === "ai" && talk.pause.problem === "limitReached" && (
-                <UsageLink service={talk.service} onProblem={setProblem} />
+                <UsageLink service={serviceOf(talk.choice)} onProblem={setProblem} />
               )}
             </p>
-            <button
-              type="button"
-              className="primary"
-              disabled={lost}
-              onClick={() => command(commands.continueChat(chat))}
-            >
-              <Play />Weiter
-            </button>
+            <div className="actions">
+              <button
+                type="button"
+                className="primary"
+                disabled={lost || notice !== null}
+                onClick={() => next && resume(next)}
+              >
+                <Play />Weiter
+              </button>
+              {ways?.choices.map((way) => (
+                <button
+                  type="button"
+                  key={`${way.model} ${way.effort}`}
+                  disabled={notice !== null}
+                  onClick={() => resume(way)}
+                >
+                  <ArrowLeftRight />
+                  Mit {nameOfWay(way, talk.choice)} weitermachen
+                </button>
+              ))}
+              {ways?.connect && connect(ways.connect)}
+            </div>
           </div>
         )}
       </div>
+      {notice}
       <MessageField
+        hidden={notice !== null}
         place={`${chat}`}
         drafts={drafts}
         placeholder="Antworte dem Agenten"
@@ -144,22 +215,51 @@ export function Conversation({ chat, connected, freeGemini, drafts, onOpenFile }
           <button
             type="button"
             className="primary"
-            onClick={() => command(commands.stopChat(chat))}
+            onClick={stop}
           >
             <Square />Anhalten
           </button>
         )}
-        below={service && !lost && (
-          <PlanInUse service={service} freeGemini={freeGemini} onProblem={setProblem} />
+        below={next && service && (
+          <>
+            <ModelMenu
+              choice={next}
+              access={access}
+              onChoose={choose}
+              note="Eine Änderung gilt ab deiner nächsten Nachricht."
+            />
+            {!lost && (
+              <PlanInUse
+                service={service}
+                freeGemini={access.freeGemini}
+                isNext={talk !== null && !isSame(next, talk.choice)}
+                onProblem={setProblem}
+              />
+            )}
+          </>
         )}
         onSend={send}
       >
         {problem && <p role="alert">{problem}</p>}
-        {lost && (
-          <p role="alert">
-            Dieser Chat läuft mit {NAMES[service]}. Verbinde {NAMES[service]}{" "}
-            in den Einstellungen wieder oder beginne einen neuen Chat.
-          </p>
+        {next && lost && (
+          <div role="alert">
+            <p>
+              Dieser Chat läuft mit {NAMES[serviceOf(next)]}, und das ist nicht mehr verbunden.
+            </p>
+            <div className="actions">
+              {otherService(next, access).map((way) => (
+                <button
+                  type="button"
+                  key={way.model}
+                  onClick={() => choose(way)}
+                >
+                  <ArrowLeftRight />
+                  Mit {nameOfWay(way, next)} weitermachen
+                </button>
+              ))}
+              {connect(serviceOf(next))}
+            </div>
+          </div>
         )}
       </MessageField>
     </>

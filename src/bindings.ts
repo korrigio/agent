@@ -50,11 +50,11 @@ export const commands = {
 	/** Tells the whole chat and then every step in it, until another chat is opened. */
 	openChat: (chat: number, progress: Channel<Progress_Serialize>, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("open_chat", { chat, progress }, options)),
 	/** Begins a chat, with or without a class, and returns its number. The agent works on its own from then on. */
-	beginChat: (_class: number | null, service: Service, text: string, options?: InvokeOptions) => typedError<number, Problem>(__TAURI_INVOKE("begin_chat", { class: _class, service, text }, options)),
-	/** Returns as soon as the message is stored. */
-	sendMessage: (chat: number, text: string, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("send_message", { chat, text }, options)),
-	/** Goes on after a pause. */
-	continueChat: (chat: number, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("continue_chat", { chat }, options)),
+	beginChat: (_class: number | null, choice: Choice, text: string, options?: InvokeOptions) => typedError<number, Problem>(__TAURI_INVOKE("begin_chat", { class: _class, choice, text }, options)),
+	/** Returns as soon as the message is stored. From then on the chat works with this choice. */
+	sendMessage: (chat: number, choice: Choice, text: string, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("send_message", { chat, choice, text }, options)),
+	/** Goes on after a pause, from then on with this choice. */
+	continueChat: (chat: number, choice: Choice, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("continue_chat", { chat, choice }, options)),
 	stopChat: (chat: number, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("stop_chat", { chat }, options)),
 	/** The teacher has seen how the work in the open chat ended. */
 	seeChat: (chat: number, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("see_chat", { chat }, options)),
@@ -112,7 +112,7 @@ export const tauriEvents = {
 export type Account = Account_Serialize | Account_Deserialize;
 
 export type Account_Deserialize = { state: "notConnected" } | { state: "connected"; email?: string | null;
-/**  Google's free plan: a smaller model with a daily limit and without web search. */
+/**  Google's free plan: one model with a daily limit and without web search. */
 free: boolean } |
 /**  The service ended the sign-in. The teacher has to sign in again. */
 { state: "expired"; email?: string | null } |
@@ -120,7 +120,7 @@ free: boolean } |
 { state: "unreadable" };
 
 export type Account_Serialize = { state: "notConnected" } | { state: "connected"; email: string | null;
-/**  Google's free plan: a smaller model with a daily limit and without web search. */
+/**  Google's free plan: one model with a daily limit and without web search. */
 free: boolean } |
 /**  The service ended the sign-in. The teacher has to sign in again. */
 { state: "expired"; email: string | null } |
@@ -151,12 +151,17 @@ export type AiProblem =
 "rateLimited" |
 /**  What the plan allows is used up for some time. */
 "limitReached" | "creditsUsedUp" | "keyRejected" |
-/**  The key belongs to an account without billing, and the free plan does not work with it either. */
+/**
+ *  The key belongs to an account without billing. The free plan does not have the model, or does not work with the key
+ *  at all.
+ */
 "billingNeeded" |
 /**  This ChatGPT account may not be used from other apps. */
 "notEligible" | "signInAgain" | "signInFailed" |
 /**  Somebody else signed in than the one whose sign-in expired. */
 "otherAccount" | "notConnected" | "noBrowser" | "modelUnavailable" |
+/**  The plan does not allow this thoroughness with the model. */
+"effortUnavailable" |
 /**  The service refuses to search the web. Without the search the request can work. */
 "searchUnavailable" |
 /**  The same, because Google's free plan has no search. */
@@ -199,6 +204,12 @@ export type ChatState = "working" |
 /**  The answer ends with a question to the teacher. */
 "asks" | "paused" | "finished";
 
+/**  What a chat works with. Only the teacher changes it. */
+export type Choice = {
+	model: Model,
+	effort: Effort,
+};
+
 export type Class = Class_Serialize | Class_Deserialize;
 
 export type Class_Deserialize = {
@@ -220,8 +231,8 @@ export type Conversation = Conversation_Serialize | Conversation_Deserialize;
 
 /**  A chat as the window shows it. */
 export type Conversation_Deserialize = {
-	/**  The service with which it began and stays. */
-	service: Service,
+	/**  What the agent works with. For the next message the teacher can choose something else. */
+	choice: Choice,
 	items: Item_Deserialize[],
 	/**  Nothing if the agent does not work in it. */
 	live?: Live_Deserialize | null,
@@ -231,14 +242,17 @@ export type Conversation_Deserialize = {
 
 /**  A chat as the window shows it. */
 export type Conversation_Serialize = {
-	/**  The service with which it began and stays. */
-	service: Service,
+	/**  What the agent works with. For the next message the teacher can choose something else. */
+	choice: Choice,
 	items: Item_Serialize[],
 	/**  Nothing if the agent does not work in it. */
 	live: Live_Serialize | null,
 	/**  Nothing if the agent has finished or is working. */
 	pause: Pause | null,
 };
+
+/**  How thoroughly the model thinks before it answers. */
+export type Effort = "fast" | "balanced" | "thorough";
 
 /**  One line in the history of a document. */
 export type Entry = Entry_Serialize | Entry_Deserialize;
@@ -332,7 +346,11 @@ unchecked: string[] }) & { file?: never; free?: never; moved?: never; removed?: 
 /**  The service does not search the web in this chat. */
 ({ kind: "searchOff";
 /**  Because Google's free plan has no search. A chat from before the app kept this does not say it. */
-free?: boolean }) & { description?: never; file?: never; files?: never; moved?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } | ({ kind: "shortened" }) & { description?: never; file?: never; files?: never; free?: never; moved?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never };
+free?: boolean }) & { description?: never; file?: never; files?: never; moved?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } | ({ kind: "shortened" }) & { description?: never; file?: never; files?: never; free?: never; moved?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } |
+/**  From here on the agent works with another model or another thoroughness, because the teacher wanted it. */
+{
+	kind: "changed",
+} & Choice;
 
 /**  One entry of the chat as the teacher sees it. */
 export type Item_Serialize = ({ kind: "teacher"; text: string }) & { description?: never; file?: never; files?: never; free?: never; moved?: never; removed?: never; searchSuggestions?: never; sources?: never; texts?: never; title?: never; unchecked?: never; words?: never } | ({ kind: "agent"; text: string; sources: Source[];
@@ -355,7 +373,11 @@ unchecked: string[] }) & { file?: never; free?: never; moved?: never; removed?: 
 /**  The service does not search the web in this chat. */
 ({ kind: "searchOff";
 /**  Because Google's free plan has no search. A chat from before the app kept this does not say it. */
-free: boolean }) & { description?: never; file?: never; files?: never; moved?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } | ({ kind: "shortened" }) & { description?: never; file?: never; files?: never; free?: never; moved?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never };
+free: boolean }) & { description?: never; file?: never; files?: never; moved?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } | ({ kind: "shortened" }) & { description?: never; file?: never; files?: never; free?: never; moved?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } |
+/**  From here on the agent works with another model or another thoroughness, because the teacher wanted it. */
+{
+	kind: "changed",
+} & Choice;
 
 /**  The newest answer of the agent that can be undone. */
 export type LastChange = {
@@ -431,6 +453,11 @@ export type Live_Serialize = {
 	text: string,
 	waiting: Waiting | null,
 };
+
+/**  The models that the teacher can choose. `src/models.ts` has their names and says what speaks for each of them. */
+export type Model = "astra" | "sol" | "helium" |
+/**  Only with billing. */
+"neon";
 
 export type Note = {
 	/**  Every change gives a new one, so an old number never means another text. */
@@ -543,12 +570,20 @@ export type Settings = Settings_Serialize | Settings_Deserialize;
 export type Settings_Deserialize = {
 	/**  The first start is over: the teacher has connected an AI and chosen a folder, or goes on without a folder. */
 	introduced?: boolean,
+	/**  What new chats work with. Without it they take what is recommended. */
+	newChats?: Choice | null,
+	/**  The services of which the teacher has read where their content goes. */
+	noticed?: Service[],
 };
 
 /**  Every field needs a default, so that the file of an older version still counts. */
 export type Settings_Serialize = {
 	/**  The first start is over: the teacher has connected an AI and chosen a folder, or goes on without a folder. */
 	introduced: boolean,
+	/**  What new chats work with. Without it they take what is recommended. */
+	newChats: Choice | null,
+	/**  The services of which the teacher has read where their content goes. */
+	noticed: Service[],
 };
 
 export type Source = {

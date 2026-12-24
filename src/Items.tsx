@@ -1,4 +1,5 @@
 import {
+  ArrowLeftRight,
   BookmarkCheck,
   BookOpen,
   Eraser,
@@ -18,10 +19,12 @@ import {
 import type { ReactNode } from "react";
 import ReactMarkdown, { type Components, type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { NAMES } from "./Accounts.tsx";
 import type { Item_Serialize as Item, Source } from "./bindings.ts";
 import { FileIcon } from "./FileIcon.tsx";
 import { nameOf } from "./Files.tsx";
 import { Formula } from "./Formula.tsx";
+import { describe, serviceOf } from "./models.ts";
 import { carriedOut, Plan } from "./Plan.tsx";
 import { remarkFormulas } from "./remarkFormulas.ts";
 
@@ -45,6 +48,7 @@ const STEPS: Record<Step["kind"], LucideIcon> = {
   forgotten: Eraser,
   searchOff: GlobeOff,
   shortened: NotebookPen,
+  changed: ArrowLeftRight,
   saved: FileCheck,
 };
 
@@ -141,6 +145,8 @@ function StepText({ step, onOpenFile }: { step: Step; onOpenFile: OpenFile }) {
     case "shortened":
       return "Der Chat ist lang geworden. Der Agent hat sich Notizen gemacht und arbeitet damit " +
         "weiter.";
+    case "changed":
+      return `Weiter mit ${NAMES[serviceOf(step)]}: ${describe(step)}`;
     case "saved":
       return (
         <>

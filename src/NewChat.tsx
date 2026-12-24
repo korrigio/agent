@@ -1,35 +1,43 @@
 import { type ReactNode, useState } from "react";
-import { NAMES } from "./Accounts.tsx";
-import { type Class_Serialize as Class, commands, type Service } from "./bindings.ts";
+import { type Choice, type Class_Serialize as Class, commands } from "./bindings.ts";
+import type { Talking } from "./Conversation.tsx";
 import { MessageField, PlanInUse } from "./MessageField.tsx";
+import { ModelMenu, useChosen } from "./ModelMenu.tsx";
+import { serviceOf, startingChoice } from "./models.ts";
 import { ask, explain } from "./problems.ts";
+import { useNotice } from "./useNotice.tsx";
 
 /** A chat before its first message, on the start page or in a class. */
-export function NewChat({ classId, choice, connected, freeGemini, drafts, onBegun, children }: {
-  /** The class in which it begins. */
-  classId: number | null;
-  /** The start page lets the teacher choose the class. */
-  choice?: { classes: Class[]; onChoose: (classId: number | null) => void };
-  /** The services that can be used, at least one. */
-  connected: Service[];
-  freeGemini: boolean;
-  drafts: Map<string, string>;
-  onBegun: (chat: number) => void;
-  /** Stands below the message field. */
-  children?: ReactNode;
-}) {
-  const [chosen, setChosen] = useState<Service | null>(null);
+export function NewChat(
+  { classId, classChoice, wanted, access, drafts, choices, noticed, onBegun, children }: {
+    /** The class in which it begins. */
+    classId: number | null;
+    /** The start page lets the teacher choose the class. */
+    classChoice?: { classes: Class[]; onChoose: (classId: number | null) => void };
+    /** The model and thoroughness that the settings have for new chats. */
+    wanted: Choice | null | undefined;
+    onBegun: (chat: number) => void;
+    /** Stands below the message field. */
+    children?: ReactNode;
+  } & Omit<Talking, "onConnect">,
+) {
+  const place = classChoice ? "start" : `new in ${classId}`;
+  const [chosen, choose] = useChosen(place, choices);
   const [problem, setProblem] = useState<string | null>(null);
-  const service = chosen && connected.includes(chosen) ? chosen : connected[0];
-  const Heading = choice ? "h1" : "h2";
+  const { mayGoTo, notice } = useNotice(noticed, access.freeGemini);
+  /** There is at least one connected service. */
+  const next = startingChoice(chosen ?? wanted, access);
+  const Heading = classChoice ? "h1" : "h2";
 
   const begin = async (text: string) => {
     setProblem(null);
-    const result = await ask(commands.beginChat(classId, service, text), explain);
+    if (!await mayGoTo(serviceOf(next))) return false;
+    const result = await ask(commands.beginChat(classId, next, text), explain);
     if ("message" in result) {
       setProblem(result.message);
       return false;
     }
+    choose(null);
     onBegun(result.data);
     return true;
   };
@@ -41,52 +49,49 @@ export function NewChat({ classId, choice, connected, freeGemini, drafts, onBegu
         Eine Stunde, eine ganze Reihe, eine Prüfung oder nur ein Arbeitsblatt: Schreib dem Agenten
         einfach, worum es geht. Ihr könnt auch erst eine Idee besprechen, ganz ohne Dateien.
       </p>
+      {notice}
       <MessageField
-        place={choice ? "start" : `new in ${classId}`}
+        place={place}
+        hidden={notice !== null}
         drafts={drafts}
         placeholder="Nächste Woche beginne ich mit Kapitel 1.8. Was schlägst du vor?"
-        below={choice && choice.classes.length > 0 && (
-          <label>
-            Klasse
-            <select
-              value={classId ?? ""}
-              onChange={({ target: { value } }) =>
-                choice.onChoose(value === "" ? null : Number(value))}
-            >
-              <option value="">Ohne Klasse</option>
-              {choice.classes.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
-            </select>
-          </label>
-        )}
+        below={
+          <>
+            {classChoice && classChoice.classes.length > 0 && (
+              <label>
+                Klasse
+                <select
+                  value={classId ?? ""}
+                  onChange={({ target: { value } }) =>
+                    classChoice.onChoose(value === "" ? null : Number(value))}
+                >
+                  <option value="">Ohne Klasse</option>
+                  {classChoice.classes.map(({ id, name }) => (
+                    <option key={id} value={id}>{name}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <ModelMenu choice={next} access={access} onChoose={choose} />
+          </>
+        }
         onSend={begin}
       >
         {problem && <p role="alert">{problem}</p>}
-        {connected.length > 1 && (
-          <fieldset>
-            <legend>Mit welcher KI beginnt dieser Chat?</legend>
-            {connected.map((one) => (
-              <label key={one}>
-                <input
-                  type="radio"
-                  name="service"
-                  checked={one === service}
-                  onChange={() => setChosen(one)}
-                />
-                {NAMES[one]}
-              </label>
-            ))}
-          </fieldset>
-        )}
       </MessageField>
       <div className="about">
-        {choice && classId === null && (
+        {classChoice && classId === null && (
           <p>
-            Ohne Klasse kommt der Agent an keine Dateien. {choice.classes.length > 0
+            Ohne Klasse kommt der Agent an keine Dateien. {classChoice.classes.length > 0
               ? "Du kannst dem Chat später eine Klasse geben."
               : "Mit „Neue Klasse“ wählst du einen Ordner für ihn aus."}
           </p>
         )}
-        <PlanInUse service={service} freeGemini={freeGemini} onProblem={setProblem} />
+        <PlanInUse
+          service={serviceOf(next)}
+          freeGemini={access.freeGemini}
+          onProblem={setProblem}
+        />
       </div>
       {children}
     </div>
