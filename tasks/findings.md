@@ -474,7 +474,7 @@ it and `drain-findings.sh` works through it.
 ## 2026-12-24 — filed through the inbox spool
 
 ### 2026-12-24 — A start page that explains the app, and one page for all settings
-* **ID:** f-20261224-02 · **Status:** open · **Area:** app · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20261224-02 · **Status:** open · **Area:** app · **Root:** - · **Entry:** lens · **Blocked:** none
 
 * **Defect:** the start page lists classes and links without saying what the app does. One sentence about the folder exists, but it disappears with the first class. There is no place for settings: the AI accounts are behind a button under the message field, the memory is a link. Read "The window" in `docs/CONCEPT.md` first.
 * **Felix, 2026-12-24:** "It looks like I'm missing somehow a structure here and a general explanation of what Corigio Agent does, why I have to select a folder, that it is restricted to only this folder, some kind of explanations and some settings."
@@ -490,6 +490,10 @@ it and `drain-findings.sh` works through it.
 
 * **Already built elsewhere (looked up 2026-12-24, places only, not read in detail):** Korrigio (`~/Projekte/correction-app/frontend/web/src`): `components/dashboard/WelcomeOnboarding.tsx` (first steps), `components/settings/SettingsTabs.tsx`. ChessRiddle Studio (`~/Projekte/chessfable`): `src/components/settings/SettingsPage.tsx`, `src/components/settings/SettingsLayout.tsx`. Read these first and reuse what fits, or use it as a reference; see "Reuse before building" in `CLAUDE.md`.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"4a93b8fb99661f396875bfb31be5d80b52259a2fd8aea761ee786a9061d27104","input_sha256":"367fa2d46fda72793ed4136734c20de50f8a012756f3492c769ba788681e556b","kind":"mutation-receipt","operation":"a17dff79c7e33f8efab7daf7afc1bcd569b9012a3d18050f15ffa385a22556d5","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-02"],"target":"f-20261224-02","v":1} -->
+
+* **Entry revalidated (2026-12-24, build → lens):** Felix's section "The window" in `docs/CONCEPT.md` already decides what the first start, every later start, the left bar and the settings show, and which facts the explanation names. What is left of the open question is the wording of these facts, which screenshots show and a later edit changes without touching anything else. The change stays in one area (the window, with a small file for settings) and touches no sensitive path: signing in and the key store stay as they are. Proof: the tests and screenshots named under "Proof".
+* **Not taken along:** f-20261224-07 and f-20261224-12 were offered as neighbours. Their notes of 2026-12-24 say to leave them out while this entry is open.
+<!-- ledger-meta {"command":"set-header","effect_lines":2,"effect_sha256":"a03fa82c7f0d1dbcdd154496f7300b21700bed2ac1f835802d814555ef9a6982","header_sha256":"f2c907c1b223752085f94279c0dcbc127eafd5b4800ce8004afe668ba046eee4","header_status":"open","input_sha256":"1b9fcbb9be300c9464f2c62a53863e82cc70ce1e69da09a9fe80b214752b5180","kind":"mutation-receipt","operation":"d4a1646aa1dd5760064e7d851c822958d0655e45d3df5a2f93e9d4339e26cecb","options":{"headers":{"Entry":"lens"},"section":null},"request_id_sha256":null,"results":["f-20261224-02"],"target":"f-20261224-02","v":1} -->
 
 ---
 
