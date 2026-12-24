@@ -529,6 +529,8 @@ it and `drain-findings.sh` works through it.
 * **Open question:** how are pages of two versions matched when a page was added or removed in between?
 * **Found by:** proposal in the session with Felix, 2026-12-24
 * **Impact class:** behaviour
+* **Order (2026-12-24):** depends on f-20261224-04. While that is open, this entry does not join another cluster: leave it out, `open` and `Blocked: none`, and the queue reaches it later. Only a session that was started for this entry alone sets `Blocked: waits-for-earlier-step`; whoever closes f-20261224-04 sets it back to `none`.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"52b15482a875b5333fd4ef5c52ee158525ee9a926662c7cc5e1ca36b570a86ad","input_sha256":"847f0b32d088f58aa961657cacd55dd39a424f6728cf799888f4854f12291d2d","kind":"mutation-receipt","operation":"00b1400bf65d0f9da5e794490a54d176815c64ba491cbd7315d9f12c66efbe21","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-05"],"target":"f-20261224-05","v":1} -->
 
 ---
 
