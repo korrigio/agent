@@ -193,7 +193,7 @@ it and `drain-findings.sh` works through it.
 ## 2026-12-23 — filed through the inbox spool
 
 ### 2026-12-23 — Route both ledgers through the validated merge driver
-* **ID:** f-20261223-08 · **Status:** open · **Area:** workflow · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261223-08 · **Status:** handled · **Area:** workflow · **Root:** - · **Entry:** inline · **Blocked:** none
 
 * **Defect:** `.gitattributes` does not route `tasks/findings.md` and `tasks/decisions.md` through the `ledger-append` merge driver, so two branches that both append an entry conflict or merge without validation. `kit check --consumers` in agent-kit refuses this repository for the same reason since it became a registered consumer.
 * **Where:** `.gitattributes`.
@@ -201,6 +201,9 @@ it and `drain-findings.sh` works through it.
 * **Proof:** `git check-attr merge tasks/findings.md tasks/decisions.md` prints `ledger-append` for both.
 * **Found by:** agent-kit session that added this repository to the findings page, 2026-12-23
 * **Impact class:** tooling
+* **Done (2026-12-24, 01ff752):** `.gitattributes` routes `tasks/findings.md` and `tasks/decisions.md` through `ledger-append`; `findings.py check` installs the driver command in each clone.
+* **Proof:** `git check-attr merge` prints `ledger-append` for both. In a disposable clone two branches that each appended an entry merged cleanly and `findings.py check` passed, for each of the two ledgers. The same merge of `tasks/findings.md` without the two lines ended in a conflict.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"1ff693d13041ee6d453419d1e55963545ee10cf8d0e888be41ae05f14faf599f","header_sha256":"692fe4858dc6bf45549085e4200f62d318b4da0df8eda7e76f943332b49dd564","header_status":"handled","input_sha256":"197e17e83726422374e9d25d4896c2b4490e74d08769590cc0d4f9ed01113b38","kind":"mutation-receipt","operation":"d7b474224e10848b89338e05388a25a11429af547e4bbdc7dd637ea1e99755fe","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-08"],"target":"f-20261223-08","v":1} -->
 
 ### 2026-12-23 — Supply the licence texts of Deno, Python and the libraries with the app
 * **ID:** f-20261223-09 · **Status:** handled · **Area:** workflow · **Root:** - · **Entry:** lens · **Blocked:** none
