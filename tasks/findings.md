@@ -762,7 +762,7 @@ it and `drain-findings.sh` works through it.
 ## 2026-12-24 — filed through the inbox spool
 
 ### 2026-12-24 — On Windows the app can end programs that have nothing to do with it
-* **ID:** f-20261224-13 · **Status:** open · **Area:** app · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261224-13 · **Status:** handled · **Area:** app · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** 0f57b919-4f9c-45ff-9a43-606531d4c27f
 
 * **Defect:** `Family` in `src-tauri/src/pages/limited.rs` finds everything that a converter started by the number of the parent, and ends all of it afterwards with `taskkill /F`. Windows keeps this number when the parent is long gone, and gives it to new processes. When the converter gets the number of such a parent, the old children of that parent count as its own, although they are older than it.
@@ -773,3 +773,7 @@ it and `drain-findings.sh` works through it.
 * **Proof:** a test with an old process whose parent number was given away again, a real child and grandchild, and a number that was reused; the Windows job is green.
 * **Found by:** drain session 0f57b919-4f9c-45ff-9a43-606531d4c27f before the push of f-20261224-04
 * **Impact class:** data-loss
+* **Handled (2026-12-24):** already fixed by commit 7939ce2, which the session that filed this entry pushed with f-20261224-04. This session changed no code. `join` in `src-tauri/src/pages/limited.rs` takes a process into the family only when it did not start before its alleged parent, and a member whose number belongs to something else now is no parent any more. It is the only place where the app ends programs that it did not start itself.
+* **Proof:** the test `a_stranger_with_the_number_of_a_member_as_its_parent_is_left_alone` has the old process, a real child and grandchild and the reused number. It passes here and in the job `app (windows-latest)` of CI run 51612412963 (commit 73cb2f4), which is green. That run's app job on macOS got no machine: macOS not proven.
+* **Known limit:** `sysinfo` gives the start in whole seconds, so a stranger that started in the same second as the program with its parent's number is still taken for a child. Nobody has seen this, and it is not filed. That this defect caused the red run 51599175951 is still not proven.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"b4a845288612abf1f63a380ec201a160442ac3fe91e571bf37e258d66cc00b0c","header_sha256":"8162fdfb77a82f89cd6a9680ecfe52de9e3344593aa68b9c667e29b8f50b9f6b","header_status":"handled","input_sha256":"ad3c444a3039b1b76f2b2176180c7af90942ec41ba6cb96f07a938ccdf069bf1","kind":"mutation-receipt","operation":"3237c49e5f2179a0b636cf641a082a28d08dfdbb9aaad2507b1a14006132e7d5","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-13"],"target":"f-20261224-13","v":1} -->
