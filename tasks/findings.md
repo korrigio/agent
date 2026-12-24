@@ -600,3 +600,18 @@ it and `drain-findings.sh` works through it.
 * **Open question:** from where is the download supplied, the Studio's release or one of this repository, and does the app share the program with the Studio or keep its own copy?
 * **Found by:** Felix, 2026-12-24
 * **Impact class:** behaviour
+
+---
+
+## 2026-12-24 — filed through the inbox spool
+
+### 2026-12-24 — Say when the agent has finished or has a question
+* **ID:** f-20261224-11 · **Status:** open · **Area:** app · **Root:** - · **Entry:** lens · **Blocked:** none
+
+* **Defect:** a task can take minutes. A teacher who does something else meanwhile notices only by looking into the window that the agent has finished, asks something or was stopped by a limit. Proposed to Felix on 2026-12-24, who agreed: "Your ideas are very good. Let's implement all of them."
+* **Where:** `src-tauri/src/agent/shared.rs` (where a step is stored and told), `src-tauri/src/lib.rs`, the page for settings.
+* **Depends on:** the entry about the start page and the settings. If that is not handled, do not start: set `Blocked` to `waits-for-earlier-step`.
+* **Goal:** a message of the computer when a chat has finished, waits for the teacher or has stopped, only when the teacher does not see that chat at this moment. It names the chat and what is going on, and nothing of the content, because others may see the screen, for example at the projector. A click opens the chat, where the system allows it. Several chats at once do not cause a flood. The settings turn it off. If the system refuses such messages, nothing else changes.
+* **Proof:** tests for each state, a chat that is seen, one that is not, the window in the background, several chats at once and the setting turned off; the message seen on Linux in the real app.
+* **Found by:** proposal in the session with Felix, 2026-12-24
+* **Impact class:** behaviour
