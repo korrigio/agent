@@ -599,6 +599,8 @@ it and `drain-findings.sh` works through it.
 * **Open question:** how does the agent tell added files from those of the class, and which name does a path of an added file begin with?
 * **Found by:** proposal in the session with Felix, 2026-12-24
 * **Impact class:** behaviour
+* **Order (2026-12-24):** depends on f-20261224-02. While that is open, this entry does not join another cluster: leave it out, `open` and `Blocked: none`, and the queue reaches it later. Only a session that was started for this entry alone sets `Blocked: waits-for-earlier-step`; whoever closes f-20261224-02 sets it back to `none`.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"761f2ab9703ac7a4fa22201be2e9fb989ad017805f583d77faa64826b3b7a81b","input_sha256":"946fcb075cdaa2813044ee07ea168bdb1aa3a14c4e46da8f39d5151eb8ba9a9f","kind":"mutation-receipt","operation":"53f8a7adec8b585f4939dd62c5fa4deec9f21c542f12f146bc00af981e54612e","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-09"],"target":"f-20261224-09","v":1} -->
 
 ---
 
