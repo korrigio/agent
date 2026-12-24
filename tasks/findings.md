@@ -547,3 +547,20 @@ it and `drain-findings.sh` works through it.
 * **Proof:** tests that the right rule is in the instructions of both services for each setting, and that a change counts from the next message on. Whether both models keep to it is tried with real accounts and annotated to f-20261223-06.
 * **Found by:** Felix in the first real test, 2026-12-24
 * **Impact class:** behaviour
+
+---
+
+## 2026-12-24 — filed through the inbox spool
+
+### 2026-12-24 — The agent interviews the teacher to fill its memory
+* **ID:** f-20261224-08 · **Status:** open · **Area:** agent · **Root:** - · **Entry:** build · **Blocked:** none
+
+* **Defect:** the page of the memory has empty fields. Most teachers do not know what the agent needs, so they leave them empty, and every chat begins without context. Read "Context and memory" in `docs/CONCEPT.md` first.
+* **Felix, 2026-12-24:** "there should be some, or the possibility, to create this in a dialogue. So I want to chat with the agent. The agent should interview me here. I just tell him all that I think is important, or I just tell him what he asks, and then he summarizes everything and puts it in there himself [...] They don't know what is important, what the agent actually needs, so there should at least be the option to do this in an interview".
+* **Where:** `src-tauri/src/agent/notes.rs`, `src-tauri/src/agent/instructions.md`, `src-tauri/src/agent/teaching.md`, `src/Notes.tsx`, the first start.
+* **Depends on:** the entry about the start page and the settings. If that is not handled, do not start: set `Blocked` to `waits-for-earlier-step`.
+* **Goal:** (1) A button on the page of the memory begins a chat in which the agent asks one short question at a time, about the teacher or about one class. It asks for what helps most, for example school type, state, subjects, length of a lesson, book, equipment of the room, how the teacher likes to teach and how material should look. The teacher can also just tell, skip a question or stop at any time. (2) It does not ask what it already knows. (3) At the end it shows what it wants to remember, sorted by teacher, subject and class. The teacher can correct it, and it is stored when the teacher agrees. What was agreed before a stop is not lost. (4) The first start offers it as its last, voluntary step. (5) The rules of the memory stay: words of the teacher for each line, nothing deleted comes back, nothing about single pupils unless the teacher asks for it, limited number and length. An interview chat without a class reaches no folder.
+* **Proof:** with a simulated service: a whole interview about the teacher and one about a class, free telling instead of answers, a correction of the summary, a refusal, a stop in the middle, a full level, and a second interview that changes existing lines; screenshots of the button, the summary and the step at the first start. The quality of the questions is judged by Felix with a real account; annotate that to f-20261223-06.
+* **Open question:** how does the teacher agree to many lines at once, so that it is one step for them and the rule about their own words still holds for every line?
+* **Found by:** Felix in the first real test, 2026-12-24
+* **Impact class:** behaviour
