@@ -443,7 +443,7 @@ it and `drain-findings.sh` works through it.
 ## 2026-12-24 — filed through the inbox spool
 
 ### 2026-12-24 — Give the app Korrigio's look, icons, and chats that can be renamed and deleted in the list
-* **ID:** f-20261224-01 · **Status:** open · **Area:** app · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20261224-01 · **Status:** open · **Area:** app · **Root:** - · **Entry:** lens · **Blocked:** none
 
 * **Defect:** the window is dark green with almost only text, and its icon is a "K" that an agent made for the first build (b61a34b) without asking. It does not look like Korrigio, whose name it should make known. Renaming and deleting a chat is only possible above the open chat. Read "The window" in `docs/CONCEPT.md` first. The entries after this one build on this look, so it comes first.
 * **Felix, 2026-12-24:** "why did you select a different logo? Should we use the same brand logo that we already have for the Corigio website? I think that would make it more recognizable." And: "there should be a small icon to rename and a small trash icon to delete, something like this. And in general, I would like to use more icons [...] Currently it looks a bit lifeless [...] If possible we can use the same icons that we already have [...] so that this is aligned. But if you need other ones then feel free to add those because I think that this makes it more lively and more appealing, more beautiful and easier to navigate and to recognize something at the first glance."
@@ -454,6 +454,8 @@ it and `drain-findings.sh` works through it.
 * **Open question:** which of Korrigio's colours and shapes fit a window for hours of work, and where do icons help instead of filling the page?
 * **Found by:** Felix in the first real test, 2026-12-24
 * **Impact class:** behaviour
+* **Entry build → lens (2026-12-24, drain session):** the design question is answered by what is already decided and written down. "The window" in `docs/CONCEPT.md` fixes logo, teal, neutral colours and Lucide; `frontend/web/DESIGN.md` of Korrigio gives each colour its role and its contrast. Renaming and deleting exist as commands (`rename_chat`, `delete_chat`), and the store refuses to delete a working chat, so only the window changes. What is left is how it looks, and that is judged on screenshots, not in a plan. Proof: the tests and screenshots that this entry names, with the correctness, root-cause, tests, minimalism and code-quality lenses on the staged diff.
+<!-- ledger-meta {"command":"set-header","effect_lines":1,"effect_sha256":"7949f02307095927eaefd29ec078c39ec646554fe4344d9f4fb6ef0a5d153418","header_sha256":"f6d1c7805693b3a36b631aedf31ca297bfb950da119c40e6f51b3985617ee48b","header_status":"open","input_sha256":"fcd9baace09a74db32757a164b36e2777759819a1385ee8c7297b5012a8eea6f","kind":"mutation-receipt","operation":"23d6b7239188b163aae9c71c6540175bd8112e79072354c487c6ab335f639e0e","options":{"headers":{"Entry":"lens"},"section":null},"request_id_sha256":null,"results":["f-20261224-01"],"target":"f-20261224-01","v":1} -->
 
 ---
 
