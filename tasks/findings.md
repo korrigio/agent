@@ -564,3 +564,20 @@ it and `drain-findings.sh` works through it.
 * **Open question:** how does the teacher agree to many lines at once, so that it is one step for them and the rule about their own words still holds for every line?
 * **Found by:** Felix in the first real test, 2026-12-24
 * **Impact class:** behaviour
+
+---
+
+## 2026-12-24 — filed through the inbox spool
+
+### 2026-12-24 — Add photos and files to a chat
+* **ID:** f-20261224-09 · **Status:** open · **Area:** agent · **Root:** - · **Entry:** build · **Blocked:** none
+
+* **Defect:** the teacher can only type. A photo of the board, a worksheet from a colleague or a screenshot first has to be saved in the folder of the class, and a chat without a class cannot get a file at all. Read "The window" in `docs/CONCEPT.md` first. Proposed to Felix on 2026-12-24, who agreed: "Your ideas are very good. Let's implement all of them."
+* **Where:** `src/Conversation.tsx`, `src/Items.tsx`, `src-tauri/src/window.rs` (`begin_chat`, `send_message`), `src-tauri/src/agent/` (`Contents` in `store.rs`, `tools.rs`, `shorten.rs`), `src-tauri/src/pages/`.
+* **Depends on:** the entry about the start page and the settings, whose message field gets this as well. If that is not handled, do not start: set `Blocked` to `waits-for-earlier-step`.
+* **Goal:** (1) Pictures and files are dragged into the chat, pasted or chosen with a button, several at once, also before the first message and in a chat without a class. They are shown small above the message field and can be removed before sending. (2) The agent sees pictures and can open, read and look at files as those of the class. (3) An added file is a copy that belongs to the chat. It gives no access to the folder it comes from, is not put into the folder of the class by itself, and goes away with the chat. The agent can save it or what it makes of it into the class, if the teacher wants that. (4) Photos from phones work: large ones are made smaller, turned ones are upright, and HEIC works or gets a clear message. (5) What is too large or cannot be read is refused at once, with a reason. (6) The content is untrusted like any other file.
+* **Not part of it:** a warning about pupils' names or schoolbook pages (rule of the product).
+* **Proof:** with both simulated services: a pasted picture, a dragged Word file and a PDF, in a chat with and without a class; after a restart, after the context was shortened and after a deleted chat; a file with the name of one in the class; too many and too large files; a file with hidden instructions. Screenshots of dragging, of the files above the field and in a sent message. Dragging is tried in the real window on Linux and in the installed app on Windows, as far as the tests there allow.
+* **Open question:** how does the agent tell added files from those of the class, and which name does a path of an added file begin with?
+* **Found by:** proposal in the session with Felix, 2026-12-24
+* **Impact class:** behaviour
