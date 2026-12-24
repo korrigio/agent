@@ -349,7 +349,7 @@ it and `drain-findings.sh` works through it.
 <!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"460af982ab69d60a08bf5b3876cff2f1b1ac70d1c524228384b8e5725473c04d","header_sha256":"0067c0b506371cab8bae2c3b93247eda1fa207b1cf6394d500d20a4eae9bce27","header_status":"handled","input_sha256":"a61eeab0022d5c24cbe09986a75581f22125f1ed8253fe4d21b80b8c75bb9ed1","kind":"mutation-receipt","operation":"b6e2fb4fc8272ba6f64b7a23f554f38473aaec93e4f5e716c03fff53bd49e9df","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-14"],"target":"f-20261223-14","v":1} -->
 
 ### 2026-12-23 — Classes with their own folders
-* **ID:** f-20261223-15 · **Status:** open · **Area:** files · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20261223-15 · **Status:** handled · **Area:** files · **Root:** - · **Entry:** build · **Blocked:** none
 
 * **Defect:** the app knows exactly one chosen folder. A teacher with many classes has to choose another folder each time, and nothing says which class it belongs to. Part 2 of the build order in `docs/CONCEPT.md` ("Classes, chats and visible memory") begins here; read "First version", "Context and memory" and "Files and versions" there first.
 * **Where:** `src-tauri/src/files/mod.rs` (`Files::folder`, `choose`, `root`), `src-tauri/src/files/history.rs` (table `folder`), `src-tauri/src/window.rs` (`choose_folder`, `list_files`), `src-tauri/src/agent/mod.rs` (`Agent::folder`), `src/App.tsx`.
@@ -359,6 +359,12 @@ it and `drain-findings.sh` works through it.
 * **Open question:** how are paths named when a class has several folders, so that the model cannot mix them up and existing histories stay valid?
 * **Found by:** build order in the concept; Felix, 2026-12-23: "teachers have many classes"
 * **Impact class:** behaviour
+* **Done 2026-12-24:** the app begins with an overview of the classes, and one click opens a class with its files and its chat. Classes are created from a folder, renamed, removed after a question, and can have several folders. Every operation on files and every chat names its class. The folder chosen before becomes a class, and its chat goes on in it.
+* **Answer to the open question:** every path begins with the name of a folder of the class, also when there is only one; histories stay by full path (d-20261224-04).
+* **Commits:** c378e3d, and d4bcfcb for a test that named a file like a folder on Windows and macOS.
+* **For the next entries:** `Agent::classes` opens the files and then the chats, so that both are converted before a class can change. A chat of a removed class, or of a folder that was in no class at the conversion (`class` is empty), stays in `chats.db` and is not shown yet; f-20261223-16 lists the chats. While the agent works, the window keeps its class open; f-20261223-16 changes this too. A move between two folders is a copy and a removal (`Transition::copied`), which matters for f-20261223-18.
+* **Proof:** all push checks on d4bcfcb; CI run 51479313604 green on Linux and Windows, macOS not proven (no machine free, two attempts cancelled). New tests: two classes in turn, two folders with the same file names, a removed class, a missing folder and one that became a link, overlapping folders, a move between folders with a crash and with a teacher who saves at every point, the conversion of both databases, a chat that cannot reach another class. Screenshots of the overview with none, one and twelve classes were looked at, made from the real window with a simulated app.
+<!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"705ca6a31fcf9dd6cd2de6826cc2797785188b5bc03c8f0668a92aeb51d6d9ae","header_sha256":"0c3bcb68208acc635f297bbd39fdb239eeb1f1cb0bd2d6c411a6f9d3de565e49","header_status":"handled","input_sha256":"54df546c7db3fc0617dc12f8d52d6eafd2d891b8633f6c4bd92742ce7a834efa","kind":"mutation-receipt","operation":"0e8f1815624f13b02b0e17c5468c4e9b9bc41d9db26adb5055014bfe1c29572c","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-15"],"target":"f-20261223-15","v":1} -->
 
 ### 2026-12-23 — Many chats: see them all, resume them, and let several work at once
 * **ID:** f-20261223-16 · **Status:** open · **Area:** agent · **Root:** - · **Entry:** build · **Blocked:** none
