@@ -471,6 +471,8 @@ it and `drain-findings.sh` works through it.
 * **Open question:** how short can the explanation be so that teachers read it and still know what the agent can reach and where their content goes?
 * **Found by:** Felix in the first real test, 2026-12-24
 * **Impact class:** behaviour
+* **Order (2026-12-24):** depends on f-20261224-01. While that is open, this entry does not join another cluster: leave it out, `open` and `Blocked: none`, and the queue reaches it later. Only a session that was started for this entry alone sets `Blocked: waits-for-earlier-step`; whoever closes f-20261224-01 sets it back to `none`.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"38c1a27e6b5e71e5079a660fa776bd2dd6fd2b315f473696aac846823533bd59","input_sha256":"e89bf6476a58cd49adddf679a04f9eb7c1b4cfbacd624c1193e02c92486b06b2","kind":"mutation-receipt","operation":"86ee208964bc3f0b5b10af14f7b1eb18f8c52f09b8019c5cef68554d9f16a675","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-02"],"target":"f-20261224-02","v":1} -->
 
 ---
 
