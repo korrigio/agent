@@ -501,3 +501,19 @@ it and `drain-findings.sh` works through it.
 * **Open question:** are pages shown as pictures from the existing converter good and quick enough to read, and where are they kept so that they do not have to be made each time?
 * **Found by:** Felix in the first real test, 2026-12-24
 * **Impact class:** behaviour
+
+---
+
+## 2026-12-24 — filed through the inbox spool
+
+### 2026-12-24 — Mark a place in a document, and see what the agent changed
+* **ID:** f-20261224-05 · **Status:** open · **Area:** app · **Root:** - · **Entry:** build · **Blocked:** none
+
+* **Defect:** to correct a detail the teacher has to describe in words where it is, for example "the second box on slide 4". After a change the teacher has to look for what is different. Read "The window" in `docs/CONCEPT.md` first. Proposed to Felix on 2026-12-24, who agreed: "Your ideas are very good. Let's implement all of them."
+* **Where:** the panel for documents, `src/Conversation.tsx`, `src-tauri/src/agent/mod.rs`, `src-tauri/src/agent/tools.rs`, `src-tauri/src/files/history.rs`, `src-tauri/src/pages/`.
+* **Depends on:** the entry "Files and documents in a panel beside the chat". If that is not handled, do not start: set `Blocked` to `waits-for-earlier-step`.
+* **Goal:** (1) The teacher marks an area on a page in the panel and writes what should change there. The message shows the marked place, and the agent gets the file, the page and a picture with the area marked. Several places in one message are possible. (2) After a change by the agent the panel shows the changed pages before and after, side by side or one after the other, and marks which pages changed. "Rückgängig" is right beside it and does the same as today. (3) If the file changed since the place was marked, the agent looks at the page again instead of guessing.
+* **Proof:** with a simulated service: a marked place reaches the agent with the right page, also when the picture is shown smaller; a changed, an added and a removed page in the comparison; undo from the comparison, also after a later edit by the teacher; screenshots of marking and comparing.
+* **Open question:** how are pages of two versions matched when a page was added or removed in between?
+* **Found by:** proposal in the session with Felix, 2026-12-24
+* **Impact class:** behaviour
