@@ -160,6 +160,20 @@ test("says in one line what the agent remembers and forgets", async () => {
   ]);
 });
 
+test("shows what the agent would like to remember and that it was stored", async () => {
+  const note = {
+    place: { kind: "teacher" as const },
+    text: "Mag Stationen",
+    replaces: [],
+    isNew: false,
+  };
+  stored = talk([{ kind: "suggestedNotes", notes: [note] }, { kind: "storedNotes" }]);
+  await show();
+  const suggestion = within(screen.getByRole("region", { name: "Vorschlag für das Gedächtnis" }));
+  expect(suggestion.getByRole("listitem").textContent).toBe("Mag Stationen");
+  screen.getByText("Gemerkt, wie du es bestätigt hast.");
+});
+
 test("shows the steps while the agent works and then the answer", async () => {
   stored = talk([agent("Hallo.")]);
   await show();

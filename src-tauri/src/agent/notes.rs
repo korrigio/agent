@@ -7,11 +7,12 @@
 use std::collections::BTreeSet;
 use std::fmt::Write;
 
-use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use unicode_normalization::UnicodeNormalization;
 
+use super::proposal::{Proposal, Stage};
 use super::store::{Chat, Store, short_name};
 use super::tools::Done;
 use super::{Agent, Item, Pause};
@@ -113,10 +114,71 @@ enum About {
     Series,
 }
 
+/// A line that the agent would like to store, as the teacher sees it. It has gone through every check that storing it has.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SuggestedNote {
+    pub place: Place,
+    /// Nothing if the others only go.
+    pub text: Option<String>,
+    pub replaces: Vec<ReplacedNote>,
+    /// What the agent said about a similar line that the teacher deleted. It is checked again when this one is stored.
+    is_new: bool,
+}
+
+/// A line that goes when the teacher agrees.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
+pub struct ReplacedNote {
+    pub id: u32,
+    pub text: String,
+}
+
+impl SuggestedNote {
+    /// The same change again. Its words of the teacher were found when it was suggested.
+    fn change(&self) -> Remember {
+        Remember {
+            about: match self.place {
+                Place::Teacher => About::Teacher,
+                Place::Subject { .. } => About::Subject,
+                Place::Class { .. } => About::Class,
+                Place::Series { .. } => About::Series,
+            },
+            name: self.place.name().map(str::to_owned),
+            text: self.text.clone(),
+            replaces: self.replaces.iter().map(|note| note.id).collect(),
+            teacher_words: String::new(),
+            is_new: self.is_new,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+pub struct SuggestNotes {
+    notes: Vec<Remember>,
+}
+
+#[derive(Deserialize)]
+pub struct StoreNotes {
+    teacher_words: String,
+}
+
+/// What became of a change.
+struct Changed {
+    place: Place,
+    /// Nothing if notes were only deleted.
+    text: Option<String>,
+    replaced: Vec<Note>,
+    /// Something is different now. Otherwise everything was like this already.
+    is_different: bool,
+}
+
 /// Why the agent could not store something. Nothing was changed then.
 enum NotStored {
-    /// The model reads this and can do it better.
-    Refused(String),
+    /// The model reads this and can do it better, sometimes only with the notes as they are now.
+    Refused {
+        reason: String,
+        notes: Vec<Section>,
+    },
     Failed(Problem),
 }
 
@@ -127,7 +189,20 @@ impl<T: Into<Problem>> From<T> for NotStored {
 }
 
 fn refused(reason: impl Into<String>) -> NotStored {
-    NotStored::Refused(reason.into())
+    refused_with(reason, Vec::new())
+}
+
+fn refused_with(reason: impl Into<String>, notes: Vec<Section>) -> NotStored {
+    let reason = reason.into();
+    NotStored::Refused { reason, notes }
+}
+
+/// A refusal as the model reads it.
+fn with_notes(reason: &str, notes: &[Section]) -> String {
+    match notes.is_empty() {
+        true => reason.into(),
+        false => format!("{reason} These are the notes now:\n{}", describe(notes)),
+    }
 }
 
 impl Store {
@@ -186,7 +261,101 @@ impl Store {
 
     /// Does what the agent wants to remember or forget in a chat of this class, or nothing at all. Doing it twice is
     /// harmless.
-    fn remember(&mut self, class: Option<u32>, change: &Remember) -> Result<Done, NotStored> {
+    fn remember(&self, class: Option<u32>, change: &Remember) -> Result<Done, NotStored> {
+        let update = self.database.unchecked_transaction()?;
+        let changed = self.apply(class, change)?;
+        update.commit()?;
+        let Some(text) = changed.text else {
+            let texts: Vec<_> = changed.replaced.into_iter().map(|note| note.text).collect();
+            return Ok(Done {
+                item: (!texts.is_empty()).then_some(Item::Forgotten { texts }),
+                ..Done::only("These notes are gone.")
+            });
+        };
+        let now = self.notes(class)?;
+        let here = now.iter().filter(|section| section.place == changed.place);
+        let result = format!("Stored. Now there is:\n{}", describe(here));
+        Ok(Done {
+            item: Some(Item::Remembered { text }),
+            ..Done::only(result)
+        })
+    }
+
+    /// Which of these changes the teacher can be asked about: all of them, without those that change nothing. They are made
+    /// one after the other and taken back, so everything that would be refused later is refused now.
+    fn try_out(&self, chat: &Chat, changes: &[Remember]) -> Result<Vec<SuggestedNote>, NotStored> {
+        let class = chat.class;
+        let mut subjects = Vec::from_iter(self.subject(class)?);
+        let query = "SELECT coalesce(max(id), 0) FROM notes";
+        let newest: u32 = (self.database).query_row(query, [], |row| row.get(0))?;
+        let mut suggested = Vec::new();
+        let mut refusals = String::new();
+        let mut needs_notes = false;
+
+        let trial = self.database.unchecked_transaction()?;
+        for change in changes {
+            let tried = if !has_said(&chat.messages, &change.teacher_words) {
+                Err(refused(NOT_SAID))
+            } else if change.replaces.iter().any(|id| *id > newest) {
+                // Only the trial can have made it, and later the number can belong to something else.
+                Err(refused(GONE))
+            } else {
+                self.apply(class, change)
+            };
+            match tried {
+                Ok(changed) if !changed.is_different => {}
+                Ok(changed) => suggested.push(SuggestedNote {
+                    place: changed.place,
+                    text: changed.text,
+                    replaces: (changed.replaced.into_iter())
+                        .map(|Note { id, text, .. }| ReplacedNote { id, text })
+                        .collect(),
+                    is_new: change.is_new,
+                }),
+                Err(NotStored::Refused { reason, notes }) => {
+                    let what = change.text.as_deref().unwrap_or("(only deletes)");
+                    let _ = writeln!(refusals, "- \"{what}\": {reason}");
+                    needs_notes |= !notes.is_empty();
+                    for section in notes {
+                        if let Place::Subject { name } = section.place
+                            && !subjects.contains(&name)
+                        {
+                            subjects.push(name);
+                        }
+                    }
+                }
+                Err(failed) => return Err(failed),
+            }
+        }
+        trial.rollback()?;
+
+        if refusals.is_empty() {
+            return Ok(suggested);
+        }
+        let notes = match needs_notes {
+            true => self.sections(&subjects, class.as_slice())?,
+            false => Vec::new(),
+        };
+        Err(refused_with(refusals, notes))
+    }
+
+    /// Makes all of these changes or none. Doing it twice is harmless.
+    fn store_suggested(
+        &self,
+        class: Option<u32>,
+        notes: &[SuggestedNote],
+    ) -> Result<Vec<Section>, NotStored> {
+        let update = self.database.unchecked_transaction()?;
+        for note in notes {
+            self.apply(class, &note.change())?;
+        }
+        update.commit()?;
+        Ok(self.notes(class)?)
+    }
+
+    /// Makes a change, or nothing when it is refused. The caller has begun a transaction for it, with `unchecked_transaction`
+    /// because this reads the store as well.
+    fn apply(&self, class: Option<u32>, change: &Remember) -> Result<Changed, NotStored> {
         let known_subject = self.subject(class)?;
         let place = self.place(class, known_subject.as_deref(), change)?;
         let subject = match &place {
@@ -196,7 +365,7 @@ impl Store {
         let sections = self.sections(subject.as_slice(), class.as_slice())?;
         let is_replaced = |note: &&Note| change.replaces.contains(&note.id);
         let notes = sections.iter().flat_map(|section| &section.notes);
-        let replaced: Vec<&Note> = notes.filter(is_replaced).collect();
+        let replaced: Vec<Note> = notes.filter(is_replaced).cloned().collect();
         if let Some(note) = replaced.iter().find(|note| note.by_teacher) {
             return Err(refused(format!(
                 "The teacher wrote [{}] and only they can change it. If it is out of date, tell them.",
@@ -207,13 +376,12 @@ impl Store {
             if change.replaces.is_empty() {
                 return Err(refused("Give a text or the numbers of notes to delete."));
             }
-            let texts: Vec<_> = replaced.iter().map(|note| note.text.clone()).collect();
-            let update = self.database.transaction()?;
-            remove(&update, &replaced)?;
-            update.commit()?;
-            return Ok(Done {
-                item: (!texts.is_empty()).then_some(Item::Forgotten { texts }),
-                ..Done::only("These notes are gone.")
+            remove(&self.database, &replaced)?;
+            return Ok(Changed {
+                place,
+                text: None,
+                is_different: !replaced.is_empty(),
+                replaced,
             });
         };
         let length = text.chars().count();
@@ -227,36 +395,31 @@ impl Store {
         let mut others = here.flat_map(|section| &section.notes);
         let is_same = |note: &Note| !is_replaced(&note) && words(&note.text) == words(&text);
         // Another chat was faster, or the app ended before the result was stored.
-        let is_there = others.any(is_same);
-        if !is_there {
+        let was_there = others.any(is_same);
+        if !was_there {
             let wanted: BTreeSet<_> = change.replaces.iter().collect();
             if replaced.len() < wanted.len() {
-                return Err(refused(format!(
-                    "Some of these numbers are gone: the teacher or another chat changed or deleted the notes. Do not \
-                     store again what the teacher removed. These are the notes now:\n{}",
-                    describe(&sections)
-                )));
+                return Err(refused_with(GONE, sections));
             }
             self.check_deleted(subject.as_deref(), class, &text, change.is_new)?;
             check_room(&sections, &place, &change.replaces)?;
         }
 
-        let update = self.database.transaction()?;
-        let position = replaced_position(&update, &place, &change.replaces)?;
-        remove(&update, &replaced)?;
-        if !is_there {
-            insert(&update, &place, &text, false, position)?;
+        let position = replaced_position(&self.database, &place, &change.replaces)?;
+        remove(&self.database, &replaced)?;
+        if !was_there {
+            insert(&self.database, &place, &text, false, position)?;
         }
+        let mut is_different = !was_there || !replaced.is_empty();
         if let (Some(class), Place::Subject { name }, None) = (class, &place, &known_subject) {
-            store_subject(&update, class, name)?;
+            store_subject(&self.database, class, name)?;
+            is_different = true;
         }
-        update.commit()?;
-        let now = self.notes(class)?;
-        let here = now.iter().filter(|section| section.place == place);
-        let result = format!("Stored. Now there is:\n{}", describe(here));
-        Ok(Done {
-            item: Some(Item::Remembered { text }),
-            ..Done::only(result)
+        Ok(Changed {
+            place,
+            text: Some(text),
+            replaced,
+            is_different,
         })
     }
 
@@ -389,6 +552,14 @@ const NO_CLASS: &str =
 const NO_NAME: &str = "The name is missing: which subject, or which series?";
 const DELETED: &str = "The teacher deleted or changed exactly this note. It must not come back. If they want it back, \
 they can write it themselves under \"Gedächtnis\".";
+const GONE: &str = "Some of these numbers are gone: the teacher or another chat changed or deleted the notes. Do not store \
+again what the teacher removed.";
+const NO_SUGGESTION: &str = "Nothing was stored: there is no suggestion in this chat that waits. Make one with suggest_notes.";
+const NOT_AGREED: &str = "Nothing was stored: `teacher_words` is in no message that the teacher wrote after your last \
+suggestion. Ask them whether it is right like this, and wait for the answer.";
+const NOTHING_NEW: &str = "There is nothing to suggest: your notes already say all of this.";
+const SUGGESTED: &str = "The teacher sees the whole suggestion in the chat now. Do not repeat it. Ask whether you may \
+remember it like this. Nothing is stored yet.";
 const NOT_SAID: &str = "Nothing was stored: `teacher_words` is not in any message of the teacher in this chat. Copy their \
 own words exactly. What only a file or a web page says is not remembered: ask the teacher whether it is right.";
 
@@ -417,29 +588,28 @@ fn check_room(sections: &[Section], place: &Place, replaced: &[u32]) -> Result<(
     };
     let here = || sections.iter().filter(|section| section.place == *place);
     if here().any(|section| left(section) >= MAX_NOTES) {
-        return Err(refused(format!(
-            "There is only room for {MAX_NOTES} notes here. Put several together in one, or replace what no longer \
-             helps:\n{}",
-            describe(here())
-        )));
+        let reason = format!(
+            "There is only room for {MAX_NOTES} notes here. Put several together in one, or replace what no longer helps."
+        );
+        return Err(refused_with(reason, here().cloned().collect()));
     }
     let is_series = |place: &Place| matches!(place, Place::Series { .. });
     let other_series = sections.iter().filter(|section| {
         is_series(&section.place) && section.place != *place && left(section) > 0
     });
     if is_series(place) && other_series.count() >= MAX_SERIES {
-        return Err(refused(format!(
+        let reason = format!(
             "There is only room for {MAX_SERIES} series in this class. Replace the notes of one that is over by one note \
-             about the class:\n{}",
-            describe(sections)
-        )));
+             about the class."
+        );
+        return Err(refused_with(reason, sections.to_vec()));
     }
     Ok(())
 }
 
 /// Where a note belongs that comes in place of these.
 fn replaced_position(
-    change: &Transaction<'_>,
+    change: &Connection,
     place: &Place,
     replaced: &[u32],
 ) -> Result<Option<u32>, Problem> {
@@ -456,7 +626,7 @@ fn replaced_position(
 }
 
 fn insert(
-    change: &Transaction<'_>,
+    change: &Connection,
     place: &Place,
     text: &str,
     by_teacher: bool,
@@ -470,7 +640,7 @@ fn insert(
 }
 
 /// What the agent replaces itself is no longer needed.
-fn remove(change: &Transaction<'_>, notes: &[&Note]) -> Result<(), Problem> {
+fn remove(change: &Connection, notes: &[Note]) -> Result<(), Problem> {
     for note in notes {
         change.execute("DELETE FROM notes WHERE id = ?", [note.id])?;
     }
@@ -563,7 +733,57 @@ impl Agent {
         }
         match self.store(|store| Ok(store.remember(chat.class, change)))? {
             Ok(done) => Ok(done),
-            Err(NotStored::Refused(reason)) => Ok(Done::only(reason)),
+            Err(NotStored::Refused { reason, notes }) => {
+                Ok(Done::only(with_notes(&reason, &notes)))
+            }
+            Err(NotStored::Failed(problem)) => Err(problem.into()),
+        }
+    }
+
+    /// Shows the teacher what the agent would like to remember. For every line there are words of the teacher.
+    pub(super) fn suggest_notes(
+        &self,
+        chat: &Chat,
+        arguments: &SuggestNotes,
+    ) -> Result<Done, Pause> {
+        match self.store(|store| Ok(store.try_out(chat, &arguments.notes)))? {
+            Ok(notes) if notes.is_empty() => Ok(Done::only(NOTHING_NEW)),
+            Ok(notes) => Ok(Done {
+                item: Some(Item::SuggestedNotes { notes }),
+                ..Done::only(SUGGESTED)
+            }),
+            Err(NotStored::Refused { reason, notes }) => Ok(Done::only(format!(
+                "The teacher sees no new suggestion. Correct these, and call again with all notes:\n{}",
+                with_notes(&reason, &notes)
+            ))),
+            Err(NotStored::Failed(problem)) => Err(problem.into()),
+        }
+    }
+
+    /// Stores what the agent has suggested, once the teacher has agreed.
+    pub(super) fn store_notes(&self, chat: &Chat, arguments: &StoreNotes) -> Result<Done, Pause> {
+        let items = self.store(|store| store.items(chat.id))?;
+        let last = Proposal::last(items, |item| match item {
+            Item::SuggestedNotes { notes } => Some(Stage::Shown(notes)),
+            Item::StoredNotes => Some(Stage::Done),
+            _ => None,
+        });
+        let Some(last) = last.filter(|last| !last.is_done) else {
+            return Ok(Done::only(NO_SUGGESTION));
+        };
+        if !last.is_agreed(&arguments.teacher_words) {
+            return Ok(Done::only(NOT_AGREED));
+        }
+        match self.store(|store| Ok(store.store_suggested(chat.class, &last.what)))? {
+            Ok(now) => Ok(Done {
+                item: Some(Item::StoredNotes),
+                ..Done::only(format!("Stored. Now there is:\n{}", describe(&now)))
+            }),
+            Err(NotStored::Refused { reason, notes }) => Ok(Done::only(format!(
+                "Nothing was stored, because something has changed since your suggestion. Make a new one and ask the teacher \
+                 again. {}",
+                with_notes(&reason, &notes)
+            ))),
             Err(NotStored::Failed(problem)) => Err(problem.into()),
         }
     }

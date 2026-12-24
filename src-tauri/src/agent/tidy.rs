@@ -12,7 +12,7 @@ use specta::Type;
 use tokio_util::sync::CancellationToken;
 use unicode_normalization::UnicodeNormalization;
 
-use super::notes::has_words;
+use super::proposal::{Proposal, Stage};
 use super::store::{Chat, Store, Work, WorkFile};
 use super::tools::{Done, EARLIER, explain};
 use super::{Agent, Item, Pause};
@@ -118,33 +118,12 @@ impl Store {
     }
 }
 
-/// The last plan of a chat and what happened after it.
-struct LastPlan {
-    plan: Plan,
-    /// What the teacher wrote since then.
-    said: Vec<String>,
-    carried_out: bool,
-}
-
-/// The items stay complete when a chat is shortened.
-fn last_plan(items: Vec<Item>) -> Option<LastPlan> {
-    let mut said = Vec::new();
-    let mut carried_out = false;
-    for item in items.into_iter().rev() {
-        match item {
-            Item::Teacher { text, .. } => said.push(text),
-            Item::TidiedUp { .. } => carried_out = true,
-            Item::Planned(plan) => {
-                return Some(LastPlan {
-                    plan,
-                    said,
-                    carried_out,
-                });
-            }
-            _ => {}
-        }
-    }
-    None
+fn last_plan(items: Vec<Item>) -> Option<Proposal<Plan>> {
+    Proposal::last(items, |item| match item {
+        Item::Planned(plan) => Some(Stage::Shown(plan)),
+        Item::TidiedUp { .. } => Some(Stage::Done),
+        _ => None,
+    })
 }
 
 /// Not too many paths of a long list.
@@ -438,7 +417,7 @@ impl Agent {
         }
 
         let before = self.store(|store| store.items(chat.id))?;
-        let before = last_plan(before).map(|last| last.plan.answer);
+        let before = last_plan(before).map(|last| last.what.answer);
         let prepare = move |files: &mut Files| {
             let answer = files.prepare(class, DESCRIPTION, changes)?;
             let changes = files.waiting_changes(class, answer)?;
@@ -487,14 +466,13 @@ impl Agent {
     pub(super) async fn tidy_up(&self, chat: &Chat, arguments: TidyUp) -> Result<Done, Pause> {
         let class = chat.class.ok_or(Problem::Unknown)?;
         let items = self.store(|store| store.items(chat.id))?;
-        let Some(last) = last_plan(items).filter(|last| !last.carried_out) else {
+        let Some(last) = last_plan(items).filter(|last| !last.is_done) else {
             return Ok(Done::only(NO_PLAN));
         };
-        let mut said = last.said.iter();
-        if !said.any(|text| has_words(text, &arguments.teacher_words)) {
+        if !last.is_agreed(&arguments.teacher_words) {
             return Ok(Done::only(NOT_AGREED));
         }
-        let plan = last.plan;
+        let plan = last.what;
         let answer = plan.answer;
         // Not stopped in the middle, like every saving.
         let saved = self.files.with(move |files| files.save_once(class, answer));

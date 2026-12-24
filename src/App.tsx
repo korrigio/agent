@@ -59,6 +59,8 @@ export function App() {
   const [choices] = useState(() => new Map<string, Choice>());
   /** The notices that were read since the app was started, also when that cannot be stored. */
   const [readNow, setReadNow] = useState<Service[]>([]);
+  /** The first start is over, also when that cannot be stored. */
+  const [isIntroduced, setIsIntroduced] = useState(false);
   /** How the teacher has arranged the panel with the files since the app was started. It counts also when it cannot be stored. */
   const [arranged, setArranged] = useState<FilesSettings | null>(null);
   /** The document beside the chats of a class, and a page of it to go to. */
@@ -127,14 +129,16 @@ export function App() {
   }, []);
 
   const connected = SERVICES.filter((service) => accounts?.[service].state === "connected");
-  const hasClass = (classes?.length ?? 0) > 0;
+  /** Whoever has a chat knows the app, also when it is older than the introduction. */
   const hasChat = (chats?.length ?? 0) > 0;
-  /** Everything that the introduction leads to is there, also when the app is older than the introduction. */
-  const isSetUp = (connected.length > 0 && hasClass) || hasChat;
   useEffect(() => {
     // If it cannot be stored, the next start tries it again. The teacher has asked for nothing here.
-    if (isSetUp && settings && !settings.introduced) void change(() => ({ introduced: true }));
-  }, [isSetUp, settings, change]);
+    if (hasChat && settings && !settings.introduced) void change(() => ({ introduced: true }));
+  }, [hasChat, settings, change]);
+  const isFirstStart = settings !== null && !settings.introduced && !isIntroduced && !hasChat;
+  /** The first start takes the place of every new chat. Beside it, the teacher can already give their class a name. */
+  const isWelcome = isFirstStart &&
+    (view.kind === "start" || (view.kind === "chat" && view.chat === null));
 
   const classNames = useMemo(
     () => new Map((classes ?? []).map(({ id, name }) => [id, name])),
@@ -175,7 +179,7 @@ export function App() {
   const openId = known ? known.id : null;
 
   /** The class whose files are beside the chat, also beside a new one. */
-  const filed = view.kind === "chat" && known && notice === null ? known : null;
+  const filed = view.kind === "chat" && known && notice === null && !isWelcome ? known : null;
   const files = arranged ?? settings?.files ?? CLOSED;
   const arrange = (changed: Partial<FilesSettings>) => {
     const next = { ...files, ...changed };
@@ -244,6 +248,19 @@ export function App() {
       .then((message) => message && setSettingsProblem(message));
   };
 
+  const wanted = settings?.newChats;
+  const noticed = { services: [...settings?.noticed ?? [], ...readNow], onRead };
+  /** A talk to get to know the teacher, or the class of this page. */
+  const talkIn = (classId: number | null) =>
+    connected.length > 0 && (settings || settingsProblem)
+      ? {
+        wanted,
+        access,
+        noticed,
+        onBegun: (chat: number) => go({ kind: "chat", classId, chat }),
+      }
+      : null;
+
   const page = (): ReactNode => {
     if (!classes) return listProblem && <p role="alert">{listProblem}</p>;
     if (notice) {
@@ -285,14 +302,20 @@ export function App() {
                 <ArrowLeft />Einstellungen
               </button>
             )}
-            <Notes key={openId} classId={openId} classNames={classNames} chats={chats} />
+            <Notes
+              key={openId}
+              classId={openId}
+              classNames={classNames}
+              chats={chats}
+              talk={talkIn(openId)}
+            />
           </>
         );
     }
     if (!accountsProps) return <NoAccountsYet problem={accountsProblem} />;
     // Until everything is known, the start page would only appear for a moment.
     if (!(settings || settingsProblem) || !(chats || chatsProblem)) return null;
-    if (view.kind === "start" && settings && !settings.introduced && !isSetUp) {
+    if (isWelcome) {
       return (
         <Welcome
           accounts={accountsProps}
@@ -300,7 +323,12 @@ export function App() {
           classes={classes}
           busy={busy}
           onChooseFolder={create}
-          onSkipFolder={() => run(() => change(() => ({ introduced: true })))}
+          talk={talkIn(null)}
+          onDone={() => {
+            setIsIntroduced(true);
+            void change(() => ({ introduced: true }))
+              .then((message) => message && setSettingsProblem(message));
+          }}
         />
       );
     }
@@ -309,9 +337,8 @@ export function App() {
       access,
       drafts,
       choices,
-      noticed: { services: [...settings?.noticed ?? [], ...readNow], onRead },
+      noticed,
     };
-    const wanted = settings?.newChats;
     if (view.kind === "start") {
       const only = classes.length === 1 ? classes[0].id : null;
       const isThere = startClass === null || classes.some(({ id }) => id === startClass);

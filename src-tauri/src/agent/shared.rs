@@ -230,6 +230,7 @@ impl Agent {
                     | Item::TidiedUp { .. }
                     | Item::Remembered { .. }
                     | Item::Forgotten { .. }
+                    | Item::StoredNotes
             );
             shared.tell(chat.id, Progress::Item(item));
             if is_seen_elsewhere {

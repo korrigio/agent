@@ -1,16 +1,10 @@
-import { type ReactNode, useState } from "react";
-import {
-  type Choice,
-  type Class_Serialize as Class,
-  commands,
-  type MarkedPlace,
-} from "./bindings.ts";
+import type { ReactNode } from "react";
+import type { Choice, Class_Serialize as Class } from "./bindings.ts";
 import type { Talking } from "./Conversation.tsx";
 import { MessageField, PlanInUse } from "./MessageField.tsx";
 import { ModelMenu, useChosen } from "./ModelMenu.tsx";
 import { serviceOf, startingChoice } from "./models.ts";
-import { ask, explain } from "./problems.ts";
-import { useNotice } from "./useNotice.tsx";
+import { useBegin } from "./useBegin.ts";
 
 /** Where a message for a new chat in a class waits until it is sent. */
 export const newIn = (classId: number | null) => `new in ${classId}`;
@@ -31,24 +25,20 @@ export function NewChat(
 ) {
   const place = classChoice ? "start" : newIn(classId);
   const [chosen, choose] = useChosen(place, choices);
-  const [problem, setProblem] = useState<string | null>(null);
-  const { mayGoTo, notice } = useNotice(noticed, access.freeGemini);
   /** There is at least one connected service. */
   const next = startingChoice(chosen ?? wanted, access);
   const Heading = classChoice ? "h1" : "h2";
 
-  const begin = async (text: string, places: MarkedPlace[]) => {
-    setProblem(null);
-    if (!await mayGoTo(serviceOf(next))) return false;
-    const result = await ask(commands.beginChat(classId, next, text, places), explain);
-    if ("message" in result) {
-      setProblem(result.message);
-      return false;
-    }
-    choose(null);
-    onBegun(result.data);
-    return true;
-  };
+  const { begin, notice, problem, setProblem } = useBegin({
+    classId,
+    choice: next,
+    access,
+    noticed,
+    onBegun: (chat) => {
+      choose(null);
+      onBegun(chat);
+    },
+  });
 
   return (
     <div className="page new-chat">

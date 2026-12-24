@@ -72,7 +72,8 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
   something is awaited. The window begins work and then only watches: a step is stored and told under the same lock.
 - What the agent remembers between chats is in `src-tauri/src/agent/notes.rs`. A chat reads and changes only the notes above
   it. The agent never changes a note of the teacher, never brings back one that they deleted, and needs words of the teacher
-  for each one. The notes go into every request, so their number and length stay limited.
+  for each one. The notes go into every request, so their number and length stay limited. After a talk to get to know the
+  teacher, it first shows all lines (`suggest_notes`) and stores them when the teacher has agreed (`store_notes`).
 - What was said is stored a second time for the teacher's search, in the table `said` (`src-tauri/src/agent/search.rs`). The
   agent does not get this search: a chat loads nothing from other classes.
 - Every program that needs much memory waits for its share with `Agent::memory`: all chats together use at most 2 GB.
@@ -82,8 +83,9 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
   in the history, except what the systems make again by themselves in an emptied folder (`disk::remove_left`). A file that
   only moves is not stored, so an entry in the history does not mean that its content is there (`Entry::restorable`). Every change of a file passes `disk::point()`, where the tests end the app and let the teacher
   interfere.
-- Tidying (`src-tauri/src/agent/tidy.rs`) is a plan that the teacher sees and that waits in the file service. `tidy_up`
-  needs words that the teacher wrote after it.
+- What the agent only shows at first and does after the teacher agreed goes through `src-tauri/src/agent/proposal.rs`: the
+  agreement is in words that the teacher wrote after it.
+- Tidying (`src-tauri/src/agent/tidy.rs`) is a plan that the teacher sees and that waits in the file service.
 - Secrets of the AI accounts are only in the system's key store (`src-tauri/src/ai/key_store.rs`). What a service
   says is logged only through `ai/http.rs`, which removes the secrets of the request.
 - `workspace/runtime-lock.json` pins every file of the Python runtime with its hash, `converter/lock.json` every

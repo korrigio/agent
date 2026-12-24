@@ -338,9 +338,17 @@ test("the first start explains the app and leads to the first class", async () =
   fireEvent.change(input, { target: { value: "8b Geografie" } });
   await click("Name speichern");
   expect(called("rename_class")).toEqual([["rename_class", { class: 7, name: "8b Geografie" }]]);
+  expect(screen.queryByLabelText(/Wie heißt die Klasse|Name der Klasse/)).toBeNull();
+  // The last step is a talk, and the explanation stays until the teacher has chosen.
+  screen.getByText("Eingerichtet: 8b Geografie");
+  button("Gespräch beginnen");
+  expect(called("write_settings").length).toBe(1);
+  expect(called("list_files")).toEqual([]);
+  await click("Jetzt nicht");
   await vi.waitFor(() => expect(listed()).toEqual(closedFiles));
   expect(heading()).toBe("8b Geografie");
-  expect(screen.queryByLabelText(/Wie heißt die Klasse|Name der Klasse/)).toBeNull();
+  expect(screen.queryByRole("heading", WELCOME)).toBeNull();
+  expect(called("begin_chat")).toEqual([]);
   expect(called("write_settings")).toEqual([
     ["write_settings", { settings: read }],
     ["write_settings", { settings: { ...read, introduced: true } }],
@@ -354,7 +362,9 @@ test("the first start goes on without a folder, and later starts do not explain 
   answers.list_classes = () => [];
   render(<App />);
   await screen.findByText("Verbunden mit ChatGPT");
+  expect(screen.queryByRole("button", { name: "Jetzt nicht" })).toBeNull();
   await click("Erst einmal ohne Ordner");
+  await click("Jetzt nicht");
   await screen.findByRole("heading", START);
   expect(called("write_settings")).toEqual([
     ["write_settings", { settings: { ...FIRST_START, introduced: true } }],
@@ -369,6 +379,82 @@ test("the first start goes on without a folder, and later starts do not explain 
   render(<App />);
   await screen.findByRole("heading", { name: "Verbinde eine KI" });
   expect(screen.queryByRole("heading", WELCOME)).toBeNull();
+});
+
+test("the first start ends while the window for a new folder is still open", async () => {
+  answers.read_settings = () => FIRST_START;
+  answers.create_class = () => new Promise(() => {});
+  render(<App />);
+  await screen.findByRole("heading", WELCOME);
+  fireEvent.click(button("Neue Klasse"));
+  fireEvent.click(button("Jetzt nicht"));
+  await screen.findByRole("heading", START);
+  expect(called("write_settings")).toEqual([
+    ["write_settings", { settings: { ...FIRST_START, introduced: true } }],
+  ]);
+});
+
+test("the first start ends with a talk if the teacher likes", async () => {
+  answers.read_settings = () => FIRST_START;
+  answers.begin_chat = () => {
+    chats = [chat(1, { class: null, name: "Kennenlernen", state: "working" })];
+    tellChats();
+    return 1;
+  };
+  render(<App />);
+  // The notice comes first, and nothing is sent when the teacher cancels there.
+  await click("Gespräch beginnen");
+  await screen.findByRole("heading", { name: "Bevor es mit ChatGPT losgeht" });
+  await click("Abbrechen");
+  expect(called("begin_chat")).toEqual([]);
+  await click("Gespräch beginnen");
+  let begin = () => {};
+  const begun = answers.begin_chat;
+  answers.begin_chat = () => new Promise((done) => begin = () => done(begun()));
+  fireEvent.click(button("Verstanden"));
+  // It is too late to decline as soon as the talk is on its way.
+  await vi.waitFor(() => expect(called("begin_chat").length).toBe(1));
+  expect(button("Jetzt nicht").disabled).toBe(true);
+  begin();
+  await screen.findByText("Gesagt in Kennenlernen");
+  // The talk is about the teacher, also when there is a class already.
+  const text = "Lern mich kennen: Stell mir ein paar Fragen zu mir und meinem Unterricht.";
+  const choice = { model: "astra", effort: "balanced" };
+  expect(called("begin_chat")).toEqual([
+    ["begin_chat", { class: null, choice, text, places: [] }],
+  ]);
+  await vi.waitFor(() =>
+    expect(called("write_settings").at(-1)).toEqual(
+      ["write_settings", { settings: { ...FIRST_START, noticed: ["chatGpt"], introduced: true } }],
+    )
+  );
+  await click("Startseite");
+  await screen.findByRole("heading", START);
+});
+
+test("a talk about a class begins on the page of its memory", async () => {
+  await start();
+  await click("Gedächtnis");
+  chats = [chat(1, { name: "Kennenlernen" })];
+  answers.begin_chat = fail({ kind: "failed" });
+  await click("Gespräch beginnen");
+  await vi.waitFor(() => expect(alert()).toBe(explain({ kind: "failed" })));
+  answers.begin_chat = () => 1;
+  await click("Gespräch beginnen");
+  await screen.findByText("Gesagt in Kennenlernen");
+  expect(called("begin_chat").at(-1)![1]).toMatchObject({
+    class: 7,
+    text: "Lern diese Klasse kennen: Stell mir ein paar Fragen zu ihr.",
+  });
+  cleanup();
+
+  // Without an AI nobody could ask.
+  accounts.chatGpt = NONE;
+  render(<App />);
+  await click("8b Geografie");
+  await click("Gedächtnis");
+  await screen.findByRole("heading", { name: "Was sich der Agent merkt" });
+  expect(screen.queryByRole("button", { name: "Gespräch beginnen" })).toBeNull();
 });
 
 test("the first start with a class only asks for an AI", async () => {
@@ -468,8 +554,10 @@ test("says when the settings cannot be stored or read, and works without them", 
   answers.list_classes = () => [];
   render(<App />);
   await click("Erst einmal ohne Ordner");
+  await click("Jetzt nicht");
   await vi.waitFor(() => expect(alert()).toBe(explain({ kind: "failed" })));
-  screen.getByRole("heading", WELCOME);
+  // Only the next start explains the app again.
+  screen.getByRole("heading", START);
   cleanup();
 
   calls = [];
@@ -536,7 +624,6 @@ test("the settings hold how the agent names groups of people", async () => {
 });
 
 test("two changes of the settings are stored one after the other", async () => {
-  // The first start ends in the moment in which the teacher has read the notice.
   accounts = { chatGpt: NONE, gemini: NONE };
   answers.read_settings = () => FIRST_START;
   answers.sign_in_chatgpt = () => {
@@ -549,6 +636,9 @@ test("two changes of the settings are stored one after the other", async () => {
   await click("Weiter mit ChatGPT");
   await click("Verstanden");
   await vi.waitFor(() => expect(called("write_settings").length).toBe(1));
+  fireEvent.click(await screen.findByRole("button", { name: "Jetzt nicht" }));
+  await screen.findByRole("heading", START);
+  expect(called("write_settings").length).toBe(1);
   store();
   await vi.waitFor(() => expect(called("write_settings").length).toBe(2));
   expect(called("write_settings")[1][1])
@@ -1222,6 +1312,10 @@ test("the settings lead to everything that the agent remembers and back", async 
   await click("Ansehen und ändern");
   await screen.findByRole("region", { name: "Über dich" });
   expect(called("read_notes")).toEqual([["read_notes", { class: null }]]);
+  screen.getByText(/dir ein paar kurze Fragen stellen/);
+  answers.begin_chat = fail({ kind: "failed" });
+  await click("Gespräch beginnen");
+  expect(called("begin_chat")[0][1]).toMatchObject({ class: null });
   fireEvent.click(within(screen.getByRole("main")).getByRole("button", { name: "Einstellungen" }));
   await screen.findByRole("heading", { name: "Einstellungen", level: 1 });
 });

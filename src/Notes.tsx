@@ -1,15 +1,6 @@
-import {
-  BookOpen,
-  Check,
-  ListOrdered,
-  type LucideIcon,
-  Pencil,
-  Plus,
-  Trash2,
-  UserRound,
-  Users,
-} from "lucide-react";
+import { Check, Pencil, Plus, Trash2 } from "lucide-react";
 import { type FormEvent, useCallback, useState } from "react";
+import { BeginTalk, type TalkProps } from "./BeginTalk.tsx";
 import {
   type ChatEntry_Serialize as ChatEntry,
   commands,
@@ -18,6 +9,7 @@ import {
   type Section,
 } from "./bindings.ts";
 import { IconButton } from "./IconButton.tsx";
+import { ICONS, keyOf, titleOf } from "./notePlaces.ts";
 import { ask, explain } from "./problems.ts";
 import { useAction, useChanges } from "./useAction.ts";
 
@@ -42,21 +34,14 @@ const HINTS: Record<Place["kind"], string> = {
   series: "Zum Beispiel Ziele und die Stunden bisher.",
 };
 
-const ICONS: Record<Place["kind"], LucideIcon> = {
-  teacher: UserRound,
-  subject: BookOpen,
-  class: Users,
-  series: ListOrdered,
-};
-
-const key = (place: Place) => JSON.stringify(place);
-
 /** What the agent remembers: for one class everything that its chats know, or all there is. */
-export function Notes({ classId, classNames, chats }: {
+export function Notes({ classId, classNames, chats, talk }: {
   classId: number | null;
   classNames: Map<number, string>;
   /** A new list can mean that the agent has remembered something. */
   chats: ChatEntry[] | null;
+  /** Nothing without a connected AI. */
+  talk: TalkProps | null;
 }) {
   const [sections, setSections] = useState<Section[] | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -81,18 +66,9 @@ export function Notes({ classId, classNames, chats }: {
   if (!sections) return message && <p role="alert">{message}</p>;
 
   const title = (place: Place) => {
-    switch (place.kind) {
-      case "teacher":
-        return "Über dich";
-      case "subject":
-        return `Fach ${place.name}`;
-      case "class":
-        return classNames.get(place.class) ?? "Klasse";
-      case "series": {
-        const ofClass = classId === null ? `${classNames.get(place.class) ?? "Klasse"}: ` : "";
-        return `${ofClass}Reihe „${place.name}“`;
-      }
-    }
+    const nameOfClass = ("class" in place && classNames.get(place.class)) || "Klasse";
+    const own = titleOf(place, nameOfClass);
+    return classId === null && place.kind === "series" ? `${nameOfClass}: ${own}` : own;
   };
 
   const write = ({ place, replaces, text }: Draft) =>
@@ -123,8 +99,8 @@ export function Notes({ classId, classNames, chats }: {
   );
 
   // The agent can have deleted what the teacher is just changing. Their text stays all the same.
-  const place = draft && key(draft.place);
-  const isShown = !draft || sections.some((section) => key(section.place) === place);
+  const place = draft && keyOf(draft.place);
+  const isShown = !draft || sections.some((section) => keyOf(section.place) === place);
   const shown = isShown ? sections : [...sections, { place: draft.place, notes: [] }];
   return (
     <div className="notes">
@@ -137,8 +113,20 @@ export function Notes({ classId, classNames, chats }: {
         er nicht, und was du löschst, merkt er sich nicht wieder.
       </p>
       {message && <p role="alert">{message}</p>}
+      {talk && (
+        <section aria-label="Kennenlernen">
+          <p>
+            {classId === null
+              ? "Du musst das nicht selbst ausfüllen: Der Agent kann dir ein paar kurze Fragen stellen."
+              : "Du musst das nicht selbst ausfüllen: Der Agent kann dir ein paar kurze Fragen zu dieser Klasse stellen."}
+            {" "}
+            Am Ende zeigt er dir, was er sich merken möchte.
+          </p>
+          <BeginTalk classId={classId} {...talk} />
+        </section>
+      )}
       {shown.map((section) => {
-        const here = key(section.place);
+        const here = keyOf(section.place);
         const isDraftHere = place === here;
         const isChange = (note: Note) => isDraftHere && draft?.replaces === note.id;
         const Icon = ICONS[section.place.kind];

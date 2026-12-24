@@ -2,6 +2,7 @@ import {
   ArrowLeftRight,
   BookmarkCheck,
   BookOpen,
+  Brain,
   Eraser,
   Eye,
   FileCheck,
@@ -13,6 +14,7 @@ import {
   Images,
   ListChecks,
   type LucideIcon,
+  MessageSquareQuote,
   NotebookPen,
   Wrench,
 } from "lucide-react";
@@ -28,6 +30,7 @@ import { MarksOfMessage } from "./Marks.tsx";
 import { describe, serviceOf } from "./models.ts";
 import { carriedOut, Plan } from "./Plan.tsx";
 import { remarkFormulas } from "./remarkFormulas.ts";
+import { SuggestedNotes } from "./SuggestedNotes.tsx";
 
 type OpenLink = (address: string) => void;
 /** Nothing in a chat without a class: the app does not know any more where the files are. */
@@ -47,6 +50,8 @@ const STEPS: Record<Step["kind"], LucideIcon> = {
   fetchedPicture: ImageDown,
   remembered: BookmarkCheck,
   forgotten: Eraser,
+  suggestedNotes: MessageSquareQuote,
+  storedNotes: Brain,
   searchOff: GlobeOff,
   shortened: NotebookPen,
   changed: ArrowLeftRight,
@@ -155,6 +160,10 @@ function StepText({ step, onOpenFile }: { step: Step; onOpenFile: OpenFile }) {
       return `Gemerkt: ${step.text}`;
     case "forgotten":
       return `Aus dem Gedächtnis gelöscht: ${step.texts.map((text) => `„${text}“`).join(", ")}`;
+    case "suggestedNotes":
+      return <SuggestedNotes notes={step.notes} />;
+    case "storedNotes":
+      return "Gemerkt, wie du es bestätigt hast.";
     case "searchOff":
       if (step.free) return "Kostenloser Zugang: ohne Suche im Internet";
       return "Die Suche im Internet ist mit deinem KI-Zugang nicht verfügbar. Der Agent " +

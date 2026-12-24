@@ -12,8 +12,8 @@ use axum::http::{StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use korrigio_agent::agent::{
     self, Agent, ChatEntry, ChatState, Commons, Comparison, Content, Conversation, Document,
-    Drawing, FoundChat, Item, Limits, Live, MarkedPlace, Pause, Place, Progress, Section, Unshown,
-    Waiting, Work,
+    Drawing, FoundChat, Item, Limits, Live, MarkedPlace, Pause, Place, Progress, Section,
+    SuggestedNote, Unshown, Waiting, Work,
 };
 use korrigio_agent::ai::{Ai, Choice, Effort, KeyStore, Model, Problem as AiProblem, Service};
 use korrigio_agent::files::{Change, FileChange, FileService, Files, Problem};
@@ -3212,6 +3212,366 @@ async fn the_notes_of_a_removed_class_go_and_the_others_stay() {
     let places: Vec<_> = all.into_iter().map(|section| section.place).collect();
     assert_eq!(places, [Place::Teacher, subject]);
     assert_eq!((count(&world, "notes"), count(&world, "subjects")), (1, 0));
+}
+
+fn note(about: &str, text: &str, said: &str, rest: Value) -> Value {
+    let mut note = json!({ "about": about, "text": text, "teacher_words": said });
+    let rest = rest.as_object().unwrap().clone();
+    note.as_object_mut().unwrap().extend(rest);
+    note
+}
+
+fn suggest(notes: &[Value]) -> Reply {
+    call("suggest_notes", json!({ "notes": notes }))
+}
+
+fn store_notes(words: &str) -> Reply {
+    call("store_notes", json!({ "teacher_words": words }))
+}
+
+/// The place of a line, its text, and the texts that go for it.
+type SuggestedLine = (Place, Option<String>, Vec<String>);
+
+/// The suggestions that the teacher sees.
+fn suggested(chat: &Conversation) -> Vec<Vec<SuggestedLine>> {
+    let notes = chat.items.iter().filter_map(|item| match item {
+        Item::SuggestedNotes { notes } => Some(notes),
+        _ => None,
+    });
+    let line = |note: &SuggestedNote| {
+        let replaced = note.replaces.iter().map(|note| note.text.clone());
+        (note.place.clone(), note.text.clone(), replaced.collect())
+    };
+    notes
+        .map(|notes| notes.iter().map(line).collect())
+        .collect()
+}
+
+fn was_stored(chat: &Conversation) -> usize {
+    count(chat, |item| matches!(item, Item::StoredNotes))
+}
+
+/// Without a class: one question at a time, a skipped one, a correction of the summary, and then the agreement.
+#[tokio::test]
+async fn gets_to_know_the_teacher_and_stores_what_they_agreed_to() {
+    let world = World::new(vec![
+        say("Welche Schulart?"),
+        say("Und wie lang ist eine Stunde?"),
+    ])
+    .await;
+    let (chat, work) = world.begin(None, "Lern mich kennen.").await;
+    work.await.unwrap();
+    *world.chat.lock().unwrap() = Some(chat);
+    world.finish("Gymnasium in Bayern").await;
+    let school = || note("teacher", "Gymnasium in Bayern", "Gymnasium", json!({}));
+    world.then(vec![
+        suggest(&[
+            school(),
+            note("teacher", "Mag Stationen", "Stationen", json!({})),
+        ]),
+        // In the same breath, with words from before the suggestion.
+        store_notes("Gymnasium"),
+        say("Darf ich mir das so merken?"),
+    ]);
+    let shown = world
+        .finish("Überspringen. Ich mag Stationen. Das reicht.")
+        .await;
+    let line = |text: &str| (Place::Teacher, Some(text.to_owned()), vec![]);
+    let first = vec![line("Gymnasium in Bayern"), line("Mag Stationen")];
+    assert_eq!(suggested(&shown), std::slice::from_ref(&first));
+    assert_eq!(world.state(chat).await, ChatState::Asks);
+    let results = world.results();
+    assert!(results[1].contains("in no message"), "{results:?}");
+    assert_eq!(world.lines(world.class).await, Vec::<String>::new());
+
+    world.then(vec![
+        suggest(&[
+            school(),
+            note("teacher", "Mag Rollenspiele", "Rollenspiele", json!({})),
+        ]),
+        store_notes("nein, Rollenspiele"),
+        say("Passt es so?"),
+    ]);
+    let shown = world.finish("Nein, Rollenspiele.").await;
+    let second = vec![line("Gymnasium in Bayern"), line("Mag Rollenspiele")];
+    assert_eq!(suggested(&shown), [first, second]);
+    assert_eq!(was_stored(&shown), 0, "a correction is no agreement");
+    assert_eq!(world.lines(world.class).await, Vec::<String>::new());
+
+    // Nobody else tells the list any more: the chat has its name.
+    world.agent.rename(chat, "Kennenlernen").unwrap();
+    let told = Arc::new(Mutex::new(0));
+    let watcher = {
+        let told = told.clone();
+        move |_| *told.lock().unwrap() += 1
+    };
+    world.agent.watch_chats(watcher).await.unwrap();
+    let told_while_working = {
+        let told = told.clone();
+        move || assert_eq!(*told.lock().unwrap(), 4, "at first, begun, seen, stored")
+    };
+    world.then(vec![
+        store_notes("ja, passt"),
+        store_notes("ja, passt"),
+        meanwhile(told_while_working, say("Gemerkt.")),
+    ]);
+    let shown = world.finish("Ja, passt.").await;
+    assert_eq!(was_stored(&shown), 1);
+    let results = world.results();
+    assert!(results[4].starts_with("Stored."), "{results:?}");
+    assert!(results[5].contains("no suggestion"), "{results:?}");
+    let expected = ["Gymnasium in Bayern", "Mag Rollenspiele"];
+    assert_eq!(world.lines(world.class).await, expected);
+    // The lines are the agent's, so that it can keep them up to date.
+    let sections = world.agent.notes(None).await.unwrap();
+    assert!(sections[0].notes.iter().all(|note| !note.by_teacher));
+}
+
+/// The teacher tells everything at once. A later talk changes lines, and one that the teacher declines changes nothing.
+#[tokio::test]
+async fn gets_to_know_a_class_and_later_changes_what_it_knows() {
+    let world = World::new(vec![
+        suggest(&[
+            note(
+                "series",
+                "Ziel: Orte angeben",
+                "Globus",
+                json!({ "name": "Globus" }),
+            ),
+            note("class", "Kapitel 1.7 ist fertig", "1.7", json!({})),
+            note("subject", BOOK, "Terra 8", json!({ "name": "Geografie" })),
+            note("teacher", "Gymnasium in Bayern", "Gymnasium", json!({})),
+        ]),
+        say("Darf ich mir das so merken?"),
+    ])
+    .await;
+    let class = world.class;
+    world
+        .finish("Gymnasium, Geografie mit Terra 8, 1.7 ist fertig, jetzt der Globus.")
+        .await;
+    let notes = world.notes(class).await;
+    assert_eq!(
+        notes.len(),
+        2,
+        "not even the subject is stored yet: {notes:?}"
+    );
+    world.then(vec![store_notes("ja"), say("Gemerkt.")]);
+    world.finish("Ja!").await;
+    let expected = [
+        "Gymnasium in Bayern",
+        BOOK,
+        "Kapitel 1.7 ist fertig",
+        "Ziel: Orte angeben",
+    ];
+    assert_eq!(world.lines(class).await, expected);
+
+    let notes = world.notes(class).await;
+    let (covered, goal) = (notes[2].1[0].0, notes[3].1[0].0);
+    let over = json!({ "about": "series", "name": "Globus", "replaces": [goal], "teacher_words": "Der Globus ist vorbei" });
+    let change = || {
+        suggest(&[
+            // Known already, so there is nothing to agree to.
+            note("teacher", "Gymnasium in Bayern", "Globus", json!({})),
+            note(
+                "class",
+                "Kapitel 1.8 ist fertig",
+                "1.8",
+                json!({ "replaces": [covered] }),
+            ),
+            over.clone(),
+        ])
+    };
+    world.then(vec![change(), say("Passt das?")]);
+    let shown = world.finish("Der Globus ist vorbei, 1.8 auch.").await;
+    let place = Place::Class { class };
+    let series = Place::Series {
+        class,
+        name: "Globus".into(),
+    };
+    let expected_change = vec![
+        (
+            place,
+            Some("Kapitel 1.8 ist fertig".into()),
+            vec!["Kapitel 1.7 ist fertig".into()],
+        ),
+        (series, None, vec!["Ziel: Orte angeben".into()]),
+    ];
+    assert_eq!(suggested(&shown)[1], expected_change);
+    world.then(vec![say("Gut, dann nicht.")]);
+    let shown = world.finish("Nein, lass es.").await;
+    assert_eq!(was_stored(&shown), 1);
+    assert_eq!(world.lines(class).await, expected);
+
+    world.then(vec![change(), say("Passt das?")]);
+    world.finish("Doch, bitte.").await;
+    world.then(vec![store_notes("ja"), say("Gemerkt.")]);
+    world.finish("Ja.").await;
+    let expected = ["Gymnasium in Bayern", BOOK, "Kapitel 1.8 ist fertig"];
+    assert_eq!(world.lines(class).await, expected);
+}
+
+/// What the teacher could not agree to with effect, they are not asked about.
+#[tokio::test]
+async fn suggests_only_what_can_be_stored() {
+    let world = World::new(vec![]).await;
+    let class = world.class;
+    let place = Place::Class { class };
+    let write = async |text: &str| world.agent.write_note(&place, None, text).await.unwrap();
+    for number in 1..=14 {
+        write(&format!("Zeile {number}")).await;
+    }
+    write("Mag Gruppenarbeit").await;
+    let own = world.notes(class).await[1].1.clone();
+    world.agent.delete_note(own[14].0).await.unwrap();
+    // The number that the first line of a suggestion gets while the app tries it out.
+    let next = own[14].0 + 1;
+    let good = || note("class", "Laute Klasse", "laut", json!({}));
+    world.then(vec![
+        suggest(&[
+            good(),
+            note("class", "Prüfung am 14.01.2027", "Prüfung", json!({})),
+            note("class", "Ist im Labor", "Labor", json!({})),
+            note("class", "Mag Gruppenarbeit", "laut", json!({})),
+            note(
+                "class",
+                "Zeile neu",
+                "laut",
+                json!({ "replaces": [own[0].0] }),
+            ),
+            note("teacher", "Bayern", "laut", json!({ "replaces": [next] })),
+        ]),
+        store_notes("laut"),
+        suggest(&[]),
+        say("Es ist kein Platz mehr."),
+    ]);
+    let shown = world.finish("Sie ist laut, Prüfung bald.").await;
+    assert_eq!(suggested(&shown).len(), 0);
+    let results = world.results();
+    let lines: Vec<_> = results[0].lines().collect();
+    assert!(lines[0].starts_with("The teacher sees no new suggestion"));
+    for (line, why) in lines[1..].iter().zip([
+        "\"Prüfung am 14.01.2027\": There is only room for 15",
+        "\"Ist im Labor\": Nothing was stored: `teacher_words`",
+        "\"Mag Gruppenarbeit\": The teacher deleted or changed exactly this",
+        "\"Zeile neu\": The teacher wrote",
+        "\"Bayern\": Some of these numbers are gone",
+    ]) {
+        assert!(line.contains(why), "{why}: {}", results[0]);
+    }
+    // The model gets the notes as they really are, never a number from the trial.
+    assert!(results[0].contains("Zeile 14"), "{}", results[0]);
+    assert!(!results[0].contains(&format!("[{next}]")), "{}", results[0]);
+    assert!(results[1].contains("no suggestion"), "{results:?}");
+    assert!(results[2].contains("nothing to suggest"), "{results:?}");
+
+    // What the teacher deleted is not the same, and that still counts when they have agreed.
+    let similar = json!({ "is_new": true });
+    world.then(vec![
+        suggest(&[note("class", "Gruppenarbeit nur kurz", "kurz", similar)]),
+        say("Passt das?"),
+    ]);
+    world.finish("Gruppen nur kurz.").await;
+    world.then(vec![store_notes("ja"), say("Gemerkt.")]);
+    let shown = world.finish("Ja.").await;
+    assert_eq!(was_stored(&shown), 1);
+    let added = world.notes(class).await[1].1[14].clone();
+    assert_eq!(added.1, "Gruppenarbeit nur kurz");
+    world.agent.delete_note(added.0).await.unwrap();
+
+    // Another change takes the last room before the teacher has agreed. Then nothing of it is stored.
+    world.then(vec![
+        suggest(&[
+            note("teacher", "Kurze Antworten", "kurz", json!({})),
+            good(),
+        ]),
+        say("Passt das?"),
+    ]);
+    world.finish("Antworte kurz.").await;
+    write("Zeile 15").await;
+    let before = world.lines(class).await;
+    world.then(vec![store_notes("ja"), say("Passt es so?")]);
+    let shown = world.finish("Ja.").await;
+    assert_eq!(was_stored(&shown), 1, "only the one before");
+    let result = world.results().pop().unwrap();
+    assert!(result.starts_with("Nothing was stored"), "{result}");
+    assert!(result.contains("only room for 15 notes"), "{result}");
+    assert_eq!(world.lines(class).await, before);
+}
+
+/// A second class with the same subject and book: the line is there already, but the class does not know it yet.
+#[tokio::test]
+async fn a_talk_gives_another_class_a_subject_that_is_known() {
+    let world = World::new(vec![]).await;
+    let class = world.class;
+    let subject = |name: &str| Place::Subject { name: name.into() };
+    let write = async |name: &str, text: &str| {
+        let written = world.agent.write_note(&subject(name), None, text).await;
+        written.unwrap();
+    };
+    write("Geografie", BOOK).await;
+    for number in 1..=15 {
+        write("Mathe", &format!("Mathe {number}")).await;
+        write("Physik", &format!("Physik {number}")).await;
+    }
+    let new = |name: &str, text: &str| note("subject", text, "Terra 8", json!({ "name": name }));
+    world.then(vec![
+        suggest(&[new("Mathe", "Neu"), new("Physik", "Neu")]),
+        suggest(&[new("Geografie", BOOK)]),
+        say("Passt das?"),
+    ]);
+    let shown = world.finish("Geografie mit Terra 8.").await;
+    // The model gets the notes that it has to put together.
+    let refused = &world.results()[0];
+    for known in ["Mathe 15", "Physik 15"] {
+        assert!(refused.contains(known), "{known}: {refused}");
+    }
+    let line = (subject("Geografie"), Some(BOOK.to_owned()), vec![]);
+    assert_eq!(suggested(&shown), [vec![line]]);
+    assert_eq!(world.lines(class).await, Vec::<String>::new());
+    world.then(vec![store_notes("ja"), say("Gemerkt.")]);
+    world.finish("Ja.").await;
+    assert_eq!(world.lines(class).await, [BOOK]);
+}
+
+/// The teacher closes the app in the middle and later wants to stop. The app also ends just after storing.
+#[tokio::test]
+async fn a_talk_goes_on_after_the_app_ended() {
+    let mut world = World::new(vec![say("Welche Schulart?")]).await;
+    let class = world.class;
+    world.finish("Lern mich kennen.").await;
+    world.then(vec![Reply::Hang]);
+    let work = world
+        .agent
+        .send(world.chat(), world.choice, "Gymnasium", vec![]);
+    let work = tokio::spawn(work.await.unwrap());
+    requested(&world, 2).await;
+    work.abort();
+    let _ = work.await;
+    world.restart();
+    world.then(vec![
+        suggest(&[note("teacher", "Gymnasium", "Gymnasium", json!({}))]),
+        say("Darf ich mir das merken?"),
+    ]);
+    world.finish("Das reicht.").await;
+    world.restart();
+    world.then(vec![store_notes("ja"), say("Gemerkt.")]);
+    world.finish("Ja.").await;
+    assert_eq!(world.lines(class).await, ["Gymnasium"]);
+    let before = world.notes(class).await;
+
+    world.restart();
+    // The result and everything after it were not stored yet.
+    let stored = "(SELECT max(id) FROM steps WHERE item LIKE '%storedNotes%')";
+    let said = format!("DELETE FROM said WHERE step >= {stored}");
+    world.database().execute(&said, []).unwrap();
+    let steps = format!("DELETE FROM steps WHERE id >= {stored}");
+    assert_eq!(world.database().execute(&steps, []).unwrap(), 2);
+    let open = "UPDATE chats SET ending = '\"open\"'";
+    world.database().execute(open, []).unwrap();
+    world.then(vec![say("Gemerkt.")]);
+    let shown = world.resume().await;
+    assert_eq!((shown.pause.clone(), was_stored(&shown)), (None, 1));
+    assert_eq!(world.notes(class).await, before);
 }
 
 /// Before there were notes, the chats had format 3.

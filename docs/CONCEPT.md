@@ -2,10 +2,11 @@
 
 Status: 24 December 2026. The closed workspace, the app's window with the overview of the classes, the file service with
 history and undo, the connections to ChatGPT and Gemini, the page images, the agent with its tools, many chats at the same
-time and the visible memory exist, and the agent can tidy the folders of a class. On this day Felix began the first test with
-real accounts: ChatGPT and Gemini's free plan both read his material and suggested ideas for a lesson. A file made with a real
-account has not been judged yet. The sections "The window" and "Wording", the talk under "Context and memory" and what is marked with "(planned)" are
-decided on this day. `tasks/findings.md` says which of it is built. Items under "Still to settle" are open.
+time and the visible memory exist, and the agent can tidy the folders of a class and interview the teacher to fill the
+memory. On this day Felix began the first test with real accounts: ChatGPT and Gemini's free plan both read his material and
+suggested ideas for a lesson. A file made with a real account has not been judged yet. The sections "The window" and
+"Wording" and what is marked with "(planned)" are decided on this day. `tasks/findings.md` says which of it is built. Items
+under "Still to settle" are open.
 
 ## Problem
 

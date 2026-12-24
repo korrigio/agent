@@ -1,0 +1,30 @@
+import { useState } from "react";
+import { type Choice, commands, type MarkedPlace } from "./bindings.ts";
+import type { Talking } from "./Conversation.tsx";
+import { serviceOf } from "./models.ts";
+import { ask, explain } from "./problems.ts";
+import { useNotice } from "./useNotice.tsx";
+
+/** Begins chats in a class or without one. As long as there is a `notice`, it stands where the chat is begun. */
+export function useBegin({ classId, choice, access, noticed, onBegun }: {
+  classId: number | null;
+  choice: Choice;
+  onBegun: (chat: number) => void;
+} & Pick<Talking, "access" | "noticed">) {
+  const [problem, setProblem] = useState<string | null>(null);
+  const { mayGoTo, notice } = useNotice(noticed, access.freeGemini);
+
+  /** Says whether the message is on its way. */
+  const begin = async (text: string, places: MarkedPlace[]) => {
+    setProblem(null);
+    if (!await mayGoTo(serviceOf(choice))) return false;
+    const result = await ask(commands.beginChat(classId, choice, text, places), explain);
+    if ("message" in result) {
+      setProblem(result.message);
+      return false;
+    }
+    onBegun(result.data);
+    return true;
+  };
+  return { begin, notice, problem, setProblem };
+}

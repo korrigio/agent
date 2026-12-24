@@ -1,6 +1,7 @@
 import { CircleCheck, FolderOpen, FolderPlus, type LucideIcon, Send, Undo2 } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { Accounts, type AccountsProps, NAMES } from "./Accounts.tsx";
+import { BeginTalk, type TalkProps } from "./BeginTalk.tsx";
 import type { Class_Serialize as Class, Service } from "./bindings.ts";
 
 /** What a teacher has to know before the agent begins: what it can reach, what can be undone and where their content goes. */
@@ -61,21 +62,28 @@ export function Help() {
 }
 
 /** The first start: the explanation and the steps until the first chat can begin. */
-export function Welcome({ accounts, connected, classes, busy, onChooseFolder, onSkipFolder }: {
+export function Welcome({ accounts, connected, classes, busy, talk, onChooseFolder, onDone }: {
   accounts: AccountsProps;
   connected: Service[];
   classes: Class[];
   busy: boolean;
+  /** Nothing without a connected AI. */
+  talk: TalkProps | null;
   onChooseFolder: () => void;
-  onSkipFolder: () => void;
+  /** The teacher does not want to talk now. */
+  onDone: () => void;
 }) {
+  const [withoutFolder, setWithoutFolder] = useState(false);
   const list = new Intl.ListFormat("de");
   const hasAi = connected.length > 0;
+  const folder = classes.length > 0
+    ? `Eingerichtet: ${list.format(classes.map(nameOfClass))}`
+    : withoutFolder && "Erst einmal ohne Ordner";
   return (
     <div className="page">
       <h1>Willkommen bei Korrigio Agent</h1>
       <Explanation />
-      <h2>In zwei Schritten geht es los</h2>
+      <h2>In drei Schritten geht es los</h2>
       <ol className="first-steps">
         <FirstStep
           title="KI verbinden"
@@ -85,7 +93,7 @@ export function Welcome({ accounts, connected, classes, busy, onChooseFolder, on
         </FirstStep>
         <FirstStep
           title="Ordner auswählen"
-          done={classes.length > 0 && `Eingerichtet: ${list.format(classes.map(nameOfClass))}`}
+          done={folder}
         >
           <p>
             Wähle den Ordner, in dem dein Material für eine Klasse liegt. Du hast noch keinen? Dann
@@ -96,11 +104,19 @@ export function Welcome({ accounts, connected, classes, busy, onChooseFolder, on
               <button type="button" className="primary" onClick={onChooseFolder} disabled={busy}>
                 <FolderPlus />Ordner auswählen
               </button>
-              <button type="button" onClick={onSkipFolder} disabled={busy}>
+              <button type="button" onClick={() => setWithoutFolder(true)} disabled={busy}>
                 Erst einmal ohne Ordner
               </button>
             </div>
           )}
+        </FirstStep>
+        <FirstStep title="Kennenlernen, wenn du magst" done={false}>
+          <p>
+            Der Agent stellt dir ein paar kurze Fragen, zum Beispiel zu deiner Schulart und wie du
+            gern unterrichtest. Dann weiß er das in jedem Chat. Du kannst jede Frage überspringen
+            und jederzeit aufhören.
+          </p>
+          {talk && folder !== false && <BeginTalk classId={null} {...talk} onDecline={onDone} />}
         </FirstStep>
       </ol>
     </div>

@@ -1313,8 +1313,8 @@ button.back {
   color: var(--ink);
 }
 
-/* A plan for several hundred files is read like a page, not like a step in passing. */
-.plan-to-tidy {
+/* What the agent proposes is read like a page, not like a step in passing. A plan can be about several hundred files. */
+:is(.plan-to-tidy, .suggested-notes) {
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
@@ -1323,15 +1323,15 @@ button.back {
   color: var(--ink);
 }
 
-.plan-to-tidy :is(h3, h4) {
+:is(.plan-to-tidy, .suggested-notes) :is(h3, h4) {
   font-size: 1rem;
 }
 
-.plan-to-tidy h3 {
+:is(.plan-to-tidy, .suggested-notes) h3 {
   line-height: 1.4;
 }
 
-.plan-to-tidy ul {
+:is(.plan-to-tidy, .suggested-notes) ul {
   padding-left: 1.25rem;
   list-style: disc;
 }
@@ -1352,8 +1352,18 @@ button.back {
   color: var(--ink-soft);
 }
 
-.plan-to-tidy small {
+:is(.plan-to-tidy, .suggested-notes) small {
   display: block;
+}
+
+.suggested-notes h4 {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.suggested-notes h4 > .lucide {
+  color: var(--teal);
 }
 
 :is(.status, .sources) {

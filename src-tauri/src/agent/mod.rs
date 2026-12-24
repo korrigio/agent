@@ -10,6 +10,7 @@ mod commons;
 mod name;
 mod notes;
 mod places;
+mod proposal;
 mod save;
 mod search;
 mod shared;
@@ -35,7 +36,7 @@ use crate::pages::Pages;
 use crate::settings::{SettingsFile, Wording};
 use crate::workspace::{self, Workspace};
 pub use commons::Commons;
-pub use notes::{Note, Place, Section};
+pub use notes::{Note, Place, Section, SuggestedNote};
 pub use places::MarkedPlace;
 pub use search::{FoundChat, FoundMessage};
 pub use shared::State;
@@ -161,6 +162,12 @@ pub enum Item {
     Forgotten {
         texts: Vec<String>,
     },
+    /// What the agent would like to remember, which waits until the teacher agrees.
+    SuggestedNotes {
+        notes: Vec<SuggestedNote>,
+    },
+    /// The last suggestion is in the memory now.
+    StoredNotes,
     /// The service does not search the web in this chat.
     SearchOff {
         /// Because Google's free plan has no search. A chat from before the app kept this does not say it.

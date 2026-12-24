@@ -38,7 +38,7 @@ afterEach(() => {
 
 async function show(classId: number | null = 7) {
   const names = new Map([[7, "8b Geografie"], [2, "10c Mathe"]]);
-  render(<Notes classId={classId} classNames={names} chats={[]} />);
+  render(<Notes classId={classId} classNames={names} chats={[]} talk={null} />);
   await screen.findByRole("heading", { level: 2 });
 }
 

@@ -135,6 +135,26 @@ pub fn tools() -> Vec<Tool> {
     let text = |about: &str| json!({ "type": "string", "description": about });
     let texts = |about: &str| json!({ "type": "array", "items": { "type": "string" }, "description": about });
     let number = |about: &str| json!({ "type": "integer", "minimum": 1, "description": about });
+    let note = json!({
+        "about": {
+            "type": "string",
+            "enum": ["teacher", "subject", "class", "series"],
+            "description": "What the note is about.",
+        },
+        "name": text("The name of the series, for example Globus. Or the subject, if the class has none yet."),
+        "text": text("The note: one short German line of at most 200 characters that the teacher understands too."),
+        "replaces": {
+            "type": "array",
+            "items": { "type": "integer" },
+            "description": "Numbers of notes that are out of date or whose content is in the new text.",
+        },
+        "teacher_words": text("The words of the teacher in this chat that show it, copied exactly from their message."),
+        "is_new": {
+            "type": "boolean",
+            "description": "Only after a refusal: your note says something else than the one the teacher deleted.",
+        },
+    });
+    let needed_for_note: &[&str] = &["about", "teacher_words"];
     vec![
         tool(
             "list_files",
@@ -207,26 +227,32 @@ pub fn tools() -> Vec<Tool> {
             "remember",
             "Keeps your notes up to date, which every later chat gets. With a text it stores one note, in place of those in \
              `replaces`. Without a text it only deletes those. The teacher sees each change.",
+            note.clone(),
+            needed_for_note,
+        ),
+        tool(
+            "suggest_notes",
+            "Shows the teacher everything that you would like to remember after a talk to get to know them or a class. It \
+             stores nothing. A new suggestion replaces the last one, so give all notes each time.",
             json!({
-                "about": {
-                    "type": "string",
-                    "enum": ["teacher", "subject", "class", "series"],
-                    "description": "What the note is about.",
-                },
-                "name": text("The name of the series, for example Globus. Or the subject, if the class has none yet."),
-                "text": text("The note: one short German line of at most 200 characters that the teacher understands too."),
-                "replaces": {
+                "notes": {
                     "type": "array",
-                    "items": { "type": "integer" },
-                    "description": "Numbers of notes that are out of date or whose content is in the new text.",
-                },
-                "teacher_words": text("The words of the teacher in this chat that show it, copied exactly from their message."),
-                "is_new": {
-                    "type": "boolean",
-                    "description": "Only after a refusal: your note says something else than the one the teacher deleted.",
+                    "description": "As for remember. Name the number of a note that is out of date only once.",
+                    "items": {
+                        "type": "object",
+                        "properties": note,
+                        "required": needed_for_note,
+                        "additionalProperties": false,
+                    },
                 },
             }),
-            &["about", "teacher_words"],
+            &["notes"],
+        ),
+        tool(
+            "store_notes",
+            "Stores your last suggestion in this chat, all of it or nothing. Only after the teacher has seen it and agreed.",
+            json!({ "teacher_words": text("The words with which the teacher agreed, copied exactly from a message after the suggestion.") }),
+            &["teacher_words"],
         ),
         tool(
             "find_copies",
@@ -358,6 +384,8 @@ impl Agent {
             "plan_tidying" => with!(arguments => self.plan_tidying(chat, arguments, stop)),
             "tidy_up" => with!(arguments => self.tidy_up(chat, arguments)),
             "remember" => with!(arguments => async { self.remember(chat, &arguments) }),
+            "suggest_notes" => with!(arguments => async { self.suggest_notes(chat, &arguments) }),
+            "store_notes" => with!(arguments => async { self.store_notes(chat, &arguments) }),
             name => Ok(Done::only(format!("There is no tool \"{name}\"."))),
         }
     }
