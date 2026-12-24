@@ -670,6 +670,9 @@ it and `drain-findings.sh` works through it.
 * **Order (2026-12-24):** depends on f-20261224-02. While that is open, this entry does not join another cluster: leave it out, `open` and `Blocked: none`, and the queue reaches it later. Only a session that was started for this entry alone sets `Blocked: waits-for-earlier-step`; whoever closes f-20261224-02 sets it back to `none`.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"761f2ab9703ac7a4fa22201be2e9fb989ad017805f583d77faa64826b3b7a81b","input_sha256":"946fcb075cdaa2813044ee07ea168bdb1aa3a14c4e46da8f39d5151eb8ba9a9f","kind":"mutation-receipt","operation":"82cb473ce1bf287912870d87b3170ffe4239ff49b3191e5f68a0417dc50f0c3e","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-11"],"target":"f-20261224-11","v":1} -->
 
+* **Already built elsewhere (looked up 2026-12-24, places only, not read in detail):** Hermes (`~/.hermes/hermes-agent`): `apps/desktop/electron/notification-ipc.ts`, `apps/desktop/electron/notification-linux.ts`, `agent/notification_presentation.py`: when a message is shown and what it says. Read these first and reuse what fits, or use it as a reference; see "Reuse before building" in `CLAUDE.md`.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"3f05b9f4aa9e40783eb799a26948e9ec73cc3da2064f07284f02a385741118c6","input_sha256":"a02a7c6d603b7f86473af1d13511e6f8cb61e477453513dc2fe823c1434c775e","kind":"mutation-receipt","operation":"be1929f556e744fe4a894ed38cde7e31cb3cce16a39ef0d06daef0dead7baf8a","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-11"],"target":"f-20261224-11","v":1} -->
+
 ---
 
 ## 2026-12-24 — filed through the inbox spool
