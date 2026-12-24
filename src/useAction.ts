@@ -39,8 +39,13 @@ export function useChanges(
     return () => globalThis.removeEventListener("focus", renewUnlessWorking);
   }, [renew, working, news]);
 
-  /** Changes something and shows what it is like then. `onDone` only follows when it worked. */
-  return (command: () => Change, onDone = () => {}) =>
+  return changeAnd(run, renew);
+}
+
+/** Changes something and shows what it is like then. `onDone` only follows when it worked. */
+export const changeAnd =
+  (run: ReturnType<typeof useAction>["run"], renew: () => Promise<void>) =>
+  (command: () => Change, onDone = () => {}) =>
     run(async () => {
       const result = await ask(command(), explain);
       await renew();
@@ -48,4 +53,3 @@ export function useChanges(
       onDone();
       return null;
     });
-}

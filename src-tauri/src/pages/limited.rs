@@ -36,6 +36,16 @@ impl Default for Limits {
     }
 }
 
+impl Limits {
+    /// With no more than this many bytes.
+    pub fn within(self, memory: u64) -> Self {
+        Self {
+            memory: self.memory.min(memory),
+            ..self
+        }
+    }
+}
+
 /// The program ended by itself, also if it failed.
 #[derive(Debug)]
 pub struct Ended {

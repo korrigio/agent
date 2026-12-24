@@ -1,22 +1,28 @@
 //! Turns documents into pictures of their pages, so that the agent can look at them. This happens outside the
-//! closed workspace: the supplied converter makes a PDF, and the app started a second time draws its pages.
+//! closed workspace: the supplied converter makes a PDF, and the app started a second time draws its pages. The PDFs of the
+//! last documents are kept, so that further pages come at once.
 //! Documents are untrusted, so both run as their own process with limits.
 
 mod convert;
 mod draw;
+mod kept;
 mod limited;
 
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::{fmt, io};
 
-use tempfile::TempDir;
 use tokio::sync::OnceCell;
 
+use crate::files::version_of;
 use crate::workspace::File;
+use kept::{Kept, Key};
 
 pub use convert::{Converter, find_libre_office};
 pub(crate) use draw::draw_pages_if_requested;
+pub use draw::{Drawn, PageSize};
+pub use kept::Pdf;
 pub use limited::{Ended, Limits, Stopped, run};
 
 /// More pictures than this at once would be too much for one request to an AI service.
@@ -26,9 +32,10 @@ pub struct Pages {
     app: PathBuf,
     converter: PathBuf,
     libre_office: Option<PathBuf>,
-    limits: Limits,
-    /// The converter's list of all fonts, made at the first use.
-    font_list: OnceCell<TempDir>,
+    pub(crate) limits: Limits,
+    kept: Kept,
+    /// The folder with the converter's list of all fonts, made at the first use.
+    font_list: OnceCell<PathBuf>,
 }
 
 #[derive(Debug)]
@@ -100,14 +107,15 @@ impl From<Stopped> for PagesError {
 
 impl Pages {
     /// `app` is the app's own program, `converter` the supplied folder with `x2t`. Without `libre_office` there is
-    /// no second try.
-    pub fn new(app: &Path, converter: &Path, libre_office: Option<PathBuf>) -> Self {
+    /// no second try. `folder` is only for this and is emptied at the first use.
+    pub fn new(app: &Path, converter: &Path, libre_office: Option<PathBuf>, folder: &Path) -> Self {
         Self {
             // Windows can hand out paths that begin with \\?\, which not every program understands.
             app: dunce::simplified(app).into(),
             converter: dunce::simplified(converter).into(),
             libre_office,
             limits: Limits::default(),
+            kept: Kept::new(dunce::simplified(folder).into()),
             font_list: OnceCell::new(),
         }
     }
@@ -124,31 +132,69 @@ impl Pages {
         document: &File,
         wanted: RangeInclusive<usize>,
     ) -> Result<Seen, PagesError> {
-        let format = Path::new(&document.name)
-            .extension()
-            .and_then(|ending| ending.to_str())
-            .map(str::to_lowercase)
-            .unwrap_or_default();
-        // The converter sees only this folder's plain names, never the name of the document.
-        let folder = tempfile::tempdir()?;
-        let source = folder.path().join(format!("document.{format}"));
-        let (pdf, converted_by) = match format.as_str() {
-            "pdf" => {
-                tokio::fs::write(&source, &document.bytes).await?;
-                (source, None)
-            }
-            "docx" | "pptx" | "ppsx" | "odt" | "doc" | "ppt" => {
-                tokio::fs::write(&source, &document.bytes).await?;
-                let (pdf, converter) = self.convert(&source, folder.path()).await?;
-                (pdf, Some(converter))
-            }
-            _ => return Err(PagesError::UnknownFormat),
-        };
-        let (total, pictures) = self.draw(&pdf, folder.path(), wanted).await?;
+        let pdf = self.pdf(document, self.limits).await?;
+        let drawn = self.draw(&pdf, wanted, self.limits).await?;
         Ok(Seen {
-            total,
-            pictures,
-            converted_by,
+            total: drawn.sizes.len(),
+            pictures: drawn.pictures,
+            converted_by: pdf.converted_by,
         })
     }
+
+    /// The document as a PDF, if it was looked at not long ago.
+    pub fn kept(&self, document: &File) -> Option<Arc<Pdf>> {
+        self.kept.get(&key_of(document))
+    }
+
+    /// The document as a PDF, which is kept for the next time. `limits` are those of the converter.
+    pub async fn pdf(&self, document: &File, limits: Limits) -> Result<Arc<Pdf>, PagesError> {
+        let key = key_of(document);
+        if let Some(known) = self.kept.get(&key) {
+            return Ok(known);
+        }
+        let format = &key.1;
+        if !has_pages(&document.name) {
+            return Err(PagesError::UnknownFormat);
+        }
+        let folder = self.kept.folder().await?;
+        // The converter sees only this folder's plain names, never the name of the document.
+        let work = tempfile::tempdir_in(folder)?;
+        let source = work.path().join(format!("document.{format}"));
+        tokio::fs::write(&source, &document.bytes).await?;
+        let (made, converted_by) = match format.as_str() {
+            "pdf" => (source, None),
+            _ => {
+                let (pdf, converter) = self.convert(&source, work.path(), limits).await?;
+                (pdf, Some(converter))
+            }
+        };
+        let file = tempfile::Builder::new()
+            .suffix(".pdf")
+            .tempfile_in(folder)?
+            .into_temp_path();
+        tokio::fs::rename(&made, &file).await?;
+        Ok(self.kept.add(Pdf {
+            size: tokio::fs::metadata(&file).await?.len(),
+            key,
+            file,
+            converted_by,
+        }))
+    }
+}
+
+/// Whether the app can make pictures of the pages of a file with this name.
+pub fn has_pages(name: &str) -> bool {
+    let formats = ["pdf", "docx", "pptx", "ppsx", "odt", "doc", "ppt"];
+    formats.contains(&ending_of(name).as_str())
+}
+
+/// In small letters, and empty if there is none.
+pub(crate) fn ending_of(name: &str) -> String {
+    let ending = Path::new(name).extension();
+    let ending = ending.and_then(|ending| ending.to_str());
+    ending.unwrap_or_default().to_lowercase()
+}
+
+fn key_of(document: &File) -> Key {
+    (version_of(&document.bytes), ending_of(&document.name))
 }

@@ -273,7 +273,11 @@ environment. Automated tests try the ways out on every system.
 
 **Several chats at once.** Requests to the AI run side by side. Python programs and the programs for page pictures of all
 chats together use at most 2 GB of memory, so that a laptop with 8 GB stays usable; the others wait their turn, and the
-chat says so. Two chats never overwrite each other's work: the second one builds on the version that the first one saved.
+chat says so. Two chats never overwrite each other's work: the second one builds on the version that the first one saved. What the teacher looks at in the panel uses one of these gigabytes at most, except for a very large document.
+
+**Documents in the panel.** Their pages are pictures from the same converter that the agent uses. It turns a document into a
+PDF, which takes a few seconds, and the app keeps this PDF until it is started again. The pages that the teacher sees are drawn
+from it in a moment.
 
 **Changes to files.** The agent's code works on a copy of the files. The app then transfers all
 changes of one answer together, so that they can also be undone together. It compares each file with

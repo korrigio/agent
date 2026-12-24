@@ -2,6 +2,7 @@
 //! and the answers of the agent, whether they are saved or still wait.
 
 use std::collections::HashSet;
+use std::fmt;
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -77,6 +78,13 @@ impl Seen {
             size: file.len().try_into().ok()?,
             modified: modified.as_nanos().try_into().ok()?,
         })
+    }
+}
+
+/// For the window, which only compares it.
+impl fmt::Display for Seen {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} {}", self.size, self.modified)
     }
 }
 

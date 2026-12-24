@@ -91,6 +91,9 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
   would otherwise be a way out of the closed workspace.
 - What the teacher sets is in `src-tauri/src/settings.rs`. Every field there has a default, so that the file of an older
   version still counts; the window shows them in `src/SettingsPage.tsx`.
+- What the teacher looks at beside a chat is in `src-tauri/src/agent/show.rs`; it uses little of the shared memory, so that
+  the agent does not wait. The PDFs from which pages are drawn are kept in `src-tauri/src/pages/kept.rs` until the app is
+  started again. The window asks every second whether the shown file has changed (`src/DocumentView.tsx`).
 - The bar on the left is the same on every page (`src/Bar.tsx`); `src/App.tsx` decides which page stands beside it. A chat
   and a new one use the same message field (`src/MessageField.tsx`).
 - Colours are only the variables at the top of `src/style.css`, which come from Korrigio's website; icons are from Lucide. A button that is

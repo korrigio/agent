@@ -1,20 +1,26 @@
-import type { AiProblem, Pause, Problem } from "./bindings.ts";
+import type { AiProblem, Pause, Problem, Unshown } from "./bindings.ts";
 
 type Answer<T, P> = Promise<{ status: "ok"; data: T } | { status: "error"; error: P }>;
 
-/** The result of a command, or the message for the teacher. */
+/**
+ * The result of a command, or the message for the teacher. What is asked again and again gives the message that is known
+ * already, so that a problem is only logged once.
+ */
 export async function ask<T, P>(
   answer: Answer<T, P>,
   explain: (problem: P) => string,
+  known: string | null = null,
 ): Promise<{ data: T } | { message: string }> {
+  const failed = (error: unknown, message: string) => {
+    if (message !== known) console.error(error);
+    return { message };
+  };
   try {
     const result = await answer;
     if (result.status === "ok") return { data: result.data };
-    console.error(result.error);
-    return { message: explain(result.error) };
+    return failed(result.error, explain(result.error));
   } catch (error) {
-    console.error(error);
-    return { message: FAILED };
+    return failed(error, FAILED);
   }
 }
 
@@ -60,6 +66,17 @@ export function explain(problem: Problem): string {
       return FAILED;
   }
 }
+
+const UNSHOWN: Record<Unshown, string> = {
+  unknownKind: "Diese Art von Datei lässt sich hier nicht zeigen.",
+  locked: "Diese Datei ist mit einem Passwort geschützt und lässt sich hier nicht zeigen.",
+  damaged: "Diese Datei lässt sich hier nicht zeigen. Vielleicht ist sie beschädigt.",
+  tooLarge: "Diese Datei ist zu groß, um sie hier zu zeigen.",
+  appFault: "Die App kann diese Datei gerade nicht zeigen.",
+};
+
+/** What the teacher reads in place of a document. */
+export const explainUnshown = (reason: Unshown) => UNSHOWN[reason];
 
 export const FAILED = "Das hat nicht geklappt. Versuche es noch einmal.";
 

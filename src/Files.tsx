@@ -1,4 +1,13 @@
-import { History as HistoryIcon, RotateCcw, Undo2 } from "lucide-react";
+import {
+  ChevronRight,
+  FolderClosed,
+  FolderOpen,
+  History as HistoryIcon,
+  RotateCcw,
+  Search,
+  Undo2,
+} from "lucide-react";
+import { useMemo, useState } from "react";
 import type {
   Entry_Serialize as Entry,
   LastChange,
@@ -43,17 +52,65 @@ export function Undo({ change, busy, onUndo }: {
 type FileActions = {
   history: History | null;
   busy: boolean;
-  onOpen: (path: string) => void;
+  onShow: (path: string) => void;
   onShowHistory: (document: number | null) => void;
   onRestore: (entry: number) => void;
 };
 
-/** The files of a class. With one folder its name is left out, otherwise the files are in sections by folder. */
-export function FileList({ listing, ...actions }: { listing: Listing } & FileActions) {
+/** So many files of the chat are shown at first. */
+const OF_CHAT = 5;
+/** More results than this help nobody. */
+const MAX_FOUND = 200;
+
+/** The files of a class: those of the chat first, then its folders, or what was searched for. */
+export function FileList({ listing, ofChat, ...actions }: {
+  listing: Listing;
+  /** Paths that the chat has used, the newest first. Not all of them have to be there. */
+  ofChat: string[];
+} & FileActions) {
   const { folders, files, missing, gone } = listing;
+  const [words, setWords] = useState("");
+  /** The folders that the teacher has opened. */
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const onToggle = (folder: string) =>
+    setOpen((known) => {
+      const next = new Set(known);
+      if (!next.delete(folder)) next.add(folder);
+      return next;
+    });
+  const [showsAll, setShowsAll] = useState(false);
   const only = folders.length === 1 ? folders[0].name : null;
+  /** Without the name of the folder that the teacher knows anyway. */
+  const short = (folder: string) => only === null ? folder : folder.slice(only.length + 1);
+  const roots = useMemo(
+    () =>
+      folders.filter(({ name }) => !missing.includes(name)).map(({ name }) => tree(name, files)),
+    [folders, files, missing],
+  );
+  const searched = useMemo(() => files.map((file) => [comparable(pathOf(file)), file] as const), [
+    files,
+  ]);
+  const wanted = comparable(words).split(/\s+/).filter((word) => word !== "");
+  const found = wanted.length === 0 ? null : searched
+    .filter(([path]) => wanted.every((word) => path.includes(word)))
+    .map(([, file]) => file)
+    .sort((a, b) => compare(a.name, b.name));
+  const used = ofChat.flatMap((path) => files.find((file) => pathOf(file) === path) ?? []);
+  const row = (file: ListedFile) => (
+    <FileRow key={pathOf(file)} file={file} place={short(file.folder)} {...actions} />
+  );
   return (
     <>
+      <label className="search">
+        <Search />
+        <input
+          type="search"
+          aria-label="Dateien suchen"
+          placeholder="Datei suchen"
+          value={words}
+          onChange={(event) => setWords(event.target.value)}
+        />
+      </label>
       {listing.truncated && (
         <p role="status">
           In dieser Klasse gibt es sehr viele Dateien. Du siehst nur einen Teil davon.
@@ -71,85 +128,184 @@ export function FileList({ listing, ...actions }: { listing: Listing } & FileAct
           verschoben oder umbenannt? Dann füge ihn unter „Klasse bearbeiten“ neu hinzu.
         </p>
       ))}
-      <div className="files">
-        {folders.filter(({ name }) => !missing.includes(name)).map(({ name }) => (
-          <section key={name} aria-label={name}>
-            {only === null && <h2 className="linked">{name}</h2>}
-            <Subfolders
-              files={files.filter((file) =>
-                isIn(file, name)
-              )}
-              root={name}
-              {...actions}
-            />
+      {found
+        ? (
+          <section aria-label="Gefunden">
+            {found.length === 0 && <p role="status">Keine Datei heißt so.</p>}
+            <ul>{found.slice(0, MAX_FOUND).map(row)}</ul>
+            {found.length > MAX_FOUND && (
+              <p role="status">Es gibt noch mehr. Schreib ein weiteres Wort aus dem Namen.</p>
+            )}
           </section>
-        ))}
-        {gone.length > 0 && (
-          <section>
-            <h2>Nicht mehr im Ordner</h2>
-            <ul>
-              {gone.map((file) => (
-                <FileRow
-                  key={file.document}
-                  file={file}
-                  gone={only === null ? pathOf(file) : pathOf(file).slice(only.length + 1)}
-                  {...actions}
-                />
-              ))}
-            </ul>
-          </section>
+        )
+        : (
+          <>
+            {used.length > 0 && (
+              <section aria-label="In diesem Chat">
+                <h3>In diesem Chat</h3>
+                <ul>{used.slice(0, showsAll ? undefined : OF_CHAT).map(row)}</ul>
+                {used.length > OF_CHAT && !showsAll && (
+                  <button
+                    type="button"
+                    className="plain more"
+                    onClick={() => setShowsAll(true)}
+                  >
+                    Weitere {used.length - OF_CHAT} anzeigen
+                  </button>
+                )}
+              </section>
+            )}
+            <section aria-label="Ordner der Klasse">
+              {used.length > 0 && <h3>Ordner</h3>}
+              {only === null
+                ? (
+                  <ul>
+                    {roots.map((root) => (
+                      <FolderRow
+                        key={root.path}
+                        folder={root}
+                        {...{ open, onToggle }}
+                        {...actions}
+                      />
+                    ))}
+                  </ul>
+                )
+                : roots.map((root) => (
+                  <Contents key={root.path} folder={root} {...{ open, onToggle }} {...actions} />
+                ))}
+            </section>
+            {gone.length > 0 && (
+              <section aria-label="Nicht mehr im Ordner">
+                <h3>Nicht mehr im Ordner</h3>
+                <ul>
+                  {gone.map((file) => (
+                    <FileRow
+                      key={file.document}
+                      file={file}
+                      place={short(file.folder)}
+                      isGone
+                      {...actions}
+                    />
+                  ))}
+                </ul>
+              </section>
+            )}
+          </>
         )}
-      </div>
     </>
   );
 }
 
 const pathOf = ({ folder, name }: ListedFile) => `${folder}/${name}`;
-const isIn = ({ folder }: ListedFile, root: string) => `${folder}/`.startsWith(`${root}/`);
 
-function Subfolders({ files, root, ...actions }:
-  & { files: ListedFile[]; root: string }
-  & FileActions) {
-  if (files.length === 0) return <p>In diesem Ordner sind keine Dateien.</p>;
-  return byFolder(files, ({ folder }) => folder, ({ name }) => name).map(([folder, group]) => (
-    <section key={folder}>
-      {folder !== root && <h3>{folder.slice(root.length + 1)}</h3>}
-      <ul>
-        {group.map((file) => <FileRow key={file.name} file={file} {...actions} />)}
-      </ul>
-    </section>
-  ));
+/** The same for every way to write a name. macOS often stores "ü" as "u" and two dots. */
+const comparable = (text: string) => text.normalize("NFC").toLocaleLowerCase("de");
+
+type Folder = {
+  name: string;
+  path: string;
+  folders: Map<string, Folder>;
+  files: ListedFile[];
+  /** How many files are in it and everything below it. */
+  count: number;
+};
+
+/** A linked folder with everything in it. */
+function tree(name: string, files: ListedFile[]): Folder {
+  const empty = (name: string, path: string): Folder => ({
+    name,
+    path,
+    folders: new Map(),
+    files: [],
+    count: 0,
+  });
+  const root = empty(name, name);
+  for (const file of files) {
+    const [first, ...parts] = file.folder.split("/");
+    if (first !== name) continue;
+    let folder = root;
+    folder.count += 1;
+    for (const part of parts) {
+      let next = folder.folders.get(part);
+      if (!next) folder.folders.set(part, next = empty(part, `${folder.path}/${part}`));
+      folder = next;
+      folder.count += 1;
+    }
+    folder.files.push(file);
+  }
+  return root;
 }
 
-function FileRow({ file, gone, history, busy, onOpen, onShowHistory, onRestore }:
+type FolderActions = {
+  open: ReadonlySet<string>;
+  onToggle: (folder: string) => void;
+} & FileActions;
+
+function Contents({ folder, open, onToggle, ...actions }: { folder: Folder } & FolderActions) {
+  if (folder.count === 0) return <p>In diesem Ordner sind keine Dateien.</p>;
+  const byName = (a: { name: string }, b: { name: string }) => compare(a.name, b.name);
+  return (
+    <ul>
+      {[...folder.folders.values()].sort(byName).map((one) => (
+        <FolderRow key={one.path} folder={one} {...{ open, onToggle }} {...actions} />
+      ))}
+      {[...folder.files].sort(byName).map((file) => (
+        <FileRow key={file.name} file={file} {...actions} />
+      ))}
+    </ul>
+  );
+}
+
+/** What is in a folder is only made when it is open, so that a class can have hundreds of files. */
+function FolderRow({ folder, ...rest }: { folder: Folder } & FolderActions) {
+  const isOpen = rest.open.has(folder.path);
+  const Icon = isOpen ? FolderOpen : FolderClosed;
+  return (
+    <li className="folder">
+      <button
+        type="button"
+        className="plain"
+        aria-expanded={isOpen}
+        onClick={() => rest.onToggle(folder.path)}
+      >
+        <ChevronRight />
+        <Icon />
+        <span>{folder.name}</span>
+        <small>{folder.count}</small>
+      </button>
+      {isOpen && <Contents folder={folder} {...rest} />}
+    </li>
+  );
+}
+
+function FileRow({ file, place, isGone, history, busy, onShow, onShowHistory, onRestore }:
   & {
     file: ListedFile;
-    /** What the teacher reads about a file that is not there any more. */
-    gone?: string;
+    /** The folder, where the list does not show it. */
+    place?: string;
+    /** It is not there any more and has only its history. */
+    isGone?: boolean;
   }
   & FileActions) {
   const { document, name } = file;
   const open = history !== null && history.document === document;
+  const label = (
+    <>
+      <FileIcon name={name} />
+      <span>
+        {name}
+        {place && <small>{place}</small>}
+      </span>
+    </>
+  );
   return (
     <li>
       <div className="file">
-        {gone !== undefined
-          ? (
-            <span>
-              <FileIcon name={name} />
-              <span>{gone}</span>
-            </span>
-          )
+        {isGone
+          ? <span>{label}</span>
           : (
-            <button
-              type="button"
-              className="plain"
-              title="Öffnen"
-              onClick={() => onOpen(pathOf(file))}
-              disabled={busy}
-            >
-              <FileIcon name={name} />
-              <span>{name}</span>
+            <button type="button" className="plain" onClick={() => onShow(pathOf(file))}>
+              {label}
             </button>
           )}
         {document !== null && (

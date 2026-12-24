@@ -2,14 +2,13 @@
 
 use std::path::{Path, PathBuf};
 
-use tempfile::TempDir;
 use tokio::fs;
 use tokio::process::Command;
 use url::Url;
 
 use crate::child::supplied;
 
-use super::limited::{Ended, run};
+use super::limited::{Ended, Limits, run};
 use super::{Pages, PagesError};
 
 /// The converter's number for "PDF".
@@ -61,12 +60,15 @@ impl Pages {
         &self,
         source: &Path,
         folder: &Path,
+        limits: Limits,
     ) -> Result<(PathBuf, Converter), PagesError> {
-        if let Some(pdf) = self.with_only_office(source, folder).await? {
+        if let Some(pdf) = self.with_only_office(source, folder, limits).await? {
             return Ok((pdf, Converter::OnlyOffice));
         }
         if let Some(program) = &self.libre_office
-            && let Some(pdf) = self.with_libre_office(program, source, folder).await?
+            && let Some(pdf) = self
+                .with_libre_office(program, source, folder, limits)
+                .await?
         {
             return Ok((pdf, Converter::LibreOffice));
         }
@@ -78,12 +80,9 @@ impl Pages {
         &self,
         source: &Path,
         folder: &Path,
+        limits: Limits,
     ) -> Result<Option<PathBuf>, PagesError> {
-        let fonts = self
-            .font_list
-            .get_or_try_init(|| self.list_fonts())
-            .await?
-            .path();
+        let fonts = self.fonts().await?;
         let pdf = folder.join("onlyoffice.pdf");
         // Without the last option the converter fetches linked pictures from the web, and a document made in the
         // closed workspace could send data out.
@@ -109,25 +108,31 @@ impl Pages {
         fs::write(&task_file, task).await?;
         let mut command = self.x2t(folder);
         command.arg(&task_file);
-        let ended = run(command, self.limits).await?;
+        let ended = run(command, limits).await?;
         if ended.status.code() == Some(PASSWORD_NEEDED) {
             return Err(PagesError::Locked);
         }
         Ok(made(pdf, Converter::OnlyOffice, &ended).await)
     }
 
-    /// Lists the fonts of the system and the supplied ones, which replace missing fonts of Microsoft.
-    pub async fn list_fonts(&self) -> Result<TempDir, PagesError> {
-        let folder = tempfile::tempdir()?;
-        let mut command = self.x2t(folder.path());
+    /// The folder with the list of the fonts of the system and the supplied ones, which replace missing fonts of Microsoft.
+    pub async fn fonts(&self) -> Result<&Path, PagesError> {
+        let list = self.font_list.get_or_try_init(|| self.list_fonts());
+        Ok(list.await?)
+    }
+
+    async fn list_fonts(&self) -> Result<PathBuf, PagesError> {
+        let folder = self.kept.folder().await?.join("fonts");
+        fs::create_dir_all(&folder).await?;
+        let mut command = self.x2t(&folder);
         command
             .arg("-create-allfonts")
-            .arg(folder.path())
+            .arg(&folder)
             .arg(self.converter.join("fonts"));
         let ended = run(command, self.limits).await.map_err(|stopped| {
             PagesError::App(format!("the fonts could not be listed: {stopped:?}"))
         })?;
-        if ended.status.success() && has_content(&folder.path().join("AllFonts.js")).await {
+        if ended.status.success() && has_content(&folder.join("AllFonts.js")).await {
             Ok(folder)
         } else {
             Err(PagesError::App(format!(
@@ -153,6 +158,7 @@ impl Pages {
         program: &Path,
         source: &Path,
         folder: &Path,
+        limits: Limits,
     ) -> Result<Option<PathBuf>, PagesError> {
         let profile = folder.join("profile");
         let fonts = profile.join("user").join("fonts");
@@ -182,7 +188,7 @@ impl Pages {
             .args(["--headless", "--convert-to", "pdf", "--outdir"])
             .arg(&target)
             .arg(source);
-        let ended = run(command, self.limits).await?;
+        let ended = run(command, limits).await?;
         Ok(made(pdf, Converter::LibreOffice, &ended).await)
     }
 }

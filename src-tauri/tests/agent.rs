@@ -11,8 +11,8 @@ use axum::extract::State;
 use axum::http::{StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use korrigio_agent::agent::{
-    self, Agent, ChatEntry, ChatState, Commons, Conversation, Item, Limits, Live, Pause, Place,
-    Progress, Section, Waiting, Work,
+    self, Agent, ChatEntry, ChatState, Commons, Content, Conversation, Document, Drawing, Item,
+    Limits, Live, Pause, Place, Progress, Section, Unshown, Waiting, Work,
 };
 use korrigio_agent::ai::{Ai, Choice, Effort, KeyStore, Model, Problem as AiProblem, Service};
 use korrigio_agent::files::{FileService, Files, Problem};
@@ -334,7 +334,12 @@ fn new_agent(root: &Path, origin: &str, limits: Limits) -> Arc<Agent> {
             &app.with_file_name(program),
             &repository.join("workspace"),
         ),
-        pages: Pages::new(&app, &repository.join("converter/runtime"), None),
+        pages: Pages::new(
+            &app,
+            &repository.join("converter/runtime"),
+            None,
+            &data.join("pages"),
+        ),
         commons: Commons::at(&format!("{origin}/api"), &format!("{origin}/pictures/")),
         data,
         limits,
@@ -3960,4 +3965,284 @@ async fn chats_from_before_the_choice_go_on_with_the_recommended_model() {
         };
         assert_eq!(steps, 5, "{request}");
     }
+}
+
+/// Makes a document with the Python of the closed workspace. The code saves it as "made".
+async fn made(world: &World, code: &str) -> Vec<u8> {
+    let limits = korrigio_agent::workspace::Limits::default();
+    let ran = world.agent.workspace.run(code, &[], limits).await;
+    match ran.unwrap() {
+        korrigio_agent::workspace::Outcome::Finished(mut result) if result.files.len() == 1 => {
+            result.files.remove(0).bytes
+        }
+        other => panic!("no document: {other:?}"),
+    }
+}
+
+/// A Word file in which every page has only its number.
+async fn numbered(world: &World, pages: u32) -> Vec<u8> {
+    let code = format!(
+        r#"
+from docx import Document
+document = Document()
+for number in range({pages}):
+    document.add_heading(f"Seite {{number + 1}}", 1).paragraph_format.page_break_before = number > 0
+document.save("made")
+"#
+    );
+    made(world, &code).await
+}
+
+impl World {
+    async fn look_at(&self, path: &str) -> Document {
+        let shown = self.agent.show_document(self.class, path.into()).await;
+        shown.unwrap().expect("nobody has gone on")
+    }
+
+    /// The version and the number of pages of what is shown.
+    async fn pages_of(&self, path: &str) -> (String, usize) {
+        match self.look_at(path).await.content {
+            Content::Pages { version, sizes } => (version, sizes.len()),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    async fn drawn(&self, version: &str, first: u32, last: u32) -> Vec<u32> {
+        match self.agent.draw_pages(version, first, last).await {
+            Some(Drawing::Pages(pages)) => {
+                for page in &pages {
+                    assert!(page.picture.starts_with("data:image/jpeg;base64,/9j/"));
+                    assert!(!page.incomplete);
+                }
+                pages.iter().map(|page| page.page).collect()
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// Replaces the converter by a script that does something before the real one.
+    #[cfg(unix)]
+    fn convert_after(&mut self, commands: &str) {
+        use std::os::unix::fs::PermissionsExt;
+        let supplied = Path::new(REPOSITORY).join("converter/runtime");
+        let supplied = supplied.canonicalize().unwrap();
+        let folder = self.root.path().join("converter");
+        std::fs::create_dir_all(&folder).unwrap();
+        let convert = format!("exec '{}' \"$@\"", supplied.join("x2t").display());
+        let script = format!(
+            "#!/bin/sh\n[ \"$1\" = -create-allfonts ] && {convert}\n{commands}\n{convert}\n"
+        );
+        let program = folder.join("x2t");
+        std::fs::write(&program, script).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::os::unix::fs::symlink(supplied.join("fonts"), folder.join("fonts")).unwrap();
+        let app = std::env::var_os("CARGO_BIN_EXE_korrigio-agent").unwrap();
+        let kept = self.root.path().join("data/pages");
+        let agent = Arc::get_mut(&mut self.agent).expect("nobody works with it");
+        agent.pages = Pages::new(Path::new(&app), &folder, None, &kept);
+    }
+
+    /// The converter makes the first file when it begins, and waits until there is the second one.
+    #[cfg(unix)]
+    fn convert_when_told(&mut self) -> (PathBuf, PathBuf) {
+        let [begun, gate] = ["begun", "gate"].map(|name| self.root.path().join(name));
+        self.convert_after(&format!(
+            "touch '{}'; while ! [ -e '{}' ]; do sleep 0.1; done",
+            begun.display(),
+            gate.display()
+        ));
+        (begun, gate)
+    }
+}
+
+#[tokio::test]
+async fn the_teacher_sees_any_page_of_a_long_document() {
+    let world = World::new(vec![]).await;
+    let file = world.root.path().join("8b/Heft.docx");
+    std::fs::write(&file, numbered(&world, 100).await).unwrap();
+    let shown = world.look_at("8b/Heft.docx").await;
+    let Content::Pages { version, sizes } = &shown.content else {
+        panic!("{shown:?}");
+    };
+    // Letter, which is the default of python-docx.
+    assert_eq!(*sizes, [(612, 792); 100]);
+    assert_eq!(world.drawn(version, 99, 200).await, [99, 100]);
+    assert_eq!(world.drawn(version, 40, 80).await, [40, 41, 42, 43, 44]);
+    let after = world.agent.draw_pages(version, 101, 101).await;
+    assert_eq!(after, Some(Drawing::Nothing(Unshown::Damaged)));
+
+    // Unchanged it has the same stamp, and with another content another one.
+    let stamp = || world.agent.file_stamp(world.class, "8b/Heft.docx".into());
+    assert_eq!(stamp().await.unwrap(), shown.stamp);
+    std::fs::write(&file, numbered(&world, 2).await).unwrap();
+    assert_ne!(stamp().await.unwrap(), shown.stamp);
+    let (newer, pages) = world.pages_of("8b/Heft.docx").await;
+    assert_eq!(pages, 2);
+    assert_eq!(world.agent.draw_pages(version, 1, 1).await, None);
+    assert_eq!(world.drawn(&newer, 1, 2).await, [1, 2]);
+    world.agent.leave_document();
+    assert_eq!(world.agent.draw_pages(&newer, 1, 1).await, None);
+}
+
+#[tokio::test]
+async fn says_why_the_teacher_sees_no_document() {
+    let world = World::new(vec![]).await;
+    let folder = world.root.path().join("8b");
+    let stored = |name: &str| {
+        let path = Path::new(REPOSITORY).join("src-tauri/tests/documents");
+        std::fs::read(path.join(name)).unwrap()
+    };
+    let broken = &stored("blatt.odt")[..500];
+    for (name, bytes, reason) in [
+        ("a.docx", &stored("gesperrt.docx")[..], Unshown::Locked),
+        ("a.pdf", &stored("gesperrt.pdf"), Unshown::Locked),
+        ("b.odt", broken, Unshown::Damaged),
+        ("b.pdf", broken, Unshown::Damaged),
+        ("a.xlsx", b"", Unshown::UnknownKind),
+        ("ohne", b"", Unshown::UnknownKind),
+    ] {
+        std::fs::write(folder.join(name), bytes).unwrap();
+        let shown = world.look_at(&format!("8b/{name}")).await;
+        assert_eq!(shown.content, Content::Nothing(reason), "{name}");
+    }
+    let large = std::fs::File::create(folder.join("a.png")).unwrap();
+    for size in [41 * 1024 * 1024, 257 * 1024 * 1024] {
+        large.set_len(size).unwrap();
+        let shown = world.look_at("8b/a.png").await;
+        assert_eq!(shown.content, Content::Nothing(Unshown::TooLarge));
+    }
+    std::fs::write(folder.join("Bild.PNG"), PNG).unwrap();
+    let Content::Picture(address) = world.look_at("8b/Bild.PNG").await.content else {
+        panic!("no picture");
+    };
+    assert!(address.starts_with("data:image/png;base64,iVBORw0KGgo"));
+}
+
+#[tokio::test]
+async fn the_teacher_sees_only_files_of_the_class() {
+    let world = World::new(vec![]).await;
+    let other = new_class(&world.agent, world.root.path().join("9a")).await;
+    for file in ["9a/Test.pdf", "8b/.versteckt.pdf", "daneben.pdf"] {
+        std::fs::write(world.root.path().join(file), "").unwrap();
+    }
+    for path in [
+        "9a/Test.pdf",
+        "8b/../9a/Test.pdf",
+        "8b/.versteckt.pdf",
+        "../daneben.pdf",
+        "8b",
+    ] {
+        let refused = Problem::NotAllowed(vec![path.into()]);
+        let shown = world.agent.show_document(world.class, path.into()).await;
+        assert_eq!(shown, Err(refused.clone()), "{path}");
+        let stamp = world.agent.file_stamp(world.class, path.into()).await;
+        assert_eq!(stamp, Err(refused), "{path}");
+    }
+    let missing = world.agent.file_stamp(other, "9a/Weg.pdf".into()).await;
+    assert_eq!(missing, Err(Problem::Missing(vec!["9a/Weg.pdf".into()])));
+    let shown = world.agent.show_document(other, "9a/Test.pdf".into()).await;
+    let content = shown.unwrap().unwrap().content;
+    assert_eq!(content, Content::Nothing(Unshown::Damaged));
+}
+
+#[cfg(unix)]
+async fn until_there(file: &Path) {
+    while !file.exists() {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// While a new version is converted, the teacher still scrolls through the old one.
+#[cfg(unix)]
+#[tokio::test]
+async fn the_old_pages_can_be_seen_until_the_new_ones_are_there() {
+    let mut world = World::new(vec![]).await;
+    let file = world.root.path().join("8b/Heft.docx");
+    std::fs::write(&file, numbered(&world, 3).await).unwrap();
+    let newer = numbered(&world, 2).await;
+    let (begun, gate) = world.convert_when_told();
+    std::fs::write(&gate, "").unwrap();
+    let (version, _) = world.pages_of("8b/Heft.docx").await;
+    for passed in [&gate, &begun] {
+        std::fs::remove_file(passed).unwrap();
+    }
+    std::fs::write(&file, newer).unwrap();
+    let (agent, class) = (world.agent.clone(), world.class);
+    let shown =
+        tokio::spawn(async move { agent.show_document(class, "8b/Heft.docx".into()).await });
+    until_there(&begun).await;
+    assert_eq!(world.drawn(&version, 3, 3).await, [3]);
+    assert!(!shown.is_finished());
+    std::fs::write(&gate, "").unwrap();
+    assert!(shown.await.unwrap().unwrap().is_some());
+    assert_eq!(world.agent.draw_pages(&version, 3, 3).await, None);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn another_document_ends_the_work_for_the_first() {
+    let mut world = World::new(vec![]).await;
+    let folder = world.root.path().join("8b");
+    std::fs::write(folder.join("lang.docx"), numbered(&world, 1).await).unwrap();
+    let pdf = Path::new(REPOSITORY).join("src-tauri/tests/documents/scan.pdf");
+    std::fs::copy(pdf, folder.join("Scan.pdf")).unwrap();
+    let begun = world.root.path().join("begun");
+    world.convert_after(&format!("touch '{}'; sleep 50", begun.display()));
+    let show = |path: &'static str| {
+        let (agent, class) = (world.agent.clone(), world.class);
+        tokio::spawn(async move { agent.show_document(class, path.into()).await })
+    };
+    let until_begun = async || {
+        until_there(&begun).await;
+        std::fs::remove_file(&begun).unwrap();
+    };
+    let first = show("8b/lang.docx");
+    until_begun().await;
+    let second = tokio::time::timeout(Duration::from_secs(20), show("8b/Scan.pdf")).await;
+    assert!(second.unwrap().unwrap().unwrap().is_some());
+    assert_eq!(first.await.unwrap(), Ok(None));
+    // So does going back to the list.
+    let first = show("8b/lang.docx");
+    until_begun().await;
+    world.agent.leave_document();
+    let left = tokio::time::timeout(Duration::from_secs(20), first).await;
+    assert_eq!(left.unwrap().unwrap(), Ok(None));
+}
+
+/// What the teacher looks at leaves room for the Python program of a chat, also while it is converted.
+#[cfg(unix)]
+#[tokio::test]
+async fn the_agent_works_while_the_teacher_waits_for_a_document() {
+    let mut world = World::new(vec![python("print(6 * 7)"), say("Fertig.")]).await;
+    let folder = world.root.path().join("8b");
+    std::fs::write(folder.join("lang.docx"), numbered(&world, 1).await).unwrap();
+    let (begun, gate) = world.convert_when_told();
+    let (agent, class) = (world.agent.clone(), world.class);
+    let shown =
+        tokio::spawn(async move { agent.show_document(class, "8b/lang.docx".into()).await });
+    // From here on the converter has its memory.
+    until_there(&begun).await;
+    world.finish("Rechne").await;
+    assert!(world.results().last().unwrap().contains("42"));
+    assert!(!shown.is_finished());
+    let waited = Progress::Waiting(Some(Waiting::Turn));
+    assert!(!world.seen.lock().unwrap().contains(&waited));
+    std::fs::write(gate, "").unwrap();
+    assert!(shown.await.unwrap().unwrap().is_some());
+}
+
+/// A conversion that needs more than one gigabyte is tried again with all of the memory.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_large_document_gets_all_of_the_memory() {
+    let mut world = World::new(vec![]).await;
+    let folder = world.root.path().join("8b");
+    std::fs::write(folder.join("gross.docx"), numbered(&world, 1).await).unwrap();
+    let tries = world.root.path().join("tries");
+    world.convert_after(&format!(
+        "echo . >> '{}'; python3 -c \"import time; x = b'x' * 1_200_000_000; time.sleep(1)\"",
+        tries.display()
+    ));
+    assert_eq!(world.pages_of("8b/gross.docx").await.1, 1);
+    assert_eq!(std::fs::read_to_string(tries).unwrap().lines().count(), 2);
 }

@@ -1,4 +1,4 @@
-import type { ChatEntry_Serialize as ChatEntry } from "./bindings.ts";
+import type { ChatEntry_Serialize as ChatEntry, Item_Serialize as Item } from "./bindings.ts";
 import { ChatActions } from "./ChatActions.tsx";
 import { Conversation, type Talking } from "./Conversation.tsx";
 import type { OpenFile } from "./Items.tsx";
@@ -9,6 +9,7 @@ export function Chat({ chat, entry, onDeleted, ...conversation }: {
   /** Nothing until the list of the chats has it. */
   entry?: ChatEntry;
   onDeleted: () => void;
+  onItems: (chat: number, items: Item[]) => void;
   onOpenFile: OpenFile;
 } & Talking) {
   return (

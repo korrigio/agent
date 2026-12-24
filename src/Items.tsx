@@ -119,7 +119,11 @@ function StepText({ step, onOpenFile }: { step: Step; onOpenFile: OpenFile }) {
     case "listed":
       return "Im Ordner nachgesehen";
     case "opened":
-      return `Gelesen: ${names(step.files)}`;
+      return (
+        <>
+          Gelesen: <Files paths={step.files} onOpen={onOpenFile} />
+        </>
+      );
     case "compared":
       return "Dateien miteinander verglichen";
     case "planned":
@@ -150,18 +154,7 @@ function StepText({ step, onOpenFile }: { step: Step; onOpenFile: OpenFile }) {
     case "saved":
       return (
         <>
-          {step.description} Gespeichert: {onOpenFile === null && names(step.files)}
-          {onOpenFile && step.files.map((path) => (
-            <button
-              type="button"
-              className="link"
-              key={path}
-              onClick={() => onOpenFile(path)}
-            >
-              <FileIcon name={path} />
-              {nameOf(path)}
-            </button>
-          ))}
+          {step.description} Gespeichert: <Files paths={step.files} onOpen={onOpenFile} />
           {step.unchecked.length > 0 && (
             <strong>
               Das Aussehen ist nicht geprüft:{" "}
@@ -171,6 +164,22 @@ function StepText({ step, onOpenFile }: { step: Step; onOpenFile: OpenFile }) {
         </>
       );
   }
+}
+
+/** A click on one of them shows it beside the chat. */
+function Files({ paths, onOpen }: { paths: string[]; onOpen: OpenFile }) {
+  if (onOpen === null) return names(paths);
+  return paths.map((path) => (
+    <button
+      type="button"
+      className="link"
+      key={path}
+      onClick={() => onOpen(path)}
+    >
+      <FileIcon name={path} />
+      {nameOf(path)}
+    </button>
+  ));
 }
 
 const names = (paths: string[]) => paths.map((path) => `„${nameOf(path)}“`).join(", ");

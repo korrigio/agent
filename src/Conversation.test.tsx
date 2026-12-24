@@ -54,7 +54,13 @@ let drafts: Map<string, string>;
 let choices: Map<string, Choice>;
 /** The services whose notice the teacher has read. */
 let noticed: Service[];
-const events = { onBegun: vi.fn(), onOpenFile: vi.fn(), onRead: vi.fn(), onConnect: vi.fn() };
+const events = {
+  onItems: vi.fn(),
+  onBegun: vi.fn(),
+  onOpenFile: vi.fn(),
+  onRead: vi.fn(),
+  onConnect: vi.fn(),
+};
 
 beforeEach(() => {
   calls = [];
@@ -106,7 +112,9 @@ async function show(
   if (!stored) {
     return render(<NewChat classId={3} wanted={wanted} {...props} onBegun={events.onBegun} />);
   }
-  render(<Conversation chat={4} {...props} onOpenFile={events.onOpenFile} />);
+  render(
+    <Conversation chat={4} {...props} onItems={events.onItems} onOpenFile={events.onOpenFile} />,
+  );
   await vi.waitFor(() => expect(screen.queryByRole("button", { name: /^Modell/ })).not.toBeNull());
 }
 
@@ -307,6 +315,7 @@ test("says why a chat cannot be shown", async () => {
     <Conversation
       chat={4}
       {...talking(["chatGpt"], false)}
+      onItems={events.onItems}
       onOpenFile={events.onOpenFile}
     />,
   );
@@ -533,7 +542,7 @@ test("says in plain words what the agent did", async () => {
   );
   expect(lists).toEqual([[
     "Im Ordner nachgesehen",
-    "Gelesen: „a.docx“, „b.pdf“",
+    "Gelesen: a.docxb.pdf",
     "An den Dateien gearbeitet",
     "Seiten angesehen: „a.docx“",
     "Freie Bilder gesucht: globe",
@@ -543,6 +552,9 @@ test("says in plain words what the agent did", async () => {
     expect.stringMatching(/^Der Chat ist lang geworden/),
     expect.stringMatching(/Gespeichert: Blatt.docx.*nicht geprüft: „Blatt.docx“/),
   ], ["Im Ordner nachgesehen"]]);
+  // What was read or saved can be shown. What the agent looked at may not be in a folder yet.
+  for (const name of ["b.pdf", "Blatt.docx"]) fireEvent.click(button(name));
+  expect(events.onOpenFile.mock.calls).toEqual([["b.pdf"], ["Globus/Blatt.docx"]]);
 });
 
 test("names saved files without a link when their class is gone", async () => {
@@ -551,6 +563,7 @@ test("names saved files without a link when their class is gone", async () => {
     <Conversation
       chat={4}
       {...talking(["chatGpt"], false)}
+      onItems={events.onItems}
       onOpenFile={null}
     />,
   );

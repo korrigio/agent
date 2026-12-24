@@ -72,6 +72,7 @@ const SETTINGS: Settings = {
   newChats: null,
   noticed: ["chatGpt", "gemini"],
   wording: "short",
+  files: { open: true, width: 440 },
 };
 const FIRST_START: Settings = { ...SETTINGS, introduced: false, noticed: [] };
 
@@ -87,6 +88,9 @@ type Command =
   | "restore_version"
   | "undo_change"
   | "open_file"
+  | "show_document"
+  | "file_stamp"
+  | "leave_document"
   | "sign_in_chatgpt"
   | "open_licences"
   | "read_settings"
@@ -137,6 +141,9 @@ beforeEach(() => {
     restore_version: () => null,
     undo_change: () => null,
     open_file: () => null,
+    show_document: () => ({ stamp: "1", content: { kind: "nothing", value: "unknownKind" } }),
+    file_stamp: () => "1",
+    leave_document: () => null,
     sign_in_chatgpt: () => null,
     open_licences: () => null,
     read_settings: () => SETTINGS,
@@ -203,16 +210,14 @@ async function click(name: string | RegExp) {
   });
 }
 
+/** Folders with the number of their files, and files, as they stand one below the other in the panel. */
 const listed = () =>
-  [...document.querySelectorAll(".files ul")].map((list) => [
-    list.parentElement!.querySelector("h2, h3")?.textContent,
-    ...[...list.querySelectorAll(".file > :first-child")].map((file) => file.textContent),
-  ]);
+  [...document.querySelectorAll(".folder > button, .file > :first-child")].map((row) =>
+    row.textContent
+  );
 
-const allFiles = [
-  [undefined, "Plan.docx"],
-  ["Globus", "1.9 Längengrade.pptx", "1.10 Zeitzonen.pptx"],
-];
+const closedFiles = ["Globus2", "Plan.docx"];
+const allFiles = ["Globus2", "1.9 Längengrade.pptx", "1.10 Zeitzonen.pptx", "Plan.docx"];
 
 /** The rows of the bar. The open one shows its name as a heading. */
 const names = () =>
@@ -224,7 +229,11 @@ const START = { name: "Was möchtest du vorbereiten?", level: 1 };
 test("shows all classes first and opens one with a click", async () => {
   await start();
   expect(heading()).toBe("8b Geografie");
-  await vi.waitFor(() => expect(listed()).toEqual(allFiles));
+  await vi.waitFor(() => expect(listed()).toEqual(closedFiles));
+  await click(/^Globus/);
+  expect(listed()).toEqual(allFiles);
+  await click(/^Globus/);
+  expect(listed()).toEqual(closedFiles);
   expect(called("list_files")).toEqual([["list_files", { class: 7 }]]);
   await screen.findByText("Was möchtest du vorbereiten?");
   for (const text of [TRUNCATED, UNREADABLE_PARTS, "Nicht mehr im Ordner"]) {
@@ -315,10 +324,11 @@ test("the first start explains the app and leads to the first class", async () =
   expect(document.activeElement).toBe(input);
   expect(screen.queryByRole("button", { name: /Klasse entfernen/ })).toBeNull();
   answers.list_files = () => listing;
+  answers.list_classes = () => [geography];
   fireEvent.change(input, { target: { value: "8b Geografie" } });
   await click("Name speichern");
   expect(called("rename_class")).toEqual([["rename_class", { class: 7, name: "8b Geografie" }]]);
-  await vi.waitFor(() => expect(listed()).toEqual(allFiles));
+  await vi.waitFor(() => expect(listed()).toEqual(closedFiles));
   expect(heading()).toBe("8b Geografie");
   expect(screen.queryByLabelText(/Wie heißt die Klasse|Name der Klasse/)).toBeNull();
   expect(called("write_settings")).toEqual([
@@ -585,7 +595,7 @@ test("a new class can keep the name of its folder and be changed later", async (
   fireEvent.click(await screen.findByRole("button", { name: "Neue Klasse" }));
   await screen.findByLabelText("Wie heißt die Klasse?");
   await click("Klasse bearbeiten");
-  await vi.waitFor(() => expect(listed()).toEqual(allFiles));
+  await screen.findByRole("button", { name: "Gedächtnis" });
   await click("Klasse bearbeiten");
   await screen.findByLabelText("Name der Klasse");
   screen.getByRole("button", { name: "Ordner hinzufügen" });
@@ -602,9 +612,12 @@ test("changes the folders of a class", async () => {
   await click("Ordner hinzufügen");
   expect(alert()).toMatch(/überschneidet sich mit „Unterricht 8b“ aus dieser Klasse/);
   answers.link_folder = () => null;
-  answers.list_files = () => ({ ...listing, folders: maths.folders });
+  answers.list_classes = () => [{ ...geography, folders: maths.folders }];
+  answers.list_files = () => ({ ...listing, folders: maths.folders, files: [] });
   await click("Ordner hinzufügen");
   expect(alert()).toBeUndefined();
+  // Also beside the chat.
+  await vi.waitFor(() => expect(listed()).toEqual(["Mathe0", "Prüfungen0"]));
   expect(called("link_folder").at(-1)![1]).toEqual({ class: 7 });
   await click("Ordner Prüfungen aus der Klasse nehmen");
   expect(called("unlink_folder")).toEqual([["unlink_folder", { class: 7, name: "Prüfungen" }]]);
@@ -673,23 +686,21 @@ test("tells the files of several folders apart and says which folder is missing"
     gone: [{ folder: "Mathe/Terme", name: "Alt.docx", document: 4 }],
   });
   await start("10c Mathe");
-  const mathe = within(await screen.findByRole("region", { name: "Mathe" }));
-  const exams = within(screen.getByRole("region", { name: "Prüfungen" }));
-  expect(mathe.getAllByRole("heading").map((one) => one.textContent)).toEqual(["Mathe", "Terme"]);
-  expect(exams.getAllByRole("heading").map((one) => one.textContent))
-    .toEqual(["Prüfungen", "Terme"]);
-  expect(listed().at(-1)).toEqual(["Nicht mehr im Ordner", "Mathe/Terme/Alt.docx"]);
-  fireEvent.click(exams.getByRole("button", { name: "Blatt.docx" }));
-  await vi.waitFor(() =>
-    expect(called("open_file")).toEqual([["open_file", {
-      class: 2,
-      path: "Prüfungen/Terme/Blatt.docx",
-    }]])
-  );
+  await vi.waitFor(() => expect(listed()).toEqual(["Mathe2", "Prüfungen1", "Alt.docxMathe/Terme"]));
+  await click(/^Prüfungen/);
+  await click(/^Terme/);
+  await click("Blatt.docx");
+  await screen.findByRole("region", { name: "Blatt.docx" });
+  expect(called("show_document")).toEqual([["show_document", {
+    class: 2,
+    path: "Prüfungen/Terme/Blatt.docx",
+  }]]);
+  await click("Alle Dateien");
   answers.list_files = () => ({ ...listing, ...maths, files: [], missing: ["Prüfungen"] });
   fireEvent.focus(window);
   await screen.findByText(/Der Ordner „Prüfungen“ ist gerade nicht erreichbar/);
-  expect(screen.queryByRole("region", { name: "Prüfungen" })).toBeNull();
+  expect(listed()).toEqual(["Mathe0"]);
+  await click(/^Mathe/);
   expect(screen.queryByText("In diesem Ordner sind keine Dateien.")).not.toBeNull();
 });
 
@@ -720,15 +731,16 @@ test("says why files are missing or that there are none", async () => {
 
 test("renews the list when the teacher comes back", async () => {
   await start();
+  await click(/^Globus/);
   await vi.waitFor(() => expect(listed()).toEqual(allFiles));
   answers.list_files = () => ({ ...listing, files: [listing.files[2]] });
   fireEvent.focus(window);
-  await vi.waitFor(() => expect(listed()).toEqual([allFiles[0]]));
+  await vi.waitFor(() => expect(listed()).toEqual(["Plan.docx"]));
   // A list that cannot be renewed stays, with a message until it works again.
   answers.list_files = fail({ kind: "failed" });
   fireEvent.focus(window);
   await vi.waitFor(() => expect(alert()).toMatch(/hat nicht geklappt/));
-  expect(listed()).toEqual([allFiles[0]]);
+  expect(listed()).toEqual(["Plan.docx"]);
   answers.list_files = () => listing;
   fireEvent.focus(window);
   await vi.waitFor(() => expect(alert()).toBeUndefined());
@@ -749,6 +761,7 @@ test("says at the start why nothing can be shown", async () => {
 
 test("shows a history and restores a version", async () => {
   await start();
+  await click(/^Globus/);
   await click("Verlauf von 1.9 Längengrade.pptx");
   const versions = await vi.waitFor(() => {
     const found = [...document.querySelectorAll<HTMLElement>(".versions > li")];
@@ -766,6 +779,14 @@ test("shows a history and restores a version", async () => {
 
   await click("Verlauf von 1.9 Längengrade.pptx");
   expect(document.querySelector(".versions")).toBeNull();
+  // Why a history is missing is only said until it is there.
+  answers.show_history = fail({ kind: "failed" });
+  await click("Verlauf von 1.9 Längengrade.pptx");
+  await vi.waitFor(() => expect(alert()).toMatch(/hat nicht geklappt/));
+  answers.show_history = () => entries;
+  fireEvent.focus(window);
+  await vi.waitFor(() => expect(document.querySelector(".versions")).not.toBeNull());
+  expect(alert()).toBeUndefined();
 });
 
 test("lists files that are gone, with all versions that can be restored", async () => {
@@ -777,9 +798,10 @@ test("lists files that are gone, with all versions that can be restored", async 
     entry(1, { event: "moved", restorable: false }),
   ];
   await start();
-  await vi.waitFor(() =>
-    expect(listed().at(-1)).toEqual(["Nicht mehr im Ordner", "Globus/Blatt.docx"])
-  );
+  const lost = await screen.findByRole("region", { name: "Nicht mehr im Ordner" });
+  expect(within(lost).getAllByRole("listitem").map((one) => one.textContent))
+    .toEqual(["Blatt.docxGlobus"]);
+  expect(screen.queryByRole("button", { name: /^Blatt.docx/ })).toBeNull();
   await click("Verlauf von Blatt.docx");
   const removed = await screen.findByText("Die Datei wurde dabei entfernt.");
   expect(within(removed.closest("li")!).queryByRole("button")).toBeNull();
@@ -811,34 +833,30 @@ test("undoes the last change and says why it was not possible", async () => {
   expect(screen.queryByRole("button", { name: "Rückgängig machen" })).toBeNull();
 });
 
-test("opens a file with a click", async () => {
+test("a click shows a file beside the chat, and another one opens its program", async () => {
   await start();
-  await click("1.10 Zeitzonen.pptx");
-  expect(called("open_file")).toEqual([["open_file", {
-    class: 7,
-    path: "Unterricht 8b/Globus/1.10 Zeitzonen.pptx",
-  }]]);
-  answers.open_file = fail({ kind: "noProgram" });
   await click("Plan.docx");
-  expect(called("open_file").at(-1)).toEqual(["open_file", {
-    class: 7,
-    path: "Unterricht 8b/Plan.docx",
-  }]);
+  const shown = within(await screen.findByRole("region", { name: "Plan.docx" }));
+  await shown.findByText("Diese Art von Datei lässt sich hier nicht zeigen.");
+  expect(called("open_file")).toEqual([]);
+  await click("Öffnen");
+  const path = "Unterricht 8b/Plan.docx";
+  expect(called("open_file")).toEqual([["open_file", { class: 7, path }]]);
+  answers.open_file = fail({ kind: "noProgram" });
+  await click("Öffnen");
   expect(alert()).toMatch(/kein passendes Programm/);
-});
-
-test("shows what went wrong and keeps the list", async () => {
-  await start();
-  await vi.waitFor(() => expect(listed()).toEqual(allFiles));
   for (const cause of [{ kind: "failed" }, new Error("lost"), "command not allowed"]) {
     answers.open_file = () => Promise.reject(cause);
-    await click("Plan.docx");
+    await click("Öffnen");
     expect(alert()).toMatch(/hat nicht geklappt/);
-    expect(listed()).toEqual(allFiles);
   }
   answers.open_file = () => null;
-  await click("Plan.docx");
+  await click("Öffnen");
   expect(alert()).toBeUndefined();
+  expect(called("leave_document")).toEqual([]);
+  await click("Alle Dateien");
+  expect(called("leave_document").length).toBe(1);
+  expect(listed()).toEqual(closedFiles);
 });
 
 test("explains every refusal", () => {
@@ -895,7 +913,7 @@ test("the start page shows the latest chats, those that wait for the teacher fir
 test("the classes can be used when the chats cannot be loaded", async () => {
   watching = { kind: "historyUnavailable" };
   await start();
-  await vi.waitFor(() => expect(listed()).toEqual(allFiles));
+  await vi.waitFor(() => expect(listed()).toEqual(closedFiles));
   await click("Startseite");
   expect(alert()).toMatch(/^Deine Chats fehlen hier.*Starte die App noch einmal/);
   expect(names().length).toBe(2);

@@ -9,7 +9,7 @@ use tauri::ipc::{Channel, IpcResponse};
 use tauri::{Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
-use crate::agent::{Agent, ChatEntry, Place, Progress, Section};
+use crate::agent::{Agent, ChatEntry, Document, Drawing, Place, Progress, Section};
 use crate::ai::{self, Account, Accounts, Ai, Choice};
 use crate::files::{Class, Entry, FileService, Listing, Problem};
 use crate::settings::{Settings, SettingsFile};
@@ -144,6 +144,41 @@ pub async fn open_file(files: Service<'_>, class: u32, path: String) -> Result<(
             })
         })
         .await
+}
+
+/// Reads a document or a picture for the panel beside the chat. Nothing if the teacher has gone on to another one before it was
+/// ready.
+#[tauri::command]
+pub async fn show_document(
+    agent: TheAgent<'_>,
+    class: u32,
+    path: String,
+) -> Result<Option<Document>, Problem> {
+    agent.show_document(class, path).await
+}
+
+/// Pictures of at most five pages of the shown document, counted from 1. Nothing if this version is not shown any more.
+#[tauri::command]
+pub async fn draw_pages(
+    agent: TheAgent<'_>,
+    version: String,
+    first: u32,
+    last: u32,
+) -> Result<Option<Drawing>, Problem> {
+    Ok(agent.draw_pages(&version, first, last).await)
+}
+
+/// Changes with the file, so that the window learns when it has to show it again.
+#[tauri::command]
+pub async fn file_stamp(agent: TheAgent<'_>, class: u32, path: String) -> Result<String, Problem> {
+    agent.file_stamp(class, path).await
+}
+
+/// The panel shows no document any more.
+#[tauri::command]
+pub async fn leave_document(agent: TheAgent<'_>) -> Result<(), Problem> {
+    agent.leave_document();
+    Ok(())
 }
 
 /// Opens the file with the licences of everything the app contains.

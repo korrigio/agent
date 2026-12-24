@@ -11,7 +11,7 @@ mod window;
 pub mod workspace;
 
 use std::error::Error;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 
@@ -68,7 +68,7 @@ fn set_up(app: &mut App) -> Result<(), Box<dyn Error>> {
         ai: ai.clone(),
         files: files.clone(),
         workspace: supplied_workspace(app.package_info())?,
-        pages: supplied_pages(app.package_info(), find_libre_office())?,
+        pages: supplied_pages(app.package_info(), find_libre_office(), &data.join("pages"))?,
         commons: Commons::default(),
         data,
         limits: agent::Limits::default(),
@@ -103,6 +103,10 @@ fn commands() -> Builder<tauri::Wry> {
             window::restore_version,
             window::undo_change,
             window::open_file,
+            window::show_document,
+            window::draw_pages,
+            window::file_stamp,
+            window::leave_document,
             window::open_licences,
             window::read_settings,
             window::write_settings,
@@ -141,15 +145,17 @@ fn supplied_workspace(package: &PackageInfo) -> Result<Workspace, Box<dyn Error>
     ))
 }
 
-/// The supplied converter lies in the resources, and the app itself draws the pages.
+/// The supplied converter lies in the resources, and the app itself draws the pages. `folder` is only for them.
 fn supplied_pages(
     package: &PackageInfo,
     libre_office: Option<PathBuf>,
+    folder: &Path,
 ) -> Result<Pages, Box<dyn Error>> {
     Ok(Pages::new(
         &std::env::current_exe()?,
         &resource_dir(package, &Env::default())?.join("converter"),
         libre_office,
+        folder,
     ))
 }
 
@@ -177,8 +183,10 @@ print(read_text.text("check.docx"))
         }
         other => return Err(format!("unexpected result: {other:?}")),
     };
+    // Not the app's own folder, which an open window can be using.
+    let folder = tempfile::tempdir().map_err(|error| error.to_string())?;
     // Without LibreOffice, which would hide that the supplied converter does not work.
-    let seen = supplied_pages(package, None)
+    let seen = supplied_pages(package, None, folder.path())
         .map_err(|error| error.to_string())?
         .look(&document, 1..=1)
         .await

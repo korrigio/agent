@@ -6,6 +6,7 @@ import {
   type Choice,
   commands,
   type Conversation_Serialize as Talk,
+  type Item_Serialize as Item,
   type Progress_Serialize as Progress,
   type Service,
   type Waiting,
@@ -79,8 +80,10 @@ function nameOfWay(way: Choice, now: Choice): string {
 
 /** One chat. The agent works on when the teacher leaves it. */
 export function Conversation(
-  { chat, access, drafts, choices, noticed, onConnect, onOpenFile }: {
+  { chat, access, drafts, choices, noticed, onConnect, onItems, onOpenFile }: {
     chat: number;
+    /** Everything said and done in the chat, now and after every step. */
+    onItems: (chat: number, items: Item[]) => void;
     onOpenFile: OpenFile;
   } & Talking,
 ) {
@@ -108,6 +111,11 @@ export function Conversation(
   useEffect(() => {
     if (atEnd.current && list.current) list.current.scrollTop = list.current.scrollHeight;
   }, [talk]);
+
+  const items = talk?.items;
+  useEffect(() => {
+    if (items) onItems(chat, items);
+  }, [chat, items, onItems]);
 
   const [chosen, choose] = useChosen(`${chat}`, choices);
   const { mayGoTo, notice } = useNotice(noticed, access.freeGemini);
@@ -163,7 +171,7 @@ export function Conversation(
           atEnd.current = scrollHeight - scrollTop - clientHeight < NEAR_END;
         }}
       >
-        <Items items={talk?.items ?? []} onOpenFile={onOpenFile} onOpenLink={openLink} />
+        <Items items={items ?? []} onOpenFile={onOpenFile} onOpenLink={openLink} />
         {live?.text && <Markdown text={live.text} sources={[]} onOpenLink={openLink} />}
         {live && !live.text && (
           <p role="status" className="status">

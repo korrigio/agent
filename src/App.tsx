@@ -8,6 +8,8 @@ import {
   type Choice,
   type Class_Serialize as Class,
   commands,
+  type FilesPanel_Serialize as FilesSettings,
+  type Item_Serialize as Item,
   type Service,
   type Settings_Serialize as Settings,
 } from "./bindings.ts";
@@ -19,6 +21,7 @@ import { NewChat } from "./NewChat.tsx";
 import { Notes } from "./Notes.tsx";
 import { OpenClass } from "./OpenClass.tsx";
 import { compare } from "./Files.tsx";
+import { FilesButton, filesOf, FilesPanel } from "./FilesPanel.tsx";
 import { ask, explain } from "./problems.ts";
 import { SettingsPage } from "./SettingsPage.tsx";
 import { useAction } from "./useAction.ts";
@@ -26,6 +29,8 @@ import { Help, Welcome } from "./Welcome.tsx";
 
 const NO_CHATS: ChatEntry[] = [];
 const SERVICES: Service[] = ["chatGpt", "gemini"];
+/** The panel with the files as long as there are no settings, see `FilesPanel` in `src-tauri/src/settings.rs`. */
+const CLOSED: FilesSettings = { open: false, width: 440 };
 
 /** The bar with all classes and chats, and beside it one page. */
 export function App() {
@@ -52,6 +57,16 @@ export function App() {
   const [choices] = useState(() => new Map<string, Choice>());
   /** The notices that were read since the app was started, also when that cannot be stored. */
   const [readNow, setReadNow] = useState<Service[]>([]);
+  /** How the teacher has arranged the panel with the files since the app was started. It counts also when it cannot be stored. */
+  const [arranged, setArranged] = useState<FilesSettings | null>(null);
+  /** The document beside the chats of a class. */
+  const [shown, setShown] = useState<{ classId: number; path: string } | null>(null);
+  /** The files of the chat that was opened last. */
+  const [used, setUsed] = useState<{ chat: number; paths: string[] } | null>(null);
+  const onItems = useCallback(
+    (chat: number, items: Item[]) => setUsed({ chat, paths: filesOf(items) }),
+    [],
+  );
   const { busy, problem, setProblem, run } = useAction();
 
   const renew = useCallback(async () => {
@@ -154,6 +169,15 @@ export function App() {
     classes?.find(({ id }) => id === (entry ? entry.class : view.classId));
   const openId = known ? known.id : null;
 
+  /** The class whose files are beside the chat, also beside a new one. */
+  const filed = view.kind === "chat" && known && notice === null ? known : null;
+  const files = arranged ?? settings?.files ?? CLOSED;
+  const arrange = (changed: Partial<FilesSettings>) => {
+    const next = { ...files, ...changed };
+    setArranged(next);
+    void change(() => ({ files: next }));
+  };
+
   /** A chat is gone. If it is the open one, a new one takes its place; the teacher can have opened another one meanwhile. */
   const onDeleted = (deleted: number) =>
     setView((now) =>
@@ -171,7 +195,7 @@ export function App() {
         known={known}
         isNew={view.kind === "chat" && (view.isNew ?? false)}
         showsNotes={view.kind === "notes"}
-        onRenamed={renew}
+        onChanged={renew}
         onRemoved={() => {
           void renew();
           // The teacher can be somewhere else by now. A chat that got its class while it was open does not name it here.
@@ -310,12 +334,12 @@ export function App() {
         {...talking}
         onConnect={() => go({ kind: "settings" })}
         onDeleted={() => onDeleted(chat)}
+        onItems={onItems}
         onOpenFile={known
-          ? (path) =>
-            void run(async () => {
-              const result = await ask(commands.openFile(known.id, path), explain);
-              return "message" in result ? result.message : null;
-            })
+          ? (path) => {
+            setShown({ classId: known.id, path });
+            if (!files.open) arrange({ open: true });
+          }
           : null}
       />
     );
@@ -336,7 +360,23 @@ export function App() {
         onOpenChat={openChat}
         onCreate={create}
       />
-      <main className="sheet">{page()}</main>
+      <main className="sheet">
+        {filed && !files.open && <FilesButton onOpen={() => arrange({ open: true })} />}
+        {page()}
+      </main>
+      {filed && files.open && (
+        <FilesPanel
+          key={filed.id}
+          known={filed}
+          chats={chats ?? NO_CHATS}
+          ofChat={used !== null && used.chat === chat ? used.paths : []}
+          path={shown?.classId === filed.id ? shown.path : null}
+          width={files.width}
+          onShow={(path) => setShown(path === null ? null : { classId: filed.id, path })}
+          onWidth={(width) => arrange({ width })}
+          onClose={() => arrange({ open: false })}
+        />
+      )}
     </div>
   );
 }

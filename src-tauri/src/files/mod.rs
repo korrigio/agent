@@ -309,6 +309,16 @@ impl Files {
         })
     }
 
+    /// Size and time of a file. As long as they stay the same, its content does too.
+    pub fn stamp(&self, class: u32, path: &str) -> Result<String, Problem> {
+        let class = self.class(class)?;
+        let file = self.existing(&class, path)?;
+        let found = fs::metadata(&file).map_err(|cause| problem_with(&class, &file, cause))?;
+        // Some drives have no usable times. Then only the size tells.
+        let seen = Seen::of(&found).map(|seen| seen.to_string());
+        Ok(seen.unwrap_or_else(|| found.len().to_string()))
+    }
+
     /// Where a file is, to open it in its program.
     pub fn locate(&self, class: u32, path: &str) -> Result<PathBuf, Problem> {
         self.existing(&self.class(class)?, path)

@@ -27,6 +27,17 @@ export const commands = {
 	undoChange: (_class: number, answer: number, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("undo_change", { class: _class, answer }, options)),
 	/** Opens a document in its program, or shows any other file in the file manager. */
 	openFile: (_class: number, path: string, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("open_file", { class: _class, path }, options)),
+	/**
+	 * Reads a document or a picture for the panel beside the chat. Nothing if the teacher has gone on to another one before it was
+	 * ready.
+	 */
+	showDocument: (_class: number, path: string, options?: InvokeOptions) => typedError<Document | null, Problem>(__TAURI_INVOKE("show_document", { class: _class, path }, options)),
+	/** Pictures of at most five pages of the shown document, counted from 1. Nothing if this version is not shown any more. */
+	drawPages: (version: string, first: number, last: number, options?: InvokeOptions) => typedError<Drawing | null, Problem>(__TAURI_INVOKE("draw_pages", { version, first, last }, options)),
+	/** Changes with the file, so that the window learns when it has to show it again. */
+	fileStamp: (_class: number, path: string, options?: InvokeOptions) => typedError<string, Problem>(__TAURI_INVOKE("file_stamp", { class: _class, path }, options)),
+	/** The panel shows no document any more. */
+	leaveDocument: (options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("leave_document", undefined, options)),
 	/** Opens the file with the licences of everything the app contains. */
 	openLicences: (options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("open_licences", undefined, options)),
 	readSettings: (options?: InvokeOptions) => typedError<Settings_Serialize, Problem>(__TAURI_INVOKE("read_settings", undefined, options)),
@@ -226,6 +237,16 @@ export type Class_Serialize = {
 	folders: LinkedFolder_Serialize[],
 };
 
+export type Content =
+/**  The window asks for the pictures of the pages, see `draw_pages`. */
+{ kind: "pages"; value: {
+	version: string,
+	/**  Width and height of every page. */
+	sizes: ([number, number])[],
+} } |
+/**  The address with the whole picture in it. */
+{ kind: "picture"; value: string } | { kind: "nothing"; value: Unshown };
+
 /**  A chat as the window shows it. */
 export type Conversation = Conversation_Serialize | Conversation_Deserialize;
 
@@ -249,6 +270,25 @@ export type Conversation_Serialize = {
 	live: Live_Serialize | null,
 	/**  Nothing if the agent has finished or is working. */
 	pause: Pause | null,
+};
+
+/**  A file of the class as the window shows it. */
+export type Document = {
+	/**  Size and time of the file before it was read. With another one there is something new to show. */
+	stamp: string,
+	content: Content,
+};
+
+/**  Pages of the shown document. */
+export type Drawing = { kind: "pages"; value: DrawnPage[] } | { kind: "nothing"; value: Unshown };
+
+export type DrawnPage = {
+	/**  Counted from 1. */
+	page: number,
+	/**  The address with the whole picture in it. */
+	picture: string,
+	/**  Something on the page could not be drawn. */
+	incomplete: boolean,
 };
 
 /**  How thoroughly the model thinks before it answers. */
@@ -299,6 +339,23 @@ export type Event =
 "outside" |
 /**  Also from outside, but the app took it aside, and it never replaced the version in the folder. */
 "kept" | "restored" | "undone";
+
+/**  The panel with the files beside a chat, as the teacher left it. */
+export type FilesPanel = FilesPanel_Serialize | FilesPanel_Deserialize;
+
+/**  The panel with the files beside a chat, as the teacher left it. */
+export type FilesPanel_Deserialize = {
+	open?: boolean,
+	/**  In pixels. The window makes it smaller where there is less room. */
+	width?: number,
+};
+
+/**  The panel with the files beside a chat, as the teacher left it. */
+export type FilesPanel_Serialize = {
+	open: boolean,
+	/**  In pixels. The window makes it smaller where there is less room. */
+	width: number,
+};
 
 export type Found = Found_Serialize | Found_Deserialize;
 
@@ -575,6 +632,7 @@ export type Settings_Deserialize = {
 	/**  The services of which the teacher has read where their content goes. */
 	noticed?: Service[],
 	wording?: Wording,
+	files?: FilesPanel_Deserialize,
 };
 
 /**  Every field needs a default, so that the file of an older version still counts. */
@@ -586,12 +644,20 @@ export type Settings_Serialize = {
 	/**  The services of which the teacher has read where their content goes. */
 	noticed: Service[],
 	wording: Wording,
+	files: FilesPanel_Serialize,
 };
 
 export type Source = {
 	title: string,
 	url: string,
 };
+
+/**  Why something cannot be shown. Its own program may still open it. */
+export type Unshown = "unknownKind" | "locked" | "damaged" |
+/**  It would need too much time or memory. */
+"tooLarge" |
+/**  Nothing is wrong with the file. */
+"appFault";
 
 export type Waiting =
 /**  The AI service has a problem that should pass. The agent tries again. */

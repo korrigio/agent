@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use tokio::sync::{Semaphore, SemaphorePermit};
 use tokio_util::sync::CancellationToken;
 
+use super::show::Viewed;
 use super::store::{Chat, Ending, Step, Store, short_name};
 use super::{
     Agent, ChatEntry, ChatState, Conversation, Item, Live, Pause, Progress, Waiting, unless_stopped,
@@ -26,12 +27,17 @@ pub const PYTHON: u32 = 1;
 /// The gigabytes that a program for pages can use, see `pages::Limits`.
 pub const PAGES: u32 = 2;
 
+/// The gigabytes for what the teacher looks at, so that a Python program fits beside it.
+pub const TEACHER: u32 = 1;
+
 type Watcher<T> = Box<dyn Fn(T) + Send>;
 
 pub struct State {
     shared: Mutex<Shared>,
     /// First come, first served, so that a program for pages is not kept waiting by many small ones.
     memory: Semaphore,
+    /// The document that the teacher looks at.
+    pub(super) viewed: Mutex<Viewed>,
 }
 
 impl Default for State {
@@ -39,6 +45,7 @@ impl Default for State {
         Self {
             shared: Mutex::default(),
             memory: Semaphore::new(MEMORY),
+            viewed: Mutex::default(),
         }
     }
 }
@@ -386,5 +393,11 @@ impl Agent {
         let free = unless_stopped(stop, memory.acquire_many(gigabytes)).await?;
         self.tell(chat, Progress::Waiting(None));
         Ok(free.expect("it is never closed"))
+    }
+
+    /// The same for something that the teacher looks at, which belongs to no chat.
+    pub(super) async fn memory_for_teacher(&self, gigabytes: u32) -> SemaphorePermit<'_> {
+        let free = self.state.memory.acquire_many(gigabytes).await;
+        free.expect("it is never closed")
     }
 }

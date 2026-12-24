@@ -22,6 +22,25 @@ pub struct Settings {
     /// The services of which the teacher has read where their content goes.
     pub noticed: Vec<Service>,
     pub wording: Wording,
+    pub files: FilesPanel,
+}
+
+/// The panel with the files beside a chat, as the teacher left it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase", default)]
+pub struct FilesPanel {
+    pub open: bool,
+    /// In pixels. The window makes it smaller where there is less room.
+    pub width: u16,
+}
+
+impl Default for FilesPanel {
+    fn default() -> Self {
+        Self {
+            open: false,
+            width: 440,
+        }
+    }
 }
 
 /// How the agent names groups of people. Without a choice it writes "die Schüler" (Felix, 2026-12-24).
@@ -82,6 +101,10 @@ mod tests {
             new_chats: Some(Choice::recommended(Service::Gemini)),
             noticed: vec![Service::Gemini],
             wording: Wording::Colon,
+            files: FilesPanel {
+                open: true,
+                width: 700,
+            },
             ..introduced.clone()
         };
         for settings in [&introduced, &all] {
@@ -97,6 +120,7 @@ mod tests {
                 r#"{ "introduced": true, "later": [1] }"#,
                 introduced.clone(),
             ),
+            (r#"{ "files": {} }"#, Settings::default()),
             ("{ half", Settings::default()),
         ] {
             fs::write(&file.0, stored).unwrap();

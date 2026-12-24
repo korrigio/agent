@@ -14,7 +14,7 @@
       { "create": false, "title": "Korrigio Agent", "width": 1100, "height": 740, "minWidth": 720, "minHeight": 480 }
     ],
     "security": {
-      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost; object-src 'none'",
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost; object-src 'none'",
       "dangerousDisableAssetCspModification": ["style-src"]
     }
   },

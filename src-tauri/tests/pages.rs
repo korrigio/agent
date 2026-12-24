@@ -24,10 +24,13 @@ fn supplied() -> PathBuf {
     Path::new(REPOSITORY).join("converter/runtime")
 }
 
-/// One for all tests, as in the app.
+/// One for all tests, as in the app. The folder of a teacher can have such a name.
 fn pages() -> &'static Pages {
     static PAGES: OnceLock<Pages> = OnceLock::new();
-    PAGES.get_or_init(|| Pages::new(&app(), &supplied(), None))
+    PAGES.get_or_init(|| {
+        let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("Jürgen & Söhne/pages");
+        Pages::new(&app(), &supplied(), None, &folder)
+    })
 }
 
 fn stored(name: &str) -> File {
@@ -330,7 +333,8 @@ async fn follows_no_link_in_a_document() {
 async fn says_why_a_document_cannot_be_shown() {
     // If LibreOffice was tried, the result would be that it is missing.
     let missing = PathBuf::from("/missing/soffice");
-    let pages = Pages::new(&app(), &supplied(), Some(missing));
+    let folder = tempfile::tempdir().unwrap();
+    let pages = Pages::new(&app(), &supplied(), Some(missing), folder.path());
     for name in ["gesperrt.docx", "gesperrt.pdf"] {
         let result = pages.look(&stored(name), 1..=1).await;
         assert!(
@@ -393,7 +397,11 @@ async fn says_that_something_is_missing_on_a_page() {
 
 #[tokio::test]
 async fn keeps_the_limits_while_drawing() {
-    let with = |limits| Pages::new(&app(), &supplied(), None).with_limits(limits);
+    let folder = tempfile::tempdir().unwrap();
+    let with = |limits| {
+        let pages = Pages::new(&app(), &supplied(), None, folder.path());
+        pages.with_limits(limits)
+    };
     let little = with(Limits {
         memory: 1,
         ..Limits::default()
@@ -483,7 +491,7 @@ async fn ends_everything_that_takes_too_long_or_too_much() {
 #[tokio::test]
 async fn names_a_missing_program() {
     let folder = tempfile::tempdir().unwrap();
-    let missing = Pages::new(&app(), folder.path(), None);
+    let missing = Pages::new(&app(), folder.path(), None, &folder.path().join("pages"));
     let result = missing.look(&stored("blatt.odt"), 1..=1).await;
     let Err(PagesError::App(reason)) = result else {
         panic!("{result:?}");
@@ -495,8 +503,8 @@ async fn names_a_missing_program() {
 /// supplied ones are missing.
 #[tokio::test]
 async fn lists_the_supplied_fonts() {
-    let list = pages().list_fonts().await.unwrap();
-    let list = std::fs::read_to_string(list.path().join("AllFonts.js")).unwrap();
+    let list = pages().fonts().await.unwrap();
+    let list = std::fs::read_to_string(list.join("AllFonts.js")).unwrap();
     for name in [
         "Carlito",
         "Caladea",
@@ -561,7 +569,7 @@ fn write_script(program: &Path, commands: &str) {
 async fn tells_a_crash_from_a_fault_of_the_app() {
     let folder = tempfile::tempdir().unwrap();
     let app = folder.path().join("app");
-    let pages = Pages::new(&app, &supplied(), None);
+    let pages = Pages::new(&app, &supplied(), None, &folder.path().join("pages"));
     let look = async |commands: &str| {
         write_script(&app, commands);
         pages.look(&stored("scan.pdf"), 1..=1).await
@@ -593,13 +601,52 @@ fn other_converter(folder: &Path, conversion: &str) {
     std::os::unix::fs::symlink(supplied.join("fonts"), folder.join("fonts")).unwrap();
 }
 
+/// Further pages of a long document, and the same document in the panel of the teacher, come without a new conversion.
+#[cfg(unix)]
+#[tokio::test]
+async fn converts_a_document_only_once() {
+    let folder = tempfile::tempdir().unwrap();
+    let done = folder.path().join("done");
+    let convert = supplied().canonicalize().unwrap().join("x2t");
+    let count = format!("echo . >> '{}'", done.display());
+    other_converter(
+        folder.path(),
+        &format!("{count}\nexec '{}' \"$@\"", convert.display()),
+    );
+    let pages = Pages::new(&app(), folder.path(), None, &folder.path().join("pages"));
+    let conversions = || std::fs::read_to_string(&done).unwrap().lines().count();
+    let sheet = stored("blatt.odt");
+    let first = pages.look(&sheet, 1..=1).await.unwrap();
+    let rest = pages.look(&sheet, 2..=3).await.unwrap();
+    assert_eq!((first.total, rest.total, conversions()), (3, 3, 1));
+    assert_eq!(rest.converted_by, Some(Converter::OnlyOffice));
+    // The same content under another name is still the same document.
+    let renamed = File {
+        name: "Kopie.ODT".into(),
+        ..stored("blatt.odt")
+    };
+    assert!(pages.kept(&renamed).is_some());
+    let other = stored("blatt.doc");
+    assert!(pages.kept(&other).is_none());
+    pages.look(&other, 1..=1).await.unwrap();
+    assert_eq!(conversions(), 2);
+    // Nothing but the two documents and the list of the fonts stays.
+    let left = std::fs::read_dir(folder.path().join("pages")).unwrap();
+    assert_eq!(left.count(), 3);
+}
+
 /// LibreOffice would need as long, or as much memory.
 #[cfg(unix)]
 #[tokio::test]
 async fn tries_no_second_converter_after_a_limit() {
     let folder = tempfile::tempdir().unwrap();
     other_converter(folder.path(), "exec /bin/sleep 60");
-    let pages = Pages::new(&app(), folder.path(), Some("/missing/soffice".into()));
+    let pages = Pages::new(
+        &app(),
+        folder.path(),
+        Some("/missing/soffice".into()),
+        &folder.path().join("pages"),
+    );
     let pages = pages.with_limits(Limits {
         time: Duration::from_secs(8),
         ..Limits::default()
@@ -614,7 +661,7 @@ async fn tries_no_second_converter_after_a_limit() {
 async fn does_not_believe_a_success_without_a_pdf() {
     let folder = tempfile::tempdir().unwrap();
     other_converter(folder.path(), "exit 0");
-    let pages = Pages::new(&app(), folder.path(), None);
+    let pages = Pages::new(&app(), folder.path(), None, &folder.path().join("pages"));
     let result = pages.look(&stored("blatt.odt"), 1..=1).await;
     assert!(matches!(result, Err(PagesError::Damaged)), "{result:?}");
 }
@@ -627,7 +674,12 @@ async fn uses_libre_office_when_the_supplied_converter_fails() {
     let folder = tempfile::tempdir().unwrap();
     other_converter(folder.path(), "exit 88");
     let libre_office = pages::find_libre_office().expect("LibreOffice is not installed");
-    let pages = Pages::new(&app(), folder.path(), Some(libre_office));
+    let pages = Pages::new(
+        &app(),
+        folder.path(),
+        Some(libre_office),
+        &folder.path().join("pages"),
+    );
     for name in ["blatt.odt", "blatt.doc", "folien.ppt"] {
         let seen = pages.look(&stored(name), 1..=PAGES).await.unwrap();
         let expected = (3, Some(Converter::LibreOffice));

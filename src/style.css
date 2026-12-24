@@ -25,6 +25,10 @@
   --file-table: light-dark(oklch(0.5 0.12 150), oklch(0.76 0.13 150));
   --file-pdf: light-dark(oklch(0.52 0.18 25), oklch(0.74 0.14 22));
   --file-picture: light-dark(oklch(0.52 0.15 310), oklch(0.77 0.11 310));
+  /* A page of a document is white, also in the dark. */
+  --paper: white;
+  --on-paper: black;
+  --paper-note: rgb(255 255 255 / 90%);
   --notice: light-dark(oklch(0.987 0.022 95), oklch(0.279 0.077 46 / 40%));
   --notice-edge: light-dark(oklch(0.8 0.12 88), oklch(0.55 0.12 60));
   font: 1rem/1.5 "Segoe UI Variable Text", "Segoe UI", "SF Pro Text", Ubuntu, "Noto Sans",
@@ -205,10 +209,11 @@ small {
   height: 2.25rem;
 }
 
-/* Every page: the bar on the left, the sheet beside it. */
+/* Every page: the bar on the left, the sheet beside it, and the files of the class on the right of a chat. */
 .app {
+  --bar: clamp(16rem, 32vw, 20rem);
   display: grid;
-  grid-template-columns: clamp(16rem, 32vw, 20rem) minmax(0, 1fr);
+  grid-template-columns: var(--bar) minmax(0, 1fr) auto;
   height: 100vh;
 }
 
@@ -279,7 +284,7 @@ small {
   margin: 0.25rem -0.5rem 0;
 }
 
-/* The open class lies on a sheet of its own, so that its chats and files do not look like those of the next class. */
+/* The open class lies on a sheet of its own, so that its chats do not look like those of the next class. */
 .open-class {
   --surface: var(--sheet);
   --raised: var(--raised-on-sheet);
@@ -318,7 +323,7 @@ small {
   overflow-wrap: anywhere;
 }
 
-:is(.bar section > h2, .section-head h2, .files :is(h2, h3)) {
+:is(.bar section > h2, .section-head h2, .files-list h3) {
   font-size: 0.875rem;
   font-weight: 600;
   color: var(--ink-soft);
@@ -494,19 +499,137 @@ button.more {
   color: var(--ink-soft);
 }
 
-.files {
-  max-height: 45vh;
+/* The files of the class. The chat keeps at least 22rem, and in a small window the panel lies over it. */
+.files-panel {
+  --surface: var(--page);
+  --raised: var(--sheet);
+  position: relative;
+  width: min(var(--width), 100vw - var(--bar) - 22rem);
+  min-height: 0;
+  background: var(--page);
+  border-left: 1px solid var(--edge);
+}
+
+@media (max-width: 1040px) {
+  .files-panel {
+    position: fixed;
+    inset: 0 0 0 auto;
+    z-index: 1;
+    width: min(max(var(--width), 28rem), 100vw - var(--bar));
+    box-shadow: 0 0 1.5rem var(--shadow);
+  }
+}
+
+.edge {
+  position: absolute;
+  inset: 0 auto 0 -0.3125rem;
+  z-index: 1;
+  width: 0.625rem;
+  touch-action: none;
+  cursor: col-resize;
+}
+
+.edge::after {
+  position: absolute;
+  inset: 0 0.1875rem;
+  content: "";
+}
+
+.edge:hover::after {
+  background: var(--teal);
+}
+
+.edge:focus-visible {
+  outline: none;
+}
+
+.edge:focus-visible::after {
+  background: var(--ring);
+}
+
+.files-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+  height: 100%;
+  padding: 1rem;
   overflow-y: auto;
 }
 
-.files section + section {
-  margin-top: 1.25rem;
+.files-list > * {
+  flex: none;
 }
 
-.files h2.linked {
+.files-panel header {
+  display: flex;
+  gap: 0.5rem;
+  align-items: start;
+}
+
+.files-panel header h2 {
+  flex: 1;
+  min-width: 0;
+  font-size: 1.0625rem;
+  line-height: 1.75rem;
+  overflow-wrap: anywhere;
+}
+
+.search {
+  position: relative;
+}
+
+.search > .lucide {
+  position: absolute;
+  inset: 0 auto 0 0.625rem;
+  margin: auto 0;
+  color: var(--ink-soft);
+}
+
+.search > input {
+  padding-left: 2.25rem;
+  margin: 0;
+}
+
+.files-list h3 {
   margin-bottom: 0.25rem;
-  font-size: 1rem;
-  color: var(--ink);
+}
+
+.folder > button {
+  display: flex;
+  gap: 0.375rem;
+  align-items: start;
+  width: 100%;
+  padding: 0.125rem 0.375rem 0.125rem 0;
+  margin-left: -0.25rem;
+  overflow-wrap: anywhere;
+}
+
+.folder > button > .lucide {
+  margin-top: 0.1875rem;
+  color: var(--ink-soft);
+}
+
+.folder > button > .lucide:first-child {
+  transition: rotate 120ms;
+}
+
+.folder > button[aria-expanded="true"] > .lucide:first-child {
+  rotate: 90deg;
+}
+
+.folder > button > span {
+  flex: 1;
+}
+
+.folder > ul,
+.folder > p {
+  padding-left: 1.125rem;
+  margin-left: 0.3125rem;
+  border-left: 1px solid var(--edge);
+}
+
+.files-list li + li {
+  margin-top: 0.125rem;
 }
 
 .file {
@@ -515,6 +638,11 @@ button.more {
   align-items: start;
   justify-content: space-between;
   margin-left: -0.375rem;
+}
+
+.file small {
+  display: block;
+  font-size: 0.8125rem;
 }
 
 .file > :first-child {
@@ -568,6 +696,79 @@ button.more {
   align-items: start;
   padding: 0.375rem 0 0.375rem 0.75rem;
   overflow-wrap: anywhere;
+}
+
+/* A document lies over the list, which stays as it is until the teacher comes back. */
+.document {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+  background: var(--page);
+}
+
+.document > :not(.pages) {
+  margin: 0 1rem;
+}
+
+.document > header {
+  padding-top: 1rem;
+}
+
+.document-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.875rem;
+  color: var(--ink-soft);
+}
+
+.document-tools > button {
+  padding: 0.25rem 0.625rem;
+  color: var(--ink);
+}
+
+.pages {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  padding: 0 1rem 1rem;
+  overflow: auto;
+}
+
+.pages:focus-visible {
+  outline: 3px solid var(--ring);
+  outline-offset: -3px;
+}
+
+.pages > ol {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.pages li {
+  position: relative;
+  flex: none;
+  color: var(--on-paper);
+  background: var(--paper);
+  border: 1px solid var(--edge);
+}
+
+.pages img {
+  display: block;
+  width: 100%;
+}
+
+.pages li > p {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 0.375rem 0.75rem;
+  font-size: 0.875rem;
+  background: var(--paper-note);
 }
 
 /* Changing a class. */
@@ -625,6 +826,7 @@ button.more {
 /* The sheet with the page: a chat, the start, the settings or the memory. */
 .sheet {
   --surface: var(--sheet);
+  position: relative;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -656,6 +858,23 @@ button.more {
   font-size: 1.125rem;
   line-height: 1.75rem;
   overflow-wrap: anywhere;
+}
+
+/* At the upper right of a chat, where the panel appears. What is there makes room for it. */
+.show-files {
+  position: absolute;
+  top: 1.125rem;
+  right: 1.25rem;
+  padding: 0.25rem 0.75rem;
+  font-size: 0.875rem;
+}
+
+.show-files + .chat-head {
+  padding-right: max(0rem, 6.5rem - max(0rem, (100% - 44rem) / 2));
+}
+
+.show-files + :is(.page, .notice) {
+  padding-top: 2.5rem;
 }
 
 .conversation {

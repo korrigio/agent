@@ -12,6 +12,7 @@ mod notes;
 mod save;
 mod shared;
 mod shorten;
+mod show;
 mod store;
 mod tidy;
 mod tools;
@@ -35,6 +36,7 @@ pub use commons::Commons;
 pub use notes::{Note, Place, Section};
 pub use shared::State;
 use shared::Working;
+pub use show::{Content, Document, Drawing, DrawnPage, Unshown};
 use store::{Chat, Contents, Step, WorkFile, short_name};
 
 /// Always complete: the model has to know how to plan before its first answer, and also after a long chat was shortened.
