@@ -581,3 +581,22 @@ it and `drain-findings.sh` works through it.
 * **Open question:** how does the agent tell added files from those of the class, and which name does a path of an added file begin with?
 * **Found by:** proposal in the session with Felix, 2026-12-24
 * **Impact class:** behaviour
+
+---
+
+## 2026-12-24 — filed through the inbox spool
+
+### 2026-12-24 — Speak instead of typing
+* **ID:** f-20261224-10 · **Status:** open · **Area:** app · **Root:** - · **Entry:** build · **Blocked:** none
+
+* **Defect:** telling the agent about a lesson or answering its interview is a lot of typing, and most teachers have no program for dictation. Read "The window" in `docs/CONCEPT.md` first.
+* **Felix, 2026-12-24:** "I also think about adding the voice input, because I think this is a very useful feature for many teachers. We already have this in the studio, so we might just copy this, right?"
+* **Where:** new code in `src-tauri/src/` and at the message field. To take over from ChessRiddle Studio (`~/Projekte/chessfable`, GPL-3.0, read only): `engines/speech/` (a separate program with sherpa-onnx and Whisper small), `src-tauri/src/speech/` (`capture.rs`, `helper.rs`, `protocol.rs`, `store.rs`, `session.rs`), `src/components/assistant/coachVoiceInput.ts`, `useCoachVoiceInput.tsx`, `src/catalogs/speech.json`; described in `docs/coach.md` under "Asking by voice".
+* **Depends on:** the entry about the start page and the settings, whose message field gets this as well. If that is not handled, do not start: set `Blocked` to `waits-for-earlier-step`.
+* **Goal:** (1) A click on the microphone begins, another one ends. The text appears at the cursor in the message field, can be corrected and is never sent by itself. (2) Speech is recognised on the computer. The recording is not sent anywhere and not kept. (3) The first use offers the download with its size, about 250 MB in the Studio (the program 17 to 25 MB, the recogniser 231 MB). It shows its progress, can be stopped and is tried again after a lost connection. Every file is checked against a pinned hash before it is used. The settings can remove it. (4) At least 10 minutes in one go; the Studio stops after 2. What was said before an error is not lost. (5) German first, with terms from school subjects. (6) It takes its share of memory with `Agent::memory`, and the teacher does not wait for long while agents work. (7) A missing microphone or a refused permission is explained for the system in use.
+* **Not part of it:** reading answers aloud.
+* **Rules:** copied code keeps its copyright and licence notice and gets a dated note; `notices/generate.py` knows the new parts, also those that are only downloaded.
+* **Proof:** the tests of the Studio that come along; a German recording made for the tests, without a private person, recognised on all three systems; 10 minutes in one go; a broken, a stopped and a changed download; a refused microphone; the window closed while recording. Screenshots of the offer, the recording and the text. The time for one minute of speech is measured and reported.
+* **Open question:** from where is the download supplied, the Studio's release or one of this repository, and does the app share the program with the Studio or keep its own copy?
+* **Found by:** Felix, 2026-12-24
+* **Impact class:** behaviour
