@@ -611,7 +611,7 @@ it and `drain-findings.sh` works through it.
 ## 2026-12-24 — filed through the inbox spool
 
 ### 2026-12-24 — The agent writes "die Schüler", and the teacher can change that
-* **ID:** f-20261224-07 · **Status:** open · **Area:** lessons · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261224-07 · **Status:** handled · **Area:** lessons · **Root:** - · **Entry:** lens · **Blocked:** none
 
 * **Defect:** nothing tells the agent how to name groups of people, so the model decides. In the first real test ChatGPT wrote "Die Schüler:innen", Gemini "die Lernenden" and "die Schülerinnen und Schüler". The same worksheet could mix all of them. Read "Wording" in `docs/CONCEPT.md` first.
 * **Felix, 2026-12-24:** "I don't like this formulation with the gender speech at all. [...] By default, it should definitely be off and only say, die Schüler erklären". He agreed to offer other forms as a setting.
@@ -623,6 +623,10 @@ it and `drain-findings.sh` works through it.
 * **Impact class:** behaviour
 * **Order (2026-12-24):** depends on f-20261224-02. While that is open, this entry does not join another cluster: leave it out, `open` and `Blocked: none`, and the queue reaches it later. Only a session that was started for this entry alone sets `Blocked: waits-for-earlier-step`; whoever closes f-20261224-02 sets it back to `none`.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"761f2ab9703ac7a4fa22201be2e9fb989ad017805f583d77faa64826b3b7a81b","input_sha256":"946fcb075cdaa2813044ee07ea168bdb1aa3a14c4e46da8f39d5151eb8ba9a9f","kind":"mutation-receipt","operation":"99c2ec72a370c86c061e7ed1031843996fd8140047ab0c8f83ed9880e015fde1","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-07"],"target":"f-20261224-07","v":1} -->
+
+* **Done (2026-12-24):** the instructions of every chat, and the request for its name, now say how to name groups of people: "die Schüler" without a choice. "Schreibweise" in the settings offers "die Schülerinnen und Schüler" and "die Schüler:innen". The rule also says that the teacher's wish in the chat counts more, that existing texts and quotes keep their wording, and that the agent does not raise the topic. It is read at the beginning of each work, so a change counts from the next message on. Settings that cannot be read do not stop the work; then the short form counts.
+* **Proof:** tests for each setting with both services, without settings, with settings that cannot be read, and for the name of a chat; a test of the page and a screenshot. Worked together with f-20261224-03, because both change the settings page and the instructions. Whether both models keep to it is annotated to f-20261223-06.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"f67b7979dba6c32fc65e042c8a0a4490d80cf330051dea67ae9d85ab486cbc68","header_sha256":"0241e0b407cd559d47752f3373f8236fa4455580007cd982b2115ca46ab03d4a","header_status":"handled","input_sha256":"0f6ce3d420ff10940591eeccc9c1fdb316cdbc46eda88b8ab5f6e24138ad1bb4","kind":"mutation-receipt","operation":"b94e80a19e1895770b122f69eac1b205fb3a0afa7e00583f2ff02a9f6486c2aa","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-07"],"target":"f-20261224-07","v":1} -->
 
 ---
 
