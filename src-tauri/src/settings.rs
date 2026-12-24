@@ -21,6 +21,20 @@ pub struct Settings {
     pub new_chats: Option<Choice>,
     /// The services of which the teacher has read where their content goes.
     pub noticed: Vec<Service>,
+    pub wording: Wording,
+}
+
+/// How the agent names groups of people. Without a choice it writes "die Schüler" (Felix, 2026-12-24).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum Wording {
+    /// "die Schüler"
+    #[default]
+    Short,
+    /// "die Schülerinnen und Schüler"
+    Both,
+    /// "die Schüler:innen"
+    Colon,
 }
 
 pub struct SettingsFile(PathBuf);
@@ -67,6 +81,7 @@ mod tests {
         let all = Settings {
             new_chats: Some(Choice::recommended(Service::Gemini)),
             noticed: vec![Service::Gemini],
+            wording: Wording::Colon,
             ..introduced.clone()
         };
         for settings in [&introduced, &all] {

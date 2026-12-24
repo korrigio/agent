@@ -574,6 +574,7 @@ export type Settings_Deserialize = {
 	newChats?: Choice | null,
 	/**  The services of which the teacher has read where their content goes. */
 	noticed?: Service[],
+	wording?: Wording,
 };
 
 /**  Every field needs a default, so that the file of an older version still counts. */
@@ -584,6 +585,7 @@ export type Settings_Serialize = {
 	newChats: Choice | null,
 	/**  The services of which the teacher has read where their content goes. */
 	noticed: Service[],
+	wording: Wording,
 };
 
 export type Source = {
@@ -596,6 +598,15 @@ export type Waiting =
 "service" |
 /**  Other chats use the memory that the next program needs. */
 "turn";
+
+/**  How the agent names groups of people. Without a choice it writes "die Schüler" (Felix, 2026-12-24). */
+export type Wording =
+/**  "die Schüler" */
+"short" |
+/**  "die Schülerinnen und Schüler" */
+"both" |
+/**  "die Schüler:innen" */
+"colon";
 
 /* Tauri Specta runtime */
 async function typedError<T, E>(result: Promise<T>): Promise<{ status: "ok"; data: T } | { status: "error"; error: E }> {

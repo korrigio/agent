@@ -67,8 +67,13 @@ const entries = [
 ];
 
 /** Those of a teacher who knows the app. */
-const SETTINGS: Settings = { introduced: true, newChats: null, noticed: ["chatGpt", "gemini"] };
-const FIRST_START: Settings = { introduced: false, newChats: null, noticed: [] };
+const SETTINGS: Settings = {
+  introduced: true,
+  newChats: null,
+  noticed: ["chatGpt", "gemini"],
+  wording: "short",
+};
+const FIRST_START: Settings = { ...SETTINGS, introduced: false, noticed: [] };
 
 type Command =
   | "list_classes"
@@ -376,7 +381,7 @@ test("explains itself again and shows all settings", async () => {
   await screen.findByRole("heading", { name: "Einstellungen", level: 1 });
   const page = within(screen.getByRole("main"));
   expect(page.getAllByRole("heading", { level: 2 }).map((one) => one.textContent))
-    .toEqual(["KI-Zugänge", "Modell und Gründlichkeit", "Gedächtnis", "Lizenzen"]);
+    .toEqual(["KI-Zugänge", "Modell und Gründlichkeit", "Schreibweise", "Gedächtnis", "Lizenzen"]);
   expect(button("Einstellungen").getAttribute("aria-current")).toBe("page");
 });
 
@@ -483,12 +488,31 @@ test("the settings hold the model and thoroughness for new chats", async () => {
   await click("Einstellungen");
   answers.write_settings = fail({ kind: "failed" });
   fireEvent.click(radio(/Sol/));
-  await vi.waitFor(() => expect(alert()).toBe(explain({ kind: "failed" })));
+  const section = within(screen.getByRole("region", { name: "Modell und Gründlichkeit" }));
+  expect((await section.findByRole("alert")).textContent).toBe(explain({ kind: "failed" }));
+  expect(screen.getAllByRole("alert").length).toBe(1);
   expect(radio(/Neon/).checked).toBe(true);
   answers.write_settings = () => null;
   fireEvent.click(radio(/Sol/));
   await vi.waitFor(() => expect(radio(/Sol/).checked).toBe(true));
   expect(alert()).toBeUndefined();
+});
+
+test("the settings hold how the agent names groups of people", async () => {
+  // Also before an AI is connected.
+  accounts = { chatGpt: NONE, gemini: NONE };
+  render(<App />);
+  await click("Einstellungen");
+  expect(radio(/^die Schüler$/).checked).toBe(true);
+  fireEvent.click(radio(/^die Schülerinnen und Schüler$/));
+  await vi.waitFor(() => expect(radio(/^die Schülerinnen und Schüler$/).checked).toBe(true));
+  expect(called("write_settings"))
+    .toEqual([["write_settings", { settings: { ...SETTINGS, wording: "both" } }]]);
+  answers.write_settings = fail({ kind: "failed" });
+  fireEvent.click(radio(/^die Schüler:innen$/));
+  const section = within(screen.getByRole("region", { name: "Schreibweise" }));
+  expect((await section.findByRole("alert")).textContent).toBe(explain({ kind: "failed" }));
+  expect(radio(/^die Schülerinnen und Schüler$/).checked).toBe(true);
 });
 
 test("two changes of the settings are stored one after the other", async () => {

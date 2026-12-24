@@ -118,6 +118,8 @@ struct Script {
     by_chat: Mutex<Vec<(&'static str, VecDeque<Reply>)>>,
     /// Replies to requests for a name. Without one the name is "Ein Name".
     names: Mutex<VecDeque<Reply>>,
+    /// The requests for a name.
+    namings: Mutex<Vec<String>>,
     requests: Mutex<Vec<Value>>,
     /// Addresses of all other requests.
     others: Mutex<Vec<String>>,
@@ -269,6 +271,7 @@ async fn answer(
     }
     let text = String::from_utf8_lossy(&body).into_owned();
     if text.contains(NAMING) {
+        script.namings.lock().unwrap().push(text);
         let name = script.names.lock().unwrap().pop_front();
         return write(name.unwrap_or(say("Ein Name")), is_gemini, 0, 10);
     }
@@ -3809,6 +3812,76 @@ async fn another_service_goes_on_after_the_chat_was_shortened() {
     let notes = steps[3].1;
     assert!(notes.contains("Notiz: Das Schiff heißt Aurora."), "{notes}");
     assert!(notes.contains("8b/neu.txt (new, not saved)"), "{notes}");
+}
+
+const WORDINGS: [&str; 3] = [
+    "with the short form: \"die Schüler\", \"die Lehrer\", \"dein Partner\". Write neither \"Schülerinnen und Schüler\" \
+     nor signs within a word as in \"Schüler:innen\", and do not avoid it with words like \"Lernende\" or \"Lehrkräfte\".",
+    "with both forms: \"die Schülerinnen und Schüler\", \"die Lehrerinnen und Lehrer\". Write no signs within a word \
+     as in \"Schüler:innen\".",
+    "with a colon: \"die Schüler:innen\", \"die Lehrer:innen\".",
+];
+
+/// Without a choice the agent writes "die Schüler". A change counts from the next message on, in both services.
+#[tokio::test]
+async fn names_groups_of_people_as_the_teacher_has_set_it() {
+    let mut world = World::new((0..10).map(|_| say("Gern.")).collect()).await;
+    let file = world.root.path().join("data/settings.json");
+    let check = async |world: &World, rule: &str| {
+        world.finish("Los.").await;
+        let request = world.requests().pop().unwrap();
+        let place = match world.choice.model.service() {
+            Service::Gemini => "/systemInstruction/parts/0/text",
+            Service::ChatGpt => "/input/0/content",
+        };
+        let instructions = request.pointer(place).unwrap().as_str().unwrap();
+        let found = WORDINGS.map(|one| instructions.contains(one));
+        assert_eq!(found, WORDINGS.map(|one| one == rule), "{instructions}");
+        for always in [
+            "for every document",
+            "When the teacher wants another form in this chat, use that one",
+            "Existing texts and quotes keep their wording",
+            "Do not talk about this on your own",
+        ] {
+            assert!(instructions.contains(always), "{always}");
+        }
+    };
+    // Before there are any settings.
+    check(&world, WORDINGS[0]).await;
+    for choice in [GEMINI, CHATGPT] {
+        world.choice = choice;
+        for (settings, rule) in [
+            ("{}", WORDINGS[0]),
+            (r#"{ "wording": "both" }"#, WORDINGS[1]),
+            (r#"{ "wording": "short" }"#, WORDINGS[0]),
+            (r#"{ "wording": "colon" }"#, WORDINGS[2]),
+        ] {
+            std::fs::write(&file, settings).unwrap();
+            check(&world, rule).await;
+        }
+    }
+    // Settings that cannot be read do not stop the work.
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    check(&world, WORDINGS[0]).await;
+}
+
+#[tokio::test]
+async fn the_name_of_a_chat_follows_the_wording() {
+    let gate = Arc::new(Notify::new());
+    let world = World::new(vec![after(&gate, say("Gern."))]).await;
+    let file = world.root.path().join("data/settings.json");
+    std::fs::write(file, r#"{ "wording": "colon" }"#).unwrap();
+    let (_, work) = world.begin(None, "Ein Fest für alle Schüler.").await;
+    let namings = || world.script.namings.lock().unwrap().clone();
+    until("a request for a name", async || !namings().is_empty()).await;
+    gate.notify_one();
+    work.await.unwrap();
+    let request: Value = serde_json::from_str(&namings()[0]).unwrap();
+    let instructions = request.pointer("/systemInstruction/parts/0/text").unwrap();
+    let instructions = instructions.as_str().unwrap();
+    assert!(instructions.contains(WORDINGS[2]), "{instructions}");
+    assert!(instructions.contains("When the teacher wants another form"));
 }
 
 /// Google's free plan has no search. ChatGPT has one, and must not read that there is none.

@@ -29,6 +29,7 @@ use tokio_util::sync::CancellationToken;
 use crate::ai::{self, Ai, Choice, Message, Request, Round, Source, ToolResult};
 use crate::files::{Class, FileService, Files, Problem, Version};
 use crate::pages::Pages;
+use crate::settings::{SettingsFile, Wording};
 use crate::workspace::{self, Workspace};
 pub use commons::Commons;
 pub use notes::{Note, Place, Section};
@@ -58,6 +59,10 @@ const WITHOUT_CLASS: &str = "It belongs to no class yet, so there is no folder o
 nor open their files nor save. Everything else works: talking, planning, the web, pictures, Python and your working \
 folder. When a task needs a file of the teacher, or when they want to have a file, tell them to choose the class on the \
 left beside this chat. Do not ask for a class otherwise.";
+/// For the chat and for documents. What the teacher has chosen comes before it.
+const WORDING: &str = "This is for your messages and for every document. When the teacher wants another form in this \
+chat, use that one. Existing texts and quotes keep their wording when you work on such a file. Do not talk about this \
+on your own.";
 const NOT_DONE: &str = "This was not done. The teacher wrote a new message instead.";
 
 /// How long and how large the work may get. Tests use smaller ones.
@@ -518,9 +523,35 @@ impl Agent {
         };
         let (today, notes) = self.store(|store| Ok((store.today()?, store.notes(chat.class)?)))?;
         let notes = notes::describe(&notes);
+        let wording = self.wording();
         Ok(format!(
-            "{INSTRUCTIONS}\n# This chat\n\nToday is {today}. {about}\n\n# Your notes when this work began\n\n{notes}"
+            "{INSTRUCTIONS}\n# This chat\n\nToday is {today}. {about}\n\n# Groups of people\n\n{wording}\n\n# Your notes when this work began\n\n{notes}"
         ))
+    }
+
+    /// How the agent names groups of people, as the teacher has set it.
+    fn wording(&self) -> String {
+        let settings = SettingsFile::new(&self.data).read();
+        let settings = settings.unwrap_or_else(|problem| {
+            // No reason to stop the work.
+            eprintln!("the settings cannot be read: {problem:?}");
+            Default::default()
+        });
+        let form = match settings.wording {
+            Wording::Short => {
+                "Name groups of people in German with the short form: \"die Schüler\", \"die Lehrer\", \"dein Partner\". \
+                 Write neither \"Schülerinnen und Schüler\" nor signs within a word as in \"Schüler:innen\", and do not \
+                 avoid it with words like \"Lernende\" or \"Lehrkräfte\"."
+            }
+            Wording::Both => {
+                "Name groups of people in German with both forms: \"die Schülerinnen und Schüler\", \"die Lehrerinnen \
+                 und Lehrer\". Write no signs within a word as in \"Schüler:innen\"."
+            }
+            Wording::Colon => {
+                "Name groups of people in German with a colon: \"die Schüler:innen\", \"die Lehrer:innen\"."
+            }
+        };
+        format!("{form} {WORDING}")
     }
 
     async fn do_open_calls(&self, chat: &mut Chat, stop: &CancellationToken) -> Result<(), Pause> {

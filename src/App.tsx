@@ -226,7 +226,7 @@ export function App() {
             accountsProblem={accountsProblem}
             access={access}
             settings={settings}
-            onChoose={(choice) => change(() => ({ newChats: choice }))}
+            onChange={(changed) => change(() => changed)}
             busy={busy}
             onOpenNotes={() => go({ kind: "notes", classId: null })}
             onOpenLicences={openLicences}

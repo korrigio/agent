@@ -32,7 +32,7 @@ impl Agent {
                 model,
                 effort: Effort::Fast,
             },
-            instructions: INSTRUCTIONS,
+            instructions: &format!("{INSTRUCTIONS} {}", self.wording()),
             messages: &[Message::Teacher(first.chars().take(READ_CHARS).collect())],
             tools: &[],
             web_search: false,

@@ -31,7 +31,7 @@ beforeEach(() => {
       case "list_classes":
         return [];
       case "read_settings":
-        return { introduced: true, newChats: null, noticed: [] };
+        return { introduced: true, newChats: null, noticed: [], wording: "short" };
       case "watch_chats":
         return (input as { list: Channel<unknown[]> }).list.onmessage([]);
       default:

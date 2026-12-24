@@ -20,6 +20,26 @@ export function useChosen(place: string, choices: Map<string, Choice>) {
   return [chosen, choose] as const;
 }
 
+/** One of several things to choose from, with a few words about it. */
+export function Option({ group, name, about, isChosen, onChoose }: {
+  /** The same for all of which only one can be chosen. */
+  group: string;
+  name: string;
+  about?: string;
+  isChosen: boolean;
+  onChoose: () => void;
+}) {
+  return (
+    <label>
+      <input type="radio" name={group} checked={isChosen} onChange={onChoose} />
+      <span>
+        {name}
+        {about && <small>{about}</small>}
+      </span>
+    </label>
+  );
+}
+
 /** The models of the connected services and the levels of thoroughness. */
 export function ModelChoice({ choice, access, onChoose }: Props) {
   const group = useId();
@@ -30,22 +50,18 @@ export function ModelChoice({ choice, access, onChoose }: Props) {
     about: string | undefined,
     next: Choice,
   ) => (
-    <label key={key}>
-      <input
-        type="radio"
-        name={`${group}-${kind}`}
-        checked={next[kind] === choice[kind]}
-        onChange={() => onChoose(next)}
-      />
-      <span>
-        {name}
-        {about && <small>{about}</small>}
-      </span>
-    </label>
+    <Option
+      key={key}
+      group={`${group}-${kind}`}
+      name={name}
+      about={about}
+      isChosen={next[kind] === choice[kind]}
+      onChoose={() => onChoose(next)}
+    />
   );
   const models = offered(access);
   return (
-    <div className="model-choice">
+    <div className="options">
       {access.connected.map((service) => (
         <fieldset key={service}>
           <legend>{NAMES[service]}</legend>

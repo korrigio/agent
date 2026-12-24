@@ -1,13 +1,19 @@
 import { Brain, Scale } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Accounts, type AccountsProps, NoAccountsYet } from "./Accounts.tsx";
-import type { Choice, Settings_Serialize as Settings } from "./bindings.ts";
-import { ModelChoice } from "./ModelMenu.tsx";
+import type { Settings_Serialize as Settings, Wording } from "./bindings.ts";
+import { ModelChoice, Option } from "./ModelMenu.tsx";
 import { type Access, startingChoice } from "./models.ts";
+
+const WORDINGS: Record<Wording, string> = {
+  short: "die Schüler",
+  both: "die Schülerinnen und Schüler",
+  colon: "die Schüler:innen",
+};
 
 /** Everything that the teacher can set, in one place. */
 export function SettingsPage(
-  { accounts, accountsProblem, access, settings, onChoose, busy, onOpenNotes, onOpenLicences }: {
+  { accounts, accountsProblem, access, settings, onChange, busy, onOpenNotes, onOpenLicences }: {
     /** Nothing until they are loaded. */
     accounts: AccountsProps | null;
     /** Why they cannot be loaded. */
@@ -15,14 +21,20 @@ export function SettingsPage(
     access: Access;
     /** Nothing if they cannot be read. */
     settings: Settings | null;
-    /** Stores what new chats work with. Returns why it was not stored. */
-    onChoose: (choice: Choice) => Promise<string | null>;
+    /** Stores what the teacher changes. Returns why it was not stored. */
+    onChange: (changed: Partial<Settings>) => Promise<string | null>;
     busy: boolean;
     onOpenNotes: () => void;
     onOpenLicences: () => void;
   },
 ) {
-  const [problem, setProblem] = useState<string | null>(null);
+  const group = useId();
+  /** Why the last change was not stored, beside what was changed. */
+  const [problem, setProblem] = useState<{ of: keyof Settings; text: string } | null>(null);
+  const change = async (of: keyof Settings, changed: Partial<Settings>) => {
+    const text = await onChange(changed);
+    setProblem(text === null ? null : { of, text });
+  };
   return (
     <div className="page settings">
       <h1>Einstellungen</h1>
@@ -40,9 +52,32 @@ export function SettingsPage(
           <ModelChoice
             choice={startingChoice(settings.newChats, access)}
             access={access}
-            onChoose={(choice) => void onChoose(choice).then(setProblem)}
+            onChoose={(choice) => void change("newChats", { newChats: choice })}
           />
-          {problem && <p role="alert">{problem}</p>}
+          {problem?.of === "newChats" && <p role="alert">{problem.text}</p>}
+        </section>
+      )}
+      {settings && (
+        <section aria-labelledby="settings-wording">
+          <h2 id="settings-wording">Schreibweise</h2>
+          <p>
+            So nennt der Agent Gruppen von Personen, im Chat und in neuen Texten. Eine Änderung gilt
+            ab deiner nächsten Nachricht.
+          </p>
+          <div className="options">
+            <fieldset aria-labelledby="settings-wording">
+              {(Object.keys(WORDINGS) as Wording[]).map((wording) => (
+                <Option
+                  key={wording}
+                  group={group}
+                  name={WORDINGS[wording]}
+                  isChosen={wording === settings.wording}
+                  onChoose={() => void change("wording", { wording })}
+                />
+              ))}
+            </fieldset>
+          </div>
+          {problem?.of === "wording" && <p role="alert">{problem.text}</p>}
         </section>
       )}
       <section aria-labelledby="settings-notes">
