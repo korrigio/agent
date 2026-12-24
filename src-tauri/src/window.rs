@@ -1,6 +1,6 @@
-//! What the window can ask for. It only knows paths inside the folder, never where the folder is.
+//! What the window can ask for. It names files only by their path in a class. Where a folder is, it can show but not say.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde::Deserialize;
@@ -11,7 +11,7 @@ use tauri_plugin_dialog::DialogExt;
 
 use crate::agent::{Agent, Conversation, Progress};
 use crate::ai::{self, Account, Accounts, Ai};
-use crate::files::{Entry, FileService, Files, Folder, Problem};
+use crate::files::{Class, Entry, FileService, Listing, Problem};
 
 type Service<'a> = State<'a, Arc<FileService>>;
 
@@ -27,12 +27,7 @@ const DOCUMENTS: &[&str] = &[
 pub(crate) const LICENCES: &str = "Lizenzen.txt";
 
 /// Lets the teacher choose a folder. Returns nothing when they cancel.
-#[tauri::command]
-pub async fn choose_folder(
-    window: tauri::Window,
-    files: Service<'_>,
-    agent: State<'_, Agent>,
-) -> Result<Option<Folder>, Problem> {
+async fn choose_folder(window: tauri::Window) -> Result<Option<PathBuf>, Problem> {
     let choose = move || {
         let dialog = window.dialog().file().set_title("Ordner auswählen");
         dialog.set_parent(&window).blocking_pick_folder()
@@ -41,46 +36,101 @@ pub async fn choose_folder(
     let Some(chosen) = chosen.map_err(|_| Problem::Failed)? else {
         return Ok(None);
     };
-    let folder = chosen.into_path().map_err(|_| Problem::FolderUnreadable)?;
-    // The window does not offer it then.
-    if agent.is_working() {
-        return Err(Problem::Failed);
-    }
-    let choose = move |files: &mut Files| {
-        files.choose(&folder)?;
-        files.list()
-    };
-    files.with(choose).await
+    chosen.into_path().map(Some).map_err(|error| {
+        eprintln!("the dialog did not return a folder: {error}");
+        Problem::Failed
+    })
 }
 
-/// The files of the chosen folder. Returns nothing if none was chosen yet.
+/// The agent answers, because its chats have to be converted before a class can be changed.
 #[tauri::command]
-pub async fn list_files(files: Service<'_>) -> Result<Option<Folder>, Problem> {
-    files.with(Files::list).await
+pub async fn list_classes(agent: State<'_, Agent>) -> Result<Vec<Class>, Problem> {
+    agent.classes().await
+}
+
+/// Makes a class with a folder that the teacher chooses. Returns nothing when they cancel.
+#[tauri::command]
+pub async fn create_class(
+    window: tauri::Window,
+    files: Service<'_>,
+) -> Result<Option<Class>, Problem> {
+    let Some(folder) = choose_folder(window).await? else {
+        return Ok(None);
+    };
+    files
+        .with(move |files| files.create_class(&folder).map(Some))
+        .await
+}
+
+#[tauri::command]
+pub async fn rename_class(files: Service<'_>, class: u32, name: String) -> Result<(), Problem> {
+    files
+        .with(move |files| files.rename_class(class, &name))
+        .await
+}
+
+/// Forgets the class. Its files stay where they are.
+#[tauri::command]
+pub async fn remove_class(files: Service<'_>, class: u32) -> Result<(), Problem> {
+    files.with(move |files| files.remove_class(class)).await
+}
+
+/// Adds a folder that the teacher chooses to the class. Nothing happens when they cancel.
+#[tauri::command]
+pub async fn link_folder(
+    window: tauri::Window,
+    files: Service<'_>,
+    class: u32,
+) -> Result<(), Problem> {
+    let Some(folder) = choose_folder(window).await? else {
+        return Ok(());
+    };
+    files
+        .with(move |files| files.link_folder(class, &folder))
+        .await
+}
+
+/// Takes a folder out of the class. Its files stay where they are.
+#[tauri::command]
+pub async fn unlink_folder(files: Service<'_>, class: u32, name: String) -> Result<(), Problem> {
+    files
+        .with(move |files| files.unlink_folder(class, &name))
+        .await
+}
+
+#[tauri::command]
+pub async fn list_files(files: Service<'_>, class: u32) -> Result<Listing, Problem> {
+    files.with(move |files| files.list(class)).await
 }
 
 /// All versions of a document, the newest first.
 #[tauri::command]
-pub async fn show_history(files: Service<'_>, document: u32) -> Result<Vec<Entry>, Problem> {
-    files.with(move |files| files.entries(document)).await
+pub async fn show_history(
+    files: Service<'_>,
+    class: u32,
+    document: u32,
+) -> Result<Vec<Entry>, Problem> {
+    files
+        .with(move |files| files.entries(class, document))
+        .await
 }
 
 #[tauri::command]
-pub async fn restore_version(files: Service<'_>, entry: u32) -> Result<(), Problem> {
-    files.with(move |files| files.restore(entry)).await
+pub async fn restore_version(files: Service<'_>, class: u32, entry: u32) -> Result<(), Problem> {
+    files.with(move |files| files.restore(class, entry)).await
 }
 
 #[tauri::command]
-pub async fn undo_change(files: Service<'_>, answer: u32) -> Result<(), Problem> {
-    files.with(move |files| files.undo(answer)).await
+pub async fn undo_change(files: Service<'_>, class: u32, answer: u32) -> Result<(), Problem> {
+    files.with(move |files| files.undo(class, answer)).await
 }
 
 /// Opens a document in its program, or shows any other file in the file manager.
 #[tauri::command]
-pub async fn open_file(files: Service<'_>, path: String) -> Result<(), Problem> {
+pub async fn open_file(files: Service<'_>, class: u32, path: String) -> Result<(), Problem> {
     files
         .with(move |files| {
-            let file = files.locate(&path)?;
+            let file = files.locate(class, &path)?;
             let file = dunce::simplified(&file);
             let opened = if is_document(file) {
                 tauri_plugin_opener::open_path(file, None::<&str>)
@@ -181,30 +231,37 @@ pub async fn open_link(address: String) -> Result<(), ai::Problem> {
     open_in_browser(&address)
 }
 
-/// The chat of the chosen folder. Returns nothing if there is none yet.
+/// The chat of the class. Returns nothing if there is none yet.
 #[tauri::command]
-pub async fn show_chat(agent: State<'_, Agent>) -> Result<Option<Conversation>, Problem> {
-    agent.conversation().await
+pub async fn show_chat(
+    agent: State<'_, Agent>,
+    class: u32,
+) -> Result<Option<Conversation>, Problem> {
+    agent.conversation(class).await
 }
 
 /// Sends a message and returns when the agent has finished or is paused.
 #[tauri::command]
 pub async fn send_message(
     agent: State<'_, Agent>,
+    class: u32,
     text: String,
     service: ai::Service,
     progress: Channel<Progress>,
 ) -> Result<Conversation, Problem> {
-    agent.send(&text, service, &mut pass_on(&progress)).await
+    agent
+        .send(class, &text, service, &mut pass_on(&progress))
+        .await
 }
 
 /// Goes on after a pause and returns like `send_message`.
 #[tauri::command]
 pub async fn continue_chat(
     agent: State<'_, Agent>,
+    class: u32,
     progress: Channel<Progress>,
 ) -> Result<Conversation, Problem> {
-    agent.resume(&mut pass_on(&progress)).await
+    agent.resume(class, &mut pass_on(&progress)).await
 }
 
 /// The window can be gone, and the agent works on without it.
@@ -222,10 +279,10 @@ pub async fn stop_agent(agent: State<'_, Agent>) -> Result<(), Problem> {
     Ok(())
 }
 
-/// Ends the chat of the folder. The next message begins a new one.
+/// Ends the chat of the class. The next message begins a new one.
 #[tauri::command]
-pub async fn new_chat(agent: State<'_, Agent>) -> Result<(), Problem> {
-    agent.close().await
+pub async fn new_chat(agent: State<'_, Agent>, class: u32) -> Result<(), Problem> {
+    agent.close(class).await
 }
 
 /// Opens a web page. Nothing else: an address can also start a program.

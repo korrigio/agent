@@ -11,7 +11,7 @@ import { ask, explainAi } from "./problems.ts";
 const SERVICES: Service[] = ["chatGpt", "gemini"];
 
 /** The right side: the AI accounts first, then the conversation. */
-export function Chat({ hasFolder, ...actions }: { hasFolder: boolean } & ConversationActions) {
+export function Chat({ classId, ...actions }: { classId: number } & ConversationActions) {
   const [accounts, setAccounts] = useState<AccountsOfTeacher | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [managing, setManaging] = useState(false);
@@ -64,7 +64,7 @@ export function Chat({ hasFolder, ...actions }: { hasFolder: boolean } & Convers
     <main className="chat">
       {problem && <p role="alert">{problem}</p>}
       <Conversation
-        hasFolder={hasFolder}
+        classId={classId}
         connected={connected}
         freeGemini={accounts.gemini.state === "connected" && accounts.gemini.free}
         accountsButton={(disabled) => (

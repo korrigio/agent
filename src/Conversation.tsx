@@ -39,10 +39,10 @@ const PLANS: Record<Service | "free", string> = {
 /** Nearer to the end than this, the text scrolls along. */
 const NEAR_END = 80;
 
-/** The chat of the chosen folder. */
+/** The chat of a class. */
 export function Conversation(
-  { hasFolder, connected, freeGemini, accountsButton, onWorking, onSaved, onOpenFile }: {
-    hasFolder: boolean;
+  { classId, connected, freeGemini, accountsButton, onWorking, onSaved, onOpenFile }: {
+    classId: number;
     /** The services that can be used, at least one. */
     connected: Service[];
     /** Gemini is used with Google's free plan. */
@@ -62,14 +62,12 @@ export function Conversation(
   const atEnd = useRef(true);
 
   const load = useCallback(async () => {
-    const result = await ask(commands.showChat(), explain);
+    const result = await ask(commands.showChat(classId), explain);
     if ("message" in result) return setProblem(result.message);
     setTalk(result.data);
     setLoaded(true);
-  }, []);
-  useEffect(() => {
-    if (hasFolder) void load();
-  }, [hasFolder, load]);
+  }, [classId]);
+  useEffect(() => void load(), [load]);
 
   useEffect(() => {
     if (atEnd.current && list.current) list.current.scrollTop = list.current.scrollHeight;
@@ -78,7 +76,7 @@ export function Conversation(
   const service = talk?.service ?? (choice && connected.includes(choice) ? choice : connected[0]);
   const items = talk?.items ?? [];
   const lost = !connected.includes(service);
-  const canWrite = hasFolder && loaded && !lost;
+  const canWrite = loaded && !lost;
 
   /** Lets the agent work and shows its steps. Returns whether it has begun. */
   async function run(
@@ -123,7 +121,7 @@ export function Conversation(
     const text = draft.trim();
     if (!text || working || !canWrite) return;
     setDraft("");
-    const begun = await run((progress) => commands.sendMessage(text, service, progress));
+    const begun = await run((progress) => commands.sendMessage(classId, text, service, progress));
     if (!begun) setDraft(text);
   };
 
@@ -150,14 +148,11 @@ export function Conversation(
   );
 
   const startNew = async () => {
-    const result = await ask(commands.newChat(), explain);
+    const result = await ask(commands.newChat(classId), explain);
     setProblem("message" in result ? result.message : null);
     await load();
   };
 
-  const hint = hasFolder
-    ? null
-    : "Wähle zuerst links den Ordner, in dem dein Unterrichtsmaterial liegt.";
   return (
     <>
       <div
@@ -197,7 +192,7 @@ export function Conversation(
               type="button"
               className="primary"
               disabled={lost}
-              onClick={() => run((progress) => commands.continueChat(progress))}
+              onClick={() => run((progress) => commands.continueChat(classId, progress))}
             >
               Weiter
             </button>
@@ -236,7 +231,6 @@ export function Conversation(
         )}
         <textarea
           aria-label="Nachricht"
-          aria-describedby={hint ? "hint" : undefined}
           placeholder={talk
             ? "Antworte dem Agenten"
             : "Nächste Woche beginne ich mit Kapitel 1.8. Was schlägst du vor?"}
@@ -246,7 +240,6 @@ export function Conversation(
           onKeyDown={sendWithEnter}
           disabled={!canWrite}
         />
-        {hint && <p id="hint">{hint}</p>}
         <div className="below">
           {accountsButton(working)}
           {talk && <button type="button" onClick={startNew} disabled={working}>Neuer Chat</button>}

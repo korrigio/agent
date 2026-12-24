@@ -1,6 +1,6 @@
 # Product concept
 
-Status: 23 December 2026. The closed workspace, the app's window, the file service with
+Status: 24 December 2026. The closed workspace, the app's window with the overview of the classes, the file service with
 history and undo, the connections to ChatGPT and Gemini, the page images and the agent with its tools exist. A first
 version of its teaching instructions exists and has not been tried with a real AI account yet. Items under "Still to
 settle" are open.

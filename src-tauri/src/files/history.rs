@@ -1,4 +1,4 @@
-//! What the app remembers: the chosen folder, the contents of all versions, what happened to each document,
+//! What the app remembers: the classes, the contents of all versions, what happened to each document,
 //! and the answers of the agent, whether they are saved or still wait.
 
 use std::collections::HashSet;
@@ -8,12 +8,15 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use rusqlite::types::{Assign, FromSql, FromSqlError, FromSqlResult, ValueRef};
 use rusqlite::{Connection, OptionalExtension, Row, ToSql, params};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use specta::Type;
 
+use super::classes::{self, Class};
 use super::{Problem, disk};
 
+/// Format 1. `classes::convert` makes the current one from it, also for a new database.
 const TABLES: &str = "
 BEGIN;
 CREATE TABLE folder (path TEXT NOT NULL);
@@ -43,7 +46,7 @@ COMMIT;
 const KEPT_SECONDS: u32 = 400 * 24 * 60 * 60;
 
 pub struct History {
-    database: Connection,
+    pub(super) database: Connection,
     versions: PathBuf,
 }
 
@@ -144,7 +147,8 @@ pub struct Answer {
     pub id: u32,
     /// Part of the names of its helper files.
     pub key: String,
-    pub folder: PathBuf,
+    /// The linked folders that it touches.
+    pub folders: Vec<PathBuf>,
     pub kind: AnswerKind,
     pub state: AnswerState,
     pub plan: Vec<Transition>,
@@ -160,6 +164,9 @@ pub struct Transition {
     pub document: Option<u32>,
     pub from: Option<Place>,
     pub to: Option<Place>,
+    /// It goes from one linked folder to another. They can be on two drives, where a file cannot simply be renamed.
+    #[serde(default)]
+    pub copied: bool,
     /// Folders that are made for the new name, the upper ones first.
     pub made_folders: Vec<PathBuf>,
     /// Folders that go with the file if nothing else is in them, the upper ones first.
@@ -209,12 +216,16 @@ impl History {
             eprintln!("{} cannot be used: {cause}", versions.display());
             Problem::HistoryUnavailable
         })?;
-        let database = Connection::open(data.join("history.db"))?;
+        let mut database = Connection::open(data.join("history.db"))?;
         database.pragma_update(None, "synchronous", if disk::SYNC { "FULL" } else { "OFF" })?;
         database.pragma_update(None, "foreign_keys", true)?;
         match database.pragma_query_value(None, "user_version", |row| row.get(0))? {
-            0 => database.execute_batch(TABLES)?,
-            1 => {}
+            0 => {
+                database.execute_batch(TABLES)?;
+                classes::convert(&mut database)?;
+            }
+            1 => classes::convert(&mut database)?,
+            2 => {}
             newer => {
                 let newer: i32 = newer;
                 eprintln!("the history has the unknown format {newer}");
@@ -222,19 +233,6 @@ impl History {
             }
         }
         Ok(Self { database, versions })
-    }
-
-    pub fn folder(&self) -> Result<Option<PathBuf>, Problem> {
-        let query = "SELECT path FROM folder";
-        let folder = self.database.query_row(query, [], |row| path(row, 0));
-        Ok(folder.optional()?)
-    }
-
-    pub fn set_folder(&mut self, folder: &Path) -> Result<(), Problem> {
-        let change = self.database.transaction()?;
-        change.execute("DELETE FROM folder", [])?;
-        change.execute("INSERT INTO folder VALUES (?)", [text(folder)?])?;
-        Ok(change.commit()?)
     }
 
     /// Stores a content until nothing needs it any more. It is only there under its name once it is complete.
@@ -402,18 +400,18 @@ impl History {
 
     pub fn add_answer(
         &self,
-        folder: &Path,
+        folders: &[&Path],
         kind: AnswerKind,
         description: &str,
         plan: &[Transition],
         undoes: Option<u32>,
     ) -> Result<u32, Problem> {
         let key = uuid::Uuid::new_v4().simple().to_string();
-        let query = "INSERT INTO answers (key, folder, kind, description, state, plan, undoes)
+        let query = "INSERT INTO answers (key, folders, kind, description, state, plan, undoes)
                      VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id";
         let state = AnswerState::Waiting;
-        let plan = to_json(plan);
-        let values = params![key, text(folder)?, kind, description, state, plan, undoes];
+        let (folders, plan) = (to_json(folders), to_json(plan));
+        let values = params![key, folders, kind, description, state, plan, undoes];
         Ok(self.database.query_row(query, values, |row| row.get(0))?)
     }
 
@@ -527,20 +525,24 @@ impl History {
         Ok(possible.optional()?.unwrap_or(false))
     }
 
-    pub fn last_change(&self, folder: &Path) -> Result<Option<LastChange>, Problem> {
-        let query = "SELECT answers.id, description, max(entries.at) FROM answers
+    /// An answer that also touches other folders is not one of this class.
+    pub fn last_change(&self, class: &Class) -> Result<Option<LastChange>, Problem> {
+        let query = "SELECT answers.id, description, max(entries.at), plan FROM answers
                      JOIN entries ON entries.answer = answers.id
-                     WHERE answers.kind = ? AND folder = ? AND NOT undone AND state <> ?
-                     GROUP BY answers.id ORDER BY max(entries.id) DESC LIMIT 1";
-        let values = params![AnswerKind::Agent, text(folder)?, AnswerState::Expired];
-        let last = self.database.query_row(query, values, |row| {
-            Ok(LastChange {
-                answer: row.get(0)?,
-                description: row.get(1)?,
-                at: row.get(2)?,
-            })
-        });
-        Ok(last.optional()?)
+                     WHERE answers.kind = ? AND NOT undone AND state <> ?
+                     GROUP BY answers.id ORDER BY max(entries.id) DESC";
+        let mut query = self.database.prepare(query)?;
+        let mut answers = query.query(params![AnswerKind::Agent, AnswerState::Expired])?;
+        while let Some(row) = answers.next()? {
+            if class.contains(&from_json::<Vec<Transition>>(row, 3)?) {
+                return Ok(Some(LastChange {
+                    answer: row.get(0)?,
+                    description: row.get(1)?,
+                    at: row.get(2)?,
+                }));
+            }
+        }
+        Ok(None)
     }
 
     /// The newest entry first. None is marked as current yet.
@@ -576,19 +578,16 @@ impl History {
     }
 }
 
-const SELECT_ANSWER: &str = "SELECT id, key, folder, kind, state, plan, undoes FROM answers";
+const SELECT_ANSWER: &str = "SELECT id, key, folders, kind, state, plan, undoes FROM answers";
 
 fn answer(row: &Row<'_>) -> rusqlite::Result<Answer> {
-    let plan: String = row.get(5)?;
     Ok(Answer {
         id: row.get(0)?,
         key: row.get(1)?,
-        folder: path(row, 2)?,
+        folders: from_json(row, 2)?,
         kind: row.get(3)?,
         state: row.get(4)?,
-        plan: serde_json::from_str(&plan).map_err(|error| {
-            rusqlite::Error::FromSqlConversionFailure(5, rusqlite::types::Type::Text, error.into())
-        })?,
+        plan: from_json(row, 5)?,
         undoes: row.get(6)?,
     })
 }
@@ -618,14 +617,22 @@ fn now() -> u32 {
     u32::try_from(now.unwrap_or_default().as_secs()).unwrap_or(u32::MAX)
 }
 
-fn to_json(plan: &[Transition]) -> String {
-    serde_json::to_string(plan).expect("all paths were checked to be text")
+fn to_json(list: &[impl Serialize]) -> String {
+    serde_json::to_string(list).expect("all paths were checked to be text")
 }
 
-fn path(row: &Row<'_>, column: usize) -> rusqlite::Result<PathBuf> {
+fn from_json<T: DeserializeOwned>(row: &Row<'_>, column: usize) -> rusqlite::Result<T> {
+    serde_json::from_str(&row.get::<_, String>(column)?).map_err(|error| {
+        let text = rusqlite::types::Type::Text;
+        rusqlite::Error::FromSqlConversionFailure(column, text, error.into())
+    })
+}
+
+pub(super) fn path(row: &Row<'_>, column: usize) -> rusqlite::Result<PathBuf> {
     row.get::<_, String>(column).map(PathBuf::from)
 }
 
-fn text(path: &Path) -> Result<&str, Problem> {
-    path.to_str().ok_or(Problem::FolderUnreadable)
+pub(super) fn text(path: &Path) -> Result<&str, Problem> {
+    path.to_str()
+        .ok_or_else(|| Problem::FolderUnreadable(vec![path.display().to_string()]))
 }

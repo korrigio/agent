@@ -10,6 +10,7 @@ use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
+use super::classes::{Class, is_there, paths};
 use super::history::{Answer, AnswerKind, AnswerState, Event, Place, Transition, version_of};
 use super::{Files, Problem, disk};
 
@@ -25,6 +26,7 @@ impl Transition {
             document,
             from,
             to,
+            copied: false,
             made_folders: Vec::new(),
             left_folders: Vec::new(),
         }
@@ -42,6 +44,9 @@ impl Transition {
             (None, None) => vec![],
             (None, Some(new)) => vec![Step::Create { new }],
             (Some(old), None) => vec![Step::Remove { old }],
+            (Some(old), Some(new)) if self.copied => {
+                vec![Step::Create { new }, Step::Remove { old }]
+            }
             (Some(old), Some(new)) => {
                 let mut steps = vec![];
                 if old.version != new.version {
@@ -90,14 +95,14 @@ impl Helpers {
 }
 
 impl Files {
-    pub(super) fn apply(&mut self, mut answer: Answer) -> Result<(), Problem> {
-        let saved = self.check(&answer).and_then(|()| {
+    pub(super) fn apply(&mut self, class: &Class, mut answer: Answer) -> Result<(), Problem> {
+        let saved = self.check(class, &answer).and_then(|()| {
             for transition in &mut answer.plan {
                 transition.made_folders = missing_folders(transition.new_path())?;
             }
             self.history.start_saving(answer.id, &answer.plan)?;
             let run = self
-                .run(&answer)
+                .run(class, &answer)
                 .and_then(|()| self.history.record(&answer));
             run.map_err(|problem| match self.take_back(&answer) {
                 Ok(()) => problem,
@@ -126,7 +131,8 @@ impl Files {
     }
 
     /// Looks at all files before the first one is written.
-    fn check(&mut self, answer: &Answer) -> Result<(), Problem> {
+    fn check(&mut self, class: &Class, answer: &Answer) -> Result<(), Problem> {
+        check_folders(class, paths(&answer.plan))?;
         let mut open = Vec::new();
         let mut changed = Vec::new();
         let mut missing = Vec::new();
@@ -134,25 +140,25 @@ impl Files {
         for transition in &answer.plan {
             if let Some(Place { path, version }) = &transition.from {
                 if !disk::exists(path)? {
-                    missing.extend(self.relative(path));
-                } else if disk::is_open(path).map_err(|cause| self.problem_with(path, cause))? {
-                    open.extend(self.relative(path));
+                    missing.extend(class.relative(path));
+                } else if disk::is_open(path).map_err(|cause| problem_with(class, path, cause))? {
+                    open.extend(class.relative(path));
                 } else {
-                    let bytes = fs::read(path).map_err(|cause| self.problem_with(path, cause))?;
+                    let bytes = fs::read(path).map_err(|cause| problem_with(class, path, cause))?;
                     if version_of(&bytes) == *version {
                         self.history.store(&bytes)?;
                     } else {
-                        changed.extend(self.relative(path));
+                        changed.extend(class.relative(path));
                     }
                     if let Some(mut document) = self.history.document_at(path)? {
-                        self.observe(&mut document, super::Care::Exact)?;
+                        self.observe(class, &mut document, super::Care::Exact)?;
                     }
                 }
             }
             if let Some(path) = transition.new_path()
                 && disk::exists(path)?
             {
-                taken.extend(self.relative(path));
+                taken.extend(class.relative(path));
             }
         }
         // Open files come first: closing one can change it.
@@ -169,7 +175,7 @@ impl Files {
         Ok(())
     }
 
-    fn run(&self, answer: &Answer) -> Result<(), Problem> {
+    fn run(&self, class: &Class, answer: &Answer) -> Result<(), Problem> {
         for (position, transition) in answer.plan.iter().enumerate() {
             for folder in &transition.made_folders {
                 disk::point();
@@ -179,51 +185,58 @@ impl Files {
                 }
             }
             for step in transition.steps() {
-                self.run_step(&step, answer, position)?;
+                self.run_step(class, &step, answer, position)?;
             }
         }
         Ok(())
     }
 
-    fn run_step(&self, step: &Step, answer: &Answer, position: usize) -> Result<(), Problem> {
+    fn run_step(
+        &self,
+        class: &Class,
+        step: &Step,
+        answer: &Answer,
+        position: usize,
+    ) -> Result<(), Problem> {
         match step {
             Step::Create { new } => {
                 let helpers = Helpers::beside(&new.path, answer, position);
-                self.write_new(&helpers, &new.path, &new.version, false)?;
+                self.write_new(class, &helpers, &new.path, &new.version, false)?;
                 disk::place(&helpers.new, &new.path)
-                    .map_err(|cause| self.problem_with(&new.path, cause))
+                    .map_err(|cause| problem_with(class, &new.path, cause))
             }
             Step::Replace { old, version } => {
                 let helpers = Helpers::beside(&old.path, answer, position);
-                self.write_new(&helpers, &old.path, version, true)?;
+                self.write_new(class, &helpers, &old.path, version, true)?;
                 let open = disk::is_open(&old.path);
-                if open.map_err(|cause| self.problem_with(&old.path, cause))? {
+                if open.map_err(|cause| problem_with(class, &old.path, cause))? {
                     return Err(Problem::Open(
-                        self.relative(&old.path).into_iter().collect(),
+                        class.relative(&old.path).into_iter().collect(),
                     ));
                 }
                 disk::swap(&helpers.new, &old.path, &helpers.old)
-                    .map_err(|cause| self.problem_with(&old.path, cause))?;
-                self.confirm(&helpers.old, &old.version, &old.path)
+                    .map_err(|cause| problem_with(class, &old.path, cause))?;
+                self.confirm(class, &helpers.old, &old.version, &old.path)
             }
             Step::Remove { old } => {
                 let helpers = Helpers::beside(&old.path, answer, position);
                 disk::move_new(&old.path, &helpers.old)
-                    .map_err(|cause| self.problem_with(&old.path, cause))?;
-                self.confirm(&helpers.old, &old.version, &old.path)
+                    .map_err(|cause| problem_with(class, &old.path, cause))?;
+                self.confirm(class, &helpers.old, &old.version, &old.path)
             }
             Step::Move { from, to } => {
                 disk::move_new(from, &to.path).map_err(|cause| {
                     let taken = cause.kind() == ErrorKind::AlreadyExists;
-                    self.problem_with(if taken { &to.path } else { from }, cause)
+                    problem_with(class, if taken { &to.path } else { from }, cause)
                 })?;
-                self.confirm(&to.path, &to.version, from)
+                self.confirm(class, &to.path, &to.version, from)
             }
         }
     }
 
     fn write_new(
         &self,
+        class: &Class,
         helpers: &Helpers,
         path: &Path,
         version: &str,
@@ -232,34 +245,37 @@ impl Files {
         let content = self.history.content(version)?;
         disk::write(&helpers.part, &content, replaces.then_some(path))
             .and_then(|()| disk::move_new(&helpers.part, &helpers.new))
-            .map_err(|cause| self.problem_with(path, cause))
+            .map_err(|cause| problem_with(class, path, cause))
     }
 
     /// Refuses if the teacher saved the file in the last moment. `path` is the name it had for them.
-    fn confirm(&self, moved: &Path, version: &str, path: &Path) -> Result<(), Problem> {
+    fn confirm(
+        &self,
+        class: &Class,
+        moved: &Path,
+        version: &str,
+        path: &Path,
+    ) -> Result<(), Problem> {
         if version_of(&fs::read(moved)?) == version {
             return Ok(());
         }
-        let path = self.relative(path);
+        let path = class.relative(path);
         Err(Problem::Changed(path.into_iter().collect()))
     }
 
-    pub(super) fn problem_with(&self, path: &Path, cause: io::Error) -> Problem {
-        let files = self.relative(path).into_iter().collect();
-        match cause.kind() {
-            ErrorKind::AlreadyExists => Problem::NameTaken(files),
-            ErrorKind::NotFound => Problem::Missing(files),
-            _ if disk::is_in_use(&cause) => Problem::Open(files),
-            _ => cause.into(),
-        }
-    }
-
-    /// Finishes or takes back what was interrupted. Returns the files for which that is not possible yet.
+    /// Finishes or takes back what was interrupted, in all classes. Returns the files for which that is not possible yet.
     pub(super) fn settle(&mut self) -> Result<HashSet<PathBuf>, Problem> {
         let mut unfinished = HashSet::new();
         for answer in self.history.unsettled_answers()? {
-            // The drive can be unplugged. Its answer is settled when the folder is back.
-            if !answer.folder.is_dir() {
+            // A drive can be unplugged. The answer is settled when all of its folders are back.
+            let gone = |folder: &&PathBuf| !is_there(folder);
+            let gone: Vec<_> = answer.folders.iter().filter(gone).collect();
+            if !gone.is_empty() {
+                if answer.state == AnswerState::Saving {
+                    let is_gone = |path: &&Path| gone.iter().any(|folder| path.starts_with(folder));
+                    let left = paths(&answer.plan).filter(|path| !is_gone(path));
+                    unfinished.extend(left.map(Path::to_owned));
+                }
                 continue;
             }
             let settled = match answer.state {
@@ -269,17 +285,20 @@ impl Files {
             if let Err(problem) = settled {
                 eprintln!("answer {} is still unsettled: {problem:?}", answer.id);
                 if answer.state == AnswerState::Saving {
-                    let places = answer.plan.into_iter().flat_map(|one| [one.from, one.to]);
-                    unfinished.extend(places.flatten().map(|place| place.path));
+                    unfinished.extend(paths(&answer.plan).map(Path::to_owned));
                 }
             }
         }
         Ok(unfinished)
     }
 
-    /// Like `settle`, for operations that change files.
-    pub(super) fn settle_all(&mut self) -> Result<(), Problem> {
-        match self.settle()?.is_empty() {
+    /// Like `settle`, for operations that change files of this class. What is unfinished elsewhere is not in their way.
+    pub(super) fn settle_class(&mut self, class: &Class) -> Result<(), Problem> {
+        let unfinished = self.settle()?;
+        match unfinished
+            .iter()
+            .all(|path| class.folder_of(path).is_none())
+        {
             true => Ok(()),
             false => Err(Problem::Unfinished),
         }
@@ -398,6 +417,31 @@ impl Files {
             remove_empty(&transition.left_folders);
         }
         self.history.set_state(answer.id, AnswerState::Saved)
+    }
+}
+
+/// Refuses if a linked folder with one of these paths cannot be reached. Otherwise its files would count as deleted, and
+/// saving would make the folder new.
+pub(super) fn check_folders<'a>(
+    class: &Class,
+    paths: impl Iterator<Item = &'a Path>,
+) -> Result<(), Problem> {
+    let touched = class.touched(paths).into_iter();
+    let gone = touched.filter(|folder| !is_there(&folder.path));
+    let gone: Vec<_> = gone.map(|folder| folder.name.clone()).collect();
+    match gone.is_empty() {
+        true => Ok(()),
+        false => Err(Problem::FolderUnreadable(gone)),
+    }
+}
+
+pub(super) fn problem_with(class: &Class, path: &Path, cause: io::Error) -> Problem {
+    let files = class.relative(path).into_iter().collect();
+    match cause.kind() {
+        ErrorKind::AlreadyExists => Problem::NameTaken(files),
+        ErrorKind::NotFound => Problem::Missing(files),
+        _ if disk::is_in_use(&cause) => Problem::Open(files),
+        _ => cause.into(),
     }
 }
 

@@ -34,11 +34,16 @@ export function explain(problem: Problem): string {
     case "missing":
       return `${quote(problem.files)} nicht mehr an der alten Stelle. Es wurde nichts geändert.`;
     case "unfinished":
-      return "Eine Änderung ist noch nicht abgeschlossen. Schließe die Dateien aus diesem Ordner " +
-        "in anderen Programmen und versuche es noch einmal.";
+      return "Eine Änderung ist noch nicht abgeschlossen. Schließe die Dateien dieser Klasse in " +
+        "anderen Programmen. Fehlt ein Laufwerk, dann verbinde es wieder. Versuche es danach noch " +
+        "einmal.";
     case "folderUnreadable":
-      return "Der Ordner lässt sich nicht öffnen. Schließe das Laufwerk an oder wähle einen " +
-        "anderen Ordner.";
+      return `${problem.files.length === 1 ? "Dieser Ordner lässt" : "Diese Ordner lassen"} sich ` +
+        `nicht öffnen: ${names(problem.files)}. Schließe ein fehlendes Laufwerk an ` +
+        "und versuche es noch einmal.";
+    case "folderOverlaps":
+      return `Dieser Ordner überschneidet sich mit ${names(problem.files)} aus dieser Klasse. ` +
+        "Wähle einen anderen Ordner.";
     case "alreadyRunning":
       return "Korrigio Agent ist schon geöffnet. Benutze das andere Fenster.";
     case "historyUnavailable":
@@ -55,9 +60,11 @@ export const FAILED = "Das hat nicht geklappt. Versuche es noch einmal.";
 
 /** „a“ ist … or „a“ und „b“ sind … */
 function quote(files: string[]): string {
-  const names = files.map((file) => `„${file}“`);
-  return `${new Intl.ListFormat("de").format(names)} ${files.length === 1 ? "ist" : "sind"}`;
+  return `${names(files)} ${files.length === 1 ? "ist" : "sind"}`;
 }
+
+const names = (files: string[]) =>
+  new Intl.ListFormat("de").format(files.map((file) => `„${file}“`));
 
 const AI_PROBLEMS: Record<AiProblem, string> = {
   keyStore: "Der Passwortspeicher deines Computers lässt sich nicht öffnen. Dort bewahrt " +

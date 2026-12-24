@@ -118,7 +118,7 @@ pub fn shortened(chat: &Chat, notes: Option<&str>) -> Vec<Message> {
     kept
 }
 
-/// The files of the working folder and how they relate to the teacher's folder.
+/// The files of the working folder and how they relate to the teacher's folders.
 pub fn describe(work: &Work) -> String {
     if work.is_empty() {
         return "(empty)".into();
@@ -126,7 +126,7 @@ pub fn describe(work: &Work) -> String {
     let lines = work.iter().map(|(path, file)| {
         let state = match &file.base {
             None => "new, not saved",
-            Some(_) if file.is_saved() => "the same in the teacher's folder",
+            Some(_) if file.is_saved() => "the same in the teacher's folders",
             Some(_) => "changed by you, not saved",
         };
         format!("{path} ({state})")

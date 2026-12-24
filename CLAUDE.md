@@ -44,7 +44,9 @@ the current step is in [docs/plans/](docs/plans/).
 - Every step of a chat is stored before the next one begins, and a call without a result is done again after a pause or a
   crash. So doing a tool twice must be harmless.
 - The workspace is ended by closing the input of its guard (`src-tauri/src/child.rs`), never by killing the guard.
-- Only `src-tauri/src/files/` touches the teacher's folder. Nothing there overwrites or deletes a content that is not
+- Every operation on files and every chat names its class. Paths begin with the name of a folder of that class, also when it
+  has only one (`src-tauri/src/files/classes.rs`).
+- Only `src-tauri/src/files/` touches the teacher's folders. Nothing there overwrites or deletes a content that is not
   in the history. Every change of a file passes `disk::point()`, where the tests end the app and let the teacher
   interfere.
 - Secrets of the AI accounts are only in the system's key store (`src-tauri/src/ai/key_store.rs`). What a service

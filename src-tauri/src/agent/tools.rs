@@ -12,7 +12,7 @@ use tokio_util::sync::CancellationToken;
 use super::store::{Chat, Work, WorkFile};
 use super::{Agent, Item, Pause, shorten, unless_stopped};
 use crate::ai::{Picture, PictureFormat, Tool, ToolCall};
-use crate::files::Problem;
+use crate::files::{Files, Problem};
 use crate::frames::is_plain_path;
 use crate::pages::{PAGES_AT_ONCE, PagesError};
 use crate::workspace::{self, File, Outcome, WorkspaceError};
@@ -35,7 +35,7 @@ you no longer need.";
 /// Endings that the name for a picture may already have.
 const PICTURES: &[&str] = &["png", "jpg", "jpeg", "webp", "gif", "svg", "tif", "tiff"];
 /// Where an unsaved version goes when the teacher's version is opened again.
-const EARLIER: &str = "vorher";
+pub const EARLIER: &str = "vorher";
 
 /// What a tool did.
 pub struct Done {
@@ -121,13 +121,13 @@ pub fn tools() -> Vec<Tool> {
     vec![
         tool(
             "list_files",
-            "Lists the files in the teacher's folder and all its subfolders, and the files in your working folder.",
-            json!({ "search": text("Only files whose path contains all these words.") }),
+            "Lists the folders of this class and all files in them, and the files in your working folder.",
+            json!({ "search": text("Only files whose path contains all these words. The name of the folder of the class does not count.") }),
             &[],
         ),
         tool(
             "open_files",
-            "Copies files from the teacher's folder into your working folder, under the same path, and returns their \
+            "Copies files of the teacher into your working folder, under the same path, and returns their \
              text. Always gives you the current version. An unsaved version of yours moves to \"vorher/\".",
             json!({ "paths": texts("Paths as list_files shows them, at most 20.") }),
             &["paths"],
@@ -152,14 +152,14 @@ pub fn tools() -> Vec<Tool> {
         ),
         tool(
             "save",
-            "Saves files from your working folder into the teacher's folder under the same path, all of them or none. \
-             The teacher can undo it with one click. Look at the pages of documents first.",
+            "Saves files from your working folder into the teacher's folders under the same path, all of them or none. \
+             The path has to begin with a folder of the class; with moves a file gets another path. The teacher can undo it with one click. Look at the pages of documents first.",
             json!({
                 "description": text("What the teacher reads in the history: one short German sentence."),
                 "files": texts("Paths of new and changed files in your working folder."),
                 "moves": {
                     "type": "array",
-                    "description": "Files of the teacher that get another name or folder. Open them first.",
+                    "description": "Files that get another name or folder. Open files of the teacher first.",
                     "items": {
                         "type": "object",
                         "properties": { "from": { "type": "string" }, "to": { "type": "string" } },
@@ -205,13 +205,14 @@ pub fn explain(problem: Problem) -> Result<String, Pause> {
             list(files)
         ),
         Problem::NameTaken(files) => format!(
-            "{} already exists in the teacher's folder. Nothing was saved. Open it if you want to change it, or take \
+            "{} already exists in the teacher's folders. Nothing was saved. Open it if you want to change it, or take \
              another name.",
             list(files)
         ),
-        Problem::Missing(files) => format!("{} is not in the teacher's folder.", list(files)),
+        Problem::Missing(files) => format!("{} is not in the teacher's folders.", list(files)),
         Problem::NotAllowed(files) => format!(
-            "{} is not allowed. Paths are relative to the teacher's folder, with \"/\" between the parts. Names must \
+            "{} is not allowed. Paths begin with the name of a folder of this class, as list_files shows them, with \"/\" \
+             between the parts. Other folders cannot be reached. Names must \
              work on Windows, macOS and Linux and must not begin with a dot.",
             list(files)
         ),
@@ -253,17 +254,28 @@ impl Agent {
 
     async fn list_files(&self, chat: &Chat, arguments: ListFiles) -> Result<Done, Pause> {
         let words = arguments.search.unwrap_or_default();
-        let found = self
-            .with_files(chat, move |files| files.search(&words))
-            .await?;
+        let id = chat.class;
+        let search = move |files: &mut Files| Ok((files.class(id)?, files.search(id, &words)?));
+        let (class, found) = self.files.with(search).await?;
+        if found.missing.len() == class.folders.len() {
+            return Err(Problem::FolderUnreadable(found.missing).into());
+        }
         let mut paths: Vec<String> = (found.files.iter())
-            .map(|file| match file.folder.as_str() {
-                "" => file.name.clone(),
-                folder => format!("{folder}/{}", file.name),
-            })
+            .map(|file| format!("{}/{}", file.folder, file.name))
             .collect();
         paths.sort();
-        let mut text = format!("The teacher's folder, {} files:\n", paths.len());
+        let mut text = format!(
+            "The class \"{}\" has these folders of the teacher:\n",
+            class.name
+        );
+        for folder in &class.folders {
+            let state = match found.missing.contains(&folder.name) {
+                true => " (cannot be reached now, for example because its drive is not connected)",
+                false => "",
+            };
+            let _ = writeln!(text, "{}/{state}", folder.name);
+        }
+        let _ = writeln!(text, "\n{} files:", paths.len());
         for path in paths.iter().take(MAX_LISTED) {
             let _ = writeln!(text, "{path}");
         }
@@ -275,7 +287,7 @@ impl Agent {
             );
         }
         if found.truncated {
-            text += "The folder is so large that not all of it was searched.\n";
+            text += "There are so many files that not all of them were searched.\n";
         }
         if found.unreadable {
             text += "Some folders or files cannot be read.\n";

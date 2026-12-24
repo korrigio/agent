@@ -6,16 +6,24 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 
 /** Commands */
 export const commands = {
-	/** Lets the teacher choose a folder. Returns nothing when they cancel. */
-	chooseFolder: (options?: InvokeOptions) => typedError<Folder_Serialize | null, Problem>(__TAURI_INVOKE("choose_folder", undefined, options)),
-	/** The files of the chosen folder. Returns nothing if none was chosen yet. */
-	listFiles: (options?: InvokeOptions) => typedError<Folder_Serialize | null, Problem>(__TAURI_INVOKE("list_files", undefined, options)),
+	/** The agent answers, because its chats have to be converted before a class can be changed. */
+	listClasses: (options?: InvokeOptions) => typedError<Class_Serialize[], Problem>(__TAURI_INVOKE("list_classes", undefined, options)),
+	/** Makes a class with a folder that the teacher chooses. Returns nothing when they cancel. */
+	createClass: (options?: InvokeOptions) => typedError<Class_Serialize | null, Problem>(__TAURI_INVOKE("create_class", undefined, options)),
+	renameClass: (_class: number, name: string, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("rename_class", { class: _class, name }, options)),
+	/** Forgets the class. Its files stay where they are. */
+	removeClass: (_class: number, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("remove_class", { class: _class }, options)),
+	/** Adds a folder that the teacher chooses to the class. Nothing happens when they cancel. */
+	linkFolder: (_class: number, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("link_folder", { class: _class }, options)),
+	/** Takes a folder out of the class. Its files stay where they are. */
+	unlinkFolder: (_class: number, name: string, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("unlink_folder", { class: _class, name }, options)),
+	listFiles: (_class: number, options?: InvokeOptions) => typedError<Listing_Serialize, Problem>(__TAURI_INVOKE("list_files", { class: _class }, options)),
 	/** All versions of a document, the newest first. */
-	showHistory: (document: number, options?: InvokeOptions) => typedError<Entry_Serialize[], Problem>(__TAURI_INVOKE("show_history", { document }, options)),
-	restoreVersion: (entry: number, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("restore_version", { entry }, options)),
-	undoChange: (answer: number, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("undo_change", { answer }, options)),
+	showHistory: (_class: number, document: number, options?: InvokeOptions) => typedError<Entry_Serialize[], Problem>(__TAURI_INVOKE("show_history", { class: _class, document }, options)),
+	restoreVersion: (_class: number, entry: number, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("restore_version", { class: _class, entry }, options)),
+	undoChange: (_class: number, answer: number, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("undo_change", { class: _class, answer }, options)),
 	/** Opens a document in its program, or shows any other file in the file manager. */
-	openFile: (path: string, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("open_file", { path }, options)),
+	openFile: (_class: number, path: string, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("open_file", { class: _class, path }, options)),
 	/** Opens the file with the licences of everything the app contains. */
 	openLicences: (options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("open_licences", undefined, options)),
 	aiAccounts: (options?: InvokeOptions) => typedError<Accounts_Serialize, AiProblem>(__TAURI_INVOKE("ai_accounts", undefined, options)),
@@ -31,15 +39,15 @@ export const commands = {
 	openPage: (page: Page, options?: InvokeOptions) => typedError<null, AiProblem>(__TAURI_INVOKE("open_page", { page }, options)),
 	/** Opens the address of a source. The window only offers addresses that the AI service named as sources. */
 	openLink: (address: string, options?: InvokeOptions) => typedError<null, AiProblem>(__TAURI_INVOKE("open_link", { address }, options)),
-	/** The chat of the chosen folder. Returns nothing if there is none yet. */
-	showChat: (options?: InvokeOptions) => typedError<Conversation_Serialize | null, Problem>(__TAURI_INVOKE("show_chat", undefined, options)),
+	/** The chat of the class. Returns nothing if there is none yet. */
+	showChat: (_class: number, options?: InvokeOptions) => typedError<Conversation_Serialize | null, Problem>(__TAURI_INVOKE("show_chat", { class: _class }, options)),
 	/** Sends a message and returns when the agent has finished or is paused. */
-	sendMessage: (text: string, service: Service, progress: Channel<Progress_Serialize>, options?: InvokeOptions) => typedError<Conversation_Serialize, Problem>(__TAURI_INVOKE("send_message", { text, service, progress }, options)),
+	sendMessage: (_class: number, text: string, service: Service, progress: Channel<Progress_Serialize>, options?: InvokeOptions) => typedError<Conversation_Serialize, Problem>(__TAURI_INVOKE("send_message", { class: _class, text, service, progress }, options)),
 	/** Goes on after a pause and returns like `send_message`. */
-	continueChat: (progress: Channel<Progress_Serialize>, options?: InvokeOptions) => typedError<Conversation_Serialize, Problem>(__TAURI_INVOKE("continue_chat", { progress }, options)),
+	continueChat: (_class: number, progress: Channel<Progress_Serialize>, options?: InvokeOptions) => typedError<Conversation_Serialize, Problem>(__TAURI_INVOKE("continue_chat", { class: _class, progress }, options)),
 	stopAgent: (options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("stop_agent", undefined, options)),
-	/** Ends the chat of the folder. The next message begins a new one. */
-	newChat: (options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("new_chat", undefined, options)),
+	/** Ends the chat of the class. The next message begins a new one. */
+	newChat: (_class: number, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("new_chat", { class: _class }, options)),
 };
 
 /** Built-in Tauri events */
@@ -136,10 +144,26 @@ export type AiProblem =
 /**  The service refuses this content. */
 "blocked" | "cancelled" | "failed";
 
-/**  The chat of the chosen folder as the window shows it. */
+export type Class = Class_Serialize | Class_Deserialize;
+
+export type Class_Deserialize = {
+	id: number,
+	name: string,
+	/**  At least one. None of them lies inside another one. */
+	folders: LinkedFolder_Deserialize[],
+};
+
+export type Class_Serialize = {
+	id: number,
+	name: string,
+	/**  At least one. None of them lies inside another one. */
+	folders: LinkedFolder_Serialize[],
+};
+
+/**  The chat of a class as the window shows it. */
 export type Conversation = Conversation_Serialize | Conversation_Deserialize;
 
-/**  The chat of the chosen folder as the window shows it. */
+/**  The chat of a class as the window shows it. */
 export type Conversation_Deserialize = {
 	/**  The service with which it began and stays. */
 	service: Service,
@@ -148,7 +172,7 @@ export type Conversation_Deserialize = {
 	pause?: Pause | null,
 };
 
-/**  The chat of the chosen folder as the window shows it. */
+/**  The chat of a class as the window shows it. */
 export type Conversation_Serialize = {
 	/**  The service with which it began and stays. */
 	service: Service,
@@ -197,25 +221,6 @@ export type Event =
 /**  Also from outside, but the app took it aside, and it never replaced the version in the folder. */
 "kept" | "restored" | "undone";
 
-/**  The chosen folder as the window shows it. */
-export type Folder = Folder_Serialize | Folder_Deserialize;
-
-/**  The chosen folder as the window shows it. */
-export type Folder_Deserialize = {
-	name: string,
-	/**  Documents with a history that are not in the folder any more. */
-	gone: ListedFile_Deserialize[],
-	last_change?: LastChange | null,
-} & Found_Deserialize;
-
-/**  The chosen folder as the window shows it. */
-export type Folder_Serialize = {
-	name: string,
-	/**  Documents with a history that are not in the folder any more. */
-	gone: ListedFile_Serialize[],
-	last_change: LastChange | null,
-} & Found_Serialize;
-
 export type Found = Found_Serialize | Found_Deserialize;
 
 export type Found_Deserialize = {
@@ -224,6 +229,8 @@ export type Found_Deserialize = {
 	truncated: boolean,
 	/**  Something in the folder could not be opened. */
 	unreadable: boolean,
+	/**  Folders of the class that cannot be reached, for example because the drive is not connected. */
+	missing: string[],
 };
 
 export type Found_Serialize = {
@@ -232,6 +239,8 @@ export type Found_Serialize = {
 	truncated: boolean,
 	/**  Something in the folder could not be opened. */
 	unreadable: boolean,
+	/**  Folders of the class that cannot be reached, for example because the drive is not connected. */
+	missing: string[],
 };
 
 /**  One entry of the chat as the teacher sees it. */
@@ -258,10 +267,26 @@ export type LastChange = {
 	at: number,
 };
 
+export type LinkedFolder = LinkedFolder_Serialize | LinkedFolder_Deserialize;
+
+export type LinkedFolder_Deserialize = {
+	/**  The first part of all paths in it. It stays as it was when the folder was linked. */
+	name: string,
+	/**  Where it is, with all links resolved. The teacher sees it, the agent does not. */
+	location: string,
+};
+
+export type LinkedFolder_Serialize = {
+	/**  The first part of all paths in it. It stays as it was when the folder was linked. */
+	name: string,
+	/**  Where it is, with all links resolved. The teacher sees it, the agent does not. */
+	location: string,
+};
+
 export type ListedFile = ListedFile_Serialize | ListedFile_Deserialize;
 
 export type ListedFile_Deserialize = {
-	/**  The subfolder with "/" between its parts, empty for files directly in the folder. */
+	/**  The folder that contains it, with "/" between the parts. In a class it begins with the name of the linked folder. */
 	folder: string,
 	name: string,
 	/**  The document whose history belongs to the file, if the app has changed it. */
@@ -269,12 +294,29 @@ export type ListedFile_Deserialize = {
 };
 
 export type ListedFile_Serialize = {
-	/**  The subfolder with "/" between its parts, empty for files directly in the folder. */
+	/**  The folder that contains it, with "/" between the parts. In a class it begins with the name of the linked folder. */
 	folder: string,
 	name: string,
 	/**  The document whose history belongs to the file, if the app has changed it. */
 	document: number | null,
 };
+
+/**  The files of a class as the window shows them. */
+export type Listing = Listing_Serialize | Listing_Deserialize;
+
+/**  The files of a class as the window shows them. */
+export type Listing_Deserialize = {
+	/**  Documents with a history that are not in their folder any more. */
+	gone: ListedFile_Deserialize[],
+	last_change?: LastChange | null,
+} & Class_Deserialize & Found_Deserialize;
+
+/**  The files of a class as the window shows them. */
+export type Listing_Serialize = {
+	/**  Documents with a history that are not in their folder any more. */
+	gone: ListedFile_Serialize[],
+	last_change: LastChange | null,
+} & Class_Serialize & Found_Serialize;
 
 /**  The web pages that the window can open. ChatGPT shows on its page about the usage also which apps may use the plan. */
 export type Page = "chatGptUsage" | "geminiUsage" | "geminiKeys";
@@ -294,16 +336,20 @@ export type Problem =
 { kind: "changed"; files: string[] } |
 /**  Something with these names exists already. */
 { kind: "nameTaken"; files: string[] } |
-/**  These files are not in the folder. */
+/**  These files are not in their folder. */
 { kind: "missing"; files: string[] } |
-/**  These are not names of visible files in the folder. */
+/**  These are not paths of visible files in a folder of the class. */
 { kind: "notAllowed"; files: string[] } | { kind: "tooLarge"; files: string[] } |
 /**  The system refused, for example because the disk is full. */
 { kind: "failed" } |
 /**  An answer is only partly in the folder and could not be taken back yet. It is tried again. */
 { kind: "unfinished" } |
-/**  This answer, document or version does not exist, or the answer does not wait any more. */
-{ kind: "unknown" } | { kind: "noFolder" } | { kind: "folderUnreadable" } | { kind: "alreadyRunning" } | { kind: "historyUnavailable" } | { kind: "noProgram" };
+/**  This class, answer, document or version does not exist, or the answer does not wait any more. */
+{ kind: "unknown" } |
+/**  These folders cannot be reached, for example because their drive is not connected. */
+{ kind: "folderUnreadable"; files: string[] } |
+/**  The class has these folders already, and the new one lies inside them or contains them. */
+{ kind: "folderOverlaps"; files: string[] } | { kind: "alreadyRunning" } | { kind: "historyUnavailable" } | { kind: "noProgram" };
 
 /**  What the window learns while the agent works. */
 export type Progress = Progress_Serialize | Progress_Deserialize;

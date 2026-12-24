@@ -3,6 +3,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::fs;
+use std::ops::{Deref, DerefMut};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::rc::Rc;
@@ -19,8 +20,134 @@ struct Desk {
     data: TempDir,
 }
 
+/// The file service as one class uses it. With one folder, which is the whole desk, paths are written without its name.
+/// Otherwise the folders of the class lie on the desk, so that paths are the same on the desk and in the class.
+struct Lessons {
+    files: Files,
+    class: u32,
+    prefix: String,
+}
+
+impl Deref for Lessons {
+    type Target = Files;
+    fn deref(&self) -> &Files {
+        &self.files
+    }
+}
+
+impl DerefMut for Lessons {
+    fn deref_mut(&mut self) -> &mut Files {
+        &mut self.files
+    }
+}
+
+impl Lessons {
+    fn new(files: Files, class: &Class) -> Self {
+        let prefix = match class.folders.as_slice() {
+            [only] => format!("{}/", only.name),
+            _ => String::new(),
+        };
+        Self {
+            files,
+            class: class.id,
+            prefix,
+        }
+    }
+
+    fn inside(&self, path: &str) -> String {
+        format!("{}{path}", self.prefix)
+    }
+
+    /// The path without the name of the only folder.
+    fn short(&self, path: &str) -> String {
+        path.strip_prefix(&self.prefix).unwrap_or(path).into()
+    }
+
+    fn plain<T>(&self, result: Result<T, Problem>) -> Result<T, Problem> {
+        let short = |paths: Vec<String>| paths.iter().map(|path| self.short(path)).collect();
+        result.map_err(|problem| match problem {
+            Problem::Open(paths) => Problem::Open(short(paths)),
+            Problem::Changed(paths) => Problem::Changed(short(paths)),
+            Problem::NameTaken(paths) => Problem::NameTaken(short(paths)),
+            Problem::Missing(paths) => Problem::Missing(short(paths)),
+            Problem::NotAllowed(paths) => Problem::NotAllowed(short(paths)),
+            problem => problem,
+        })
+    }
+
+    fn list(&mut self) -> Result<Listing, Problem> {
+        self.list_up_to(MAX_LISTED)
+    }
+
+    fn list_up_to(&mut self, max_entries: usize) -> Result<Listing, Problem> {
+        let mut listing = self.files.list_up_to(self.class, max_entries)?;
+        for file in listing.found.files.iter_mut().chain(&mut listing.gone) {
+            *file = ListedFile::new(
+                &self.short(&format!("{}/{}", file.folder, file.name)),
+                file.document,
+            );
+        }
+        Ok(listing)
+    }
+
+    fn open_file(&mut self, path: &str) -> Result<Opened, Problem> {
+        let opened = self.files.open_file(self.class, &self.inside(path));
+        let opened = self.plain(opened)?;
+        Ok(Opened {
+            path: self.short(&opened.path),
+            ..opened
+        })
+    }
+
+    fn locate(&self, path: &str) -> Result<PathBuf, Problem> {
+        self.files.locate(self.class, &self.inside(path))
+    }
+
+    fn entries(&self, document: u32) -> Result<Vec<Entry>, Problem> {
+        self.files.entries(self.class, document)
+    }
+
+    fn prepare(&mut self, description: &str, mut changes: Vec<Change>) -> Result<u32, Problem> {
+        for change in &mut changes {
+            let paths = match change {
+                Change::Create { path, .. } | Change::Edit { path, .. } => vec![path],
+                Change::Move { from, to, .. } => vec![from, to],
+            };
+            for path in paths {
+                *path = self.inside(path);
+            }
+        }
+        let answer = self.files.prepare(self.class, description, changes);
+        self.plain(answer)
+    }
+
+    fn save(&mut self, answer: u32) -> Result<(), Problem> {
+        let saved = self.files.save(self.class, answer);
+        self.plain(saved)
+    }
+
+    fn discard(&mut self, answer: u32) -> Result<(), Problem> {
+        self.files.discard(self.class, answer)
+    }
+
+    fn undo(&mut self, answer: u32) -> Result<(), Problem> {
+        let undone = self.files.undo(self.class, answer);
+        self.plain(undone)
+    }
+
+    fn restore(&mut self, entry: u32) -> Result<(), Problem> {
+        let restored = self.files.restore(self.class, entry);
+        self.plain(restored)
+    }
+}
+
 impl Desk {
-    fn new(files: &[(&str, &str)]) -> (Self, Files) {
+    fn new(files: &[(&str, &str)]) -> (Self, Lessons) {
+        Self::with_folders(&[""], files)
+    }
+
+    /// The class has these folders of the desk.
+    fn with_folders(folders: &[&str], files: &[(&str, &str)]) -> (Self, Lessons) {
         let desk = Self {
             folder: tempfile::tempdir().unwrap(),
             data: tempfile::tempdir().unwrap(),
@@ -28,13 +155,21 @@ impl Desk {
         for (path, text) in files {
             desk.write(path, text);
         }
-        let mut service = desk.open().unwrap();
-        service.choose(desk.folder.path()).unwrap();
-        (desk, service)
+        let mut service = Files::open(desk.data.path()).unwrap();
+        let class = service.create_class(&desk.folder.path().join(folders[0]));
+        let class = class.unwrap().id;
+        for folder in &folders[1..] {
+            let folder = desk.folder.path().join(folder);
+            service.link_folder(class, &folder).unwrap();
+        }
+        let class = service.class(class).unwrap();
+        (desk, Lessons::new(service, &class))
     }
 
-    fn open(&self) -> Result<Files, Problem> {
-        Files::open(self.data.path())
+    fn open(&self) -> Result<Lessons, Problem> {
+        let files = Files::open(self.data.path())?;
+        let class = files.classes()?.remove(0);
+        Ok(Lessons::new(files, &class))
     }
 
     fn write(&self, path: &str, text: &str) {
@@ -97,13 +232,13 @@ fn rename(from: &str, before: &str, to: &str, text: Option<&str>) -> Change {
 }
 
 /// Prepares and saves in one go.
-fn save(files: &mut Files, changes: Vec<Change>) -> Result<u32, Problem> {
+fn save(files: &mut Lessons, changes: Vec<Change>) -> Result<u32, Problem> {
     let answer = files.prepare("Beschreibung", changes)?;
     files.save(answer).map(|()| answer)
 }
 
-fn document(files: &mut Files, name: &str) -> u32 {
-    let folder = files.list().unwrap().unwrap();
+fn document(files: &mut Lessons, name: &str) -> u32 {
+    let folder = files.list().unwrap();
     let mut all = folder.found.files.iter().chain(&folder.gone);
     let file = all.find(|file| file.name == name);
     file.and_then(|file| file.document)
@@ -111,7 +246,7 @@ fn document(files: &mut Files, name: &str) -> u32 {
 }
 
 /// Events and contents of a document, the newest first.
-fn history(files: &mut Files, name: &str) -> Vec<(Event, Option<String>)> {
+fn history(files: &mut Lessons, name: &str) -> Vec<(Event, Option<String>)> {
     let document = document(files, name);
     let entries = files.entries(document).unwrap();
     let content = |entry: &Entry| {
@@ -122,7 +257,7 @@ fn history(files: &mut Files, name: &str) -> Vec<(Event, Option<String>)> {
     entries.collect()
 }
 
-fn restore(files: &mut Files, name: &str, text: &str) -> Result<(), Problem> {
+fn restore(files: &mut Lessons, name: &str, text: &str) -> Result<(), Problem> {
     let document = document(files, name);
     let entries = files.entries(document).unwrap();
     let version = version_of(text.as_bytes());
@@ -187,8 +322,8 @@ fn goes_back_answer_by_answer() {
     let (desk, mut files) = Desk::new(&[("a", "1")]);
     let first = save(&mut files, vec![edit("a", "1", "2")]).unwrap();
     let second = save(&mut files, vec![edit("a", "2", "3")]).unwrap();
-    let last = |files: &mut Files| {
-        let folder = files.list().unwrap().unwrap();
+    let last = |files: &mut Lessons| {
+        let folder = files.list().unwrap();
         folder.last_change.map(|change| change.answer)
     };
     assert_eq!(last(&mut files), Some(second));
@@ -341,7 +476,7 @@ fn undo_does_not_make_a_second_copy_of_a_renamed_file() {
     assert_eq!(files.undo(answer), Err(Problem::Missing(named(&["a"]))));
     assert_eq!(desk.read("b"), "2");
     // It is still listed, and the teacher can bring back any version on purpose.
-    let folder = files.list().unwrap().unwrap();
+    let folder = files.list().unwrap();
     assert_eq!(folder.gone.len(), 1);
     let entries = files.entries(folder.gone[0].document.unwrap()).unwrap();
     assert!(entries.iter().all(|entry| !entry.current));
@@ -392,10 +527,10 @@ fn lists_and_opens_files_when_an_edit_cannot_be_stored() {
     let away = desk.data.path().join("away");
     fs::rename(&versions, &away).unwrap();
     assert_eq!(files.open_file("a").unwrap().file.bytes, b"Lehrkraft");
-    let folder = files.list().unwrap().unwrap();
+    let folder = files.list().unwrap();
     assert!(folder.found.unreadable && folder.found.files.len() == 2);
     fs::rename(&away, &versions).unwrap();
-    assert!(!files.list().unwrap().unwrap().found.unreadable);
+    assert!(!files.list().unwrap().found.unreadable);
     assert_eq!(
         history(&mut files, "a")[0],
         some(Event::Outside, "Lehrkraft")
@@ -409,11 +544,11 @@ fn keeps_the_histories_apart_when_a_name_is_used_again() {
     save(&mut files, changes).unwrap();
     desk.delete("a");
     let answer = save(&mut files, vec![rename("b", "b2", "a", None)]).unwrap();
-    let folder = files.list().unwrap().unwrap();
+    let folder = files.list().unwrap();
     let (gone, present) = (folder.gone[0].document.unwrap(), document(&mut files, "a"));
     assert_eq!((folder.gone.len(), gone != present), (1, true));
     save(&mut files, vec![edit("a", "b2", "b3")]).unwrap();
-    let events = |files: &Files, document| {
+    let events = |files: &Lessons, document| {
         let entries = files.entries(document).unwrap().into_iter();
         entries.map(|entry| entry.event).collect::<Vec<_>>()
     };
@@ -538,7 +673,8 @@ fn keeps_its_own_data_out_of_reach() {
     let folder = tempfile::tempdir().unwrap();
     let data = folder.path().join("data");
     let mut files = Files::open(&data).unwrap();
-    files.choose(folder.path()).unwrap();
+    let class = files.create_class(folder.path()).unwrap();
+    let mut files = Lessons::new(files, &class);
     let opened = files.open_file("data/history.db");
     assert!(matches!(opened, Err(Problem::NotAllowed(_))), "{opened:?}");
     let created = files.prepare("", vec![create("data/versions/x", "")]);
@@ -617,23 +753,29 @@ fn keeps_the_rights_of_a_file() {
 }
 
 #[test]
-fn remembers_the_folder_and_runs_only_once() {
+fn remembers_the_class_and_runs_only_once() {
     let (desk, files) = Desk::new(&[("a", "1")]);
     assert_eq!(desk.open().err(), Some(Problem::AlreadyRunning));
     drop(files);
     let mut files = desk.open().unwrap();
-    assert_eq!(files.list().unwrap().unwrap().found.files.len(), 1);
+    assert_eq!(files.list().unwrap().found.files.len(), 1);
     drop(files);
     fs::rename(desk.folder.path(), desk.data.path().join("weg")).unwrap();
     let mut files = desk.open().unwrap();
-    assert_eq!(files.list().err(), Some(Problem::FolderUnreadable));
+    let name = files.class(files.class).unwrap().folders[0].name.clone();
+    let listed = files.list().unwrap().found;
+    assert_eq!(
+        (listed.files, listed.missing.as_slice()),
+        (vec![], [name.clone()].as_slice())
+    );
+    let unreadable = Problem::FolderUnreadable(vec![name]);
+    assert_eq!(files.open_file("a").err(), Some(unreadable));
     fs::rename(desk.data.path().join("weg"), desk.folder.path()).unwrap();
-    assert!(files.list().is_ok(), "the folder is still the chosen one");
-
-    let data = tempfile::tempdir().unwrap();
-    let mut empty = Files::open(data.path()).unwrap();
-    assert!(empty.list().unwrap().is_none());
-    assert_eq!(empty.open_file("a").err(), Some(Problem::NoFolder));
+    let listed = files.list().unwrap().found;
+    assert!(
+        listed.files.len() == 1 && listed.missing.is_empty(),
+        "it still belongs to the class"
+    );
 }
 
 #[test]
@@ -655,13 +797,15 @@ fn lists_documents_beyond_the_limit_as_present() {
 
 /// What happens at the points of an operation, and the operation itself.
 struct Scenario {
+    folders: &'static [&'static str],
     files: &'static [(&'static str, &'static str)],
     /// Runs before and is not disturbed. Returns what the operation needs.
-    prepare: fn(&mut Files) -> u32,
-    run: fn(&mut Files, u32) -> Result<(), Problem>,
+    prepare: fn(&mut Lessons) -> u32,
+    run: fn(&mut Lessons, u32) -> Result<(), Problem>,
 }
 
 const SAVE: Scenario = Scenario {
+    folders: &[""],
     files: &[("a", "a1"), ("Ordner/b", "b1"), ("c", "c1"), ("e", "e1")],
     prepare: |files| {
         let changes = vec![
@@ -673,20 +817,48 @@ const SAVE: Scenario = Scenario {
         ];
         files.prepare("", changes).unwrap()
     },
-    run: Files::save,
+    run: Lessons::save,
 };
 
 const UNDO: Scenario = Scenario {
+    folders: &[""],
     files: SAVE.files,
     prepare: |files| {
         let answer = (SAVE.prepare)(files);
         files.save(answer).unwrap();
         answer
     },
-    run: Files::undo,
+    run: Lessons::undo,
+};
+
+/// Moves from one folder of the class to another, as if they were on two drives.
+const SAVE_ACROSS: Scenario = Scenario {
+    folders: &["Eins", "Zwei"],
+    files: &[("Eins/a", "a1"), ("Eins/b", "b1"), ("Zwei/c", "c1")],
+    prepare: |files| {
+        let changes = vec![
+            rename("Eins/a", "a1", "Zwei/Neu/a", None),
+            edit("Zwei/c", "c1", "c2"),
+            rename("Eins/b", "b1", "Zwei/b", Some("b2")),
+        ];
+        files.prepare("", changes).unwrap()
+    },
+    run: Lessons::save,
+};
+
+const UNDO_ACROSS: Scenario = Scenario {
+    folders: SAVE_ACROSS.folders,
+    files: SAVE_ACROSS.files,
+    prepare: |files| {
+        let answer = (SAVE_ACROSS.prepare)(files);
+        files.save(answer).unwrap();
+        answer
+    },
+    run: Lessons::undo,
 };
 
 const RESTORE: Scenario = Scenario {
+    folders: &[""],
     files: &[("a", "a1")],
     prepare: |files| save(files, vec![edit("a", "a1", "a2")]).unwrap(),
     run: |files, _| restore(files, "a", "a1"),
@@ -717,7 +889,7 @@ fn crash_at(point: usize, action: impl FnOnce()) -> bool {
 fn survives_a_crash_everywhere(scenario: &Scenario, without_swap: bool) {
     set_without_swap(without_swap);
     let start = || {
-        let (desk, mut files) = Desk::new(scenario.files);
+        let (desk, mut files) = Desk::with_folders(scenario.folders, scenario.files);
         let input = (scenario.prepare)(&mut files);
         (desk, files, input)
     };
@@ -749,7 +921,7 @@ fn survives_a_crash_everywhere(scenario: &Scenario, without_swap: bool) {
             (scenario.run)(&mut files, input).unwrap();
             assert_eq!(desk.all(), after);
         }
-        let folder = files.list().unwrap().unwrap();
+        let folder = files.list().unwrap();
         for file in folder.found.files.iter().chain(&folder.gone) {
             let events = file.document.map(|_| history(&mut files, &file.name));
             let outside = |(event, _): &(Event, _)| matches!(event, Event::Outside | Event::Kept);
@@ -783,6 +955,18 @@ fn survives_a_crash_while_undoing_without_swap() {
 }
 
 #[test]
+fn survives_a_crash_while_moving_to_another_folder() {
+    survives_a_crash_everywhere(&SAVE_ACROSS, false);
+    survives_a_crash_everywhere(&UNDO_ACROSS, false);
+}
+
+#[test]
+fn survives_a_crash_while_moving_to_another_folder_without_swap() {
+    survives_a_crash_everywhere(&SAVE_ACROSS, true);
+    survives_a_crash_everywhere(&UNDO_ACROSS, true);
+}
+
+#[test]
 fn survives_a_crash_while_restoring() {
     survives_a_crash_everywhere(&RESTORE, false);
     survives_a_crash_everywhere(&RESTORE, true);
@@ -801,7 +985,7 @@ fn is_in_history(files: &Files, text: &str) -> bool {
 
 /// The teacher saves, replaces or deletes a file at every point of saving and undoing. Nothing they wrote
 /// may be missing afterwards, and the other files have their old or their new content.
-fn survives_the_teacher(undoing: bool, without_swap: bool) {
+fn survives_the_teacher(across: bool, undoing: bool, without_swap: bool) {
     const TEXT: &str = "von der Lehrkraft";
     let actions: [fn(&Path); 3] = [
         |file| fs::write(file, TEXT).unwrap(),
@@ -815,8 +999,22 @@ fn survives_the_teacher(undoing: bool, without_swap: bool) {
     ];
     set_without_swap(without_swap);
     // One of each kind of change. Another file is changed before it and has to be taken back with it.
-    for name in ["a", "Neu/Tief/d", "Ordner/b", "Neu/b", "c", "Weiter/c"] {
+    let (scenario, other, names): (_, fn() -> Change, &[&str]) = match across {
+        false => (
+            &SAVE,
+            || edit("e", "e1", "e2"),
+            &["a", "Neu/Tief/d", "Ordner/b", "Neu/b", "c", "Weiter/c"],
+        ),
+        true => (
+            &SAVE_ACROSS,
+            || edit("Zwei/c", "c1", "c2"),
+            &["Eins/a", "Zwei/a", "Eins/b", "Zwei/b"],
+        ),
+    };
+    for &name in names {
         let change = || match name {
+            "Eins/a" | "Zwei/a" => rename("Eins/a", "a1", "Zwei/a", None),
+            "Eins/b" | "Zwei/b" => rename("Eins/b", "b1", "Zwei/b", Some("b2")),
             "a" => edit("a", "a1", "a2"),
             "Neu/Tief/d" => create("Neu/Tief/d", "d1"),
             "Ordner/b" | "Neu/b" => rename("Ordner/b", "b1", "Neu/b", None),
@@ -824,8 +1022,8 @@ fn survives_the_teacher(undoing: bool, without_swap: bool) {
         };
         for (kind, action) in actions.into_iter().enumerate() {
             for point in 0.. {
-                let (desk, mut files) = Desk::new(SAVE.files);
-                let changes = vec![edit("e", "e1", "e2"), change()];
+                let (desk, mut files) = Desk::with_folders(scenario.folders, scenario.files);
+                let changes = vec![other(), change()];
                 let answer = files.prepare("", changes).unwrap();
                 if undoing {
                     files.save(answer).unwrap();
@@ -897,12 +1095,24 @@ fn survives_the_teacher(undoing: bool, without_swap: bool) {
 
 #[test]
 fn survives_the_teacher_while_saving() {
-    survives_the_teacher(false, false);
+    survives_the_teacher(false, false, false);
 }
 
 #[test]
 fn survives_the_teacher_while_saving_without_swap() {
-    survives_the_teacher(false, true);
+    survives_the_teacher(false, false, true);
+}
+
+#[test]
+fn survives_the_teacher_while_moving_to_another_folder() {
+    survives_the_teacher(true, false, false);
+    survives_the_teacher(true, true, false);
+}
+
+#[test]
+fn survives_the_teacher_while_moving_to_another_folder_without_swap() {
+    survives_the_teacher(true, false, true);
+    survives_the_teacher(true, true, true);
 }
 
 /// The app moves the first text aside, and before it can put it back, the teacher saves a second one.
@@ -947,12 +1157,12 @@ fn survives_a_teacher_who_saves_twice() {
 
 #[test]
 fn survives_the_teacher_while_undoing() {
-    survives_the_teacher(true, false);
+    survives_the_teacher(false, true, false);
 }
 
 #[test]
 fn survives_the_teacher_while_undoing_without_swap() {
-    survives_the_teacher(true, true);
+    survives_the_teacher(false, true, true);
 }
 
 /// The app ends while saving, and the teacher saves before it is started again. By chance the text can be the
@@ -1070,7 +1280,7 @@ fn tries_again_when_repairing_fails() {
         lock(0o500);
         let mut files = desk.open().unwrap();
         let state = files.history.answer(answer).unwrap().unwrap().state;
-        assert!(!files.list().unwrap().unwrap().found.files.is_empty());
+        assert!(!files.list().unwrap().found.files.is_empty());
         let _ = files.open_file("a");
         match state {
             AnswerState::Saving if left => {
@@ -1113,7 +1323,7 @@ fn wait_days(desk: &Desk, days: u32) {
     database.execute(query, [days * 24 * 60 * 60]).unwrap();
 }
 
-fn restart(desk: &Desk, files: Files) -> Files {
+fn restart(desk: &Desk, files: Lessons) -> Lessons {
     drop(files);
     desk.open().unwrap()
 }
@@ -1147,7 +1357,7 @@ fn forgets_versions_a_school_year_after_they_were_replaced() {
     assert_eq!(kept(&desk), ["3", "4"]);
     files.undo(recent).unwrap();
     assert_eq!(desk.read("a"), "3");
-    assert!(files.list().unwrap().unwrap().last_change.is_none());
+    assert!(files.list().unwrap().last_change.is_none());
     assert_eq!(files.undo(old), Err(Problem::Unknown));
 }
 
@@ -1177,7 +1387,7 @@ fn keeps_the_version_in_the_folder_when_a_newer_one_was_taken_aside() {
     let (desk, mut files) = Desk::new(&[("a", "1")]);
     save(&mut files, vec![edit("a", "1", "2")]).unwrap();
     let aside = files.history.store(b"Lehrkraft").unwrap();
-    let path = files.root().unwrap().join("a");
+    let path = files.locate("a").unwrap();
     files.history.keep(&path, &aside).unwrap();
     wait_days(&desk, 1000);
     let mut files = restart(&desk, files);
@@ -1317,4 +1527,466 @@ fn survives_a_crash_while_forgetting() {
             return;
         }
     }
+}
+
+/// Folders of several classes beside each other, and the app's data.
+struct School {
+    root: TempDir,
+    files: Files,
+}
+
+impl School {
+    fn new(files: &[(&str, &str)]) -> Self {
+        let root = tempfile::tempdir().unwrap();
+        let school = Self {
+            files: Files::open(&root.path().join("data")).unwrap(),
+            root,
+        };
+        for (path, text) in files {
+            fs::create_dir_all(school.path(path).parent().unwrap()).unwrap();
+            school.write(path, text);
+        }
+        school
+    }
+
+    fn path(&self, path: &str) -> PathBuf {
+        self.root.path().join(path)
+    }
+
+    fn write(&self, path: &str, text: &str) {
+        fs::write(self.path(path), text).unwrap();
+    }
+
+    fn read(&self, path: &str) -> String {
+        fs::read_to_string(self.path(path)).unwrap()
+    }
+
+    /// A class with these folders.
+    fn class(&mut self, folders: &[&str]) -> u32 {
+        let id = self.files.create_class(&self.path(folders[0])).unwrap().id;
+        for folder in &folders[1..] {
+            self.files.link_folder(id, &self.path(folder)).unwrap();
+        }
+        id
+    }
+
+    fn save(&mut self, class: u32, changes: Vec<Change>) -> Result<u32, Problem> {
+        let answer = self.files.prepare(class, "", changes)?;
+        self.files.save(class, answer).map(|()| answer)
+    }
+
+    fn last(&mut self, class: u32) -> Option<u32> {
+        let last = self.files.list(class).unwrap().last_change;
+        last.map(|change| change.answer)
+    }
+
+    /// All paths that the window shows.
+    fn listed(&mut self, class: u32) -> Vec<String> {
+        let files = self.files.list(class).unwrap().found.files.into_iter();
+        let mut listed: Vec<_> = files
+            .map(|file| format!("{}/{}", file.folder, file.name))
+            .collect();
+        listed.sort();
+        listed
+    }
+
+    fn folders(&self, class: u32) -> Vec<String> {
+        let folders = self.files.class(class).unwrap().folders.into_iter();
+        folders.map(|folder| folder.name).collect()
+    }
+
+    /// Ends the app and starts it again.
+    fn restart(self) -> Self {
+        let Self { root, files } = self;
+        drop(files);
+        let files = Files::open(&root.path().join("data")).unwrap();
+        Self { root, files }
+    }
+}
+
+fn unreadable(names: &[&str]) -> Problem {
+    Problem::FolderUnreadable(named(names))
+}
+
+#[test]
+fn works_on_two_classes_in_turn() {
+    let mut school = School::new(&[("8b/a", "1"), ("9c/a", "1"), ("Noten/8b", "geheim")]);
+    let (first, second) = (school.class(&["8b"]), school.class(&["9c"]));
+    let one = school.save(first, vec![edit("8b/a", "1", "8b")]).unwrap();
+    let two = school.save(second, vec![edit("9c/a", "1", "9c")]).unwrap();
+    let three = school.save(first, vec![create("8b/b", "neu")]).unwrap();
+    assert_eq!(school.listed(first), ["8b/a", "8b/b"]);
+    assert_eq!(school.listed(second), ["9c/a"]);
+    assert_eq!(school.last(first), Some(three));
+    assert_eq!(school.last(second), Some(two));
+
+    // Neither class reaches the other one, nor what lies beside both.
+    let not_allowed = |problem: Option<Problem>| {
+        assert!(
+            matches!(problem, Some(Problem::NotAllowed(_))),
+            "{problem:?}"
+        );
+    };
+    for path in ["9c/a", "Noten/8b", "8b/../9c/a", "8b", "a"] {
+        not_allowed(school.files.open_file(first, path).err());
+        not_allowed(school.files.locate(first, path).err());
+        not_allowed(school.save(first, vec![create(path, "x")]).err());
+        not_allowed(
+            school
+                .save(first, vec![rename("8b/a", "8b", path, None)])
+                .err(),
+        );
+    }
+    let files = &mut school.files;
+    let of_second = files.list(second).unwrap().found.files[0].document.unwrap();
+    let entry = files.entries(second, of_second).unwrap()[1].id;
+    assert_eq!(
+        files.entries(first, of_second).err(),
+        Some(Problem::Unknown)
+    );
+    assert_eq!(files.restore(first, entry), Err(Problem::Unknown));
+    assert_eq!(files.undo(first, two), Err(Problem::Unknown));
+    let waiting = files.prepare(second, "", vec![create("9c/b", "")]);
+    let waiting = waiting.unwrap();
+    assert_eq!(files.save(first, waiting), Err(Problem::Unknown));
+    assert_eq!(files.discard(first, waiting), Err(Problem::Unknown));
+
+    school.files.undo(second, two).unwrap();
+    school.files.undo(first, three).unwrap();
+    school.files.undo(first, one).unwrap();
+    assert_eq!(
+        (school.read("8b/a"), school.read("9c/a")),
+        ("1".into(), "1".into())
+    );
+    assert_eq!((school.last(first), school.last(second)), (None, None));
+}
+
+#[test]
+fn tells_files_with_the_same_name_in_two_folders_apart() {
+    let files = [
+        ("A/Material/Karte", "a"),
+        ("B/Material/Karte", "b"),
+        ("B/x", "x"),
+    ];
+    let mut school = School::new(&files);
+    let class = school.class(&["A/Material", "B/Material"]);
+    assert_eq!(school.folders(class), ["Material", "Material (2)"]);
+    let both = ["Material (2)/Karte", "Material/Karte"];
+    assert_eq!(school.listed(class), both);
+    let opened = school.files.open_file(class, both[0]).unwrap();
+    assert_eq!(
+        (opened.path.as_str(), opened.file.bytes),
+        (both[0], b"b".to_vec())
+    );
+    let found = school.files.search(class, "karte").unwrap().files;
+    assert_eq!(found.len(), 2);
+    assert!(
+        school
+            .files
+            .search(class, "material")
+            .unwrap()
+            .files
+            .is_empty()
+    );
+
+    let changes = vec![edit(both[0], "b", "b2"), edit(both[1], "a", "a2")];
+    let answer = school.save(class, changes).unwrap();
+    let contents =
+        |school: &School| ["A", "B"].map(|one| school.read(&format!("{one}/Material/Karte")));
+    assert_eq!(contents(&school), ["a2", "b2"]);
+    let taken = school.save(class, vec![rename(both[0], "b2", both[1], None)]);
+    assert_eq!(taken, Err(Problem::NameTaken(named(&[both[1]]))));
+    school.files.undo(class, answer).unwrap();
+    assert_eq!(contents(&school), ["a", "b"]);
+
+    // A file goes to the other folder and takes its history along.
+    let moved = vec![rename(both[0], "b", "Material/Alt/Karte", None)];
+    let moved = school.save(class, moved).unwrap();
+    assert!(!school.path("B/Material/Karte").exists());
+    let listed = school.files.list(class).unwrap();
+    assert!(listed.gone.is_empty(), "{listed:?}");
+    let there = listed
+        .found
+        .files
+        .iter()
+        .find(|file| file.folder == "Material/Alt");
+    let document = there.unwrap().document.unwrap();
+    assert_eq!(school.files.entries(class, document).unwrap().len(), 4);
+    school.files.undo(class, moved).unwrap();
+    assert_eq!(contents(&school), ["a", "b"]);
+    assert!(!school.path("A/Material/Alt").exists());
+}
+
+/// Two folders can be on two drives, where renaming does not work. Another name for the same content shows whether a file
+/// was renamed or copied.
+#[test]
+fn copies_a_file_into_another_folder_and_renames_it_within_one() {
+    let files = [("A/a", "1"), ("A/b", "1"), ("B/x", "")];
+    let mut school = School::new(&files);
+    let class = school.class(&["A", "B"]);
+    for name in ["a", "b"] {
+        let from = school.path(&format!("A/{name}"));
+        fs::hard_link(from, school.path(name)).unwrap();
+    }
+    let moves = vec![
+        rename("A/a", "1", "B/a", None),
+        rename("A/b", "1", "A/c", None),
+    ];
+    let answer = school.save(class, moves).unwrap();
+    school.write("B/a", "neu");
+    school.write("A/c", "neu");
+    assert_eq!([school.read("a"), school.read("b")], ["1", "neu"]);
+    // The same on the way back.
+    fs::hard_link(school.path("B/a"), school.path("a2")).unwrap();
+    school.files.undo(class, answer).unwrap();
+    assert_eq!([school.read("A/a"), school.read("A/b")], ["1", "1"]);
+    school.write("A/a", "zurück");
+    assert_eq!(school.read("a2"), "neu");
+}
+
+#[test]
+fn removing_a_class_or_a_folder_leaves_files_and_histories() {
+    let mut school = School::new(&[("8b/a", "1"), ("Extra/b", "1")]);
+    let class = school.class(&["8b", "Extra"]);
+    let both = school
+        .save(
+            class,
+            vec![edit("8b/a", "1", "2"), edit("Extra/b", "1", "2")],
+        )
+        .unwrap();
+    let one = school.save(class, vec![edit("8b/a", "2", "3")]).unwrap();
+    school.files.unlink_folder(class, "Extra").unwrap();
+    assert_eq!(school.folders(class), ["8b"]);
+    assert_eq!(school.listed(class), ["8b/a"]);
+    let refused = school.files.open_file(class, "Extra/b").err();
+    assert_eq!(refused, Some(Problem::NotAllowed(named(&["Extra/b"]))));
+    assert_eq!(
+        school.files.unlink_folder(class, "8b"),
+        Err(Problem::Failed)
+    );
+    school.files.undo(class, one).unwrap();
+    // This one also touches a folder that the class does not have any more.
+    assert_eq!(school.last(class), None);
+    assert_eq!(school.files.undo(class, both), Err(Problem::Unknown));
+
+    school.files.remove_class(class).unwrap();
+    assert!(school.files.classes().unwrap().is_empty());
+    assert_eq!(school.files.list(class).err(), Some(Problem::Unknown));
+    assert_eq!(
+        school.files.open_file(class, "8b/a").err(),
+        Some(Problem::Unknown)
+    );
+    assert_eq!(school.files.undo(class, both), Err(Problem::Unknown));
+    assert_eq!(
+        (school.read("8b/a"), school.read("Extra/b")),
+        ("2".into(), "2".into())
+    );
+
+    let mut school = school.restart();
+    let again = school.class(&["Extra", "8b"]);
+    assert_ne!(
+        again, class,
+        "nothing of the old class belongs to a new one"
+    );
+    assert_eq!(school.last(again), Some(both));
+    school.files.undo(again, both).unwrap();
+    assert_eq!(
+        (school.read("8b/a"), school.read("Extra/b")),
+        ("1".into(), "1".into())
+    );
+}
+
+#[test]
+fn links_no_folder_inside_another_one() {
+    let mut school = School::new(&[("8b/Globus/a", "1"), ("8bc/a", "1")]);
+    let overlaps = |names: &[&str]| Err(Problem::FolderOverlaps(named(names)));
+    let class = school.class(&["8b"]);
+    let link = |school: &mut School, class, folder: &str| {
+        let folder = school.path(folder);
+        school.files.link_folder(class, &folder)
+    };
+    assert_eq!(link(&mut school, class, "8b/Globus"), overlaps(&["8b"]));
+    assert_eq!(link(&mut school, class, "8b"), overlaps(&["8b"]));
+    assert_eq!(link(&mut school, class, ""), overlaps(&["8b"]));
+    assert_eq!(
+        link(&mut school, class, "fehlt"),
+        Err(unreadable(&["fehlt"]))
+    );
+    // Only the beginning of the name is the same.
+    link(&mut school, class, "8bc").unwrap();
+    assert_eq!(school.folders(class), ["8b", "8bc"]);
+
+    // Another class can have a part of it. Both see the same document with the same history.
+    let part = school.class(&["8b/Globus"]);
+    let answer = school.save(part, vec![edit("Globus/a", "1", "2")]).unwrap();
+    assert_eq!(
+        (school.last(class), school.last(part)),
+        (Some(answer), Some(answer))
+    );
+    let wide = vec![edit("8b/Globus/a", "2", "3"), create("8b/b", "")];
+    let wide = school.save(class, wide).unwrap();
+    assert_eq!(
+        (school.last(class), school.last(part)),
+        (Some(wide), Some(answer))
+    );
+    assert_eq!(school.files.undo(part, wide), Err(Problem::Unknown));
+    school.files.undo(class, wide).unwrap();
+    school.files.undo(class, answer).unwrap();
+    assert_eq!(
+        (school.read("8b/Globus/a"), school.last(part)),
+        ("1".into(), None)
+    );
+}
+
+#[test]
+fn goes_on_with_the_other_folders_when_one_is_missing() {
+    let mut school = School::new(&[("8b/a", "1"), ("Stick/b", "1"), ("Fremd/b", "1")]);
+    let class = school.class(&["8b", "Stick"]);
+    let changes = vec![edit("Stick/b", "1", "2"), create("Stick/Neu/c", "1")];
+    let answer = school.save(class, changes).unwrap();
+    let entry = {
+        let listed = school.files.list(class).unwrap();
+        let file = listed.found.files.iter().find(|file| file.name == "b");
+        let document = file.unwrap().document.unwrap();
+        school.files.entries(class, document).unwrap()[1].id
+    };
+    let created = school.save(class, vec![create("Stick/d", "1")]).unwrap();
+    let across = vec![edit("8b/a", "1", "2"), create("Stick/e", "")];
+    let across = school.files.prepare(class, "", across).unwrap();
+    fs::rename(school.path("Stick"), school.path("weg")).unwrap();
+    for replaced_by_a_link in [false, true] {
+        if replaced_by_a_link {
+            link_folder(&school.path("Fremd"), &school.path("Stick"));
+        }
+        let listed = school.files.list(class).unwrap();
+        assert_eq!(listed.found.missing, ["Stick"]);
+        let gone = |file: &ListedFile| file.folder.starts_with("Stick");
+        assert!(!listed.gone.iter().any(gone), "{listed:?}");
+        assert_eq!(school.listed(class), ["8b/a"]);
+        assert_eq!(school.files.search(class, "").unwrap().files.len(), 1);
+        let gone = Some(unreadable(&["Stick"]));
+        let files = &mut school.files;
+        assert_eq!(files.open_file(class, "8b/a").err(), None);
+        assert_eq!(files.open_file(class, "Stick/b").err(), gone);
+        assert_eq!(files.undo(class, answer).err(), gone);
+        assert_eq!(files.undo(class, created).err(), gone);
+        assert_eq!(files.restore(class, entry).err(), gone);
+        assert_eq!(files.save(class, across).err(), gone);
+        assert_eq!(school.save(class, vec![create("Stick/x", "")]).err(), gone);
+        assert_eq!(school.read("8b/a"), "1");
+        let new = format!("8b/{replaced_by_a_link}");
+        school.save(class, vec![create(&new, "")]).unwrap();
+        fs::remove_file(school.path(&new)).unwrap();
+        assert_eq!(school.path("Stick").exists(), replaced_by_a_link);
+    }
+    assert_eq!(fs::read_dir(school.path("Fremd")).unwrap().count(), 1);
+    // A junction on Windows is a folder.
+    let link = school.path("Stick");
+    fs::remove_file(&link)
+        .or_else(|_| fs::remove_dir(&link))
+        .unwrap();
+    fs::rename(school.path("weg"), school.path("Stick")).unwrap();
+    school.files.save(class, across).unwrap();
+    school.files.undo(class, created).unwrap();
+    school.files.undo(class, answer).unwrap();
+    assert_eq!(
+        (school.read("Stick/b"), school.read("8b/a")),
+        ("1".into(), "2".into())
+    );
+}
+
+/// The app ends while it saves into two folders, and one of them is gone at the next start.
+#[test]
+fn an_unfinished_answer_is_only_in_the_way_of_its_own_folders() {
+    let mut unfinished = 0;
+    for point in 0.. {
+        let mut school = School::new(&[("8b/a", "1"), ("Stick/b", "1"), ("9c/a", "1")]);
+        let class = school.class(&["8b", "Stick"]);
+        let other = school.class(&["9c"]);
+        let changes = vec![edit("8b/a", "1", "2"), edit("Stick/b", "1", "2")];
+        let answer = school.files.prepare(class, "", changes).unwrap();
+        let files = &mut school.files;
+        let crashed = crash_at(point, || files.save(class, answer).unwrap());
+        fs::rename(school.path("Stick"), school.path("weg")).unwrap();
+        let mut school = school.restart();
+        school.save(other, vec![edit("9c/a", "1", "2")]).unwrap();
+        assert_eq!(school.files.list(class).unwrap().found.missing, ["Stick"]);
+        let is_saving = {
+            let state = school.files.history.answer(answer).unwrap().unwrap().state;
+            state == super::history::AnswerState::Saving
+        };
+        let created = school.save(class, vec![create("8b/neu", "")]);
+        if is_saving {
+            unfinished += 1;
+            assert_eq!(created, Err(Problem::Unfinished), "point {point}");
+        } else {
+            created.unwrap();
+        }
+        fs::rename(school.path("weg"), school.path("Stick")).unwrap();
+        school.files.list(class).unwrap();
+        assert!(school.files.history.unsettled_answers().unwrap().is_empty());
+        let both = (school.read("8b/a"), school.read("Stick/b"));
+        assert_eq!(both.0, both.1, "point {point}");
+        if !crashed {
+            assert!(unfinished > 5, "{unfinished}");
+            return;
+        }
+    }
+}
+
+#[test]
+fn names_classes_and_folders() {
+    let mut school = School::new(&[(". ~$8b/a", ""), ("Ku\u{308}che/a", ""), ("x/kÜche/a", "")]);
+    let class = school.class(&[". ~$8b", "Ku\u{308}che", "x/kÜche"]);
+    // macOS often stores "ü" as "u" and two dots, and capital letters make no difference there.
+    assert_eq!(school.folders(class), ["8b", "Küche", "kÜche (2)"]);
+    assert!(school.files.open_file(class, "8b/a").is_ok());
+    assert!(school.files.open_file(class, "Ku\u{308}che/a").is_ok());
+    let name = |school: &School| school.files.class(class).unwrap().name;
+    assert_eq!(name(&school), "8b");
+    school
+        .files
+        .rename_class(class, "  8b \n Geografie ")
+        .unwrap();
+    assert_eq!(name(&school), "8b Geografie");
+    school.files.rename_class(class, "  ").unwrap();
+    assert_eq!(name(&school), "8b Geografie");
+    school.files.rename_class(class, &"ä".repeat(200)).unwrap();
+    assert_eq!(name(&school).chars().count(), 100);
+    assert_eq!(school.files.rename_class(99, "x"), Err(Problem::Unknown));
+    let school = school.restart();
+    assert_eq!(school.folders(class).len(), 3);
+}
+
+/// As the first version of the app left it: with one chosen folder, and answers that name their folder.
+#[test]
+fn converts_the_history_of_the_first_version() {
+    let (desk, mut files) = Desk::new(&[("a", "1")]);
+    let answer = save(&mut files, vec![edit("a", "1", "2")]).unwrap();
+    drop(files);
+    let folder = desk.folder.path().canonicalize().unwrap();
+    let folder = folder.to_str().unwrap();
+    let database = rusqlite::Connection::open(desk.data.path().join("history.db")).unwrap();
+    database
+        .execute_batch(
+            "DROP TABLE folders; DROP TABLE classes; CREATE TABLE folder (path TEXT NOT NULL);
+             ALTER TABLE answers RENAME COLUMN folders TO folder;
+             UPDATE answers SET folder = folder ->> '$[0]', plan = replace(plan, '\"copied\":false,', '');
+             PRAGMA user_version = 1;",
+        )
+        .unwrap();
+    let query = "INSERT INTO folder VALUES (?)";
+    database.execute(query, [folder]).unwrap();
+    let read = "SELECT folder || plan FROM answers";
+    let old: String = database.query_row(read, [], |row| row.get(0)).unwrap();
+    assert!(old.starts_with(folder) && !old.contains("copied"), "{old}");
+    drop(database);
+
+    let mut files = desk.open().unwrap();
+    assert_eq!(files.classes().unwrap().len(), 1);
+    assert_eq!(history(&mut files, "a").len(), 2);
+    files.undo(answer).unwrap();
+    assert_eq!(desk.read("a"), "1");
+    let mut files = restart(&desk, files);
+    assert_eq!(history(&mut files, "a").len(), 3);
 }

@@ -1,8 +1,10 @@
-//! The file service: the only part of the app that touches the teacher's folder. It lists and opens files,
+//! The file service: the only part of the app that touches the teacher's folders. Every operation names the class it is
+//! for and reaches nothing but the folders of that class. The service lists and opens files,
 //! saves all files of an answer together, and keeps the versions for a school year, so that everything can be undone.
 //!
 //! Whatever lists, opens or changes files first settles what was left unfinished, for example by a crash.
 
+mod classes;
 mod disk;
 mod history;
 mod listing;
@@ -21,10 +23,13 @@ use serde::Serialize;
 use specta::Type;
 
 use crate::workspace;
+use classes::paths;
+pub use classes::{Class, LinkedFolder};
 pub(crate) use history::version_of;
 use history::{Answer, AnswerKind, AnswerState, Document, Event, History, Place, Seen, Transition};
 pub use history::{Entry, LastChange, Version};
 pub use listing::{Found, ListedFile};
+use save::{check_folders, problem_with};
 pub use service::FileService;
 
 /// Larger files are not opened: they would not fit into the closed workspace.
@@ -36,7 +41,6 @@ const MAX_SEARCHED: usize = 100_000;
 pub struct Files {
     history: History,
     data: PathBuf,
-    folder: Option<PathBuf>,
     _lock: Lock,
 }
 
@@ -62,19 +66,21 @@ pub enum Problem {
     Changed(Vec<String>),
     /// Something with these names exists already.
     NameTaken(Vec<String>),
-    /// These files are not in the folder.
+    /// These files are not in their folder.
     Missing(Vec<String>),
-    /// These are not names of visible files in the folder.
+    /// These are not paths of visible files in a folder of the class.
     NotAllowed(Vec<String>),
     TooLarge(Vec<String>),
     /// The system refused, for example because the disk is full.
     Failed,
     /// An answer is only partly in the folder and could not be taken back yet. It is tried again.
     Unfinished,
-    /// This answer, document or version does not exist, or the answer does not wait any more.
+    /// This class, answer, document or version does not exist, or the answer does not wait any more.
     Unknown,
-    NoFolder,
-    FolderUnreadable,
+    /// These folders cannot be reached, for example because their drive is not connected.
+    FolderUnreadable(Vec<String>),
+    /// The class has these folders already, and the new one lies inside them or contains them.
+    FolderOverlaps(Vec<String>),
     AlreadyRunning,
     HistoryUnavailable,
     NoProgram,
@@ -94,13 +100,14 @@ impl From<rusqlite::Error> for Problem {
     }
 }
 
-/// The chosen folder as the window shows it.
+/// The files of a class as the window shows them.
 #[derive(Debug, Serialize, Type)]
-pub struct Folder {
-    name: String,
+pub struct Listing {
+    #[serde(flatten)]
+    class: Class,
     #[serde(flatten)]
     found: Found,
-    /// Documents with a history that are not in the folder any more.
+    /// Documents with a history that are not in their folder any more.
     gone: Vec<ListedFile>,
     last_change: Option<LastChange>,
 }
@@ -152,7 +159,6 @@ impl Files {
         let lock = Lock(lock);
         let history = History::open(data)?;
         let mut files = Self {
-            folder: history.folder()?,
             history,
             data: fs::canonicalize(data).map_err(unavailable)?,
             _lock: lock,
@@ -165,43 +171,27 @@ impl Files {
         Ok(files)
     }
 
-    /// Makes this the folder in which the agent works, now and at the next start.
-    pub fn choose(&mut self, folder: &Path) -> Result<(), Problem> {
-        let unreadable = |cause| {
-            eprintln!("{} cannot be read: {cause}", folder.display());
-            Problem::FolderUnreadable
-        };
-        let folder = fs::canonicalize(folder).map_err(unreadable)?;
-        fs::read_dir(&folder).map_err(unreadable)?;
-        self.history.set_folder(&folder)?;
-        self.folder = Some(folder);
-        Ok(())
+    pub fn list(&mut self, class: u32) -> Result<Listing, Problem> {
+        self.list_up_to(class, MAX_LISTED)
     }
 
-    pub fn folder(&self) -> Option<&Path> {
-        self.folder.as_deref()
-    }
-
-    /// The files of the chosen folder, or nothing if none was chosen yet.
-    pub fn list(&mut self) -> Result<Option<Folder>, Problem> {
-        if self.folder.is_none() {
-            return Ok(None);
-        }
-        self.list_up_to(MAX_LISTED).map(Some)
-    }
-
-    fn list_up_to(&mut self, max_entries: usize) -> Result<Folder, Problem> {
-        let root = self.root()?;
+    fn list_up_to(&mut self, class: u32, max_entries: usize) -> Result<Listing, Problem> {
+        let class = self.class(class)?;
         let unfinished = self.settle()?;
-        let mut found = listing::list(&root, max_entries)?;
+        let mut found = in_all_folders(&class, |folder| listing::list(folder, max_entries));
         let mut gone = Vec::new();
         for mut document in self.history.documents()? {
-            let Some(path) = self.relative(&document.path) else {
+            let Some(path) = class.relative(&document.path) else {
                 continue;
             };
+            // The file is not gone, only its folder cannot be reached.
+            let folder = class.folder_of(&document.path);
+            if folder.is_some_and(|folder| found.missing.contains(&folder.name)) {
+                continue;
+            }
             let compared = match unfinished.contains(&document.path) {
                 true => false,
-                false => match self.observe(&mut document, Care::Quick) {
+                false => match self.observe(&class, &mut document, Care::Quick) {
                     Ok(()) => true,
                     Err(problem) => {
                         eprintln!("{path} could not be compared: {problem:?}");
@@ -226,40 +216,38 @@ impl Files {
                 *file = listed;
             }
         }
-        Ok(Folder {
-            name: root
-                .file_name()
-                .unwrap_or(root.as_os_str())
-                .display()
-                .to_string(),
+        Ok(Listing {
+            last_change: self.history.last_change(&class)?,
+            class,
             found,
             gone,
-            last_change: self.history.last_change(&root)?,
         })
     }
 
-    /// Files whose path contains all words, wherever they are in the folder.
-    pub fn search(&self, words: &str) -> Result<Found, Problem> {
-        listing::search(&self.root()?, words, MAX_SEARCHED)
+    /// Files whose path below a linked folder contains all words.
+    pub fn search(&self, class: u32, words: &str) -> Result<Found, Problem> {
+        let search = |folder: &Path| listing::search(folder, words, MAX_SEARCHED);
+        Ok(in_all_folders(&self.class(class)?, search))
     }
 
     /// Reads a file for the workspace.
-    pub fn open_file(&mut self, path: &str) -> Result<Opened, Problem> {
+    pub fn open_file(&mut self, class: u32, path: &str) -> Result<Opened, Problem> {
+        let class = self.class(class)?;
         let unfinished = self.settle()?;
-        let file = self.existing(path)?;
-        let refuse = |cause| self.problem_with(&file, cause);
+        let file = self.existing(&class, path)?;
+        let refuse = |cause| problem_with(&class, &file, cause);
         if fs::metadata(&file).map_err(refuse)?.len() > MAX_FILE_BYTES {
             return Err(Problem::TooLarge(vec![path.into()]));
         }
         let bytes = fs::read(&file).map_err(refuse)?;
         if !unfinished.contains(&file)
             && let Some(mut document) = self.history.document_at(&file)?
-            && let Err(problem) = self.observe(&mut document, Care::Quick)
+            && let Err(problem) = self.observe(&class, &mut document, Care::Quick)
         {
             // The next listing or saving records it.
             eprintln!("{path} could not be compared: {problem:?}");
         }
-        let path = self.relative(&file).ok_or(Problem::NoFolder)?;
+        let path = class.relative(&file).ok_or(Problem::Failed)?;
         Ok(Opened {
             version: history::version_of(&bytes),
             file: workspace::File {
@@ -270,14 +258,14 @@ impl Files {
         })
     }
 
-    /// Where a file of the folder is, to open it in its program.
-    pub fn locate(&self, path: &str) -> Result<PathBuf, Problem> {
-        self.existing(path)
+    /// Where a file is, to open it in its program.
+    pub fn locate(&self, class: u32, path: &str) -> Result<PathBuf, Problem> {
+        self.existing(&self.class(class)?, path)
     }
 
     /// The history of a document, the newest entry first.
-    pub fn entries(&self, document: u32) -> Result<Vec<Entry>, Problem> {
-        let document = self.document(document)?;
+    pub fn entries(&self, class: u32, document: u32) -> Result<Vec<Entry>, Problem> {
+        let document = self.document(&self.class(class)?, document)?;
         let mut entries = self.history.entries(document.id)?;
         if document.version.is_some() && disk::exists(&document.path)? {
             // A content that was only kept can be newer than the one in the folder.
@@ -290,8 +278,14 @@ impl Files {
         Ok(entries)
     }
 
-    /// Checks a finished answer and stores it. Nothing in the folder changes until it is saved.
-    pub fn prepare(&mut self, description: &str, changes: Vec<Change>) -> Result<u32, Problem> {
+    /// Checks a finished answer and stores it. Nothing in the folders changes until it is saved.
+    pub fn prepare(
+        &mut self,
+        class: u32,
+        description: &str,
+        changes: Vec<Change>,
+    ) -> Result<u32, Problem> {
+        let class = self.class(class)?;
         let mut plan = Vec::new();
         let (mut from_paths, mut to_paths) = (HashSet::new(), HashSet::new());
         for change in changes {
@@ -314,14 +308,14 @@ impl Files {
             };
             let from = match from {
                 Some((path, version)) => Some(Place {
-                    path: self.existing(&path)?,
+                    path: self.existing(&class, &path)?,
                     version,
                 }),
                 None => None,
             };
             let target = match (&from, event) {
                 (Some(from), Event::Edited) => from.path.clone(),
-                _ => self.free(&to)?,
+                _ => self.free(&class, &to)?,
             };
             let first_use = to_paths.insert(target.clone())
                 && from.iter().all(|from| from_paths.insert(from.path.clone()));
@@ -341,40 +335,40 @@ impl Files {
                 plan.push(Transition::new(event, None, from, to));
             }
         }
-        let root = self.root()?;
-        self.history
-            .add_answer(&root, AnswerKind::Agent, description, &plan, None)
+        self.add_answer(&class, AnswerKind::Agent, description, plan, None)
     }
 
-    /// Puts a waiting answer into the folder: all of its files or none. After a refusal it still waits.
-    pub fn save(&mut self, answer: u32) -> Result<(), Problem> {
-        self.settle_all()?;
-        let answer = self.waiting(answer)?;
-        self.apply(answer)
+    /// Puts a waiting answer into the folders: all of its files or none. After a refusal it still waits.
+    pub fn save(&mut self, class: u32, answer: u32) -> Result<(), Problem> {
+        let class = self.class(class)?;
+        self.settle_class(&class)?;
+        let answer = self.waiting(&class, answer)?;
+        self.apply(&class, answer)
     }
 
     /// Gives up a waiting answer.
-    pub fn discard(&mut self, answer: u32) -> Result<(), Problem> {
-        let answer = self.waiting(answer)?;
+    pub fn discard(&mut self, class: u32, answer: u32) -> Result<(), Problem> {
+        let answer = self.waiting(&self.class(class)?, answer)?;
         self.history.drop_answer(answer.id)
     }
 
     /// Takes a saved answer back, also if the teacher or the agent has changed its files since then.
-    pub fn undo(&mut self, answer: u32) -> Result<(), Problem> {
-        self.settle_all()?;
-        let root = self.root()?;
+    pub fn undo(&mut self, class: u32, answer: u32) -> Result<(), Problem> {
+        let class = self.class(class)?;
+        self.settle_class(&class)?;
         let undone = self.history.answer(answer)?.ok_or(Problem::Unknown)?;
-        if undone.folder != root || !self.history.can_be_undone(answer)? {
+        if !class.contains(&undone.plan) || !self.history.can_be_undone(answer)? {
             return Err(Problem::Unknown);
         }
+        check_folders(&class, paths(&undone.plan))?;
         let documents = self.history.documents_of(answer)?;
         let mut plan = Vec::new();
         let mut missing = Vec::new();
         for (before, document) in undone.plan.into_iter().zip(documents) {
-            let document = self.document(document)?;
-            let from = self.record_current(&document)?;
+            let document = self.document(&class, document)?;
+            let from = self.record_current(&class, &document)?;
             if from.is_none() && before.from.is_some() {
-                missing.extend(self.relative(&document.path));
+                missing.extend(class.relative(&document.path));
             } else if from != before.from {
                 plan.push(Transition {
                     left_folders: before.made_folders,
@@ -385,60 +379,88 @@ impl Files {
         if !missing.is_empty() {
             return Err(Problem::Missing(missing));
         }
-        self.apply_new(AnswerKind::Undo, &plan, Some(answer))
+        self.apply_new(&class, AnswerKind::Undo, plan, Some(answer))
     }
 
     /// Brings a version back under the current name of its document.
-    pub fn restore(&mut self, entry: u32) -> Result<(), Problem> {
-        self.settle_all()?;
+    pub fn restore(&mut self, class: u32, entry: u32) -> Result<(), Problem> {
+        let class = self.class(class)?;
+        self.settle_class(&class)?;
         let (document, version) = self.history.entry(entry)?.ok_or(Problem::Unknown)?;
-        let document = self.document(document)?;
+        let document = self.document(&class, document)?;
         let to = Place {
             path: document.path.clone(),
             version: version.ok_or(Problem::Unknown)?,
         };
-        let from = self.record_current(&document)?;
+        let from = self.record_current(&class, &document)?;
         if from.as_ref() == Some(&to) {
             return Ok(());
         }
         let restored = Transition::new(Event::Restored, Some(document.id), from, Some(to));
-        self.apply_new(AnswerKind::Restore, &[restored], None)
+        self.apply_new(&class, AnswerKind::Restore, vec![restored], None)
     }
 
     fn apply_new(
         &mut self,
+        class: &Class,
         kind: AnswerKind,
-        plan: &[Transition],
+        plan: Vec<Transition>,
         undoes: Option<u32>,
     ) -> Result<(), Problem> {
-        let root = self.root()?;
-        let answer = self.history.add_answer(&root, kind, "", plan, undoes)?;
-        let answer = self.waiting(answer)?;
-        self.apply(answer)
+        let answer = self.add_answer(class, kind, "", plan, undoes)?;
+        let answer = self.waiting(class, answer)?;
+        self.apply(class, answer)
     }
 
-    fn waiting(&self, answer: u32) -> Result<Answer, Problem> {
+    fn add_answer(
+        &self,
+        class: &Class,
+        kind: AnswerKind,
+        description: &str,
+        mut plan: Vec<Transition>,
+        undoes: Option<u32>,
+    ) -> Result<u32, Problem> {
+        for Transition {
+            from, to, copied, ..
+        } in &mut plan
+        {
+            if let (Some(from), Some(to)) = (from, to) {
+                *copied = class.folder_of(&from.path) != class.folder_of(&to.path);
+            }
+        }
+        let folders = class.touched(paths(&plan)).into_iter();
+        let folders: Vec<_> = folders.map(|folder| folder.path.as_path()).collect();
+        self.history
+            .add_answer(&folders, kind, description, &plan, undoes)
+    }
+
+    fn waiting(&self, class: &Class, answer: u32) -> Result<Answer, Problem> {
         let answer = self.history.answer(answer)?.ok_or(Problem::Unknown)?;
-        if answer.state != AnswerState::Waiting || answer.folder != self.root()? {
+        if answer.state != AnswerState::Waiting || !class.contains(&answer.plan) {
             return Err(Problem::Unknown);
         }
         Ok(answer)
     }
 
-    /// A document of the chosen folder.
-    fn document(&self, id: u32) -> Result<Document, Problem> {
+    /// A document in a folder of the class.
+    fn document(&self, class: &Class, id: u32) -> Result<Document, Problem> {
         let mut documents = self.history.documents()?.into_iter();
         let document = documents.find(|document| document.id == id);
         document
-            .filter(|document| self.relative(&document.path).is_some())
+            .filter(|document| class.relative(&document.path).is_some())
             .ok_or(Problem::Unknown)
     }
 
     /// Records changes from outside, and returns where the document is now and what it contains. Nothing if it
     /// is gone.
-    fn record_current(&mut self, document: &Document) -> Result<Option<Place>, Problem> {
+    fn record_current(
+        &mut self,
+        class: &Class,
+        document: &Document,
+    ) -> Result<Option<Place>, Problem> {
+        check_folders(class, [document.path.as_path()].into_iter())?;
         let mut document = document.clone();
-        self.observe(&mut document, Care::Exact)?;
+        self.observe(class, &mut document, Care::Exact)?;
         let present = disk::exists(&document.path)?;
         Ok(document.version.filter(|_| present).map(|version| Place {
             path: document.path,
@@ -447,7 +469,12 @@ impl Files {
     }
 
     /// Compares a document with its file and records a change from outside.
-    fn observe(&mut self, document: &mut Document, care: Care) -> Result<(), Problem> {
+    fn observe(
+        &mut self,
+        class: &Class,
+        document: &mut Document,
+        care: Care,
+    ) -> Result<(), Problem> {
         let metadata = match fs::symlink_metadata(&document.path) {
             Ok(metadata) if metadata.is_file() => metadata,
             Ok(_) => return Ok(()),
@@ -472,7 +499,7 @@ impl Files {
             }
         }
         let bytes =
-            fs::read(&document.path).map_err(|cause| self.problem_with(&document.path, cause))?;
+            fs::read(&document.path).map_err(|cause| problem_with(class, &document.path, cause))?;
         let version = history::version_of(&bytes);
         if document.version.as_ref() == Some(&version) {
             self.history.saw(document.id, seen)?;
@@ -485,53 +512,63 @@ impl Files {
         Ok(())
     }
 
-    fn root(&self) -> Result<PathBuf, Problem> {
-        self.folder.clone().ok_or(Problem::NoFolder)
-    }
-
-    /// The path below the chosen folder with "/" between its parts, if the file is in it.
-    fn relative(&self, path: &Path) -> Option<String> {
-        let below = path.strip_prefix(self.folder.as_ref()?).ok()?;
-        let parts: Option<Vec<_>> = below.iter().map(|part| part.to_str()).collect();
-        parts.map(|parts| parts.join("/"))
-    }
-
-    /// The file with this path. Links are resolved first, and must not lead out of the folder.
-    fn existing(&self, path: &str) -> Result<PathBuf, Problem> {
+    /// The file with this path. Links are resolved first, and must not lead out of the folders.
+    fn existing(&self, class: &Class, path: &str) -> Result<PathBuf, Problem> {
         let not_allowed = || Problem::NotAllowed(vec![path.into()]);
-        let parts = names::parts(path).ok_or_else(not_allowed)?;
-        let mut file = self.root()?;
+        let (folder, parts) = class.split(path).ok_or_else(not_allowed)?;
+        folder.check()?;
+        let mut file = folder.path.clone();
         file.extend(parts);
         let file = fs::canonicalize(file).map_err(|cause| match cause.kind() {
             ErrorKind::NotFound | ErrorKind::NotADirectory => Problem::Missing(vec![path.into()]),
             _ => cause.into(),
         })?;
-        let inside = self.relative(&file);
-        let visible = inside.is_some_and(|inside| names::parts(&inside).is_some());
-        if !visible || file.starts_with(&self.data) || !file.is_file() {
+        if !self.is_visible(class, &file) || !file.is_file() {
             return Err(not_allowed());
         }
         Ok(file)
     }
 
-    /// The path for a new file. Its folders do not have to exist yet.
-    fn free(&self, path: &str) -> Result<PathBuf, Problem> {
+    /// The path for a new file. Its folders do not have to exist yet, except the linked one.
+    fn free(&self, class: &Class, path: &str) -> Result<PathBuf, Problem> {
         let not_allowed = || Problem::NotAllowed(vec![path.into()]);
-        let mut parts = names::parts(path).ok_or_else(not_allowed)?;
-        let root = self.root()?;
-        let mut folder = root.clone();
+        let (folder, mut parts) = class.split(path).ok_or_else(not_allowed)?;
+        folder.check()?;
+        let mut folder = folder.path.clone();
         while parts.len() > 1 && disk::exists(&folder.join(parts[0]))? {
             folder = fs::canonicalize(folder.join(parts.remove(0)))?;
         }
-        let visible = folder == root
-            || (self.relative(&folder)).is_some_and(|inside| names::parts(&inside).is_some());
-        let allowed = visible && !folder.starts_with(&self.data) && folder.is_dir();
+        let allowed = self.is_visible(class, &folder) && folder.is_dir();
         if !allowed || !parts.iter().all(|part| names::is_portable(part)) {
             return Err(not_allowed());
         }
         folder.extend(parts);
         Ok(folder)
     }
+
+    /// Whether the agent may see this path, in which all links are resolved.
+    fn is_visible(&self, class: &Class, path: &Path) -> bool {
+        let inside = class.relative(path);
+        inside.is_some_and(|inside| names::parts(&inside).is_some())
+            && !path.starts_with(&self.data)
+    }
+}
+
+/// What is found in the folders of a class. One that cannot be reached does not hide the others.
+fn in_all_folders(class: &Class, find: impl Fn(&Path) -> Option<Found>) -> Found {
+    let mut all = Found::default();
+    for folder in &class.folders {
+        let found = folder.check().ok().and_then(|()| find(&folder.path));
+        let Some(found) = found else {
+            all.missing.push(folder.name.clone());
+            continue;
+        };
+        let files = found.files.into_iter();
+        all.files.extend(files.map(|file| file.below(&folder.name)));
+        all.truncated |= found.truncated;
+        all.unreadable |= found.unreadable;
+    }
+    all
 }
 
 /// How sure the app has to be that a file is still the same.

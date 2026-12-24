@@ -71,7 +71,9 @@ raise ValueError("falsch")
 async fn continues_in_the_file_that_the_teacher_edited() {
     let (folder, data) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let mut files = Files::open(data.path()).unwrap();
-    files.choose(folder.path()).unwrap();
+    let class = files.create_class(folder.path()).unwrap();
+    let path = &format!("{}/Globus/Übung.docx", class.folders[0].name);
+    let class = class.id;
     let write = |name: &str, line: &str| {
         format!(
             r#"
@@ -87,14 +89,15 @@ print([paragraph.text for paragraph in document.paragraphs])
     let result = finish(&write("Übung.docx", "erste Aufgabe"), &[]).await;
     let [created] = <[File; 1]>::try_from(result.files).unwrap();
     let create = Change::Create {
-        path: format!("Globus/{}", created.name),
+        path: path.into(),
         bytes: created.bytes,
     };
-    let first = files.prepare("Blatt erstellt", vec![create]).unwrap();
-    files.save(first).unwrap();
+    let first = files
+        .prepare(class, "Blatt erstellt", vec![create])
+        .unwrap();
+    files.save(class, first).unwrap();
 
-    let path = "Globus/Übung.docx";
-    let opened = files.open_file(path).unwrap();
+    let opened = files.open_file(class, path).unwrap();
     let result = finish(&write("Übung.docx", "zweite Aufgabe"), &[opened.file]).await;
     let edit = |based_on, result: Finished| Change::Edit {
         path: path.into(),
@@ -103,24 +106,27 @@ print([paragraph.text for paragraph in document.paragraphs])
     };
     let second = edit(opened.version, result);
     // Meanwhile the teacher adds something in Word, for which the workspace stands in.
-    let in_folder = folder.path().join(path);
+    let in_folder = folder.path().join("Globus/Übung.docx");
     let theirs = File {
         name: "Übung.docx".into(),
         bytes: std::fs::read(&in_folder).unwrap(),
     };
     let theirs = finish(&write("Übung.docx", "von der Lehrkraft"), &[theirs]).await;
     std::fs::write(&in_folder, &theirs.files[0].bytes).unwrap();
-    let second = files.prepare("Blatt ergänzt", vec![second]).unwrap();
-    assert_eq!(files.save(second), Err(Problem::Changed(vec![path.into()])));
+    let second = files.prepare(class, "Blatt ergänzt", vec![second]).unwrap();
+    assert_eq!(
+        files.save(class, second),
+        Err(Problem::Changed(vec![path.into()]))
+    );
 
-    let opened = files.open_file(path).unwrap();
+    let opened = files.open_file(class, path).unwrap();
     let result = finish(&write("Übung.docx", "zweite Aufgabe"), &[opened.file]).await;
     let lines = "['erste Aufgabe', 'von der Lehrkraft', 'zweite Aufgabe']\n";
     assert_eq!(result.output, lines);
     let expected = result.files[0].bytes.clone();
     let third = edit(opened.version, result);
-    let third = files.prepare("Blatt ergänzt", vec![third]).unwrap();
-    files.save(third).unwrap();
+    let third = files.prepare(class, "Blatt ergänzt", vec![third]).unwrap();
+    files.save(class, third).unwrap();
     assert_eq!(std::fs::read(&in_folder).unwrap(), expected);
     let beside = std::fs::read_dir(in_folder.parent().unwrap()).unwrap();
     assert_eq!(beside.count(), 1, "there is no second copy");

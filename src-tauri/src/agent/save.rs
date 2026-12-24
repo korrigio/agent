@@ -1,4 +1,4 @@
-//! Saves files from the working folder into the teacher's folder, after the agent has looked at their pages.
+//! Saves files from the working folder into the teacher's folders, after the agent has looked at their pages.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
@@ -121,12 +121,13 @@ impl Agent {
         }
         if !changes.is_empty() {
             let for_history = description.clone();
-            let saved = self.with_files(chat, move |files| {
-                let answer = files.prepare(&for_history, changes)?;
-                files.save(answer).inspect_err(|_| {
+            let class = chat.class;
+            let saved = self.files.with(move |files| {
+                let answer = files.prepare(class, &for_history, changes)?;
+                files.save(class, answer).inspect_err(|_| {
                     // The finished files stay in the working folder, and saving again prepares the same answer. One that is only
                     // partly taken back does not wait; the file service settles it.
-                    let _ = files.discard(answer);
+                    let _ = files.discard(class, answer);
                 })
             });
             // Not stopped in the middle: otherwise nobody would know that the files are there.
@@ -136,7 +137,7 @@ impl Agent {
         }
 
         let files: Vec<String> = planned.into_iter().map(|one| one.to).collect();
-        let mut text = format!("Saved in the teacher's folder: {}.", files.join(", "));
+        let mut text = format!("Saved in the teacher's folders: {}.", files.join(", "));
         if !unchecked.is_empty() {
             text += &format!(
                 " The pages of {} could not be shown. Tell the teacher that nobody has checked the layout.",
@@ -163,7 +164,8 @@ impl Agent {
             // Saving says what is wrong.
             Err(problem) => explain(problem).map(|_| false)?,
         };
-        if one.path == one.to || !has_content {
+        // The old name of a new file was never one of the teacher's.
+        if one.path == one.to || one.file.base.is_none() || !has_content {
             return Ok(has_content);
         }
         // A move is only done when the old name is gone.

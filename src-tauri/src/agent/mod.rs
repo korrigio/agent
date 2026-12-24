@@ -11,7 +11,7 @@ mod tools;
 
 use std::collections::HashMap;
 use std::future::Future;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -20,7 +20,7 @@ use specta::Type;
 use tokio_util::sync::CancellationToken;
 
 use crate::ai::{self, Ai, Message, Request, Round, Service, Source, ToolResult};
-use crate::files::{FileService, Files, Problem};
+use crate::files::{Class, FileService, Files, Problem};
 use crate::pages::Pages;
 use crate::workspace::{self, Workspace};
 pub use commons::Commons;
@@ -163,7 +163,7 @@ impl From<Problem> for Pause {
     }
 }
 
-/// The chat of the chosen folder as the window shows it.
+/// The chat of a class as the window shows it.
 #[derive(Clone, Debug, PartialEq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Conversation {
@@ -211,13 +211,21 @@ impl Drop for Working<'_> {
 }
 
 impl Agent {
-    /// The chat of the chosen folder, or nothing if there is none.
-    pub async fn conversation(&self) -> Result<Option<Conversation>, Problem> {
-        let folder = match self.folder().await {
-            Err(Problem::NoFolder) => return Ok(None),
-            folder => folder?,
-        };
-        let Some(chat) = self.store(|store| store.current(&folder))? else {
+    /// All classes. The window learns them only from here, so the chats are open, and those of an older version converted,
+    /// before a class can be changed.
+    pub async fn classes(&self) -> Result<Vec<Class>, Problem> {
+        let classes = self.files.with(|files| files.classes()).await?;
+        if let Err(problem) = self.open_store(&classes) {
+            // The classes and their files can be used all the same. The chat says it again.
+            eprintln!("the chats cannot be opened: {problem:?}");
+        }
+        Ok(classes)
+    }
+
+    /// The chat of the class, or nothing if there is none.
+    pub async fn conversation(&self, class: u32) -> Result<Option<Conversation>, Problem> {
+        self.enter(class).await?;
+        let Some(chat) = self.store(|store| store.current(class))? else {
             return Ok(None);
         };
         self.show(&chat).map(Some)
@@ -227,15 +235,16 @@ impl Agent {
     /// of a chat decides with which service it is held.
     pub async fn send(
         &self,
+        class: u32,
         text: &str,
         service: Service,
         on_progress: &mut OnProgress<'_>,
     ) -> Result<Conversation, Problem> {
         let working = self.start()?;
-        let folder = self.folder().await?;
-        let mut chat = self.store(|store| match store.current(&folder)? {
+        self.enter(class).await?;
+        let mut chat = self.store(|store| match store.current(class)? {
             Some(chat) => Ok(chat),
-            None => store.create(&folder, service),
+            None => store.create(class, service),
         })?;
         // The services refuse a chat with an open call.
         for call in chat.open_calls() {
@@ -255,10 +264,14 @@ impl Agent {
     }
 
     /// Goes on with a chat that was paused.
-    pub async fn resume(&self, on_progress: &mut OnProgress<'_>) -> Result<Conversation, Problem> {
+    pub async fn resume(
+        &self,
+        class: u32,
+        on_progress: &mut OnProgress<'_>,
+    ) -> Result<Conversation, Problem> {
         let working = self.start()?;
-        let folder = self.folder().await?;
-        let chat = self.store(|store| store.current(&folder))?;
+        self.enter(class).await?;
+        let chat = self.store(|store| store.current(class))?;
         self.work(chat.ok_or(Problem::Unknown)?, working, on_progress)
             .await
     }
@@ -274,11 +287,11 @@ impl Agent {
         lock(&self.state.working).is_some()
     }
 
-    /// Ends the chat of the chosen folder, so that the next message begins a new one.
-    pub async fn close(&self) -> Result<(), Problem> {
+    /// Ends the chat of the class, so that the next message begins a new one.
+    pub async fn close(&self, class: u32) -> Result<(), Problem> {
         let _working = self.start()?;
-        let folder = self.folder().await?;
-        self.store(|store| match store.current(&folder)? {
+        self.enter(class).await?;
+        self.store(|store| match store.current(class)? {
             Some(chat) => store.close(chat),
             None => Ok(()),
         })
@@ -294,20 +307,27 @@ impl Agent {
         Ok(Working { agent: self, stop })
     }
 
-    async fn folder(&self) -> Result<PathBuf, Problem> {
-        let folder =
-            |files: &mut Files| files.folder().map(Path::to_owned).ok_or(Problem::NoFolder);
-        self.files.with(folder).await
+    /// Every way to a chat begins here. Afterwards the store is open, and the class exists.
+    async fn enter(&self, class: u32) -> Result<(), Problem> {
+        let classes = self.files.with(|files| files.classes()).await?;
+        self.open_store(&classes)?;
+        let exists = classes.iter().any(|known| known.id == class);
+        exists.then_some(()).ok_or(Problem::Unknown)
+    }
+
+    /// The file service, from which the classes come, has made the app's folder and locked it for this app.
+    fn open_store(&self, classes: &[Class]) -> Result<(), Problem> {
+        let mut store = lock(&self.state.store);
+        if store.is_none() {
+            *store = Some(Store::open(&self.data, classes)?);
+        }
+        Ok(())
     }
 
     /// Uses the store of the chats. Its steps are short, so they may block.
     fn store<T>(&self, work: impl FnOnce(&mut Store) -> Result<T, Problem>) -> Result<T, Problem> {
         let mut store = lock(&self.state.store);
-        match &mut *store {
-            Some(store) => work(store),
-            // Every way here begins with the file service, which makes the folder and locks it for this app.
-            closed => work(closed.insert(Store::open(&self.data)?)),
-        }
+        work(store.as_mut().ok_or(Problem::HistoryUnavailable)?)
     }
 
     fn add(&self, chat: &mut Chat, message: Message, item: Option<Item>) -> Result<(), Problem> {
@@ -560,17 +580,22 @@ impl Agent {
                 Err(Problem::Missing(_) | Problem::NotAllowed(_)) => {
                     if file.is_saved() {
                         work.remove(path);
-                        notes.push(format!("{path} is no longer in the teacher's folder."));
+                        notes.push(format!("{path} is no longer in the teacher's folders."));
                     } else if let Some(file) = work.get_mut(path) {
                         file.base = None;
                         notes.push(format!(
-                            "{path} is no longer in the teacher's folder. Your unsaved version is still here."
+                            "{path} is no longer in the teacher's folders. Your unsaved version is still here."
                         ));
                     }
                     continue;
                 }
-                // Something with this one file. Saving looks at it again.
-                Err(Problem::Open(_) | Problem::TooLarge(_) | Problem::Failed) => continue,
+                // Something with this one file or its folder. Opening and saving look at it again.
+                Err(
+                    Problem::Open(_)
+                    | Problem::TooLarge(_)
+                    | Problem::FolderUnreadable(_)
+                    | Problem::Failed,
+                ) => continue,
                 Err(problem) => return Err(problem.into()),
             };
             if opened.version == *base {
@@ -610,23 +635,11 @@ impl Agent {
         Ok(())
     }
 
-    /// Works with the files as long as the folder of the chat is still the chosen one.
-    async fn with_files<T: Send + 'static>(
-        &self,
-        chat: &Chat,
-        work: impl FnOnce(&mut Files) -> Result<T, Problem> + Send + 'static,
-    ) -> Result<T, Problem> {
-        let folder = chat.folder.clone();
-        let work = move |files: &mut Files| match files.folder() == Some(&folder) {
-            true => work(files),
-            false => Err(Problem::NoFolder),
-        };
-        self.files.with(work).await
-    }
-
+    /// Opens a file of the chat's class.
     async fn open(&self, chat: &Chat, path: &str) -> Result<crate::files::Opened, Problem> {
-        let path = path.to_owned();
-        self.with_files(chat, move |files| files.open_file(&path))
+        let (class, path) = (chat.class, path.to_owned());
+        self.files
+            .with(move |files: &mut Files| files.open_file(class, &path))
             .await
     }
 }

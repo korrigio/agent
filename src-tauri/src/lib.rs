@@ -89,7 +89,12 @@ fn set_up(app: &mut App) -> Result<(), Box<dyn Error>> {
 fn commands() -> Builder<tauri::Wry> {
     Builder::new()
         .commands(collect_commands![
-            window::choose_folder,
+            window::list_classes,
+            window::create_class,
+            window::rename_class,
+            window::remove_class,
+            window::link_folder,
+            window::unlink_folder,
             window::list_files,
             window::show_history,
             window::restore_version,

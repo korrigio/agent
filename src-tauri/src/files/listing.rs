@@ -1,4 +1,4 @@
-//! Lists and searches a folder. Only names are read, never the files.
+//! Lists and searches one folder. Only names are read, never the files.
 
 use std::collections::VecDeque;
 use std::path::Path;
@@ -7,7 +7,7 @@ use serde::Serialize;
 use specta::Type;
 use unicode_normalization::UnicodeNormalization;
 
-use super::{Problem, names};
+use super::names;
 
 #[derive(Debug, Default, Serialize, Type)]
 pub struct Found {
@@ -16,11 +16,13 @@ pub struct Found {
     pub truncated: bool,
     /// Something in the folder could not be opened.
     pub unreadable: bool,
+    /// Folders of the class that cannot be reached, for example because the drive is not connected.
+    pub missing: Vec<String>,
 }
 
 #[derive(Debug, PartialEq, Serialize, Type)]
 pub struct ListedFile {
-    /// The subfolder with "/" between its parts, empty for files directly in the folder.
+    /// The folder that contains it, with "/" between the parts. In a class it begins with the name of the linked folder.
     pub folder: String,
     pub name: String,
     /// The document whose history belongs to the file, if the app has changed it.
@@ -37,13 +39,22 @@ impl ListedFile {
         }
     }
 
+    /// The same file as seen from the class, in which its folder has this name.
+    pub fn below(mut self, name: &str) -> Self {
+        self.folder = match self.folder.as_str() {
+            "" => name.into(),
+            folder => format!("{name}/{folder}"),
+        };
+        self
+    }
+
     pub fn has_same_path(&self, other: &Self) -> bool {
         self.folder == other.folder && self.name == other.name
     }
 }
 
-/// Files whose path contains all words, no matter how it is written.
-pub fn search(root: &Path, words: &str, max_entries: usize) -> Result<Found, Problem> {
+/// Files whose path below this folder contains all words, no matter how it is written.
+pub fn search(root: &Path, words: &str, max_entries: usize) -> Option<Found> {
     // macOS often stores "ü" as "u" and two dots.
     let plain = |text: &str| text.nfc().collect::<String>().to_lowercase();
     let words = plain(words);
@@ -52,12 +63,12 @@ pub fn search(root: &Path, words: &str, max_entries: usize) -> Result<Found, Pro
         let path = plain(&format!("{}/{}", file.folder, file.name));
         words.split_whitespace().all(|word| path.contains(word))
     });
-    Ok(found)
+    Some(found)
 }
 
 /// Lists level by level, so that a list that is cut off has the upper folders. Links are left out, because
-/// they can lead out of the folder.
-pub fn list(root: &Path, max_entries: usize) -> Result<Found, Problem> {
+/// they can lead out of the folder. Returns nothing if the folder itself cannot be read.
+pub fn list(root: &Path, max_entries: usize) -> Option<Found> {
     let mut found = Found::default();
     // Paths, not opened folders: the system allows only a few hundred to be open at once.
     let mut waiting = VecDeque::from([(String::new(), root.to_path_buf())]);
@@ -65,7 +76,7 @@ pub fn list(root: &Path, max_entries: usize) -> Result<Found, Problem> {
     while let Some((parent, path)) = waiting.pop_front() {
         let Ok(entries) = std::fs::read_dir(&path) else {
             if path == root {
-                return Err(Problem::FolderUnreadable);
+                return None;
             }
             found.unreadable = true;
             continue;
@@ -73,7 +84,7 @@ pub fn list(root: &Path, max_entries: usize) -> Result<Found, Problem> {
         for entry in entries {
             if seen == max_entries {
                 found.truncated = true;
-                return Ok(found);
+                return Some(found);
             }
             seen += 1;
             let Ok((entry, kind)) = entry.and_then(|entry| {
@@ -106,7 +117,7 @@ pub fn list(root: &Path, max_entries: usize) -> Result<Found, Problem> {
             }
         }
     }
-    Ok(found)
+    Some(found)
 }
 
 #[cfg(test)]
@@ -200,7 +211,7 @@ mod tests {
     #[test]
     fn refuses_a_folder_that_cannot_be_read() {
         let missing = example().path().join("missing");
-        assert_eq!(list(&missing, 100).err(), Some(Problem::FolderUnreadable));
+        assert!(list(&missing, 100).is_none());
     }
 
     #[cfg(unix)]

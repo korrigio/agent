@@ -75,10 +75,10 @@ const button = (name: string) => screen.getByRole<HTMLButtonElement>("button", {
 const log = () => screen.getByRole("log").textContent;
 const alert = () => screen.queryByRole("alert")?.textContent;
 
-async function show(connected: Service[] = ["chatGpt"], hasFolder = true, freeGemini = false) {
+async function show(connected: Service[] = ["chatGpt"], freeGemini = false) {
   render(
     <Conversation
-      hasFolder={hasFolder}
+      classId={3}
       connected={connected}
       freeGemini={freeGemini}
       accountsButton={(disabled) => <button type="button" disabled={disabled}>KI</button>}
@@ -86,7 +86,7 @@ async function show(connected: Service[] = ["chatGpt"], hasFolder = true, freeGe
     />,
   );
   // The chat is loaded.
-  if (hasFolder && !stored) await vi.waitFor(() => expect(input().disabled).toBe(false));
+  if (!stored) await vi.waitFor(() => expect(input().disabled).toBe(false));
 }
 
 async function write(text: string) {
@@ -107,7 +107,11 @@ test("an empty chat is open for everything that a teacher prepares", async () =>
 test("shows the steps while the agent works and then the answer", async () => {
   await show();
   await write(" Plane eine Stunde. ");
-  expect(called("send_message")[0][1]).toMatchObject({ text: QUESTION.text, service: "chatGpt" });
+  expect(called("send_message")[0][1]).toMatchObject({
+    class: 3,
+    text: QUESTION.text,
+    service: "chatGpt",
+  });
   expect(input().value).toBe("");
   expect(events.onWorking).toHaveBeenLastCalledWith(true);
   expect(button("KI").disabled).toBe(true);
@@ -177,7 +181,7 @@ test("says which plan the chat uses and where the rest of it can be seen", async
   for (const [service, free, text, page] of plans) {
     calls = [];
     stored = { ...talk([QUESTION], { kind: "ai", problem: "limitReached" }), service };
-    await show(["chatGpt", "gemini"], true, free);
+    await show(["chatGpt", "gemini"], free);
     await screen.findByText(text);
     // The message about the limit offers the same page and does not say when it goes on.
     expect(alert()).toMatch(/Limit deines KI-Zugangs ist erreicht. Was noch übrig ist, siehst du/);
@@ -202,11 +206,25 @@ test("says which plan the chat uses and where the rest of it can be seen", async
   expect(screen.queryByRole("button", { name: "Verbrauch ansehen" })).toBeNull();
 });
 
+test("every request names the class", async () => {
+  stored = talk([QUESTION], { kind: "stopped" });
+  await show();
+  fireEvent.click(await screen.findByRole("button", { name: "Weiter" }));
+  await vi.waitFor(() => expect(called("continue_chat").length).toBe(1));
+  work.end(talk([QUESTION, agent("Fertig.")]));
+  await screen.findByText("Fertig.");
+  fireEvent.click(button("Neuer Chat"));
+  await vi.waitFor(() => expect(called("new_chat").length).toBe(1));
+  for (const command of ["show_chat", "continue_chat", "new_chat"]) {
+    expect(called(command)[0][1]).toMatchObject({ class: 3 });
+  }
+});
+
 test("gives the text back when it could not be sent", async () => {
   await show();
   await write("Los.");
-  work.fail({ kind: "folderUnreadable" });
-  await vi.waitFor(() => expect(alert()).toMatch(/Ordner lässt sich nicht öffnen/));
+  work.fail({ kind: "folderUnreadable", files: ["8b"] });
+  await vi.waitFor(() => expect(alert()).toMatch(/Ordner lässt sich nicht öffnen: „8b“/));
   expect(input().value).toBe("Los.");
   // It was already part of the chat this time.
   fireEvent.keyDown(input(), { key: "Enter" });
@@ -216,14 +234,6 @@ test("gives the text back when it could not be sent", async () => {
   work.fail({ kind: "historyUnavailable" });
   await vi.waitFor(() => expect(button("Weiter")).not.toBeNull());
   expect(input().value).toBe("");
-});
-
-test("needs a folder first", async () => {
-  await show(["chatGpt"], false);
-  expect(input().disabled).toBe(true);
-  expect(document.getElementById(input().getAttribute("aria-describedby")!)?.textContent)
-    .toMatch(/Wähle zuerst links den Ordner/);
-  expect(called("show_chat")).toEqual([]);
 });
 
 test("only sends a finished text", async () => {

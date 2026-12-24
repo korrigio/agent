@@ -12,12 +12,14 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::Item;
+use super::tools::EARLIER;
 use crate::ai::{Message, Service, ToolCall};
-use crate::files::{Problem, Version, version_of};
+use crate::files::{Class, Problem, Version, version_of};
 
+/// Format 1. `convert` makes the current one from it, also for a new database.
 const TABLES: &str = "
 BEGIN;
--- `closed`: the teacher began a new chat in the same folder.
+-- `closed`: the teacher began a new chat in the same class.
 CREATE TABLE chats (
     id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL, folder TEXT NOT NULL,
     service TEXT NOT NULL, web_search INTEGER NOT NULL, closed INTEGER NOT NULL DEFAULT 0
@@ -36,7 +38,7 @@ PRAGMA user_version = 1;
 COMMIT;
 ";
 
-/// The working folder: the files by their path in the teacher's folder.
+/// The working folder: the files by their path, which begins with the name of a linked folder if the teacher has the file.
 pub type Work = BTreeMap<String, WorkFile>;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -71,7 +73,7 @@ impl WorkFile {
 pub struct Chat {
     pub id: u32,
     pub key: Uuid,
-    pub folder: PathBuf,
+    pub class: u32,
     pub service: Service,
     pub web_search: bool,
     /// What the model gets with the next request.
@@ -124,14 +126,19 @@ pub struct Store {
 }
 
 impl Store {
-    /// `data` is the app's own folder. The file service has locked it against a second app.
-    pub fn open(data: &Path) -> Result<Self, Problem> {
-        let database = Connection::open(data.join("chats.db"))?;
+    /// `data` is the app's own folder. The file service has locked it against a second app. An older format is converted
+    /// with the classes that there are now.
+    pub fn open(data: &Path, classes: &[Class]) -> Result<Self, Problem> {
+        let mut database = Connection::open(data.join("chats.db"))?;
         database.pragma_update(None, "synchronous", "FULL")?;
         database.pragma_update(None, "foreign_keys", true)?;
         match database.pragma_query_value(None, "user_version", |row| row.get(0))? {
-            0 => database.execute_batch(TABLES)?,
-            1 => {}
+            0 => {
+                database.execute_batch(TABLES)?;
+                convert(&mut database, classes)?;
+            }
+            1 => convert(&mut database, classes)?,
+            2 => {}
             newer => {
                 let newer: i32 = newer;
                 eprintln!("the chats have the unknown format {newer}");
@@ -144,11 +151,11 @@ impl Store {
         })
     }
 
-    /// The chat that is going on in this folder.
-    pub fn current(&self, folder: &Path) -> Result<Option<Chat>, Problem> {
+    /// The chat that is going on in this class.
+    pub fn current(&self, class: u32) -> Result<Option<Chat>, Problem> {
         let query = "SELECT id, key, service, web_search FROM chats
-                     WHERE folder = ? AND NOT closed ORDER BY id DESC LIMIT 1";
-        let row = self.database.query_row(query, [text(folder)?], |row| {
+                     WHERE class = ? AND NOT closed ORDER BY id DESC LIMIT 1";
+        let row = self.database.query_row(query, [class], |row| {
             let (id, key, service) = (row.get(0)?, row.get(1)?, row.get(2)?);
             Ok((id, key, service, row.get(3)?))
         });
@@ -159,7 +166,7 @@ impl Store {
         let mut chat = Chat {
             id,
             key: Uuid::parse_str(&key).map_err(|_| damaged("the key of a chat"))?,
-            folder: folder.into(),
+            class,
             service: from_json(&service)?,
             web_search,
             messages: Vec::new(),
@@ -174,25 +181,19 @@ impl Store {
             chat.steps.push(step);
             chat.messages.push(from_json(&message)?);
         }
-        let mut query = self
-            .database
-            .prepare("SELECT path, file FROM work WHERE chat = ?")?;
-        for row in query.query_map([id], |row| Ok((row.get(0)?, row.get::<_, String>(1)?)))? {
-            let (path, file) = row?;
-            chat.work.insert(path, from_json(&file)?);
-        }
+        chat.work = read_work(&self.database, id)?;
         Ok(Some(chat))
     }
 
-    pub fn create(&self, folder: &Path, service: Service) -> Result<Chat, Problem> {
+    pub fn create(&self, class: u32, service: Service) -> Result<Chat, Problem> {
         let key = Uuid::new_v4();
-        let query = "INSERT INTO chats (key, folder, service, web_search) VALUES (?, ?, ?, 1)
+        let query = "INSERT INTO chats (key, class, service, web_search) VALUES (?, ?, ?, 1)
                      RETURNING id";
-        let values = params![key.to_string(), text(folder)?, to_json(&service)];
+        let values = params![key.to_string(), class, to_json(&service)];
         Ok(Chat {
             id: self.database.query_row(query, values, |row| row.get(0))?,
             key,
-            folder: folder.into(),
+            class,
             service,
             web_search: true,
             messages: Vec::new(),
@@ -331,6 +332,68 @@ impl Store {
     }
 }
 
+/// In format 1 a chat belonged to a folder, and paths began below it. A chat whose folder is in no class belongs to none.
+fn convert(database: &mut Connection, classes: &[Class]) -> Result<(), Problem> {
+    let change = database.transaction()?;
+    change.execute_batch("ALTER TABLE chats ADD COLUMN class INTEGER")?;
+    let chats: Vec<(u32, String)> = change
+        .prepare("SELECT id, folder FROM chats")?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    for (chat, folder) in chats {
+        let linked = classes.iter().find_map(|class| {
+            let mut folders = class.folders.iter();
+            let linked = folders.find(|linked| linked.path == Path::new(&folder))?;
+            Some((class.id, &linked.name))
+        });
+        let Some((class, name)) = linked else {
+            continue;
+        };
+        change.execute(
+            "UPDATE chats SET class = ? WHERE id = ?",
+            params![class, chat],
+        )?;
+        let below = |path: String| format!("{name}/{path}");
+        let (theirs, own): (Work, Work) =
+            (read_work(&change, chat)?.into_iter()).partition(|(_, file)| file.base.is_some());
+        let theirs = theirs.into_iter().map(|(path, file)| (below(path), file));
+        let mut work: Work = theirs.collect();
+        for (path, file) in own {
+            // The agent chooses a path for a file that the teacher does not have yet when it saves it.
+            let path = match work.contains_key(&path) {
+                true => format!("{EARLIER}/{path}"),
+                false => path,
+            };
+            work.insert(path, file);
+        }
+        store_work(&change, chat, &work)?;
+        let items: Vec<(i64, String)> = change
+            .prepare("SELECT id, item FROM steps WHERE chat = ? AND item IS NOT NULL")?
+            .query_map([chat], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<Result<_, _>>()?;
+        for (step, item) in items {
+            // The teacher can open these with a click.
+            if let Item::Saved {
+                description,
+                files,
+                unchecked,
+            } = from_json(&item)?
+            {
+                let all_below = |paths: Vec<String>| paths.into_iter().map(below).collect();
+                let item = to_json(&Item::Saved {
+                    description,
+                    files: all_below(files),
+                    unchecked: all_below(unchecked),
+                });
+                let query = "UPDATE steps SET item = ? WHERE id = ?";
+                change.execute(query, params![item, step])?;
+            }
+        }
+    }
+    change.execute_batch("ALTER TABLE chats DROP COLUMN folder; PRAGMA user_version = 2;")?;
+    Ok(change.commit()?)
+}
+
 fn add_step(
     change: &Transaction<'_>,
     chat: u32,
@@ -342,6 +405,16 @@ fn add_step(
     let (message, item) = (message.map(to_json), item.map(to_json));
     change.execute(query, params![chat, message, item, in_context])?;
     Ok(change.last_insert_rowid())
+}
+
+fn read_work(database: &Connection, chat: u32) -> Result<Work, Problem> {
+    let mut query = database.prepare("SELECT path, file FROM work WHERE chat = ?")?;
+    let files = query.query_map([chat], |row| Ok((row.get(0)?, row.get::<_, String>(1)?)))?;
+    let read = |file: rusqlite::Result<(String, String)>| {
+        let (path, file) = file?;
+        Ok((path, from_json(&file)?))
+    };
+    files.map(read).collect()
 }
 
 fn store_work(change: &Transaction<'_>, chat: u32, work: &Work) -> Result<(), Problem> {
@@ -364,8 +437,4 @@ fn from_json<T: DeserializeOwned>(json: &str) -> Result<T, Problem> {
 fn damaged(what: &str) -> Problem {
     eprintln!("{what} is damaged");
     Problem::HistoryUnavailable
-}
-
-fn text(path: &Path) -> Result<&str, Problem> {
-    path.to_str().ok_or(Problem::FolderUnreadable)
 }
