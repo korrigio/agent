@@ -5,7 +5,6 @@ use std::path::Path;
 
 use serde::Serialize;
 use specta::Type;
-use unicode_normalization::UnicodeNormalization;
 
 use super::names;
 
@@ -39,6 +38,10 @@ impl ListedFile {
         }
     }
 
+    pub fn path(&self) -> String {
+        format!("{}/{}", self.folder, self.name)
+    }
+
     /// The same file as seen from the class, in which its folder has this name.
     pub fn below(mut self, name: &str) -> Self {
         self.folder = match self.folder.as_str() {
@@ -55,12 +58,10 @@ impl ListedFile {
 
 /// Files whose path below this folder contains all words, no matter how it is written.
 pub fn search(root: &Path, words: &str, max_entries: usize) -> Option<Found> {
-    // macOS often stores "ü" as "u" and two dots.
-    let plain = |text: &str| text.nfc().collect::<String>().to_lowercase();
-    let words = plain(words);
+    let words = names::comparable(words);
     let mut found = list(root, max_entries)?;
     found.files.retain(|file| {
-        let path = plain(&format!("{}/{}", file.folder, file.name));
+        let path = names::comparable(&file.path());
         words.split_whitespace().all(|word| path.contains(word))
     });
     Some(found)

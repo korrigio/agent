@@ -215,7 +215,10 @@ impl Agent {
         if let Some(item) = item {
             let is_seen_elsewhere = matches!(
                 item,
-                Item::Saved { .. } | Item::Remembered { .. } | Item::Forgotten { .. }
+                Item::Saved { .. }
+                    | Item::TidiedUp { .. }
+                    | Item::Remembered { .. }
+                    | Item::Forgotten { .. }
             );
             shared.tell(chat.id, Progress::Item(item));
             if is_seen_elsewhere {

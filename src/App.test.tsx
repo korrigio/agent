@@ -57,6 +57,7 @@ const entry = (id: number, rest: Partial<Entry>): Entry => ({
   description: null,
   removed: false,
   current: false,
+  restorable: !rest.removed,
   ...rest,
 });
 const entries = [
@@ -411,7 +412,11 @@ test("shows a history and restores a version", async () => {
 test("lists files that are gone, with all versions that can be restored", async () => {
   const gone = { folder: "Unterricht 8b/Globus", name: "Blatt.docx", document: 9 };
   answers.list_files = () => ({ ...listing, gone: [gone] });
-  answers.show_history = () => [entry(2, { event: "undone", removed: true }), entry(1, {})];
+  answers.show_history = () => [
+    entry(3, { event: "undone", removed: true }),
+    entry(2, {}),
+    entry(1, { event: "moved", restorable: false }),
+  ];
   await start();
   await vi.waitFor(() =>
     expect(listed().at(-1)).toEqual(["Nicht mehr im Ordner", "Globus/Blatt.docx"])
@@ -420,6 +425,8 @@ test("lists files that are gone, with all versions that can be restored", async 
   const removed = await screen.findByText("Die Datei wurde dabei entfernt.");
   expect(within(removed.closest("li")!).queryByRole("button")).toBeNull();
   expect(screen.getAllByRole("button", { name: /wiederherstellen/ }).length).toBe(1);
+  // The app never had the content of a file that it only moved.
+  expect(screen.getAllByText("Diese Fassung ist nicht gespeichert.").length).toBe(1);
 });
 
 test("undoes the last change and says why it was not possible", async () => {

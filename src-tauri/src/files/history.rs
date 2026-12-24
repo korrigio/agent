@@ -2,7 +2,8 @@
 //! and the answers of the agent, whether they are saved or still wait.
 
 use std::collections::HashSet;
-use std::fs;
+use std::fs::{self, File};
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -108,6 +109,8 @@ pub enum Event {
     Created,
     Edited,
     Moved,
+    /// The app took a surplus copy away. The same content is still in the folder.
+    Removed,
     /// Changed by the teacher, or by somebody else in a shared folder.
     Outside,
     /// Also from outside, but the app took it aside, and it never replaced the version in the folder.
@@ -164,6 +167,9 @@ pub struct Transition {
     pub document: Option<u32>,
     pub from: Option<Place>,
     pub to: Option<Place>,
+    /// The file with the same content that stays when this one is removed as a copy.
+    #[serde(default)]
+    pub same: Option<Place>,
     /// It goes from one linked folder to another. They can be on two drives, where a file cannot simply be renamed.
     #[serde(default)]
     pub copied: bool,
@@ -192,6 +198,8 @@ pub struct Entry {
     pub removed: bool,
     /// This is the version in the folder.
     pub current: bool,
+    /// The app has the content. It does not keep that of a file that it only moved.
+    pub restorable: bool,
     #[serde(skip)]
     pub version: Option<Version>,
 }
@@ -205,7 +213,23 @@ pub struct LastChange {
 }
 
 pub fn version_of(bytes: &[u8]) -> Version {
-    let digest = Sha256::digest(bytes);
+    written(&Sha256::digest(bytes))
+}
+
+/// The version of a file of any size, which is never completely in the memory.
+pub fn version_of_file(path: &Path) -> io::Result<Version> {
+    let mut content = Sha256::new();
+    let mut file = File::open(path)?;
+    let mut piece = vec![0; 1024 * 1024];
+    loop {
+        match file.read(&mut piece)? {
+            0 => return Ok(written(&content.finalize())),
+            length => content.update(&piece[..length]),
+        }
+    }
+}
+
+fn written(digest: &[u8]) -> Version {
     digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
@@ -247,8 +271,8 @@ impl History {
         Ok(version)
     }
 
-    /// Whether the teacher can restore this version from the history of a document with this path.
-    pub fn can_restore(&self, path: &Path, version: &str) -> Result<bool, Problem> {
+    /// Whether this version is in the history of a document with this path.
+    pub fn knows(&self, path: &Path, version: &str) -> Result<bool, Problem> {
         let query = "SELECT EXISTS (
                          SELECT 1 FROM entries JOIN documents ON documents.id = document
                          WHERE path = ? AND entries.version = ?
@@ -257,6 +281,10 @@ impl History {
             .database
             .query_row(query, [text(path)?, version], |row| row.get(0));
         Ok(found?)
+    }
+
+    pub fn has_content(&self, version: &str) -> Result<bool, Problem> {
+        Ok(disk::exists(&self.versions.join(version))?)
     }
 
     pub fn content(&self, version: &str) -> Result<Vec<u8>, Problem> {
@@ -561,10 +589,17 @@ impl History {
                 description: row.get(3)?,
                 removed: version.is_none(),
                 current: false,
+                restorable: false,
                 version,
             })
         })?;
-        Ok(entries.collect::<Result<_, _>>()?)
+        let mut entries: Vec<Entry> = entries.collect::<Result<_, _>>()?;
+        for entry in &mut entries {
+            if let Some(version) = &entry.version {
+                entry.restorable = self.has_content(version)?;
+            }
+        }
+        Ok(entries)
     }
 
     /// The document and the version of an entry.

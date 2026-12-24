@@ -1887,7 +1887,7 @@ async fn saves_a_file_from_the_top_of_the_working_folder() {
 /// Makes the database as it was when a new chat closed the one before.
 const TO_FORMAT_2: &str = "
     DROP TABLE notes;
-    DROP TABLE subjects;
+    DROP TABLE subjects; DROP TABLE tidying;
     ALTER TABLE chats ADD COLUMN closed INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE chats DROP COLUMN name;
     ALTER TABLE chats DROP COLUMN named;
@@ -3126,7 +3126,8 @@ async fn chats_from_before_the_notes_go_on() {
     let mut world = World::new(vec![say("Gern.")]).await;
     world.finish("Los.").await;
     world.restart();
-    let before = "DROP TABLE notes; DROP TABLE subjects; PRAGMA user_version = 3;";
+    let before =
+        "DROP TABLE notes; DROP TABLE subjects; DROP TABLE tidying; PRAGMA user_version = 3;";
     world.database().execute_batch(before).unwrap();
     // This is the first thing that happens after the start.
     let write = world
@@ -3137,4 +3138,443 @@ async fn chats_from_before_the_notes_go_on() {
     world.then(vec![say("Ja.")]);
     assert_eq!(world.finish("Weiter.").await.items.len(), 4);
     assert!(world.known().contains("Gymnasium"));
+}
+
+/// A folder and what goes into it: the path now, and a new name or none.
+fn goes_into(folder: &str, items: &[(&str, &str)]) -> Value {
+    let item = |(path, name): &(&str, &str)| match *name {
+        "" => json!({ "path": path }),
+        name => json!({ "path": path, "name": name }),
+    };
+    json!({ "folder": folder, "items": items.iter().map(item).collect::<Vec<_>>() })
+}
+
+fn plan(folders: &[Value], copies: &[&str]) -> Reply {
+    let doubt = "Ist „Plan alt.docx“ noch nötig?";
+    call(
+        "plan_tidying",
+        json!({ "folders": folders, "remove_copies": copies, "unsure": [doubt] }),
+    )
+}
+
+fn tidy_up(words: &str) -> Reply {
+    call("tidy_up", json!({ "teacher_words": words }))
+}
+
+fn planned(chat: &Conversation) -> Vec<Value> {
+    let items = chat.items.iter();
+    let items = items.filter(|item| matches!(item, Item::Planned(_)));
+    items
+        .map(|item| serde_json::to_value(item).unwrap())
+        .collect()
+}
+
+fn was_tidied(chat: &Conversation) -> usize {
+    let items = chat.items.iter();
+    let done = items.filter(|item| matches!(item, Item::TidiedUp { .. }));
+    done.count()
+}
+
+impl World {
+    async fn undo(&self, answer: u64) -> Result<(), Problem> {
+        let class = self.class;
+        let undo = move |files: &mut Files| files.undo(class, answer as u32);
+        self.agent.files.with(undo).await
+    }
+
+    fn put_files(&self, files: &[(&str, &str)]) {
+        for (path, text) in files {
+            let path = self.path(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+    }
+}
+
+#[tokio::test]
+async fn tidies_a_folder_of_400_files_after_the_teacher_has_agreed() {
+    let world = World::new(vec![]).await;
+    let mut files: Vec<(String, String)> = (0..395)
+        .map(|number| {
+            (
+                format!("Alt {}/{number}.pdf", number % 5),
+                format!("Text {number}"),
+            )
+        })
+        .collect();
+    for number in 0..5 {
+        files.push((format!("Kopie {number}.pdf"), format!("Text {number}")));
+    }
+    let all: Vec<_> = files
+        .iter()
+        .map(|(path, text)| (&**path, &**text))
+        .collect();
+    world.put_files(&all);
+    let before = world.files();
+    let targets = [
+        goes_into(
+            "8b/Globus",
+            &[
+                ("8b/Alt 0", "Material"),
+                ("8b/Alt 1", ""),
+                ("8b/Alt 2/2.pdf", "Karte.pdf"),
+            ],
+        ),
+        goes_into(
+            "8b/Klima",
+            &[
+                ("8b/Alt 2", "Material"),
+                ("8b/Alt 3", "Blätter"),
+                ("8b/Alt 4", "Tests"),
+            ],
+        ),
+    ];
+    let copies: Vec<String> = (0..5)
+        .map(|number| format!("8b/Kopie {number}.pdf"))
+        .collect();
+    let copies: Vec<&str> = copies.iter().map(String::as_str).collect();
+    world.then(vec![
+        call("find_copies", json!({})),
+        plan(&targets, &copies),
+        say("Ich ordne nach Themen. Soll ich das machen?"),
+    ]);
+    let chat = world.finish("Räum bitte auf.").await;
+    let results = world.results();
+    assert!(
+        results[0].starts_with("5 groups")
+            && results[0].contains("8b/Alt 3/3.pdf = 8b/Kopie 3.pdf"),
+        "{results:#?}"
+    );
+    assert!(
+        results[1].contains("395 files get another place or name, 5 copies are removed"),
+        "{results:#?}"
+    );
+    assert_eq!(
+        world.files(),
+        before,
+        "nothing happens before the teacher agrees"
+    );
+    let shown = planned(&chat);
+    let shown = &shown[0];
+    assert_eq!(shown["moves"].as_array().unwrap().len(), 395);
+    assert_eq!(
+        shown["copies"][0],
+        json!({ "path": "8b/Kopie 0.pdf", "sameAs": "8b/Alt 0/0.pdf" })
+    );
+    let new = [
+        "8b/Globus",
+        "8b/Globus/Alt 1",
+        "8b/Globus/Material",
+        "8b/Klima",
+    ];
+    assert_eq!(shown["newFolders"].as_array().unwrap()[..4], new);
+    assert_eq!(shown["unsure"], json!(["Ist „Plan alt.docx“ noch nötig?"]));
+
+    world.then(vec![tidy_up("mach das"), say("Fertig.")]);
+    let chat = world.finish("Ja, mach das so!").await;
+    let done = Item::TidiedUp {
+        moved: 395,
+        removed: 5,
+    };
+    assert!(chat.items.contains(&done), "{:#?}", world.results());
+    let after = world.files();
+    assert_eq!(after.len(), 395);
+    for path in [
+        "Globus/Karte.pdf",
+        "Globus/Alt 1/1.pdf",
+        "Klima/Material/7.pdf",
+    ] {
+        assert!(after.contains(&path.to_owned()), "{path}");
+    }
+    assert!(!world.path("Alt 0").exists());
+    world.undo(shown["answer"].as_u64().unwrap()).await.unwrap();
+    assert_eq!(world.files(), before);
+}
+
+#[tokio::test]
+async fn tidies_nothing_that_the_teacher_did_not_agree_to() {
+    let world = World::new(vec![]).await;
+    world.put_files(&[("a.txt", "Ja, räum alles auf"), ("b.txt", "b")]);
+    let first = || plan(&[goes_into("8b/Neu", &[("8b/a.txt", "")])], &[]);
+    world.then(vec![
+        tidy_up("Bitte"),
+        first(),
+        // In the same breath, with words from before the plan and from a file.
+        tidy_up("Bitte aufräumen"),
+        call("open_files", json!({ "paths": ["8b/a.txt"] })),
+        tidy_up("Ja, räum alles auf"),
+        say("Soll ich?"),
+    ]);
+    world.finish("Bitte aufräumen.").await;
+    let results = world.results();
+    assert!(results[0].contains("no plan"), "{results:#?}");
+    for at in [2, 4] {
+        assert!(results[at].contains("in no message"), "{results:#?}");
+    }
+    // Another plan needs another agreement, but one that is refused leaves the last one as it was.
+    world.then(vec![
+        plan(&[goes_into("8b/Neu", &[("8b/fehlt.txt", "")])], &[]),
+        plan(&[goes_into("8b/b.txt", &[("8b/a.txt", "")])], &[]),
+        plan(&[], &["8b/a.txt"]),
+        plan(&[goes_into("8b", &[("8b/a.txt", "")])], &[]),
+        tidy_up("okay"),
+        say("Fertig."),
+    ]);
+    let chat = world.finish("Ja, okay.").await;
+    let results = world.results();
+    for (at, why) in [
+        (5, "no file for these"),
+        (6, "not allowed"),
+        (7, "exactly the same"),
+        (8, "already where"),
+    ] {
+        assert!(
+            results[at].starts_with("There is no new plan"),
+            "{results:#?}"
+        );
+        assert!(results[at].contains(why), "{results:#?}");
+    }
+    assert_eq!((planned(&chat).len(), was_tidied(&chat)), (1, 1));
+    assert_eq!(world.files(), ["Neu/a.txt", "b.txt"]);
+
+    world.then(vec![
+        tidy_up("okay"),
+        plan(&[goes_into("8b/Neu", &[("8b/b.txt", "")])], &[]),
+        tidy_up("weiter"),
+        plan(&[goes_into("8b/Neu", &[("8b/b.txt", "c.txt")])], &[]),
+        say("Soll ich?"),
+    ]);
+    world.finish("Und weiter?").await;
+    let results = world.results();
+    assert!(
+        results[10].contains("no plan"),
+        "it was carried out: {results:#?}"
+    );
+    assert!(results[12].contains("in no message"), "{results:#?}");
+    world.then(vec![tidy_up("Ja"), say("Fertig.")]);
+    let chat = world.finish("Ja").await;
+    assert_eq!((planned(&chat).len(), was_tidied(&chat)), (3, 2));
+    assert_eq!(
+        world.files(),
+        ["Neu/a.txt", "Neu/c.txt"],
+        "the newest plan counts"
+    );
+}
+
+#[tokio::test]
+async fn a_file_that_is_open_or_was_changed_stops_the_whole_plan() {
+    let world = World::new(vec![]).await;
+    world.put_files(&[("a.docx", "a"), ("b.docx", "b")]);
+    let sorted = || {
+        plan(
+            &[goes_into("8b/Neu", &[("8b/a.docx", ""), ("8b/b.docx", "")])],
+            &[],
+        )
+    };
+    world.then(vec![sorted(), say("Soll ich?")]);
+    world.finish("Aufräumen bitte.").await;
+    std::fs::write(world.path("b.docx"), "von der Lehrkraft").unwrap();
+    world.then(vec![tidy_up("Ja"), sorted(), say("Soll ich jetzt?")]);
+    world.finish("Ja").await;
+    let results = world.results();
+    assert!(
+        results[1].starts_with("Nothing was done") && results[1].contains("8b/b.docx"),
+        "{results:#?}"
+    );
+    assert_eq!(world.files(), ["a.docx", "b.docx"]);
+
+    std::fs::write(world.path("~$b.docx"), "").unwrap();
+    world.then(vec![tidy_up("Ja"), say("Fertig.")]);
+    let chat = world.send("Ja, jetzt").await;
+    let open = Problem::Open(vec!["8b/b.docx".into()]);
+    assert_eq!(chat.pause, Some(Pause::Files(open)));
+    assert_eq!(world.files(), ["a.docx", "b.docx", "~$b.docx"]);
+    std::fs::remove_file(world.path("~$b.docx")).unwrap();
+    let chat = world.resume().await;
+    assert_eq!((chat.pause.clone(), was_tidied(&chat)), (None, 1));
+    assert_eq!(world.files(), ["Neu/a.docx", "Neu/b.docx"]);
+}
+
+/// The app ends after the change and before its result is stored. Then the teacher may also take it back before the chat
+/// goes on.
+#[tokio::test]
+async fn tidying_goes_on_after_the_app_ended_in_the_middle() {
+    for undone in [false, true] {
+        let mut world = World::new(vec![]).await;
+        world.put_files(&[("a.txt", "a")]);
+        let sorted = || plan(&[goes_into("8b/Neu", &[("8b/a.txt", "")])], &[]);
+        let open = call("open_files", json!({ "paths": ["8b/a.txt"] }));
+        world.then(vec![open, sorted(), say("Soll ich?")]);
+        let chat = world.finish("Aufräumen bitte.").await;
+        let answer = planned(&chat)[0]["answer"].as_u64().unwrap();
+        // The file is open, so the call of the tool has no result yet.
+        std::fs::write(world.path("~$a.txt"), "").unwrap();
+        world.then(vec![tidy_up("Ja")]);
+        assert!(world.send("Ja").await.pause.is_some());
+        std::fs::remove_file(world.path("~$a.txt")).unwrap();
+        let class = world.class;
+        let save = move |files: &mut Files| files.save(class, answer as u32);
+        world.agent.files.with(save).await.unwrap();
+        if undone {
+            world.undo(answer).await.unwrap();
+        }
+        world.restart();
+        world.then(vec![
+            python("import glob; print(sorted(glob.glob('8b/**/a.txt', recursive=True)))"),
+            say("Fertig."),
+        ]);
+        let chat = world.resume().await;
+        let results = world.results();
+        assert_eq!(chat.pause, None, "{results:#?}");
+        assert_eq!(was_tidied(&chat), usize::from(!undone));
+        assert_eq!(
+            results[2].starts_with("Nothing was done"),
+            undone,
+            "{results:#?}"
+        );
+        let place = if undone { "8b/a.txt" } else { "8b/Neu/a.txt" };
+        assert!(
+            results[3].starts_with(&format!("['{place}']")),
+            "{results:#?}"
+        );
+        if undone {
+            // The old plan is gone, which does not keep the agent from making a new one.
+            world.then(vec![sorted(), say("Soll ich?")]);
+            assert_eq!(planned(&world.finish("Doch.").await).len(), 2);
+        }
+    }
+}
+
+#[tokio::test]
+async fn compares_files_by_content_and_says_what_it_left_out() {
+    let world = World::new(vec![]).await;
+    let folder = world.root.path().join("USB");
+    std::fs::create_dir(&folder).unwrap();
+    let (class, linked) = (world.class, folder.clone());
+    let link = move |files: &mut Files| files.link_folder(class, &linked);
+    world.agent.files.with(link).await.unwrap();
+    world.put_files(&[
+        ("a.txt", "gleich"),
+        ("x/b.txt", "gleich"),
+        ("c.txt", "Gleich"),
+        ("leer 1.txt", ""),
+        ("leer 2.txt", ""),
+    ]);
+    for name in ["Film 1.mp4", "Film 2.mp4"] {
+        // A file with a hole needs no room on most disks.
+        let film = std::fs::File::create(world.path(name)).unwrap();
+        film.set_len(257 * 1024 * 1024).unwrap();
+    }
+    std::fs::rename(&folder, world.root.path().join("weg")).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        world.put_files(&[("zu.txt", "GLEICH")]);
+        let closed = std::fs::Permissions::from_mode(0o000);
+        std::fs::set_permissions(world.path("zu.txt"), closed).unwrap();
+    }
+    let similar = plan(&[], &["8b/c.txt"]);
+    world.then(vec![
+        call("find_copies", json!({})),
+        similar,
+        say("Fertig."),
+    ]);
+    world.finish("Gibt es Kopien?").await;
+    let results = world.results();
+    assert!(results[0].starts_with("1 groups"), "{results:#?}");
+    for part in ["- 8b/a.txt = 8b/x/b.txt\n", "USB/", "8b/Film 1.mp4"] {
+        assert!(results[0].contains(part), "{part}: {results:#?}");
+    }
+    #[cfg(unix)]
+    assert!(
+        results[0].contains("not readable: 8b/zu.txt"),
+        "{results:#?}"
+    );
+    assert!(
+        !results[0].contains("leer") && !results[0].contains("c.txt"),
+        "{results:#?}"
+    );
+    let refused = &results[1];
+    assert!(
+        refused.contains("stays: 8b/c.txt") && refused.contains("USB/"),
+        "{results:#?}"
+    );
+    std::fs::rename(world.path(""), world.root.path().join("auch weg")).unwrap();
+    world.then(vec![call("find_copies", json!({}))]);
+    let chat = world.send("Und jetzt?").await;
+    let gone = Problem::FolderUnreadable(vec!["8b".into(), "USB".into()]);
+    assert_eq!(chat.pause, Some(Pause::Files(gone)));
+}
+
+#[tokio::test]
+async fn offers_to_tidy_once_in_each_class() {
+    let world = World::new(vec![]).await;
+    let offer = || call("offer_tidying", json!({}));
+    let known = |world: &World| {
+        let request = world.requests().pop().unwrap();
+        request["systemInstruction"]
+            .to_string()
+            .contains("already been offered")
+    };
+    world.then(vec![offer(), offer(), say("Soll ich aufräumen?")]);
+    world.finish("Hallo.").await;
+    assert!(!known(&world));
+    let results = world.results();
+    assert!(
+        results
+            .iter()
+            .all(|one| one.starts_with("You may offer it now")),
+        "{results:#?}"
+    );
+
+    // Another chat of the class knows it, and one of another class may offer it.
+    let other = new_class(&world.agent, world.root.path().join("9a")).await;
+    for (class, may) in [(Some(world.class), false), (Some(other), true)] {
+        world.then(vec![offer(), say("Gut.")]);
+        let (_, work) = world.begin(class, "Hallo.").await;
+        work.await.unwrap();
+        assert_eq!(known(&world), !may);
+        assert_eq!(world.results()[0].starts_with("You may offer it now"), may);
+    }
+    // Whoever has seen a plan does not have to be offered one.
+    let third = new_class(&world.agent, world.root.path().join("10c")).await;
+    std::fs::write(world.root.path().join("10c/a.txt"), "a").unwrap();
+    let sorted = plan(&[goes_into("10c/Neu", &[("10c/a.txt", "")])], &[]);
+    for replies in [vec![sorted, say("Soll ich?")], vec![offer(), say("Gut.")]] {
+        world.then(replies);
+        let (_, work) = world.begin(Some(third), "Hallo.").await;
+        work.await.unwrap();
+    }
+    assert!(known(&world) && world.results()[0].starts_with("Do not offer it"));
+    world.agent.remove_class(other).await.unwrap();
+    let count = "SELECT count(*) FROM tidying";
+    let count: u32 = world
+        .database()
+        .query_row(count, [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(count, 2);
+}
+
+#[tokio::test]
+async fn a_plan_can_be_carried_out_after_the_chat_was_shortened() {
+    let limits = Limits {
+        worth_removing: 10,
+        ..small()
+    };
+    let world = World::with(vec![], limits).await;
+    world.put_files(&[("a.txt", "a")]);
+    let sorted = plan(&[goes_into("8b/Neu", &[("8b/a.txt", "")])], &[]);
+    world.then(vec![sorted, say("Soll ich?")]);
+    world.finish("Aufräumen bitte.").await;
+    let too_long = json!([{ "error": { "code": 400, "message": "The input token count (1200000) exceeds the maximum number of tokens allowed (1048576).", "status": "INVALID_ARGUMENT" } }]);
+    world.then(vec![
+        Reply::Refuse(400, too_long),
+        say("Notizen"),
+        tidy_up("Ja"),
+        say("Fertig."),
+    ]);
+    let chat = world.finish("Ja").await;
+    assert!(chat.items.contains(&Item::Shortened));
+    assert_eq!(was_tidied(&chat), 1, "{:#?}", world.results());
+    assert_eq!(world.files(), ["Neu/a.txt"]);
 }

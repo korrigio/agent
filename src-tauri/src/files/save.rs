@@ -5,14 +5,16 @@
 //! `take_back` reverses an answer after a refusal in the middle and after a crash. It decides only by what
 //! is on the disk, so it can itself be interrupted at any point.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
 use super::classes::{Class, is_there, paths};
-use super::history::{Answer, AnswerKind, AnswerState, Event, Place, Transition, version_of};
-use super::{Files, Problem, disk};
+use super::history::{
+    Answer, AnswerKind, AnswerState, Event, Place, Transition, version_of, version_of_file,
+};
+use super::{Files, Problem, disk, names};
 
 impl Transition {
     pub fn new(
@@ -26,14 +28,21 @@ impl Transition {
             document,
             from,
             to,
+            same: None,
             copied: false,
             made_folders: Vec::new(),
             left_folders: Vec::new(),
         }
     }
 
+    /// The document only gets another name or folder.
+    pub fn only_moves(&self) -> bool {
+        let versions = [&self.from, &self.to].map(|place| place.as_ref().map(|it| &it.version));
+        versions[0].is_some() && versions[0] == versions[1]
+    }
+
     /// The name that has to be free, if the document gets a new one.
-    fn new_path(&self) -> Option<&Path> {
+    pub fn new_path(&self) -> Option<&Path> {
         let to = &self.to.as_ref()?.path;
         let stays = self.from.as_ref().is_some_and(|from| from.path == *to);
         (!stays).then_some(to)
@@ -76,7 +85,7 @@ enum Step<'a> {
 struct Helpers {
     /// The new content while it is written. Only this one can be incomplete.
     part: PathBuf,
-    /// The complete new content.
+    /// The complete new content, or the file itself on its way to another spelling of its name.
     new: PathBuf,
     /// What had the name before.
     old: PathBuf,
@@ -144,21 +153,38 @@ impl Files {
                 } else if disk::is_open(path).map_err(|cause| problem_with(class, path, cause))? {
                     open.extend(class.relative(path));
                 } else {
-                    let bytes = fs::read(path).map_err(|cause| problem_with(class, path, cause))?;
-                    if version_of(&bytes) == *version {
-                        self.history.store(&bytes)?;
+                    let failed = |cause| problem_with(class, path, cause);
+                    if transition.only_moves() && !transition.copied {
+                        // Its content is in the folder the whole time and is not stored.
+                        if version_of_file(path).map_err(failed)? != *version {
+                            changed.extend(class.relative(path));
+                        }
                     } else {
-                        changed.extend(class.relative(path));
+                        let bytes = fs::read(path).map_err(failed)?;
+                        match version_of(&bytes) == *version {
+                            true => drop(self.history.store(&bytes)?),
+                            false => changed.extend(class.relative(path)),
+                        }
                     }
                     if let Some(mut document) = self.history.document_at(path)? {
                         self.observe(class, &mut document, super::Care::Exact)?;
                     }
                 }
             }
-            if let Some(path) = transition.new_path()
-                && disk::exists(path)?
-            {
-                taken.extend(class.relative(path));
+            if let Some(Place { path, version }) = &transition.same {
+                if !disk::exists(path)? {
+                    missing.extend(class.relative(path));
+                } else if version_of_file(path).map_err(|it| problem_with(class, path, it))?
+                    != *version
+                {
+                    changed.extend(class.relative(path));
+                }
+            }
+            if let Some(path) = transition.new_path() {
+                let old = transition.from.as_ref().map(|old| old.path.as_path());
+                if disk::is_taken(path, old)? {
+                    taken.extend(class.relative(path));
+                }
             }
         }
         // Open files come first: closing one can change it.
@@ -225,7 +251,13 @@ impl Files {
                 self.confirm(class, &helpers.old, &old.version, &old.path)
             }
             Step::Move { from, to } => {
-                disk::move_new(from, &to.path).map_err(|cause| {
+                let moved = if is_other_spelling(from, &to.path) {
+                    let aside = Helpers::beside(from, answer, position).new;
+                    disk::move_new(from, &aside).and_then(|()| disk::move_new(&aside, &to.path))
+                } else {
+                    disk::move_new(from, &to.path)
+                };
+                moved.map_err(|cause| {
                     let taken = cause.kind() == ErrorKind::AlreadyExists;
                     problem_with(class, if taken { &to.path } else { from }, cause)
                 })?;
@@ -256,7 +288,7 @@ impl Files {
         version: &str,
         path: &Path,
     ) -> Result<(), Problem> {
-        if version_of(&fs::read(moved)?) == version {
+        if version_of_file(moved)? == version {
             return Ok(());
         }
         let path = class.relative(path);
@@ -369,6 +401,14 @@ impl Files {
                 let helpers = Helpers::beside(&old.path, answer, position);
                 self.give_back(&helpers.old, &old.path, "")
             }
+            Step::Move { from, to } if is_other_spelling(from, &to.path) => {
+                let aside = Helpers::beside(from, answer, position).new;
+                if !disk::exists(&aside)? && disk::exists(&to.path)? && !disk::has_name(from)? {
+                    disk::move_new(&to.path, &aside)?;
+                }
+                // Its content is not stored yet, so nothing is accounted for.
+                self.give_back(&aside, from, "")
+            }
             Step::Move { from, to } => {
                 if disk::exists(&to.path)? && !disk::exists(from)? {
                     disk::move_new(&to.path, from)?;
@@ -396,11 +436,12 @@ impl Files {
         if !disk::exists(helper)? {
             return Ok(());
         }
-        let bytes = fs::read(helper)?;
-        let version = version_of(&bytes);
-        if version != accounted && !self.history.can_restore(path, &version)? {
-            self.history.store(&bytes)?;
-            self.history.keep(path, &version)?;
+        if version_of_file(helper)? != accounted {
+            // An entry does not mean that the content is stored.
+            let version = self.history.store(&fs::read(helper)?)?;
+            if !self.history.knows(path, &version)? {
+                self.history.keep(path, &version)?;
+            }
         }
         Ok(disk::remove(helper)?)
     }
@@ -414,7 +455,11 @@ impl Files {
                     self.remove_kept(&helpers.old, &old.path, &old.version)?;
                 }
             }
-            remove_empty(&transition.left_folders);
+        }
+        let left = answer.plan.iter().flat_map(|one| &one.left_folders);
+        // Lower folders come before the ones that contain them.
+        for folder in left.collect::<BTreeSet<_>>().into_iter().rev() {
+            disk::remove_left(folder);
         }
         self.history.set_state(answer.id, AnswerState::Saved)
     }
@@ -446,7 +491,7 @@ pub(super) fn problem_with(class: &Class, path: &Path, cause: io::Error) -> Prob
 }
 
 /// Folders above a new name that do not exist yet, the upper ones first.
-fn missing_folders(path: Option<&Path>) -> Result<Vec<PathBuf>, Problem> {
+pub(super) fn missing_folders(path: Option<&Path>) -> Result<Vec<PathBuf>, Problem> {
     let mut missing = Vec::new();
     for folder in path.into_iter().flat_map(|path| path.ancestors().skip(1)) {
         if disk::exists(folder)? {
@@ -465,6 +510,13 @@ fn remove_empty(folders: &[PathBuf]) {
     }
 }
 
+/// Whether a new name differs from the old one only in capital letters or in how an accent is stored. For some systems both
+/// are the same name, so such a file is renamed over a third one, everywhere in the same way.
+fn is_other_spelling(from: &Path, to: &Path) -> bool {
+    let comparable = |path: &Path| names::comparable(&path.to_string_lossy());
+    from.parent() == to.parent() && comparable(from) == comparable(to)
+}
+
 fn remove_part(helpers: &Helpers) -> Result<(), Problem> {
     if disk::exists(&helpers.part)? {
         disk::remove(&helpers.part)?;
@@ -473,8 +525,8 @@ fn remove_part(helpers: &Helpers) -> Result<(), Problem> {
 }
 
 fn has_version(path: &Path, version: &str) -> Result<bool, Problem> {
-    match fs::read(path) {
-        Ok(bytes) => Ok(version_of(&bytes) == version),
+    match version_of_file(path) {
+        Ok(found) => Ok(found == version),
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
         Err(error) => Err(error.into()),
     }

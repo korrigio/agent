@@ -1,6 +1,7 @@
 //! What the app does to files, and what differs between the systems. Nothing here replaces a file without
 //! keeping it: the only way over an existing file is `swap`, which leaves the old one under another name.
 
+use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Write};
 use std::path::Path;
@@ -17,6 +18,44 @@ pub fn exists(path: &Path) -> io::Result<bool> {
         Ok(_) => Ok(true),
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
         Err(error) => Err(error),
+    }
+}
+
+/// Whether a new name already belongs to something else than the file that gets it, which is at `old`. Where the system makes
+/// no difference between capital letters or between ways to store an accent, the file itself can be found under both names.
+pub fn is_taken(path: &Path, old: Option<&Path>) -> io::Result<bool> {
+    let found = match fs::symlink_metadata(path) {
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(false),
+        found => found?,
+    };
+    // A link with the new name is something else, wherever it leads.
+    Ok(!found.is_file() || Some(fs::canonicalize(path)?.as_path()) != old)
+}
+
+/// Whether there is a file with exactly this name, and not only with a similar one under which the system finds it too.
+pub fn has_name(path: &Path) -> io::Result<bool> {
+    Ok(exists(path)? && fs::canonicalize(path)? == path)
+}
+
+/// Removes a folder in which nothing is left but what the systems put there by themselves, and make again.
+pub fn remove_left(folder: &Path) {
+    point();
+    if fs::remove_dir(folder).is_ok() {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(folder) else {
+        return;
+    };
+    let names = entries.map(|entry| entry.map(|entry| entry.file_name()));
+    let Ok(names) = names.collect::<io::Result<Vec<_>>>() else {
+        return;
+    };
+    let is_cache = |name: &OsString| name == ".DS_Store" || name == "Thumbs.db";
+    if names.iter().all(is_cache) {
+        for name in names {
+            let _ = fs::remove_file(folder.join(name));
+        }
+        let _ = fs::remove_dir(folder);
     }
 }
 

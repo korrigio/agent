@@ -13,6 +13,7 @@ mod save;
 mod shared;
 mod shorten;
 mod store;
+mod tidy;
 mod tools;
 
 use std::future::Future;
@@ -122,6 +123,15 @@ pub enum Item {
         files: Vec<String>,
         /// Documents among them whose pages could not be shown to the agent.
         unchecked: Vec<String>,
+    },
+    /// The agent has compared the files of the class to find copies.
+    Compared,
+    /// A better order for the folders, which waits until the teacher agrees.
+    Planned(tidy::Plan),
+    /// The last plan was carried out: so many files got another place or name, and so many copies were removed.
+    TidiedUp {
+        moved: u32,
+        removed: u32,
     },
     SearchedPictures {
         words: String,
@@ -473,8 +483,12 @@ impl Agent {
                 let class = self.files.with(move |files| files.class(id)).await?;
                 let folders = class.folders.iter();
                 let folders: Vec<_> = folders.map(|one| format!("`{}/`", one.name)).collect();
+                let offered = match self.store(|store| store.offered_by(id))? {
+                    Some(_) => tidy::OFFERED,
+                    None => "",
+                };
                 format!(
-                    "It belongs to the class \"{}\" with these folders: {}",
+                    "It belongs to the class \"{}\" with these folders: {}{offered}",
                     class.name,
                     folders.join(", ")
                 )

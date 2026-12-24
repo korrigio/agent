@@ -686,6 +686,48 @@
   color: var(--ink);
 }
 
+/* A plan for several hundred files is read like a page, not like a step in passing. */
+.plan-to-tidy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 0.5rem 0;
+  font-size: 1rem;
+  color: var(--ink);
+}
+
+.plan-to-tidy :is(h3, h4) {
+  font-size: 1rem;
+}
+
+.plan-to-tidy ul {
+  padding-left: 1.25rem;
+}
+
+.plan-to-tidy summary {
+  cursor: pointer;
+}
+
+.plan-to-tidy summary strong {
+  display: inline;
+  margin-left: 0.5rem;
+  font-size: 0.875rem;
+}
+
+.plan-to-tidy summary span,
+.plan-to-tidy small {
+  font-size: 0.875rem;
+  color: var(--ink-soft);
+}
+
+.plan-to-tidy summary span {
+  margin-left: 0.5rem;
+}
+
+.plan-to-tidy small {
+  display: block;
+}
+
 .status,
 .sources {
   font-size: 0.875rem;

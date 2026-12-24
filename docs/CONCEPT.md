@@ -2,7 +2,7 @@
 
 Status: 24 December 2026. The closed workspace, the app's window with the overview of the classes, the file service with
 history and undo, the connections to ChatGPT and Gemini, the page images, the agent with its tools, many chats at the same
-time and the visible memory exist. A first version of its teaching instructions exists and has not been tried with a real AI account yet. Items
+time and the visible memory exist, and the agent can tidy the folders of a class. A first version of its teaching instructions exists and has not been tried with a real AI account yet. Items
 under "Still to settle" are open.
 
 ## Problem
@@ -162,8 +162,16 @@ This is the order for new classes. In an existing folder, the agent follows the 
 and naming, for example `3.7_Beschleunigung.pptx` beside `3.7_AB Beschleunigung.docx`. If a PDF copy
 of a changed document lies beside it, the app offers to renew it.
 
-Existing folders stay as they are. The agent can suggest a better order and carries it out only when
-the teacher agrees. This can be undone as well.
+Existing folders stay as they are. When they are confusing, the agent offers once to tidy them, and the teacher can ask for it
+at any time. The agent then makes a plan for all files of the class. The teacher sees in the chat which folders are new, what
+goes where, which names change, which files are exact copies and what the agent is unsure about. Only when the teacher
+agrees, the app carries out the whole plan as one change, and one click takes it back. If a file is open or has changed since
+the plan, nothing happens at all.
+
+The app recognises exact copies by their content and removes them only when one of them stays. A removed copy can be restored
+from the history. Files that are only similar are named and never removed. Folders that become empty disappear and
+come back with the undo. A file that only moves is not stored in the history: its content is in the folder the whole time. If
+the teacher edits it afterwards, taking the change back keeps their work.
 
 ## First version
 

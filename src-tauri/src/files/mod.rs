@@ -25,15 +25,17 @@ use specta::Type;
 use crate::workspace;
 use classes::paths;
 pub use classes::{Class, LinkedFolder};
+use history::version_of_file;
 use history::{Answer, AnswerKind, AnswerState, Document, Event, History, Place, Seen, Transition};
 pub use history::{Entry, LastChange, Version};
 pub(crate) use history::{now, version_of};
 pub use listing::{Found, ListedFile};
-use save::{check_folders, problem_with};
+use save::{check_folders, missing_folders, problem_with};
 pub use service::FileService;
 
-/// Larger files are not opened: they would not fit into the closed workspace.
-const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
+/// Larger files are neither opened, because they would not fit into the closed workspace, nor stored. They can be moved.
+/// The unit tests use smaller ones, which do not take long.
+pub(crate) const MAX_FILE_BYTES: u64 = if cfg!(test) { 1 } else { 256 } * 1024 * 1024;
 /// Files and folders looked at before the list is cut off, for example when somebody chooses a whole drive.
 const MAX_LISTED: usize = 5000;
 const MAX_SEARCHED: usize = 100_000;
@@ -144,6 +146,23 @@ pub enum Change {
         based_on: Version,
         bytes: Option<Vec<u8>>,
     },
+    /// Takes a copy away. `same_as` has the same content and stays.
+    Remove {
+        path: String,
+        based_on: Version,
+        same_as: String,
+    },
+}
+
+/// What a waiting answer that only moves and removes files does to one of them.
+#[derive(Debug)]
+pub struct Tidied {
+    pub from: String,
+    /// Nothing if it is removed as a copy of `same_as`.
+    pub to: Option<String>,
+    pub same_as: Option<String>,
+    /// Folders that do not exist yet, the upper ones first.
+    pub new_folders: Vec<String>,
 }
 
 impl Files {
@@ -210,7 +229,11 @@ impl Files {
             // Another document can have the name of one that is gone.
             let replaced = compared && document.version.is_none();
             if !present || replaced {
-                gone.push(listed);
+                // A file that was only moved and that the teacher deleted has nothing to bring back.
+                let entries = self.history.entries(document.id)?;
+                if entries.iter().any(|entry| entry.restorable) {
+                    gone.push(listed);
+                }
             } else if document.version.is_some()
                 && let Some(file) = found
                     .files
@@ -232,6 +255,29 @@ impl Files {
     pub fn search(&self, class: u32, words: &str) -> Result<Found, Problem> {
         let search = |folder: &Path| listing::search(folder, words, MAX_SEARCHED);
         Ok(in_all_folders(&self.class(class)?, search))
+    }
+
+    /// All visible files of the class with their sizes, and what could not be looked at.
+    pub fn sizes(&self, class: u32) -> Result<(Vec<(String, u64)>, Found), Problem> {
+        let class = self.class(class)?;
+        let mut found = in_all_folders(&class, |folder| listing::list(folder, MAX_SEARCHED));
+        let mut sizes = Vec::new();
+        for file in &found.files {
+            let path = file.path();
+            let size = (self.existing(&class, &path).ok()).and_then(|file| fs::metadata(file).ok());
+            match size {
+                Some(size) => sizes.push((path, size.len())),
+                None => found.unreadable = true,
+            }
+        }
+        Ok((sizes, found))
+    }
+
+    /// The version of a file of any size, without a copy of it for the workspace.
+    pub fn version(&self, class: u32, path: &str) -> Result<Version, Problem> {
+        let class = self.class(class)?;
+        let file = self.existing(&class, path)?;
+        version_of_file(&file).map_err(|cause| problem_with(&class, &file, cause))
     }
 
     /// Reads a file for the workspace.
@@ -294,6 +340,19 @@ impl Files {
         let (mut from_paths, mut to_paths) = (HashSet::new(), HashSet::new());
         for change in changes {
             let (event, from, to, bytes) = match change {
+                Change::Remove {
+                    path,
+                    based_on,
+                    same_as,
+                } => {
+                    let removed = self.removal(&class, &path, based_on, &same_as)?;
+                    let from = removed.from.iter().map(|from| from.path.clone());
+                    if !from.into_iter().all(|from| from_paths.insert(from)) {
+                        return Err(Problem::NotAllowed(vec![path]));
+                    }
+                    plan.push(removed);
+                    continue;
+                }
                 Change::Create { path, bytes } => (Event::Created, None, path, Some(bytes)),
                 Change::Edit {
                     path,
@@ -321,7 +380,22 @@ impl Files {
                 (Some(from), Event::Edited) => from.path.clone(),
                 _ => self.free(&class, &to)?,
             };
-            let first_use = to_paths.insert(target.clone())
+            let old = from.as_ref().map(|from| from.path.as_path());
+            if event != Event::Edited && disk::is_taken(&target, old)? {
+                return Err(Problem::NameTaken(vec![to]));
+            }
+            if let (Some(from), None) = (&from, &bytes)
+                && class.folder_of(&from.path) != class.folder_of(&target)
+            {
+                self.check_size(&class, &from.path)?;
+            }
+            // Two files that exist are never the same one. New names have to differ everywhere.
+            let name = target.to_string_lossy();
+            let name = match event {
+                Event::Edited => name.into_owned(),
+                _ => names::comparable(&name),
+            };
+            let first_use = to_paths.insert(name)
                 && from.iter().all(|from| from_paths.insert(from.path.clone()));
             if !first_use {
                 return Err(Problem::NotAllowed(vec![to]));
@@ -336,10 +410,89 @@ impl Files {
                 version,
             });
             if from != to {
-                plan.push(Transition::new(event, None, from, to));
+                plan.push(Transition {
+                    left_folders: folders_above(&class, from.as_ref()),
+                    ..Transition::new(event, None, from, to)
+                });
+            }
+        }
+        for transition in &plan {
+            // A new file can have the name of a folder that another one needs, and the last copy has to stay.
+            let above = transition.new_path().into_iter().flat_map(Path::ancestors);
+            let mut folders = above.skip(1);
+            let is_folder = folders
+                .any(|folder| to_paths.contains(&names::comparable(&folder.to_string_lossy())));
+            let stays = |same: &Place| {
+                let mut removed = plan.iter().filter(|one| one.to.is_none());
+                !removed.any(|one| one.from.as_ref() == Some(same))
+            };
+            if is_folder || !transition.same.iter().all(stays) {
+                let paths = paths(std::slice::from_ref(transition));
+                let paths = paths.filter_map(|path| class.relative(path)).collect();
+                return Err(Problem::NotAllowed(paths));
             }
         }
         self.add_answer(&class, AnswerKind::Agent, description, plan, None)
+    }
+
+    fn removal(
+        &self,
+        class: &Class,
+        path: &str,
+        version: Version,
+        same_as: &str,
+    ) -> Result<Transition, Problem> {
+        let place = |path: &str| {
+            Ok::<_, Problem>(Place {
+                path: self.existing(class, path)?,
+                version: version.clone(),
+            })
+        };
+        let (from, same) = (place(path)?, place(same_as)?);
+        self.check_size(class, &from.path)?;
+        Ok(Transition {
+            left_folders: folders_above(class, Some(&from)),
+            same: Some(same),
+            ..Transition::new(Event::Removed, None, Some(from), None)
+        })
+    }
+
+    /// Refuses a file whose content would have to be stored and is too large for it.
+    fn check_size(&self, class: &Class, file: &Path) -> Result<(), Problem> {
+        let found = fs::metadata(file).map_err(|cause| problem_with(class, file, cause))?;
+        match found.len() > MAX_FILE_BYTES {
+            true => Err(Problem::TooLarge(
+                class.relative(file).into_iter().collect(),
+            )),
+            false => Ok(()),
+        }
+    }
+
+    /// What a waiting answer will do that moves and removes files.
+    pub fn waiting_changes(&self, class: u32, answer: u32) -> Result<Vec<Tidied>, Problem> {
+        let class = self.class(class)?;
+        let path = |place: &Place| class.relative(&place.path);
+        let mut changes = Vec::new();
+        for one in self.waiting(&class, answer)?.plan {
+            let new_folders = missing_folders(one.new_path())?;
+            changes.push(Tidied {
+                from: one.from.as_ref().and_then(path).ok_or(Problem::Failed)?,
+                to: one.to.as_ref().and_then(path),
+                same_as: one.same.as_ref().and_then(path),
+                new_folders: (new_folders.iter())
+                    .filter_map(|folder| class.relative(folder))
+                    .collect(),
+            });
+        }
+        Ok(changes)
+    }
+
+    /// Saves a waiting answer. That it is saved already is no problem, unless the teacher has taken it back since.
+    pub fn save_once(&mut self, class: u32, answer: u32) -> Result<(), Problem> {
+        match self.save(class, answer) {
+            Err(Problem::Unknown) if self.history.can_be_undone(answer)? => Ok(()),
+            saved => saved,
+        }
     }
 
     /// Puts a waiting answer into the folders: all of its files or none. After a refusal it still waits.
@@ -368,17 +521,41 @@ impl Files {
         let documents = self.history.documents_of(answer)?;
         let mut plan = Vec::new();
         let mut missing = Vec::new();
+        // Files that were only moved, and that the teacher has deleted or renamed since then. There is nothing to take back,
+        // and they must not be in the way of all others.
+        let mut left_out = Vec::new();
         for (before, document) in undone.plan.into_iter().zip(documents) {
             let document = self.document(&class, document)?;
-            let from = self.record_current(&class, &document)?;
-            if from.is_none() && before.from.is_some() {
-                missing.extend(class.relative(&document.path));
-            } else if from != before.from {
+            let was_moved = before.only_moves();
+            // A removed file is not compared: what has its name now is another one.
+            let from = match before.to {
+                Some(_) => self.record_current(&class, &document)?,
+                None => None,
+            };
+            let to = match (&from, before.from) {
+                // What the teacher changed after the move goes back with it.
+                (Some(now), Some(old)) if was_moved => Some(Place {
+                    version: now.version.clone(),
+                    ..old
+                }),
+                (_, old) => old,
+            };
+            if from.is_none() && to.is_some() && before.to.is_some() {
+                let list = if was_moved {
+                    &mut left_out
+                } else {
+                    &mut missing
+                };
+                list.extend(class.relative(&document.path));
+            } else if from != to {
                 plan.push(Transition {
                     left_folders: before.made_folders,
-                    ..Transition::new(Event::Undone, Some(document.id), from, before.from)
+                    ..Transition::new(Event::Undone, Some(document.id), from, to)
                 });
             }
+        }
+        if plan.is_empty() {
+            missing.append(&mut left_out);
         }
         if !missing.is_empty() {
             return Err(Problem::Missing(missing));
@@ -392,13 +569,17 @@ impl Files {
         self.settle_class(&class)?;
         let (document, version) = self.history.entry(entry)?.ok_or(Problem::Unknown)?;
         let document = self.document(&class, document)?;
+        let version = version.ok_or(Problem::Unknown)?;
         let to = Place {
             path: document.path.clone(),
-            version: version.ok_or(Problem::Unknown)?,
+            version,
         };
         let from = self.record_current(&class, &document)?;
         if from.as_ref() == Some(&to) {
             return Ok(());
+        }
+        if !self.history.has_content(&to.version)? {
+            return Err(Problem::Unknown);
         }
         let restored = Transition::new(Event::Restored, Some(document.id), from, Some(to));
         self.apply_new(&class, AnswerKind::Restore, vec![restored], None)
@@ -502,13 +683,16 @@ impl Files {
                 return Ok(());
             }
         }
-        let bytes =
-            fs::read(&document.path).map_err(|cause| problem_with(class, &document.path, cause))?;
-        let version = history::version_of(&bytes);
+        let failed = |cause| problem_with(class, &document.path, cause);
+        let mut version = version_of_file(&document.path).map_err(failed)?;
         if document.version.as_ref() == Some(&version) {
             self.history.saw(document.id, seen)?;
         } else {
-            self.history.store(&bytes)?;
+            // A larger one can only have been moved before, and its old content is not stored either.
+            if metadata.len() <= MAX_FILE_BYTES {
+                let bytes = fs::read(&document.path).map_err(failed)?;
+                version = self.history.store(&bytes)?;
+            }
             self.history.changed_outside(document.id, &version, seen)?;
         }
         document.version = Some(version);
@@ -556,6 +740,18 @@ impl Files {
         inside.is_some_and(|inside| names::parts(&inside).is_some())
             && !path.starts_with(&self.data)
     }
+}
+
+/// The folders above a file below its linked one, the upper ones first. They go with it when nothing else is in them.
+fn folders_above(class: &Class, file: Option<&Place>) -> Vec<PathBuf> {
+    let Some(file) = file else {
+        return Vec::new();
+    };
+    let is_below = |folder: &&Path| class.folder_of(folder).is_some_and(|it| it.path != *folder);
+    let above = file.path.ancestors().skip(1).take_while(is_below);
+    let mut above: Vec<PathBuf> = above.map(Path::to_owned).collect();
+    above.reverse();
+    above
 }
 
 /// What is found in the folders of a class. One that cannot be reached does not hide the others.

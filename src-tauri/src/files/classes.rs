@@ -95,9 +95,9 @@ impl Class {
     }
 }
 
-/// Every path from which or to which a plan brings a file.
+/// Every path from which or to which a plan brings a file, and those of files that have to stay.
 pub fn paths(plan: &[Transition]) -> impl Iterator<Item = &Path> {
-    let places = plan.iter().flat_map(|one| [&one.from, &one.to]);
+    let places = plan.iter().flat_map(|one| [&one.from, &one.to, &one.same]);
     places.flatten().map(|place| place.path.as_path())
 }
 
@@ -118,7 +118,7 @@ fn free_name(folder: &Path, linked: &[LinkedFolder]) -> String {
     };
     let is_free = |name: &String| {
         let mut linked = linked.iter();
-        linked.all(|known| known.name.to_lowercase() != name.to_lowercase())
+        linked.all(|known| names::comparable(&known.name) != names::comparable(name))
     };
     let numbered = (2..).map(|number| format!("{name} ({number})"));
     let mut names = std::iter::once(name.to_owned()).chain(numbered);

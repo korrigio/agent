@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::tools::EARLIER;
-use super::{Item, notes};
+use super::{Item, notes, tidy};
 use crate::ai::{Message, Service, ToolCall};
 use crate::files::{Class, Problem, Version, now, version_of};
 
@@ -253,7 +253,7 @@ impl Store {
         database.pragma_update(None, "synchronous", "FULL")?;
         database.pragma_update(None, "foreign_keys", true)?;
         let format: i32 = database.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        if !(0..=4).contains(&format) {
+        if !(0..=5).contains(&format) {
             eprintln!("the chats have the unknown format {format}");
             return Err(Problem::HistoryUnavailable);
         }
@@ -269,6 +269,10 @@ impl Store {
         if format < 4 {
             let tables = notes::TABLES;
             database.execute_batch(&format!("BEGIN; {tables} PRAGMA user_version = 4; COMMIT;"))?;
+        }
+        if format < 5 {
+            let table = tidy::TABLE;
+            database.execute_batch(&format!("BEGIN; {table} PRAGMA user_version = 5; COMMIT;"))?;
         }
         let mut store = Self {
             database,
@@ -403,7 +407,8 @@ impl Store {
     /// All classes that something in the store belongs to.
     fn named_classes(&self) -> Result<Vec<u32>, Problem> {
         let query = "SELECT class FROM chats WHERE class IS NOT NULL UNION
-                     SELECT class FROM notes WHERE class IS NOT NULL UNION SELECT class FROM subjects";
+                     SELECT class FROM notes WHERE class IS NOT NULL UNION SELECT class FROM subjects UNION
+                     SELECT class FROM tidying";
         let mut query = self.database.prepare(query)?;
         let classes = query.query_map([], |row| row.get(0))?;
         Ok(classes.collect::<Result<_, _>>()?)
@@ -416,6 +421,7 @@ impl Store {
             "UPDATE chats SET class = NULL WHERE class = ?",
             "DELETE FROM notes WHERE class = ?",
             "DELETE FROM subjects WHERE class = ?",
+            "DELETE FROM tidying WHERE class = ?",
         ] {
             change.execute(query, [class])?;
         }

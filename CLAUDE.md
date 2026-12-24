@@ -55,8 +55,11 @@ the current step is in [docs/plans/](docs/plans/).
 - Every operation on files names its class. Paths begin with the name of a folder of that class, also when it
   has only one (`src-tauri/src/files/classes.rs`).
 - Only `src-tauri/src/files/` touches the teacher's folders. Nothing there overwrites or deletes a content that is not
-  in the history. Every change of a file passes `disk::point()`, where the tests end the app and let the teacher
+  in the history, except what the systems make again by themselves in an emptied folder (`disk::remove_left`). A file that
+  only moves is not stored, so an entry in the history does not mean that its content is there (`Entry::restorable`). Every change of a file passes `disk::point()`, where the tests end the app and let the teacher
   interfere.
+- Tidying (`src-tauri/src/agent/tidy.rs`) is a plan that the teacher sees and that waits in the file service. `tidy_up`
+  needs words that the teacher wrote after it.
 - Secrets of the AI accounts are only in the system's key store (`src-tauri/src/ai/key_store.rs`). What a service
   says is logged only through `ai/http.rs`, which removes the secrets of the request.
 - `workspace/runtime-lock.json` pins every file of the Python runtime with its hash, `converter/lock.json` every

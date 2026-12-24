@@ -1,5 +1,7 @@
 //! Names of files. Those that come from the agent or its workspace are any text and are checked here.
 
+use unicode_normalization::UnicodeNormalization;
+
 /// Longest name that every usual file system accepts, in bytes.
 const MAX_NAME: usize = 255;
 
@@ -12,14 +14,20 @@ pub fn is_hidden(name: &str) -> bool {
 /// The parts of a path like `Globus/Plan.docx`, or nothing if it is not a plain path to a visible file.
 pub fn parts(path: &str) -> Option<Vec<&str>> {
     let parts: Vec<_> = path.split('/').collect();
-    let plain = |part: &&str| {
+    let is_visible = |part: &&str| {
         !part.is_empty()
             && !is_hidden(part)
             && !part.contains('\0')
             // On Windows these would be a second separator, a drive or a hidden stream of a file.
             && !(cfg!(windows) && part.contains(['\\', ':']))
     };
-    parts.iter().all(plain).then_some(parts)
+    parts.iter().all(is_visible).then_some(parts)
+}
+
+/// How names are compared: capital letters make no difference, as on Windows and macOS, and neither does the way in which an
+/// accent is stored. macOS often stores "ü" as "u" and two dots.
+pub fn comparable(name: &str) -> String {
+    name.nfc().collect::<String>().to_lowercase()
 }
 
 /// Whether Windows, macOS and Linux all accept the name, because folders are shared between them.

@@ -82,10 +82,7 @@ impl Lessons {
     fn list_up_to(&mut self, max_entries: usize) -> Result<Listing, Problem> {
         let mut listing = self.files.list_up_to(self.class, max_entries)?;
         for file in listing.found.files.iter_mut().chain(&mut listing.gone) {
-            *file = ListedFile::new(
-                &self.short(&format!("{}/{}", file.folder, file.name)),
-                file.document,
-            );
+            *file = ListedFile::new(&self.short(&file.path()), file.document);
         }
         Ok(listing)
     }
@@ -112,6 +109,7 @@ impl Lessons {
             let paths = match change {
                 Change::Create { path, .. } | Change::Edit { path, .. } => vec![path],
                 Change::Move { from, to, .. } => vec![from, to],
+                Change::Remove { path, same_as, .. } => vec![path, same_as],
             };
             for path in paths {
                 *path = self.inside(path);
@@ -231,6 +229,14 @@ fn rename(from: &str, before: &str, to: &str, text: Option<&str>) -> Change {
     }
 }
 
+fn remove_copy(path: &str, text: &str, same_as: &str) -> Change {
+    Change::Remove {
+        path: path.into(),
+        based_on: version_of(text.as_bytes()),
+        same_as: same_as.into(),
+    }
+}
+
 /// Prepares and saves in one go.
 fn save(files: &mut Lessons, changes: Vec<Change>) -> Result<u32, Problem> {
     let answer = files.prepare("Beschreibung", changes)?;
@@ -245,12 +251,18 @@ fn document(files: &mut Lessons, name: &str) -> u32 {
         .unwrap_or_else(|| panic!("{name} has no history"))
 }
 
+/// Stands for a content that the app does not have, because it only moved the file.
+const NOT_STORED: &str = "(nicht gespeichert)";
+
 /// Events and contents of a document, the newest first.
 fn history(files: &mut Lessons, name: &str) -> Vec<(Event, Option<String>)> {
     let document = document(files, name);
     let entries = files.entries(document).unwrap();
     let content = |entry: &Entry| {
         let version = entry.version.as_ref()?;
+        if !entry.restorable {
+            return Some(NOT_STORED.into());
+        }
         Some(String::from_utf8(files.history.content(version).unwrap()).unwrap())
     };
     let entries = entries.iter().map(|entry| (entry.event, content(entry)));
@@ -297,7 +309,10 @@ fn saves_all_files_of_an_answer_and_undoes_them_together() {
         history(&mut files, "Übung.docx"),
         [some(Event::Created, "Übung")]
     );
-    let map = [some(Event::Moved, "Karte"), some(Event::Original, "Karte")];
+    let map = [
+        some(Event::Moved, NOT_STORED),
+        some(Event::Original, NOT_STORED),
+    ];
     assert_eq!(history(&mut files, "Weltkarte.pdf"), map);
 
     files.undo(answer).unwrap();
@@ -309,7 +324,7 @@ fn saves_all_files_of_an_answer_and_undoes_them_together() {
     );
     assert_eq!(
         history(&mut files, "Karte.pdf")[0],
-        some(Event::Undone, "Karte")
+        some(Event::Undone, NOT_STORED)
     );
     // The created file is gone but not lost.
     assert_eq!(history(&mut files, "Übung.docx")[0], (Event::Undone, None));
@@ -562,7 +577,8 @@ fn keeps_the_histories_apart_when_a_name_is_used_again() {
     files.restore(entry).unwrap();
     assert_eq!(
         (desk.read("a").as_str(), desk.read("b").as_str()),
-        ("a2", "b2")
+        ("a2", "b3"),
+        "what was changed after the move goes back with the file"
     );
 }
 
@@ -831,6 +847,40 @@ const UNDO: Scenario = Scenario {
     run: Lessons::undo,
 };
 
+/// Tidies up: a moved file, a copy that goes, folders that become empty, and a name in which only a capital letter and the
+/// way to store an accent are different.
+const TIDY: Scenario = Scenario {
+    folders: &[""],
+    files: &[
+        ("Alt/Tief/karte.pdf", "k1"),
+        ("Alt/Kopie.pdf", "k1"),
+        ("u\u{308}bung.docx", "u1"),
+        ("Bleibt/Blatt.docx", "b1"),
+        ("Bleibt/Plan.docx", "p1"),
+    ],
+    prepare: |files| {
+        let changes = vec![
+            rename("Alt/Tief/karte.pdf", "k1", "Neu/Karte.pdf", None),
+            remove_copy("Alt/Kopie.pdf", "k1", "Alt/Tief/karte.pdf"),
+            rename("u\u{308}bung.docx", "u1", "Übung.docx", None),
+            rename("Bleibt/Blatt.docx", "b1", "Neu/Tief/Blatt.docx", None),
+        ];
+        files.prepare("", changes).unwrap()
+    },
+    run: Lessons::save,
+};
+
+const UNDO_TIDY: Scenario = Scenario {
+    folders: TIDY.folders,
+    files: TIDY.files,
+    prepare: |files| {
+        let answer = (TIDY.prepare)(files);
+        files.save(answer).unwrap();
+        answer
+    },
+    run: Lessons::undo,
+};
+
 /// Moves from one folder of the class to another, as if they were on two drives.
 const SAVE_ACROSS: Scenario = Scenario {
     folders: &["Eins", "Zwei"],
@@ -967,6 +1017,18 @@ fn survives_a_crash_while_moving_to_another_folder_without_swap() {
 }
 
 #[test]
+fn survives_a_crash_while_tidying() {
+    survives_a_crash_everywhere(&TIDY, false);
+    survives_a_crash_everywhere(&UNDO_TIDY, false);
+}
+
+#[test]
+fn survives_a_crash_while_tidying_without_swap() {
+    survives_a_crash_everywhere(&TIDY, true);
+    survives_a_crash_everywhere(&UNDO_TIDY, true);
+}
+
+#[test]
 fn survives_a_crash_while_restoring() {
     survives_a_crash_everywhere(&RESTORE, false);
     survives_a_crash_everywhere(&RESTORE, true);
@@ -983,22 +1045,8 @@ fn is_in_history(files: &Files, text: &str) -> bool {
     })
 }
 
-/// The teacher saves, replaces or deletes a file at every point of saving and undoing. Nothing they wrote
-/// may be missing afterwards, and the other files have their old or their new content.
+/// One of each kind of change. Another file is changed before it and has to be taken back with it.
 fn survives_the_teacher(across: bool, undoing: bool, without_swap: bool) {
-    const TEXT: &str = "von der Lehrkraft";
-    let actions: [fn(&Path); 3] = [
-        |file| fs::write(file, TEXT).unwrap(),
-        |file| {
-            // As Office saves: under another name first.
-            let other = file.with_file_name("Office.tmp");
-            fs::write(&other, TEXT).unwrap();
-            fs::rename(other, file).unwrap();
-        },
-        |file| drop(fs::remove_file(file)),
-    ];
-    set_without_swap(without_swap);
-    // One of each kind of change. Another file is changed before it and has to be taken back with it.
     let (scenario, other, names): (_, fn() -> Change, &[&str]) = match across {
         false => (
             &SAVE,
@@ -1011,20 +1059,44 @@ fn survives_the_teacher(across: bool, undoing: bool, without_swap: bool) {
             &["Eins/a", "Zwei/a", "Eins/b", "Zwei/b"],
         ),
     };
+    let change = |name: &str| match name {
+        "Eins/a" | "Zwei/a" => rename("Eins/a", "a1", "Zwei/a", None),
+        "Eins/b" | "Zwei/b" => rename("Eins/b", "b1", "Zwei/b", Some("b2")),
+        "a" => edit("a", "a1", "a2"),
+        "Neu/Tief/d" => create("Neu/Tief/d", "d1"),
+        "Ordner/b" | "Neu/b" => rename("Ordner/b", "b1", "Neu/b", None),
+        _ => rename("c", "c1", "Weiter/c", Some("c2")),
+    };
+    let changes = |name: &str| vec![other(), change(name)];
+    survives_the_teacher_at(scenario, names, changes, undoing, without_swap);
+}
+
+/// The teacher saves, replaces or deletes a file at every point of saving and undoing. Nothing they wrote
+/// may be missing afterwards, and the other files have their old or their new content.
+fn survives_the_teacher_at(
+    scenario: &Scenario,
+    names: &[&str],
+    changes: impl Fn(&str) -> Vec<Change>,
+    undoing: bool,
+    without_swap: bool,
+) {
+    const TEXT: &str = "von der Lehrkraft";
+    let actions: [fn(&Path); 3] = [
+        |file| fs::write(file, TEXT).unwrap(),
+        |file| {
+            // As Office saves: under another name first.
+            let other = file.with_file_name("Office.tmp");
+            fs::write(&other, TEXT).unwrap();
+            fs::rename(other, file).unwrap();
+        },
+        |file| drop(fs::remove_file(file)),
+    ];
+    set_without_swap(without_swap);
     for &name in names {
-        let change = || match name {
-            "Eins/a" | "Zwei/a" => rename("Eins/a", "a1", "Zwei/a", None),
-            "Eins/b" | "Zwei/b" => rename("Eins/b", "b1", "Zwei/b", Some("b2")),
-            "a" => edit("a", "a1", "a2"),
-            "Neu/Tief/d" => create("Neu/Tief/d", "d1"),
-            "Ordner/b" | "Neu/b" => rename("Ordner/b", "b1", "Neu/b", None),
-            _ => rename("c", "c1", "Weiter/c", Some("c2")),
-        };
         for (kind, action) in actions.into_iter().enumerate() {
             for point in 0.. {
                 let (desk, mut files) = Desk::with_folders(scenario.folders, scenario.files);
-                let changes = vec![other(), change()];
-                let answer = files.prepare("", changes).unwrap();
+                let answer = files.prepare("", changes(name)).unwrap();
                 if undoing {
                     files.save(answer).unwrap();
                 }
@@ -1113,6 +1185,28 @@ fn survives_the_teacher_while_moving_to_another_folder() {
 fn survives_the_teacher_while_moving_to_another_folder_without_swap() {
     survives_the_teacher(true, false, true);
     survives_the_teacher(true, true, true);
+}
+
+#[test]
+fn survives_the_teacher_while_tidying() {
+    let names = [
+        "Alt/Tief/karte.pdf",
+        "Neu/Karte.pdf",
+        "Alt/Kopie.pdf",
+        "u\u{308}bung.docx",
+        "Übung.docx",
+    ];
+    let changes = |_: &str| {
+        vec![
+            edit("Bleibt/Plan.docx", "p1", "p2"),
+            rename("Alt/Tief/karte.pdf", "k1", "Neu/Karte.pdf", None),
+            remove_copy("Alt/Kopie.pdf", "k1", "Alt/Tief/karte.pdf"),
+            rename("u\u{308}bung.docx", "u1", "Übung.docx", None),
+        ]
+    };
+    for (undoing, without_swap) in [(false, false), (false, true), (true, false), (true, true)] {
+        survives_the_teacher_at(&TIDY, &names, changes, undoing, without_swap);
+    }
 }
 
 /// The app moves the first text aside, and before it can put it back, the teacher saves a second one.
@@ -1583,9 +1677,7 @@ impl School {
     /// All paths that the window shows.
     fn listed(&mut self, class: u32) -> Vec<String> {
         let files = self.files.list(class).unwrap().found.files.into_iter();
-        let mut listed: Vec<_> = files
-            .map(|file| format!("{}/{}", file.folder, file.name))
-            .collect();
+        let mut listed: Vec<_> = files.map(|file| file.path()).collect();
         listed.sort();
         listed
     }
@@ -1739,7 +1831,7 @@ fn copies_a_file_into_another_folder_and_renames_it_within_one() {
     // The same on the way back.
     fs::hard_link(school.path("B/a"), school.path("link c")).unwrap();
     school.files.undo(class, answer).unwrap();
-    assert_eq!([school.read("A/a"), school.read("A/b")], ["1", "1"]);
+    assert_eq!([school.read("A/a"), school.read("A/b")], ["neu", "neu"]);
     school.write("A/a", "zurück");
     assert_eq!(school.read("link c"), "neu");
 }
@@ -1989,4 +2081,279 @@ fn converts_the_history_of_the_first_version() {
     assert_eq!(desk.read("a"), "1");
     let mut files = restart(&desk, files);
     assert_eq!(history(&mut files, "a").len(), 3);
+}
+
+/// How many contents the app has stored.
+fn stored(desk: &Desk) -> usize {
+    fs::read_dir(desk.data.path().join("versions"))
+        .unwrap()
+        .count()
+}
+
+fn moved(desk: &Desk, from: &str, to: &str) {
+    let root = desk.folder.path();
+    fs::rename(root.join(from), root.join(to)).unwrap();
+}
+
+#[test]
+fn moves_400_files_without_storing_them_and_takes_all_back() {
+    let names: Vec<(String, String)> = (0..400)
+        .map(|number| {
+            (
+                format!("Alt {}/Tief/{number}.pdf", number % 20),
+                format!("Inhalt {number}"),
+            )
+        })
+        .collect();
+    let files: Vec<(&str, &str)> = (names.iter())
+        .map(|(name, text)| (&**name, &**text))
+        .collect();
+    let (desk, mut files) = Desk::new(&files);
+    let before = desk.all();
+    let moves = names.iter().enumerate().map(|(number, (name, text))| {
+        let to = format!("Neu/{:02}/Blatt {number}.pdf", number % 30);
+        rename(name, text, &to, None)
+    });
+    let answer = save(&mut files, moves.collect()).unwrap();
+    assert_eq!(stored(&desk), 0);
+    let all = desk.all();
+    assert_eq!(all.len(), 400 + 31, "the old folders are gone");
+    assert_eq!(all["Neu/09/Blatt 9.pdf"], "Inhalt 9");
+    let listing = files.list().unwrap();
+    assert_eq!((listing.found.files.len(), listing.gone.len()), (400, 0));
+    files.undo(answer).unwrap();
+    assert_eq!((desk.all(), stored(&desk)), (before, 0));
+}
+
+#[test]
+fn undoing_a_move_keeps_what_the_teacher_did_since_then() {
+    let files = [
+        ("Alt/a", "a1"),
+        ("Alt/b", "b1"),
+        ("Alt/c", "c1"),
+        ("Alt/d", "d1"),
+    ];
+    let (desk, mut files) = Desk::new(&files);
+    let moves = ["a", "b", "c", "d"].map(|name| {
+        let to = format!("Neu/{name}");
+        rename(&format!("Alt/{name}"), &format!("{name}1"), &to, None)
+    });
+    let answer = save(&mut files, moves.into()).unwrap();
+    desk.write("Neu/a", "von der Lehrkraft");
+    desk.delete("Neu/b");
+    moved(&desk, "Neu/c", "Neu/anders");
+    // Nobody can bring back what the app never had, so it is not offered either.
+    assert!(files.list().unwrap().gone.is_empty());
+    let edited = document(&mut files, "a");
+    let entries = files.entries(edited).unwrap();
+    let offered: Vec<_> = entries.iter().map(|entry| entry.restorable).collect();
+    assert_eq!(offered, [true, false, false]);
+    assert_eq!(files.restore(entries[2].id), Err(Problem::Unknown));
+    files.undo(answer).unwrap();
+    let all = desk.all();
+    let found: Vec<_> = all.iter().filter(|(_, text)| *text != "folder").collect();
+    let text = |text: &str| text.to_owned();
+    let expected = [
+        (&text("Alt/a"), &text("von der Lehrkraft")),
+        (&text("Alt/d"), &text("d1")),
+        (&text("Neu/anders"), &text("c1")),
+    ];
+    assert_eq!(found, expected);
+
+    // When nothing is left of it, the teacher learns that.
+    let answer = save(&mut files, vec![rename("Alt/d", "d1", "d", None)]).unwrap();
+    desk.delete("d");
+    assert_eq!(files.undo(answer), Err(Problem::Missing(named(&["d"]))));
+}
+
+#[test]
+fn moves_a_file_that_is_too_large_to_be_stored() {
+    let (desk, mut files) = Desk::with_folders(&["A", "B"], &[("A/x", ""), ("B/x", "x")]);
+    let film = desk.folder.path().join("A/Film.mp4");
+    let long = |path: &Path, length| File::create(path).unwrap().set_len(length).unwrap();
+    long(&film, MAX_FILE_BYTES + 1);
+    fs::copy(&film, desk.folder.path().join("A/Kopie.mp4")).unwrap();
+    let version = files.version(files.class, "A/Film.mp4").unwrap();
+    let to = |to: &str| Change::Move {
+        from: "A/Film.mp4".into(),
+        to: to.into(),
+        based_on: version.clone(),
+        bytes: None,
+    };
+    let too_large = |name: &str| Err(Problem::TooLarge(named(&[name])));
+    assert_eq!(
+        files.prepare("", vec![to("B/Film.mp4")]),
+        too_large("A/Film.mp4")
+    );
+    let copy = Change::Remove {
+        path: "A/Kopie.mp4".into(),
+        based_on: version.clone(),
+        same_as: "A/Film.mp4".into(),
+    };
+    assert_eq!(files.prepare("", vec![copy]), too_large("A/Kopie.mp4"));
+    let answer = save(&mut files, vec![to("A/Neu/Film.mp4")]).unwrap();
+    // The teacher makes it shorter, but it is still too large.
+    long(
+        &desk.folder.path().join("A/Neu/Film.mp4"),
+        MAX_FILE_BYTES + 2,
+    );
+    files.list().unwrap();
+    files.undo(answer).unwrap();
+    assert_eq!(fs::metadata(&film).unwrap().len(), MAX_FILE_BYTES + 2);
+    assert_eq!(stored(&desk), 0);
+}
+
+#[test]
+fn a_removed_copy_can_come_back() {
+    let (desk, mut files) = Desk::new(&[("Alt/Kopie", "k"), ("Karte", "k")]);
+    let before = desk.all();
+    let remove = || vec![remove_copy("Alt/Kopie", "k", "Karte")];
+    let answer = save(&mut files, remove()).unwrap();
+    assert_eq!(desk.all().into_keys().collect::<Vec<_>>(), ["Karte"]);
+    let expected = [(Event::Removed, None), some(Event::Original, "k")];
+    assert_eq!(history(&mut files, "Kopie"), expected);
+    // Something else has its name now, and it stays as it is.
+    desk.write("Alt/Kopie", "neu");
+    let taken = Err(Problem::NameTaken(named(&["Alt/Kopie"])));
+    assert_eq!(files.undo(answer), taken);
+    assert_eq!(desk.read("Alt/Kopie"), "neu");
+    fs::remove_dir_all(desk.folder.path().join("Alt")).unwrap();
+    files.undo(answer).unwrap();
+    assert_eq!(desk.all(), before);
+
+    save(&mut files, remove()).unwrap();
+    restore(&mut files, "Kopie", "k").unwrap();
+    assert_eq!(desk.all(), before);
+}
+
+#[test]
+fn never_removes_the_last_copy() {
+    let (desk, mut files) = Desk::new(&[("a", "k"), ("b", "k"), ("c", "k"), ("d", "x")]);
+    for changes in [
+        vec![remove_copy("a", "k", "a")],
+        vec![remove_copy("a", "k", "b"), remove_copy("b", "k", "a")],
+        vec![remove_copy("a", "k", "b"), rename("a", "k", "neu", None)],
+    ] {
+        let refused = files.prepare("", changes);
+        assert!(
+            matches!(refused, Err(Problem::NotAllowed(_))),
+            "{refused:?}"
+        );
+    }
+    let refused = save(&mut files, vec![remove_copy("a", "k", "d")]);
+    assert_eq!(
+        refused,
+        Err(Problem::Changed(named(&["d"]))),
+        "it is another file"
+    );
+
+    // The one that shall stay goes or changes after the plan.
+    let answer = files.prepare("", vec![remove_copy("a", "k", "b")]).unwrap();
+    desk.write("b", "Lehrkraft");
+    assert_eq!(files.save(answer), Err(Problem::Changed(named(&["b"]))));
+    desk.delete("b");
+    assert_eq!(files.save(answer), Err(Problem::Missing(named(&["b"]))));
+    desk.write("b", "k");
+    files.save(answer).unwrap();
+    assert_eq!(desk.all().into_keys().collect::<Vec<_>>(), ["b", "c", "d"]);
+}
+
+#[test]
+fn does_not_remove_a_copy_while_the_other_one_cannot_be_reached() {
+    let (desk, mut files) = Desk::with_folders(&["A", "B"], &[("A/a", "k"), ("B/b", "k")]);
+    let answer = files.prepare("", vec![remove_copy("A/a", "k", "B/b")]);
+    let answer = answer.unwrap();
+    moved(&desk, "B", "weg");
+    let gone = Err(Problem::FolderUnreadable(named(&["B"])));
+    assert_eq!(files.save(answer), gone);
+    moved(&desk, "weg", "B");
+    files.save(answer).unwrap();
+    assert_eq!(desk.all().len(), 3);
+}
+
+#[test]
+fn refuses_a_plan_that_could_not_be_carried_out() {
+    let files = [("a", "a"), ("b", "b"), ("c", "c")];
+    let (desk, mut files) = Desk::new(&files);
+    let to = |from: &str, to: &str| rename(from, from, to, None);
+    for changes in [
+        vec![to("a", "Neu/x"), to("b", "Neu/X")],
+        vec![to("a", "Neu/\u{fc}"), to("b", "Neu/u\u{308}")],
+        vec![to("a", "Neu"), to("b", "Neu/b")],
+    ] {
+        let refused = files.prepare("", changes);
+        assert!(
+            matches!(refused, Err(Problem::NotAllowed(_))),
+            "{refused:?}"
+        );
+    }
+    let taken = Err(Problem::NameTaken(named(&["b"])));
+    let refused = files.prepare("", vec![to("a", "b"), to("b", "Neu/b")]);
+    assert_eq!(refused, taken);
+    assert_eq!(desk.all().len(), 3);
+}
+
+#[test]
+fn a_folder_goes_when_only_the_systems_own_files_are_left() {
+    let files = [
+        ("Alt/Tief/a", "a"),
+        ("Alt/Tief/.DS_Store", ""),
+        ("Alt/Thumbs.db", ""),
+        ("Merkt/b", "b"),
+        ("Merkt/.geheim", "x"),
+        ("Merkt/.DS_Store", ""),
+    ];
+    let (desk, mut files) = Desk::new(&files);
+    fs::create_dir(desk.folder.path().join("Leer")).unwrap();
+    let moves = vec![
+        rename("Alt/Tief/a", "a", "a", None),
+        rename("Merkt/b", "b", "b", None),
+    ];
+    let answer = save(&mut files, moves).unwrap();
+    let left = [
+        "Leer",
+        "Merkt",
+        "Merkt/.DS_Store",
+        "Merkt/.geheim",
+        "a",
+        "b",
+    ];
+    assert_eq!(desk.all().into_keys().collect::<Vec<_>>(), left);
+    files.undo(answer).unwrap();
+    assert_eq!(desk.read("Alt/Tief/a"), "a");
+}
+
+#[test]
+fn a_file_that_would_get_its_own_name_stays() {
+    let (desk, mut files) = Desk::new(&[("Alt/a", "a"), ("b", "b")]);
+    // Another name for the same folder, as "alt" is on Windows and macOS.
+    link_folder(
+        &desk.folder.path().join("Alt"),
+        &desk.folder.path().join("Weg"),
+    );
+    let changes = vec![
+        rename("Alt/a", "a", "Weg/a", None),
+        rename("b", "b", "c", None),
+    ];
+    let answer = files.prepare("", changes).unwrap();
+    let changes = files.waiting_changes(files.class, answer).unwrap();
+    assert_eq!(changes.len(), 1, "{changes:?}");
+}
+
+#[test]
+fn changes_only_capital_letters() {
+    let (desk, mut files) = Desk::new(&[("Neu/karte.pdf", "k")]);
+    let answer = save(
+        &mut files,
+        vec![rename("Neu/karte.pdf", "k", "Neu/Karte.PDF", None)],
+    );
+    assert_eq!(
+        desk.all().into_keys().collect::<Vec<_>>(),
+        ["Neu", "Neu/Karte.PDF"]
+    );
+    files.undo(answer.unwrap()).unwrap();
+    assert_eq!(
+        desk.all().into_keys().collect::<Vec<_>>(),
+        ["Neu", "Neu/karte.pdf"]
+    );
 }

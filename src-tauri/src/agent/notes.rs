@@ -515,14 +515,16 @@ fn is_similar(one: &str, other: &str) -> bool {
 
 /// Whether the teacher wrote these words in this order.
 fn has_said(messages: &[Message], passage: &str) -> bool {
+    messages.iter().any(|message| match message {
+        Message::Teacher(text) => has_words(text, passage),
+        _ => false,
+    })
+}
+
+/// Whether a text contains these words in this order. No words are in no text.
+pub fn has_words(text: &str, passage: &str) -> bool {
     let passage = words(passage);
-    !passage.is_empty()
-        && messages.iter().any(|message| match message {
-            Message::Teacher(text) => {
-                (words(text).windows(passage.len())).any(|part| part == passage)
-            }
-            _ => false,
-        })
+    !passage.is_empty() && (words(text).windows(passage.len())).any(|part| part == passage)
 }
 
 /// The notes as the model reads them.

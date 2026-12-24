@@ -2,6 +2,8 @@ import type { ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Item_Serialize as Item, Source } from "./bindings.ts";
+import { nameOf } from "./Files.tsx";
+import { carriedOut, Plan } from "./Plan.tsx";
 
 type OpenLink = (address: string) => void;
 /** Nothing in a chat without a class: the app does not know any more where the files are. */
@@ -71,6 +73,12 @@ function StepText({ step, onOpenFile }: { step: Step; onOpenFile: OpenFile }) {
       return "Im Ordner nachgesehen";
     case "opened":
       return `Gelesen: ${names(step.files)}`;
+    case "compared":
+      return "Dateien miteinander verglichen";
+    case "planned":
+      return <Plan plan={step} />;
+    case "tidiedUp":
+      return `Aufgeräumt: ${carriedOut(step)}.`;
     case "calculated":
       return "An den Dateien gearbeitet";
     case "lookedAt":
@@ -100,7 +108,7 @@ function StepText({ step, onOpenFile }: { step: Step; onOpenFile: OpenFile }) {
               key={path}
               onClick={() => onOpenFile(path)}
             >
-              {name(path)}
+              {nameOf(path)}
             </button>
           ))}
           {step.unchecked.length > 0 && (
@@ -114,8 +122,7 @@ function StepText({ step, onOpenFile }: { step: Step; onOpenFile: OpenFile }) {
   }
 }
 
-const name = (path: string) => path.slice(path.lastIndexOf("/") + 1);
-const names = (paths: string[]) => paths.map((path) => `„${name(path)}“`).join(", ");
+const names = (paths: string[]) => paths.map((path) => `„${nameOf(path)}“`).join(", ");
 
 function Link({ address, onOpen, children }: {
   address: string;

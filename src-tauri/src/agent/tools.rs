@@ -40,7 +40,15 @@ const PICTURES: &[&str] = &["png", "jpg", "jpeg", "webp", "gif", "svg", "tif", "
 pub const EARLIER: &str = "vorher";
 
 /// The tools that use the teacher's folders.
-const NEED_CLASS: &[&str] = &["list_files", "open_files", "save"];
+const NEED_CLASS: &[&str] = &[
+    "list_files",
+    "open_files",
+    "save",
+    "find_copies",
+    "offer_tidying",
+    "plan_tidying",
+    "tidy_up",
+];
 
 /// What a tool for the teacher's files says in a chat without a class.
 const NO_CLASS: &str = "This chat belongs to no class, so there are no folders of the teacher. Nothing was done. Tell the \
@@ -220,6 +228,62 @@ pub fn tools() -> Vec<Tool> {
             }),
             &["about", "teacher_words"],
         ),
+        tool(
+            "find_copies",
+            "Compares the content of all files of this class and shows which are exactly the same.",
+            json!({}),
+            &[],
+        ),
+        tool(
+            "offer_tidying",
+            "Ask here before you offer the teacher on your own to tidy their folders. Says whether you may: only once in \
+             each class.",
+            json!({}),
+            &[],
+        ),
+        tool(
+            "plan_tidying",
+            "Makes a plan for a better order in the teacher's folders and shows it to them. It changes nothing. A new plan \
+             replaces the last one. The files do not have to be opened.",
+            json!({
+                "folders": {
+                    "type": "array",
+                    "description": "Folders and what goes into them. They do not have to exist yet. Leave out what stays as it is.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "folder": text("Path, beginning with a folder of the class."),
+                            "items": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "path": text("A file or a whole folder as it is now. What you name on its own does not \
+                                                      go with its folder."),
+                                        "name": text("Only for a new name, with the ending of the file."),
+                                    },
+                                    "required": ["path"],
+                                    "additionalProperties": false,
+                                },
+                            },
+                        },
+                        "required": ["folder", "items"],
+                        "additionalProperties": false,
+                    },
+                },
+                "remove_copies": texts("Files to be removed because exactly the same content stays elsewhere, see find_copies."),
+                "unsure": texts("What the teacher should decide or check: one short German sentence each, with the names of the \
+                                 files. Also files that are only similar."),
+            }),
+            &[],
+        ),
+        tool(
+            "tidy_up",
+            "Carries out your last plan in this chat, completely or not at all. Only after the teacher has seen it and \
+             agreed. They can undo it with one click.",
+            json!({ "teacher_words": text("The words with which the teacher agreed, copied exactly from a message after the plan.") }),
+            &["teacher_words"],
+        ),
     ]
 }
 
@@ -247,10 +311,14 @@ pub fn explain(problem: Problem) -> Result<String, Pause> {
         Problem::NotAllowed(files) => format!(
             "{} is not allowed. Paths begin with the name of a folder of this class, as list_files shows them, with \"/\" \
              between the parts. Other folders cannot be reached. Names must \
-             work on Windows, macOS and Linux and must not begin with a dot.",
+             work on Windows, macOS and Linux, must not begin with a dot, and must differ from each other in more than capital \
+             letters. A file cannot have the name of a folder.",
             list(files)
         ),
-        Problem::TooLarge(files) => format!("{} is too large to be opened.", list(files)),
+        Problem::TooLarge(files) => format!(
+            "{} is too large: over 256 MB a file cannot be opened, removed as a copy or moved to another folder of the class.",
+            list(files)
+        ),
         problem => return Err(Pause::Files(problem)),
     })
 }
@@ -285,6 +353,10 @@ impl Agent {
             "save" => with!(arguments => self.save(chat, arguments, stop)),
             "find_pictures" => with!(arguments => self.find_pictures(arguments, stop)),
             "fetch_picture" => with!(arguments => self.fetch_picture(chat, arguments, stop)),
+            "find_copies" => self.find_copies(chat, stop).await,
+            "offer_tidying" => self.offer_tidying(chat),
+            "plan_tidying" => with!(arguments => self.plan_tidying(chat, arguments, stop)),
+            "tidy_up" => with!(arguments => self.tidy_up(chat, arguments)),
             "remember" => with!(arguments => async { self.remember(chat, &arguments) }),
             name => Ok(Done::only(format!("There is no tool \"{name}\"."))),
         }
@@ -298,9 +370,7 @@ impl Agent {
         if found.missing.len() == class.folders.len() {
             return Err(Problem::FolderUnreadable(found.missing).into());
         }
-        let mut paths: Vec<String> = (found.files.iter())
-            .map(|file| format!("{}/{}", file.folder, file.name))
-            .collect();
+        let mut paths: Vec<String> = (found.files.iter()).map(|file| file.path()).collect();
         paths.sort();
         let mut text = format!(
             "The class \"{}\" has these folders of the teacher:\n",

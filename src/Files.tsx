@@ -99,7 +99,7 @@ function Subfolders({ files, root, ...actions }:
   & { files: ListedFile[]; root: string }
   & FileActions) {
   if (files.length === 0) return <p>In diesem Ordner sind keine Dateien.</p>;
-  return bySubfolder(files).map(([folder, group]) => (
+  return byFolder(files, ({ folder }) => folder, ({ name }) => name).map(([folder, group]) => (
     <section key={folder}>
       {folder !== root && <h3>{folder.slice(root.length + 1)}</h3>}
       <ul>
@@ -153,6 +153,7 @@ const EVENTS: Record<Entry["event"], string> = {
   created: "Vom Agenten erstellt",
   edited: "Vom Agenten bearbeitet",
   moved: "Vom Agenten verschoben oder umbenannt",
+  removed: "Vom Agenten als überzählige Kopie entfernt",
   outside: "Außerhalb der App bearbeitet",
   kept: "Außerhalb der App bearbeitet",
   restored: "Wiederhergestellt",
@@ -175,7 +176,10 @@ function Versions({ entries, busy, onRestore }: {
           {entry.description && <p>{entry.description}</p>}
           {entry.removed && <p>Die Datei wurde dabei entfernt.</p>}
           {entry.current && <p>Das ist die aktuelle Fassung.</p>}
-          {!entry.current && !entry.removed && (
+          {!entry.current && !entry.removed && !entry.restorable && (
+            <p>Diese Fassung ist nicht gespeichert.</p>
+          )}
+          {!entry.current && entry.restorable && (
             <button
               type="button"
               aria-label={`Fassung vom ${time(entry.at)} wiederherstellen`}
@@ -194,10 +198,17 @@ function Versions({ entries, busy, onRestore }: {
 // "1.10" comes after "1.9", and "10c" after "8b", as teachers number.
 export const { compare } = new Intl.Collator("de", { numeric: true });
 
-function bySubfolder(files: ListedFile[]): [string, ListedFile[]][] {
-  const groups = new Map<string, ListedFile[]>();
-  for (const file of files) groups.set(file.folder, [...groups.get(file.folder) ?? [], file]);
+export const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+
+/** Everything in groups by folder, all of it in the order in which teachers number. */
+export function byFolder<T>(
+  all: T[],
+  folderOf: (one: T) => string,
+  labelOf: (one: T) => string,
+): [string, T[]][] {
+  const groups = new Map<string, T[]>();
+  for (const one of all) groups.set(folderOf(one), [...groups.get(folderOf(one)) ?? [], one]);
   return [...groups]
     .sort(([a], [b]) => compare(a, b))
-    .map(([folder, group]) => [folder, group.sort((a, b) => compare(a.name, b.name))]);
+    .map(([folder, group]) => [folder, group.sort((a, b) => compare(labelOf(a), labelOf(b)))]);
 }
