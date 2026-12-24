@@ -176,6 +176,9 @@ it and `drain-findings.sh` works through it.
 * **What he wants changed** is filed as separate entries of 2026-12-24. The lessons are judged again after those are built.
 <!-- ledger-meta {"command":"annotate","effect_lines":4,"effect_sha256":"2b94635b1f622c9e62278e92682ab1c5343ae2bc750c0921f4fe8a9e03402403","input_sha256":"789498527304b4c37ba46ef3b50ec9d73ea409453ebc73a41d8052d67eacfa1d","kind":"mutation-receipt","operation":"1952951eec08441a66a4a2c6e65cf06a6e4c1ba93e3711262549155c409a2d63","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-06"],"target":"f-20261223-06","v":1} -->
 
+* **Also to be tried with real accounts (2026-12-24, from f-20261224-06):** whether ChatGPT and Gemini write formulas in the chat as the instructions ask, between two dollar signs on each side, for example in a physics and a chemistry question, and with several lines.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"2c86c07887306ea3f03148a52d6630b3e964be7d6830d5f8905d83c484c39207","input_sha256":"9f8f3ea69fd1270b8d6c36d530b891776fab8bdd5b92ec5d9014886d78f5ec3d","kind":"mutation-receipt","operation":"b4f08d89951ef63af2700afd27156ddad4c0cc9fc009f74af0230c2a6201717c","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-06"],"target":"f-20261223-06","v":1} -->
+
 ---
 
 ## 2026-12-23 — filed through the inbox spool
