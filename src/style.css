@@ -18,11 +18,11 @@
   --ring: light-dark(oklch(0.5 0.08 185), oklch(0.6 0.08 185));
   --danger: light-dark(oklch(0.505 0.213 27.5), oklch(0.785 0.13 22));
   /* The kinds of files. */
-  --text: light-dark(oklch(0.5 0.14 255), oklch(0.75 0.11 255));
-  --slides: light-dark(oklch(0.55 0.15 45), oklch(0.77 0.12 50));
-  --table: light-dark(oklch(0.5 0.12 150), oklch(0.76 0.13 150));
-  --pdf: light-dark(oklch(0.52 0.18 25), oklch(0.74 0.14 22));
-  --picture: light-dark(oklch(0.52 0.15 310), oklch(0.77 0.11 310));
+  --file-text: light-dark(oklch(0.5 0.14 255), oklch(0.75 0.11 255));
+  --file-slides: light-dark(oklch(0.55 0.15 45), oklch(0.77 0.12 50));
+  --file-table: light-dark(oklch(0.5 0.12 150), oklch(0.76 0.13 150));
+  --file-pdf: light-dark(oklch(0.52 0.18 25), oklch(0.74 0.14 22));
+  --file-picture: light-dark(oklch(0.52 0.15 310), oklch(0.77 0.11 310));
   --notice: light-dark(oklch(0.987 0.022 95), oklch(0.279 0.077 46 / 40%));
   --notice-edge: light-dark(oklch(0.8 0.12 88), oklch(0.55 0.12 60));
   font: 1rem/1.5 "Segoe UI Variable Text", "Segoe UI", "SF Pro Text", Ubuntu, "Noto Sans",
@@ -188,6 +188,7 @@ label > :is(input:not([type="radio"]), select) {
 
 small {
   font-size: 0.875rem;
+  color: var(--ink-soft);
 }
 
 .brand {
@@ -205,7 +206,7 @@ small {
 /* The page with a chat: the bar on the left, the sheet beside it. */
 .app {
   display: grid;
-  grid-template-columns: clamp(16rem, 32vw, 22rem) 1fr;
+  grid-template-columns: clamp(16rem, 32vw, 22rem) minmax(0, 1fr);
   height: 100vh;
 }
 
@@ -492,23 +493,23 @@ button.more {
 }
 
 .file-icon.text {
-  color: var(--text);
+  color: var(--file-text);
 }
 
 .file-icon.slides {
-  color: var(--slides);
+  color: var(--file-slides);
 }
 
 .file-icon.table {
-  color: var(--table);
+  color: var(--file-table);
 }
 
 .file-icon.pdf {
-  color: var(--pdf);
+  color: var(--file-pdf);
 }
 
 .file-icon.picture {
-  color: var(--picture);
+  color: var(--file-picture);
 }
 
 .versions {
@@ -576,7 +577,6 @@ button.more {
 
 .edit small {
   display: block;
-  color: var(--ink-soft);
 }
 
 /* The start page with all classes. */
@@ -792,6 +792,16 @@ button.licences {
   overflow-x: auto;
 }
 
+/* It holds the form for screen readers, which would otherwise make the window wider. */
+.formula {
+  position: relative;
+}
+
+.formula.block {
+  padding: 0.125rem 0;
+  overflow: auto hidden;
+}
+
 .steps {
   display: flex;
   flex-direction: column;
@@ -854,14 +864,10 @@ button.licences {
   font-size: 0.875rem;
 }
 
-.plan-to-tidy summary span,
-.plan-to-tidy small {
-  font-size: 0.875rem;
-  color: var(--ink-soft);
-}
-
 .plan-to-tidy summary span {
+  font-size: 0.875rem;
   margin-left: 0.5rem;
+  color: var(--ink-soft);
 }
 
 .plan-to-tidy small {
@@ -999,8 +1005,7 @@ button.licences {
 }
 
 .notes > p:not([role]),
-.notes .hint,
-.notes small {
+.notes .hint {
   color: var(--ink-soft);
 }
 

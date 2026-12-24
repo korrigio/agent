@@ -1374,5 +1374,41 @@
         ]
       }
     ]
+  },
+  {
+    "inside": "katex 0.19.1",
+    "parts": [
+      {
+        "name": "Schriften von KaTeX",
+        "licence": "OFL-1.1",
+        "source": "https://github.com/KaTeX/katex-fonts",
+        "texts": [
+          "katex-fonts.txt",
+          "https://raw.githubusercontent.com/spdx/license-list-data/v3.27.0/text/OFL-1.1.txt"
+        ]
+      },
+      {
+        "name": "mhchem 3.3.0",
+        "licence": "Apache-2.0",
+        "source": "https://github.com/KaTeX/KaTeX/tree/v0.19.1/contrib/mhchem",
+        "texts": [
+          "mhchem.txt",
+          "https://raw.githubusercontent.com/spdx/license-list-data/v3.27.0/text/Apache-2.0.txt"
+        ]
+      }
+    ]
+  },
+  {
+    "inside": "remark-math 6.0.0",
+    "parts": [
+      {
+        "name": "remark-math 6.0.0",
+        "licence": "MIT",
+        "source": "https://github.com/remarkjs/remark-math/tree/6.0.0/packages/remark-math",
+        "texts": [
+          "https://raw.githubusercontent.com/remarkjs/remark-math/6.0.0/license"
+        ]
+      }
+    ]
   }
 ]

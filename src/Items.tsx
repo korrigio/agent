@@ -16,12 +16,14 @@ import {
   Wrench,
 } from "lucide-react";
 import type { ReactNode } from "react";
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { type Components, type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Item_Serialize as Item, Source } from "./bindings.ts";
 import { FileIcon } from "./FileIcon.tsx";
 import { nameOf } from "./Files.tsx";
+import { Formula } from "./Formula.tsx";
 import { carriedOut, Plan } from "./Plan.tsx";
+import { remarkFormulas } from "./remarkFormulas.ts";
 
 type OpenLink = (address: string) => void;
 /** Nothing in a chat without a class: the app does not know any more where the files are. */
@@ -183,6 +185,36 @@ function Link({ address, onOpen, children }: {
   );
 }
 
+type Node = NonNullable<ExtraProps["node"]>;
+
+function isFormula({ properties: { className } }: Node): boolean {
+  return Array.isArray(className) && className.includes("language-math");
+}
+
+/** The formula in a paragraph or block that contains nothing else. */
+function onlyFormula(node?: Node): string | null {
+  const [code, ...others] = node?.children ?? [];
+  if (others.length > 0 || code?.type !== "element" || !isFormula(code)) return null;
+  const [text] = code.children;
+  return text?.type === "text" ? text.value : null;
+}
+
+const FORMULAS: Components = {
+  code: ({ node, className, children }) =>
+    node && isFormula(node)
+      ? <Formula text={`${children}`} />
+      : <code className={className}>{children}</code>,
+  // With its signs alone on their lines, a formula comes in a block, and otherwise in a paragraph.
+  p: ({ node, children }) => {
+    const formula = onlyFormula(node);
+    return formula === null ? <p>{children}</p> : <Formula text={formula} isBlock />;
+  },
+  pre: ({ node, children }) => {
+    const formula = onlyFormula(node);
+    return formula === null ? <pre>{children}</pre> : <Formula text={formula} isBlock />;
+  },
+};
+
 /**
  * What the agent wrote. Only addresses that the AI service named as sources can be opened with a click: a text in a
  * file could make the agent write an address that carries the teacher's material away.
@@ -195,8 +227,9 @@ export function Markdown({ text, sources, onOpenLink }: {
   return (
     <div className="markdown">
       <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
+        remarkPlugins={[remarkGfm, remarkFormulas]}
         components={{
+          ...FORMULAS,
           a: ({ href = "", children }) => {
             if (sources.some(({ url }) => url === href)) {
               return <Link address={href} onOpen={onOpenLink}>{children}</Link>;

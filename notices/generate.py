@@ -210,11 +210,12 @@ def window_parts():
         subprocess.run(["node", "--input-type=module", "-e", script, folder], cwd=ROOT, check=True)
         packages = json.loads((Path(folder) / "licences.json").read_text(encoding="utf-8"))
     return [
-        part(
+        it
+        for package in packages
+        for it in package_parts(
             f"{package['name']} {package['version']}", package.get("identifier"),
             f"https://www.npmjs.com/package/{package['name']}/v/{package['version']}", [package.get("text") or ""],
         )
-        for package in packages
     ]
 
 

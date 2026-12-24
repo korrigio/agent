@@ -204,9 +204,6 @@ test("shows all classes first and opens one with a click", async () => {
   for (const text of [TRUNCATED, UNREADABLE_PARTS, "Nicht mehr im Ordner"]) {
     expect(screen.queryByText(text)).toBeNull();
   }
-  const kinds = [...document.querySelectorAll(".files .file-icon")].map((icon) => icon.classList);
-  expect(kinds.map((kind) => kind.contains("slides"))).toEqual([false, true, true]);
-  expect(kinds[0].contains("text")).toBe(true);
   // With one folder its name says nothing new.
   expect(screen.queryByText("Unterricht 8b")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Startseite" }));
@@ -215,6 +212,26 @@ test("shows all classes first and opens one with a click", async () => {
   answers.list_files = () => ({ ...listing, ...maths });
   await click(/^10c Mathe/);
   await vi.waitFor(() => expect(called("list_files").at(-1)![1]).toEqual({ class: 2 }));
+});
+
+test("the icon of a file shows its kind", async () => {
+  const all = {
+    "Plan.docx": "text",
+    "FOLIEN.PPTX": "slides",
+    "Noten.xlsx": "table",
+    "Buch.pdf": "pdf",
+    "Karte.JPG": "picture",
+    "a.ggb": "other",
+    // Without an ending, a name says nothing about the kind.
+    "pdf": "other",
+  };
+  const files = Object.keys(all).map((name) => ({ folder: "Unterricht 8b", name, document: null }));
+  answers.list_files = () => ({ ...listing, files });
+  await start();
+  for (const [name, kind] of Object.entries(all)) {
+    const file = await screen.findByRole("button", { name });
+    expect([...file.querySelector(".file-icon")!.classList]).toContain(kind);
+  }
 });
 
 test("sorts twelve classes as teachers number them", async () => {
@@ -785,9 +802,11 @@ test("a chat without a class can get one", async () => {
   chats = [chat(5, { class: null, state: "working" }), chat(1, { class: 2 })];
   tellChats();
   await vi.waitFor(() => expect(assign.disabled).toBe(true));
+  screen.getByText("Das geht, sobald der Agent fertig ist.");
   chats = [chat(5, { class: null }), chat(1, { class: 2 })];
   tellChats();
   await vi.waitFor(() => expect(assign.disabled).toBe(false));
+  expect(screen.queryByText("Das geht, sobald der Agent fertig ist.")).toBeNull();
   answers.assign_chat = () => {
     chats = [chat(5), chat(1, { class: 2 })];
     return tellChats();

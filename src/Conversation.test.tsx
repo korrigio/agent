@@ -402,3 +402,145 @@ test("opens only sources and never shows foreign HTML or pictures", async () => 
   fireEvent.click(links[0]);
   await vi.waitFor(() => expect(alert()).toMatch(/Browser lässt sich nicht öffnen/));
 });
+
+/** What the teacher sees of a formula, without its second form for screen readers. */
+const seen = (one: Element) => (one.querySelector(".katex-html") ?? one).textContent;
+
+/** Shows an answer and returns its formulas. */
+async function formulas(text: string) {
+  stored = talk([agent(text)]);
+  await show();
+  await vi.waitFor(() => expect(log()).not.toBe(""));
+  return [...document.querySelectorAll(".formula")];
+}
+
+test("shows formulas in a line, on their own line and for chemistry", async () => {
+  const shown = await formulas(
+    "Es gilt $$v = \\frac{s}{t}$$ für die Geschwindigkeit.\n\n$$E = m c^2$$\n\n" +
+      "$$\n\\sqrt{2}\n$$\n\n$$\\ce{2 H2 + O2 -> 2 H2O}$$",
+  );
+  expect(shown.map((one) => one.classList.contains("block"))).toEqual([false, true, true, true]);
+  const large = shown.map((one) => one.querySelector(".katex-display") !== null);
+  expect(large).toEqual([false, true, true, true]);
+  expect(shown.every((one) => one.querySelector(".katex-html"))).toBe(true);
+  expect(shown[0].querySelector(".mfrac")).not.toBeNull();
+  expect(shown[0].closest("p")!.textContent).toMatch(/^Es gilt .* für die Geschwindigkeit\.$/s);
+  expect(shown[2].querySelector(".sqrt")).not.toBeNull();
+  expect(seen(shown[3])).toMatch(/H.*2.*O/s);
+  expect(seen(shown[3])).not.toContain("ce");
+});
+
+test("keeps a formula readable while it arrives and when it is wrong", async () => {
+  for (const half of ["Es gilt $$v = \\frac{s", "$$v = \\frac{s}{t", "Also:\n\n$$\nv = \\frac{s"]) {
+    expect(await formulas(half)).toEqual([]);
+    expect(log()).toContain("v = \\frac{s");
+    cleanup();
+  }
+  // What came before stays a formula.
+  expect((await formulas("Mit $$a^2$$ und $$b^")).length).toBe(1);
+  expect(log()).toContain("$$b^");
+  cleanup();
+  const [wrong] = await formulas("Es gilt $$\\frac{s}{$$ hier.\n\nDanach geht es weiter.");
+  expect(wrong.textContent).toBe("\\frac{s}{");
+  expect(log()).toContain("Danach geht es weiter.");
+});
+
+test("a formula with several lines ends where its signs are", async () => {
+  const lines = ["\\begin{aligned}", "a &= b \\\\", "c &= d", "\\end{aligned}"];
+  const inside = (first: string, others: string) => `${first}$$${lines.join(`\n${others}`)}$$`;
+  for (
+    const text of [
+      inside("", ""),
+      `$$\n${lines.join("\n")}$$`,
+      `$$${lines.join("\n")}\n$$`,
+      // With its signs alone on their lines, a formula can contain an empty line and what looks like a list.
+      "$$\na\n\n+ b\n$$",
+      inside("1. Zuerst\n\n   ", "   "),
+      inside("- ", "  "),
+      `${inside("> ", "> ")}\n>`,
+      "> $$\n> a\n> + b\n> $$\n>",
+    ]
+  ) {
+    const [shown, ...others] = await formulas(`${text}\n\nDanach **geht** es mit $$x^2$$ weiter.`);
+    expect(shown.querySelector(".katex-html")).not.toBeNull();
+    expect(others.length).toBe(1);
+    const source = shown.querySelector("annotation")!.textContent;
+    if (text.includes("aligned")) expect(source).toMatch(/begin.*a &= b.*c &= d.*end/s);
+    expect(document.querySelector("strong")!.textContent).toBe("geht");
+    cleanup();
+  }
+  // In the middle of a sentence it stays there.
+  const [shown] = await formulas("Hier gilt $$a\n= b$$ immer.");
+  expect(shown.closest("p")!.textContent).toMatch(/^Hier gilt .* immer\.$/s);
+});
+
+test("a broken formula leaves the others as they are", async () => {
+  const whole = "$$\na\n\n+ b\n$$";
+  const shown = "a\n\n+ b";
+  for (
+    const [text, expected] of [
+      [`${whole}\n\n$$\nc =`, [shown]],
+      [`${whole}\n\n$$c =`, [shown]],
+      [`> ${whole.replaceAll("\n", "\n> ")}\n\n$$\nc =`, [shown]],
+      [`${whole.replaceAll("\n", "\r\n")}\r\n\r\n$$c = 1\r\n+ 2`, [shown]],
+      [`$$\nc\n$$ eingesetzt:\n\n${whole}`, ["c", shown]],
+      [`$$\nc\n= d$$\n\n${whole}\n\n$$e\n= f$$`, ["c\n= d", shown, "e\n= f"]],
+    ] as const
+  ) {
+    const sources = (await formulas(text)).map((one) =>
+      one.querySelector("annotation")?.textContent?.replaceAll("\r", "").trim()
+    );
+    expect(sources).toEqual(expected);
+    cleanup();
+  }
+  // Fewer signs than at its beginning do not end a block.
+  await formulas("$$$\na\n$$\n\nDanach **geht** es weiter.");
+  expect(document.querySelector("strong")!.textContent).toBe("geht");
+});
+
+test("a formula is found beside code and broken ones", async () => {
+  const code = "```bash\necho $$\n```";
+  for (
+    const text of [
+      "Schreib `$$` davor, dann gilt $$x^2$$.",
+      `${code}\n\nDanach gilt $$x^2$$.`,
+      "~~~bash\necho $$\n~~~\nDanach gilt $$x^2$$.",
+      "Es kostet \\$$5, und es gilt $$x^2$$.",
+      "Pfad\\\\$$x^2$$",
+      "Kaputt: $$a + b\r\n\r\nDanach gilt $$x^2$$.",
+      "$$x^2$$\n\n$$\na + b",
+    ]
+  ) {
+    const shown = await formulas(text);
+    expect(shown.map((one) => one.querySelector("annotation")!.textContent)).toEqual(["x^2"]);
+    cleanup();
+  }
+  expect(await formulas(`Der Code \`echo $$\` am Ende.\n\n${code}`)).toEqual([]);
+  const shown = [...document.querySelectorAll("code")].map((one) => one.textContent!.trim());
+  expect(shown).toEqual(["echo $$", "echo $$"]);
+  expect(document.querySelector("pre > code")).not.toBeNull();
+  cleanup();
+  // Code that still arrives, code without a mark, and a language that only sounds like formulas.
+  for (const text of ["```bash\necho $$", "Beispiel:\n\n    echo $$"]) {
+    expect(await formulas(text)).toEqual([]);
+    expect(document.querySelector("pre > code")!.textContent!.trim()).toBe("echo $$");
+    cleanup();
+  }
+  expect(await formulas("```mathematica\nx = 1\n```")).toEqual([]);
+});
+
+test("takes no price and no code for a formula", async () => {
+  expect(await formulas("Es kostet 5 $ oder 10 $, also $5 bis $10. `x = 1`")).toEqual([]);
+  expect(log()).toBe("Es kostet 5 $ oder 10 $, also $5 bis $10. x = 1");
+  expect(document.querySelector("code")!.textContent).toBe("x = 1");
+});
+
+test("a formula opens no link and loads nothing", async () => {
+  const evil = "https://evil.example/?d=8b";
+  const shown = await formulas(
+    `$$\\href{${evil}}{x}$$ und $$\\url{${evil}}$$ und $$\\includegraphics{${evil}}$$ und ` +
+      `$$\\htmlStyle{background: url(${evil})}{x}$$ und $$\\text{<img src="${evil}">}$$`,
+  );
+  expect(shown.length).toBe(5);
+  expect(document.querySelector("a, img, iframe, [href], [src], [style*=evil]")).toBeNull();
+});
