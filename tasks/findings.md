@@ -545,6 +545,10 @@ it and `drain-findings.sh` works through it.
 * **Proof:** tests for a formula in a line and one of its own, a chemical one, a half and a wrong one, a price, and a formula that tries to contain a link or a picture; a screenshot of a physics answer in light and dark.
 * **Found by:** screenshot of Felix's first real test, 2026-12-24
 * **Impact class:** behaviour
+* **Reuse Korrigio's code (Felix, 2026-12-24):** "we already have a lot of this in the Corigio website that we can reuse maybe". In `~/Projekte/correction-app/frontend/web/src` (read only): `components/ui/markdown-text.tsx` does the same job as `Markdown` in `src/Items.tsx`, with the same `react-markdown` 10, `remark-math` and KaTeX. `lib/math/render-safe-latex.ts` (`renderSafeLatexToHtml`) shows readable text instead of LaTeX when a formula is wrong, and trusts no command that carries an address. It needs `lib/latex-compat.ts`, `latexToReadableText` and its helpers from `lib/math/latex-utils.ts`, and `findMatching` from `lib/math/latex-segments.ts`. Take only these parts and their tests, without the marks for corrections (`error-mark-latex`, `step-mark`, check slots) and without the editor (MathLive, TipTap).
+* **What differs here:** the link rule of `Markdown` in `src/Items.tsx` stays; Korrigio's `a` opens every link. `remark-math` reads a single dollar sign as a formula, so prices need the test above.
+* **Licence:** Korrigio's repository is not public. Felix proposed the reuse, and its history names only him as the author of these files. The copied parts are published here under GPL-3.0; nothing else from that repository, such as internal notes in comments, comes along.
+<!-- ledger-meta {"command":"annotate","effect_lines":3,"effect_sha256":"1577e8c46c8e55c985985039df5d833118ea3fecc264776ece9ff8042f47d230","input_sha256":"af165604daead6ae0651e532108ccc9700842280c8aea23c78956ed1aca7676d","kind":"mutation-receipt","operation":"af142c4ad5d9e6af43c3b02adf9c6f8f076a98ce0b9f5a5e611df24e16c43252","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-06"],"target":"f-20261224-06","v":1} -->
 
 ---
 
