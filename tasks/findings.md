@@ -525,6 +525,9 @@ it and `drain-findings.sh` works through it.
 * **Order (2026-12-24):** depends on f-20261224-02. While that is open, this entry does not join another cluster: leave it out, `open` and `Blocked: none`, and the queue reaches it later. Only a session that was started for this entry alone sets `Blocked: waits-for-earlier-step`; whoever closes f-20261224-02 sets it back to `none`.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"761f2ab9703ac7a4fa22201be2e9fb989ad017805f583d77faa64826b3b7a81b","input_sha256":"946fcb075cdaa2813044ee07ea168bdb1aa3a14c4e46da8f39d5151eb8ba9a9f","kind":"mutation-receipt","operation":"1539651a438ebae02eac72ea3ace9fcd209388be4e462cab2264de1c22df3b02","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-04"],"target":"f-20261224-04","v":1} -->
 
+* **Already built elsewhere (looked up 2026-12-24, places only, not read in detail):** Hermes (`~/.hermes/hermes-agent`): `apps/desktop/src/app/chat/right-rail/preview-pane.tsx`, `apps/desktop/src/app/chat/right-rail/preview-file.tsx`, `apps/desktop/electron/preview-file-watch.ts`: a panel on the right that shows files and renews them. Korrigio (`~/Projekte/correction-app/frontend/web/src`): `components/ui/resizable.tsx`, `components/submissions/ScanViewer.tsx`, `components/ui/zoom-controls.tsx`. Read these first and reuse what fits, or use it as a reference; see "Reuse before building" in `CLAUDE.md`.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"b10fb1fd70a4075edfff8b18f965ec4d2a5f1dac97280a54a763a2027d3c93d9","input_sha256":"4e70a818b9311ac6ddd550165384ffac6c3023f0b67b97be0b4195089009026a","kind":"mutation-receipt","operation":"80098b024249f1e6a4af04d826a96727df8569082962b26e04c6ed0cb372c0ef","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-04"],"target":"f-20261224-04","v":1} -->
+
 ---
 
 ## 2026-12-24 — filed through the inbox spool
