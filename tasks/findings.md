@@ -465,3 +465,21 @@ it and `drain-findings.sh` works through it.
 * **Open question:** how short can the explanation be so that teachers read it and still know what the agent can reach and where their content goes?
 * **Found by:** Felix in the first real test, 2026-12-24
 * **Impact class:** behaviour
+
+---
+
+## 2026-12-24 — filed through the inbox spool
+
+### 2026-12-24 — Choose model and thoroughness, and change the AI within a chat
+* **ID:** f-20261224-03 · **Status:** open · **Area:** ai · **Root:** - · **Entry:** build · **Blocked:** none
+
+* **Defect:** each service has one fixed model that the window does not name (`MODEL` in `src-tauri/src/ai/chatgpt.rs`, `MODEL` and `FREE_MODEL` in `src-tauri/src/ai/gemini.rs`), no request sets the effort, and a chat stays with the service it began with. A teacher who reaches the limit of Gemini's free plan cannot go on in the same chat with ChatGPT. Read "First version" in `docs/CONCEPT.md` first; its table has the models and the names of the levels.
+* **Felix, 2026-12-24:** "let's switch the JetGPT model to 6.3 Astra", "for Gemini, I want Helium as the default model", "it should indicate that the quicker one is also with less quality, because otherwise teachers think that just fast is the best." And: "imagine that you start on Google Gemini, then you reach the quota limit, the free limit, and then you want to continue the same chat with a paid JetGPT subscription". This replaces the choice of models and "A chat stays with the service it began with" in d-20261223-03, the same rule and the preselected ChatGPT in d-20261223-05, and the models in d-20261224-02; record the new decision.
+* **Where:** `src-tauri/src/ai/`, `src-tauri/src/agent/store.rs` (column `service`, `Chat`), `src-tauri/src/agent/mod.rs`, `src/Conversation.tsx`, `src/Chat.tsx`, the page for settings.
+* **Depends on:** the entry about the start page and the settings. If that is not handled, do not start: set `Blocked` to `waits-for-earlier-step`.
+* **Goal:** (1) One menu at the message field shows the model in use and offers the models of all connected services and the three levels, each with a few plain words. Recommended is already chosen. The settings hold the choice for new chats. (2) A change counts from the next message on, in the same chat, also to the other service. What was said, decided and made stays. A line in the chat shows the change. The notice where the content goes comes first if the teacher has not seen it for that service. (3) At a reached limit the chat offers to go on with the other service, or to connect it. The app never changes by itself. (4) With Gemini, Helium is used with and without billing; with billing it can search the web. Whether a key has billing must still be found out, today by a request to Neon. (5) When a plan refuses a model or a level, the chat says so and offers what works.
+* **Known, read on 2026-12-24:** OpenAI's model pages name `low`, `medium`, `high`, `xhigh`, `max` for `gpt-6.3-astra` and `gpt-6.2-sol`; without a value Astra uses `medium`, for Sol nothing is said. In ChatGPT itself Plus offers Astra only with "Light" and "Medium" (learn.chatgpt.com/docs/models), so a higher level may be refused. Credits for each token are four times those of Sol; the estimates for Plus are 18 to 150 messages in five hours with Astra and 17 to 180 with Sol (learn.chatgpt.com/docs/pricing). Google names `minimal` to `xhigh` for Helium and `low` to `xhigh` for Neon, both `high` without a value; Search with Helium needs billing (aistudio.google.com/docs/thinking and /docs/pricing).
+* **Proof:** with simulated services: a chat with tools, pictures and saved files that goes from Gemini to ChatGPT and back, after a limit and in the middle of a task, and after its context was shortened; no part that belongs to one service reaches the other; a refused level; the chosen model and level in the request of each service; old chats and stored keys still work. Screenshots of the menu. What only a real account can show is annotated to f-20261223-06.
+* **Open question:** in which form does the other service get the steps of the first one, so that it can go on in the middle of a task and nothing is done twice or lost?
+* **Found by:** Felix in the first real test, 2026-12-24
+* **Impact class:** behaviour
