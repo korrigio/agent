@@ -743,6 +743,11 @@ it and `drain-findings.sh` works through it.
 * **Already built elsewhere (looked up 2026-12-24, places only, not read in detail):** Hermes (`~/.hermes/hermes-agent`): `apps/desktop/src/app/chat/composer/hooks/use-voice-recorder.ts`, `apps/desktop/src/app/chat/composer/voice-activity.tsx`: only as a reference for the display while recording; the Studio stays the main source. Read these first and reuse what fits, or use it as a reference; see "Reuse before building" in `CLAUDE.md`.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"3b4e4ef68e5cd9bb662667ad6bcbe49058c029badbf1476fe34a72a6ddc18fed","input_sha256":"8f3b84c4368f999cbbe004951116662f9b0a68ea403b8a28571b25577d588d4c","kind":"mutation-receipt","operation":"9afcfa72f12be1df8ba580c1f50e4ebd849b4acf8a398e0a08d10a55c0b9f3b3","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-10"],"target":"f-20261224-10","v":1} -->
 
+* **State (2026-12-24):** built and reviewed, not pushed. Commits 866540d (code) and 8218124 (decision d-20261224-15). The push waits for one thing only: agent-kit 29c867d was released at 22:21 while this session worked, so `kit sync --check .` calls the copy of `scripts/findings.py` stale. The running drain renews that copy itself; a session does not do it meanwhile. All other push checks are green on 8218124 on Linux.
+* **What is left:** after the copy is renewed, all push checks once more, the push, CI on Linux, Windows and macOS, the closing note and the line in `tasks/build-ledger.md`. CI is the first proof that the libraries for speech link and work on Windows and macOS. If they clash with the app there, the way out is in d-20261224-15.
+* **Not tried:** a real microphone with a real voice in the built app, because the message field needs a connected AI account.
+<!-- ledger-meta {"command":"annotate","effect_lines":3,"effect_sha256":"6a687bce882eb183835e612214ea94bd3f091dfdce38d62db509175cd01f894d","input_sha256":"25a154134732d23aa5ede873949f977bfce018effa4fff53820ee64e5eb3bf07","kind":"mutation-receipt","operation":"4d5440722eabdb878fe0a909d4e8b6ac80f2682cd62408fbb139b45c9994c337","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-10"],"target":"f-20261224-10","v":1} -->
+
 ---
 
 ## 2026-12-24 — filed through the inbox spool
