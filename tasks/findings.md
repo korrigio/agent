@@ -650,6 +650,9 @@ it and `drain-findings.sh` works through it.
 * **Order (2026-12-24):** depends on f-20261224-02. While that is open, this entry does not join another cluster: leave it out, `open` and `Blocked: none`, and the queue reaches it later. Only a session that was started for this entry alone sets `Blocked: waits-for-earlier-step`; whoever closes f-20261224-02 sets it back to `none`.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"761f2ab9703ac7a4fa22201be2e9fb989ad017805f583d77faa64826b3b7a81b","input_sha256":"946fcb075cdaa2813044ee07ea168bdb1aa3a14c4e46da8f39d5151eb8ba9a9f","kind":"mutation-receipt","operation":"4fef4efc38db8df37c4d1231fd72aa1a502951080ace4e38f0326653feccc733","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-10"],"target":"f-20261224-10","v":1} -->
 
+* **Already built elsewhere (looked up 2026-12-24, places only, not read in detail):** Hermes (`~/.hermes/hermes-agent`): `apps/desktop/src/app/chat/composer/hooks/use-voice-recorder.ts`, `apps/desktop/src/app/chat/composer/voice-activity.tsx`: only as a reference for the display while recording; the Studio stays the main source. Read these first and reuse what fits, or use it as a reference; see "Reuse before building" in `CLAUDE.md`.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"3b4e4ef68e5cd9bb662667ad6bcbe49058c029badbf1476fe34a72a6ddc18fed","input_sha256":"8f3b84c4368f999cbbe004951116662f9b0a68ea403b8a28571b25577d588d4c","kind":"mutation-receipt","operation":"9afcfa72f12be1df8ba580c1f50e4ebd849b4acf8a398e0a08d10a55c0b9f3b3","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-10"],"target":"f-20261224-10","v":1} -->
+
 ---
 
 ## 2026-12-24 — filed through the inbox spool
