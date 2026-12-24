@@ -387,7 +387,7 @@ it and `drain-findings.sh` works through it.
 <!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"66f1b30506c4d626029640b509d2dc1138f44cd087f1ab26724256587407e4fa","header_sha256":"c58300206b4133b6df1b8e331e1e9860a7acbcba02dfae9386790a0746acd701","header_status":"handled","input_sha256":"cd2bd082ae9032e8ba072ded1421cc3d97de36f1464166bc1fbaa57bf44a9817","kind":"mutation-receipt","operation":"1f836510fc4c448578b823c9c3274b9ae69558a70518009b1327d0301076bc0a","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-16"],"target":"f-20261223-16","v":1} -->
 
 ### 2026-12-23 — Visible memory for the teacher, subjects, classes and series
-* **ID:** f-20261223-17 · **Status:** open · **Area:** agent · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20261223-17 · **Status:** handled · **Area:** agent · **Root:** - · **Entry:** build · **Blocked:** none
 
 * **Defect:** every new chat starts with nothing. The agent asks again for the school type, the book and what the class has covered. `docs/CONCEPT.md` ("Context and memory") calls the context the core of the product; read it first.
 * **Where:** new part of `src-tauri/src/agent/`, its instructions and tools, the page of a class in `src/`. Patterns can come from ChessRiddle Studio (`~/Projekte/chessfable`, `src-tauri/src/coach/`), with its notice.
@@ -398,6 +398,12 @@ it and `drain-findings.sh` works through it.
 * **Open question:** when does the agent write something into the memory, so that it is useful after half a school year and not full of details?
 * **Found by:** part 2 of the build order in the concept. Felix called the visible memory "very good".
 * **Impact class:** behaviour
+* **Done (2026-12-24, 663dabe):** the agent keeps short notes about the teacher, the subject, the class and its series of lessons (`src-tauri/src/agent/notes.rs`, tool `remember`), and every chat gets those above it and nothing of another class. The page of a class and the start page show all of them under "Gedächtnis", where the teacher writes, changes and deletes lines. The chat says "Gemerkt: …" in one line.
+* **Open question answered (d-20261224-06):** the agent writes during its work, when a new chat in three months would work better with the line. 15 lines of 200 characters in each place and 5 series in a class force it to put lines together instead of collecting.
+* **Proof:** tests with simulated services for a second chat of the class, a chat of another class and one without a class, two chats at once, deleted and changed lines, a text that only a file contains, the largest memory, a crash between storing and its result, a removed class and the conversion of `chats.db`; screenshots of the page of a class with an empty, a normal and a full memory from the built window with a simulated app. Checks run 51500975702 is green on Windows, macOS and Linux in its third attempt: in the first one the Windows job stopped answering during `cargo test` and left no log, in the second a download was cut off.
+* **Not proven:** how well a real model chooses what to remember. The instructions have not been tried with a real AI account.
+* **Rejected:** an extra request after each answer, one text for each level, sending deleted lines with every chat (see d-20261224-06).
+<!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"c565603bf4f2a06cd001dadb5dd1f1f05a949945489c3bd55e619efda9666fbe","header_sha256":"698b3dca31ccf76422e3b8462a6bb00260b7ad7a966d12c44395eda2ff4ccf47","header_status":"handled","input_sha256":"9b5c52a249847761e26020a2dfdd5c531505f3c99b78ab3d5f50a8c553db8966","kind":"mutation-receipt","operation":"e7f6112f180f43cbfa8ea88ee3feb7dbf207339a49aa1ce056b78e9b0ab9e3ff","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-17"],"target":"f-20261223-17","v":1} -->
 
 ### 2026-12-23 — Help teachers keep their folders in order
 * **ID:** f-20261223-18 · **Status:** open · **Area:** files · **Root:** - · **Entry:** build · **Blocked:** none
