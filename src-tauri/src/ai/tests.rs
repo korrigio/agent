@@ -1546,7 +1546,7 @@ async fn a_key_without_billing_uses_the_free_model_without_web_search() {
 
     // The agent then asks again without the search. Google does not have to refuse it first.
     let searching = ask_with(&simulated, Service::Gemini, Only::Search).await;
-    assert_eq!(searching, Err(Problem::SearchUnavailable));
+    assert_eq!(searching, Err(Problem::SearchNotInPlan));
     assert!(simulated.seen(GEMINI_FREE).is_empty());
     simulated.plan(GEMINI_FREE, whole(Service::Gemini, "Ja."));
     let round = ask_with(&simulated, Service::Gemini, Only::Tool).await;

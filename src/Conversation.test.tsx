@@ -10,6 +10,7 @@ import type {
   Service,
 } from "./bindings.ts";
 import { Conversation } from "./Conversation.tsx";
+import { NewChat } from "./NewChat.tsx";
 
 const QUESTION: Item = { kind: "teacher", text: "Plane eine Stunde." };
 const agent = (text: string, rest: Partial<Extract<Item, { kind: "agent" }>> = {}): Item => ({
@@ -79,18 +80,10 @@ const log = () => screen.getByRole("log").textContent;
 const alert = () => screen.queryByRole("alert")?.textContent;
 
 async function show(connected: Service[] = ["chatGpt"], freeGemini = false) {
-  render(
-    <Conversation
-      chat={stored ? 4 : null}
-      classId={3}
-      connected={connected}
-      freeGemini={freeGemini}
-      accountsButton={<button type="button">KI</button>}
-      drafts={drafts}
-      {...events}
-    />,
-  );
-  if (stored) await vi.waitFor(() => expect(log()).not.toContain("Was möchtest du"));
+  const props = { connected, freeGemini, drafts };
+  if (!stored) return render(<NewChat classId={3} {...props} onBegun={events.onBegun} />);
+  render(<Conversation chat={4} {...props} onOpenFile={events.onOpenFile} />);
+  await vi.waitFor(() => expect(input().disabled).toBe(!connected.includes(stored!.service)));
 }
 
 function write(text: string) {
@@ -98,13 +91,15 @@ function write(text: string) {
   fireEvent.keyDown(input(), { key: "Enter" });
 }
 
-test("an empty chat is open for everything that a teacher prepares", async () => {
+test("a new chat is open for everything that a teacher prepares", async () => {
   await show();
-  expect(log()).toMatch(/Stunde, eine ganze Reihe, eine Prüfung oder nur ein Arbeitsblatt/);
-  expect(log()).toMatch(/erst eine Idee besprechen, ganz ohne Dateien/);
-  expect(log()).not.toMatch(/Präsentation|Folien/);
+  const text = document.body.textContent;
+  expect(text).toMatch(/Stunde, eine ganze Reihe, eine Prüfung oder nur ein Arbeitsblatt/);
+  expect(text).toMatch(/erst eine Idee besprechen, ganz ohne Dateien/);
+  expect(text).not.toMatch(/Präsentation|Folien/);
   // There are no kinds of tasks to choose from.
-  expect(within(screen.getByRole("log")).queryAllByRole("button")).toEqual([]);
+  expect(screen.getAllByRole("button").map((one) => one.textContent))
+    .toEqual(["Senden", "Verbrauch ansehen"]);
 });
 
 test("a new chat begins with the first message", async () => {
@@ -253,7 +248,7 @@ test("says which plan the chat uses and where the rest of it can be seen", async
   // The service of this chat is not connected any more.
   stored = talk([QUESTION], { kind: "stopped" });
   await show(["gemini"]);
-  await screen.findByText(/Verbinde ChatGPT wieder/);
+  await screen.findByText(/Verbinde ChatGPT in den Einstellungen wieder/);
   expect(screen.queryByText(/Dieser Chat nutzt/)).toBeNull();
   expect(screen.queryByRole("button", { name: "Verbrauch ansehen" })).toBeNull();
 });
@@ -280,12 +275,10 @@ test("says why a chat cannot be shown", async () => {
   render(
     <Conversation
       chat={4}
-      classId={3}
       connected={["chatGpt"]}
       freeGemini={false}
-      accountsButton={null}
       drafts={drafts}
-      {...events}
+      onOpenFile={events.onOpenFile}
     />,
   );
   await vi.waitFor(() => expect(alert()).toMatch(/Chats lassen sich nicht laden/));
@@ -316,7 +309,9 @@ test("a chat begins with the chosen service and stays with it", async () => {
   stored = talk([QUESTION], { kind: "stopped" });
   calls = [];
   await show(["gemini"]);
-  await vi.waitFor(() => expect(screen.queryByText(/Verbinde ChatGPT wieder/)).not.toBeNull());
+  await vi.waitFor(() =>
+    expect(screen.queryByText(/Verbinde ChatGPT in den Einstellungen wieder/)).not.toBeNull()
+  );
   expect(input().disabled && button("Weiter").disabled).toBe(true);
   expect(screen.queryByRole("radio")).toBeNull();
 });
@@ -331,7 +326,8 @@ test("says in plain words what the agent did", async () => {
     { kind: "lookedAt", file: "Globus/a.docx" },
     { kind: "searchedPictures", words: "globe" },
     { kind: "fetchedPicture", title: "File:Globe.svg" },
-    { kind: "searchOff" },
+    { kind: "searchOff", free: false },
+    { kind: "searchOff", free: true },
     { kind: "shortened" },
     { ...saved, unchecked: ["Globus/Blatt.docx"] } as Item,
     agent("Fertig."),
@@ -350,6 +346,7 @@ test("says in plain words what the agent did", async () => {
     "Freie Bilder gesucht: globe",
     "Bild geholt: Globe.svg",
     expect.stringMatching(/^Die Suche im Internet ist .* nicht verfügbar/),
+    "Kostenloser Zugang: ohne Suche im Internet",
     expect.stringMatching(/^Der Chat ist lang geworden/),
     expect.stringMatching(/Gespeichert: Blatt.docx.*nicht geprüft: „Blatt.docx“/),
   ], ["Im Ordner nachgesehen"]]);
@@ -360,12 +357,9 @@ test("names saved files without a link when their class is gone", async () => {
   render(
     <Conversation
       chat={4}
-      classId={null}
       connected={["chatGpt"]}
       freeGemini={false}
-      accountsButton={null}
       drafts={drafts}
-      onBegun={events.onBegun}
       onOpenFile={null}
     />,
   );

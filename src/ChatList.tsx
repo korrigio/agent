@@ -14,6 +14,8 @@ import { shortTime } from "./Files.tsx";
 
 /** So many chats of a class are visible at first. */
 const FIRST = 3;
+/** So many chats the start page shows, and older ones in which something happens. */
+const LATEST = 8;
 
 const STATES: Record<ChatState, { icon: LucideIcon; word: string }> = {
   working: { icon: LoaderCircle, word: "Arbeitet" },
@@ -23,8 +25,10 @@ const STATES: Record<ChatState, { icon: LucideIcon; word: string }> = {
 };
 
 /** Chats with their state, in the order in which they come: the newest first. */
-export function ChatList({ chats, open = null, classNames, onOpen, onDeleted }: {
+export function ChatList({ chats, first = FIRST, open = null, classNames, onOpen, onDeleted }: {
   chats: ChatEntry[];
+  /** So many are visible at first. */
+  first?: number;
   /** The chat that is open beside the list. */
   open?: number | null;
   /** Names of classes by their number, for chats of different classes in one list. */
@@ -34,7 +38,7 @@ export function ChatList({ chats, open = null, classNames, onOpen, onDeleted }: 
   onDeleted?: (chat: number) => void;
 }) {
   const [all, setAll] = useState(false);
-  const isVisible = ({ id }: ChatEntry, index: number) => all || index < FIRST || id === open;
+  const isVisible = ({ id }: ChatEntry, index: number) => all || index < first || id === open;
   const visible = chats.filter(isVisible);
   const hidden = chats.length - visible.length;
   return (
@@ -82,13 +86,34 @@ export function ChatList({ chats, open = null, classNames, onOpen, onDeleted }: 
   );
 }
 
+/** It works or has something new, so the teacher learns it on every page. */
+const isActive = ({ isNew, state }: ChatEntry) => isNew || state === "working";
+
+/** The latest and all active chats for the start page. Those that wait for the teacher come first. */
+export function LatestChats({ chats, classNames, onOpen }: {
+  chats: ChatEntry[];
+  classNames: Map<number, string>;
+  onOpen: (chat: ChatEntry) => void;
+}) {
+  if (chats.length === 0) return null;
+  const latest = chats.filter((chat, index) => index < LATEST || isActive(chat));
+  const waits = ({ state }: ChatEntry) => state === "asks";
+  const sorted = [...latest.filter(waits), ...latest.filter((chat) => !waits(chat))];
+  return (
+    <section className="latest" aria-label="Letzte Chats">
+      <h2>Letzte Chats</h2>
+      <ChatList chats={sorted} first={sorted.length} classNames={classNames} onOpen={onOpen} />
+    </section>
+  );
+}
+
 /** Chats that are not on this page and work or have something new, so that the teacher learns it everywhere. */
 export function OtherChats({ chats, classNames, onOpen }: {
   chats: ChatEntry[];
   classNames: Map<number, string>;
   onOpen: (chat: ChatEntry) => void;
 }) {
-  const active = chats.filter((chat) => chat.isNew || chat.state === "working");
+  const active = chats.filter(isActive);
   if (active.length === 0) return null;
   return (
     <section aria-label="Andere Chats">

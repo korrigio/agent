@@ -1,0 +1,117 @@
+import { ExternalLink, SendHorizontal } from "lucide-react";
+import { type KeyboardEvent, type ReactNode, useState } from "react";
+import { USAGE } from "./Accounts.tsx";
+import { commands, type Service } from "./bindings.ts";
+import { ask, explainAi } from "./problems.ts";
+
+/** Where the teacher writes to the agent, in a chat and at the beginning of a new one. */
+export function MessageField(
+  { place, drafts, placeholder, disabled = false, instead, below, children, onSend }: {
+    /** What the text is for. It waits there until it is sent. */
+    place: string;
+    /** Messages that were not sent yet, by place. */
+    drafts: Map<string, string>;
+    placeholder: string;
+    disabled?: boolean;
+    /** Takes the place of the button for sending. A text can be prepared meanwhile, but not sent. */
+    instead?: ReactNode;
+    /** Stands below the field, beside the button. */
+    below?: ReactNode;
+    /** Stands above the field. */
+    children?: ReactNode;
+    /** Says whether the text is on its way. Otherwise it stays in the field. */
+    onSend: (text: string) => Promise<boolean>;
+  },
+) {
+  const [draft, setDraft] = useState(drafts.get(place) ?? "");
+  const [sending, setSending] = useState(false);
+
+  const write = (text: string) => {
+    setDraft(text);
+    drafts.set(place, text);
+  };
+
+  const send = async () => {
+    const text = draft.trim();
+    if (!text || instead || sending || disabled) return;
+    setSending(true);
+    if (await onSend(text)) write("");
+    setSending(false);
+  };
+
+  const sendWithEnter = (event: KeyboardEvent) => {
+    // While an accent or a sign is still being put together, Enter only confirms it.
+    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    void send();
+  };
+
+  return (
+    <form
+      className="composer"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void send();
+      }}
+    >
+      {children}
+      <textarea
+        aria-label="Nachricht"
+        placeholder={placeholder}
+        rows={3}
+        value={draft}
+        onChange={(event) => write(event.target.value)}
+        onKeyDown={sendWithEnter}
+        disabled={disabled}
+      />
+      <div className="below">
+        {below}
+        {instead ?? (
+          <button
+            type="submit"
+            className="primary"
+            disabled={disabled || sending || draft.trim() === ""}
+          >
+            <SendHorizontal />Senden
+          </button>
+        )}
+      </div>
+    </form>
+  );
+}
+
+/** The plan or account that a chat uses, as part of a sentence. */
+const PLANS: Record<Service | "free", string> = {
+  chatGpt: "dein ChatGPT-Abo",
+  gemini: "dein Google-Konto mit Abrechnung",
+  free: "deinen kostenlosen Zugang bei Google",
+};
+
+type OnProblem = (message: string | null) => void;
+
+export function PlanInUse({ service, freeGemini, onProblem }: {
+  service: Service;
+  /** Gemini is used with Google's free plan. */
+  freeGemini: boolean;
+  onProblem: OnProblem;
+}) {
+  return (
+    <p className="plan">
+      Dieser Chat nutzt {PLANS[service === "gemini" && freeGemini ? "free" : service]}.{" "}
+      <UsageLink service={service} onProblem={onProblem} />
+    </p>
+  );
+}
+
+/** Opens the page on which the service shows how much is left. */
+export function UsageLink({ service, onProblem }: { service: Service; onProblem: OnProblem }) {
+  const open = async () => {
+    const result = await ask(commands.openPage(USAGE[service]), explainAi);
+    onProblem("message" in result ? result.message : null);
+  };
+  return (
+    <button type="button" className="link" onClick={open}>
+      <ExternalLink />Verbrauch ansehen
+    </button>
+  );
+}

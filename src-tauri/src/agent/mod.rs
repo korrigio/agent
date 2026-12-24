@@ -147,7 +147,12 @@ pub enum Item {
     Forgotten {
         texts: Vec<String>,
     },
-    SearchOff,
+    /// The service does not search the web in this chat.
+    SearchOff {
+        /// Because Google's free plan has no search. A chat from before the app kept this does not say it.
+        #[serde(default)]
+        free: bool,
+    },
     Shortened,
 }
 
@@ -566,9 +571,13 @@ impl Agent {
             };
             self.tell(chat.id, Progress::TextLost);
             let wait = match problem {
-                ai::Problem::SearchUnavailable if chat.web_search => {
+                ai::Problem::SearchUnavailable | ai::Problem::SearchNotInPlan
+                    if chat.web_search =>
+                {
                     self.store(|store| store.turn_search_off(chat))?;
-                    self.add(chat, Message::App(SEARCH_OFF.into()), Some(Item::SearchOff))?;
+                    let free = problem == ai::Problem::SearchNotInPlan;
+                    let item = Item::SearchOff { free };
+                    self.add(chat, Message::App(SEARCH_OFF.into()), Some(item))?;
                     continue;
                 }
                 ai::Problem::Unreachable | ai::Problem::Overloaded | ai::Problem::RateLimited => {

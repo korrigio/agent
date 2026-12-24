@@ -135,6 +135,7 @@ function StepText({ step, onOpenFile }: { step: Step; onOpenFile: OpenFile }) {
     case "forgotten":
       return `Aus dem Gedächtnis gelöscht: ${step.texts.map((text) => `„${text}“`).join(", ")}`;
     case "searchOff":
+      if (step.free) return "Kostenloser Zugang: ohne Suche im Internet";
       return "Die Suche im Internet ist mit deinem KI-Zugang nicht verfügbar. Der Agent " +
         "arbeitet ohne sie weiter.";
     case "shortened":

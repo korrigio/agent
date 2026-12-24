@@ -12,6 +12,7 @@ use tauri_plugin_dialog::DialogExt;
 use crate::agent::{Agent, ChatEntry, Place, Progress, Section};
 use crate::ai::{self, Account, Accounts, Ai};
 use crate::files::{Class, Entry, FileService, Listing, Problem};
+use crate::settings::{Settings, SettingsFile};
 
 type Service<'a> = State<'a, Arc<FileService>>;
 type TheAgent<'a> = State<'a, Arc<Agent>>;
@@ -158,6 +159,20 @@ pub async fn open_licences(app: tauri::AppHandle) -> Result<(), Problem> {
         eprintln!("the licences could not be opened: {error}");
         Problem::NoProgram
     })
+}
+
+#[tauri::command]
+pub async fn read_settings(file: State<'_, SettingsFile>) -> Result<Settings, Problem> {
+    file.read()
+}
+
+/// Stores all settings. Only the window changes them, one change after the other.
+#[tauri::command]
+pub async fn write_settings(
+    file: State<'_, SettingsFile>,
+    settings: Settings,
+) -> Result<(), Problem> {
+    file.write(&settings)
 }
 
 fn is_document(file: &Path) -> bool {

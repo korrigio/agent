@@ -22,7 +22,10 @@ use serde_json::{Value, json};
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 
-struct Keys;
+/// Both accounts, Gemini's with this plan.
+struct Keys {
+    free: bool,
+}
 
 impl KeyStore for Keys {
     fn read(&self, name: &str) -> Result<Option<Vec<u8>>, AiProblem> {
@@ -30,7 +33,11 @@ impl KeyStore for Keys {
             json!({ "client_id": "c", "subject": "s", "email": null, "refresh_token": "r" });
         Ok(match name {
             "chatgpt" => Some(chatgpt.to_string().into()),
-            "gemini" => Some(json!({ "key": "key", "free": false }).to_string().into()),
+            "gemini" => Some(
+                json!({ "key": "key", "free": self.free })
+                    .to_string()
+                    .into(),
+            ),
             _ => None,
         })
     }
@@ -316,7 +323,7 @@ fn new_agent(root: &Path, origin: &str, limits: Limits) -> Arc<Agent> {
     let repository = Path::new(REPOSITORY);
     let data = root.join("data");
     Arc::new(Agent {
-        ai: Arc::new(Ai::simulated(Keys, origin)),
+        ai: Arc::new(Ai::simulated(Keys { free: false }, origin)),
         files: Arc::new(FileService::new(data.clone())),
         workspace: Workspace::new(
             &app,
@@ -1176,7 +1183,7 @@ async fn tries_again_after_errors_that_pass() {
         .position(|step| *step == Progress::Text("zu la".into()))
         .unwrap();
     assert_eq!(seen[cut + 1], Progress::TextLost);
-    assert!(chat.items.contains(&Item::SearchOff));
+    assert!(chat.items.contains(&Item::SearchOff { free: false }));
     let requests = world.requests();
     let searches = |request: &Value| request.to_string().contains("googleSearch");
     assert!(searches(&requests[2]) && !searches(&requests[3]) && !searches(&requests[4]));
@@ -1194,6 +1201,21 @@ async fn tries_again_after_errors_that_pass() {
     assert_eq!(world.requests().len(), 10);
     world.then(vec![say("Hier bin ich.")]);
     assert_eq!(world.resume().await.pause, None);
+}
+
+#[tokio::test]
+async fn says_when_the_free_plan_is_why_there_is_no_search() {
+    let mut world = World::new(vec![say("Fertig."), say("Fertig.")]).await;
+    let ai = Ai::simulated(Keys { free: true }, &world.origin);
+    Arc::get_mut(&mut world.agent).unwrap().ai = Arc::new(ai);
+    let chat = world.finish("Los.").await;
+    assert!(chat.items.contains(&Item::SearchOff { free: true }));
+
+    // A chat from before the app kept the reason.
+    let old = r#"UPDATE steps SET item = '{"kind":"searchOff"}' WHERE item LIKE '%searchOff%'"#;
+    assert_eq!(world.database().execute(old, []).unwrap(), 1);
+    let chat = world.shown(world.chat()).await;
+    assert!(chat.items.contains(&Item::SearchOff { free: false }));
 }
 
 #[tokio::test]

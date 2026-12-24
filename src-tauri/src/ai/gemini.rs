@@ -128,7 +128,7 @@ impl Gemini {
     ) -> Result<Round, Problem> {
         let kept = self.kept().await?;
         if kept.free && request.web_search {
-            return Err(Problem::SearchUnavailable);
+            return Err(Problem::SearchNotInPlan);
         }
         let body = body(request)?;
         let post = self.post("streamGenerateContent?alt=sse", &kept, &body)?;

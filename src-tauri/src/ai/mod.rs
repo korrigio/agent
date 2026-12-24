@@ -64,6 +64,8 @@ pub enum Problem {
     ModelUnavailable,
     /// The service refuses to search the web. Without the search the request can work.
     SearchUnavailable,
+    /// The same, because Google's free plan has no search.
+    SearchNotInPlan,
     /// The answer was longer than the model can write at once.
     CutOff,
     /// The chat is longer than the model can read.

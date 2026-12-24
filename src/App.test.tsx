@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App } from "./App.tsx";
 import type { Channel } from "@tauri-apps/api/core";
 import type {
+  Account_Serialize as Account,
   ChatEntry_Serialize as ChatEntry,
   Class_Serialize as Class,
   Entry_Serialize as Entry,
@@ -44,10 +45,8 @@ const listing: Listing = {
   missing: [],
 };
 
-const ACCOUNTS = {
-  chatGpt: { state: "connected", email: null, free: false },
-  gemini: { state: "notConnected" },
-};
+const NONE: Account = { state: "notConnected" };
+const CONNECTED: Account = { state: "connected", email: null, free: false };
 
 const AT = Date.UTC(2026, 11, 23, 12) / 1000;
 const entry = (id: number, rest: Partial<Entry>): Entry => ({
@@ -78,7 +77,10 @@ type Command =
   | "restore_version"
   | "undo_change"
   | "open_file"
+  | "sign_in_chatgpt"
   | "open_licences"
+  | "read_settings"
+  | "write_settings"
   | "begin_chat"
   | "send_message"
   | "see_chat"
@@ -89,6 +91,7 @@ type Command =
 
 let calls: [string, unknown][];
 let answers: Record<Command, () => unknown>;
+let accounts: { chatGpt: Account; gemini: Account };
 let chats: ChatEntry[];
 /** Tells the window the chats as they are now. */
 let tellChats: () => void;
@@ -109,6 +112,9 @@ beforeEach(() => {
   calls = [];
   chats = [];
   watching = null;
+  accounts = { chatGpt: CONNECTED, gemini: NONE };
+  // jsdom has no layout to scroll in. Newer browsers return a promise here.
+  Element.prototype.scrollIntoView = () => Promise.resolve();
   answers = {
     list_classes: () => [geography, maths],
     create_class: () => geography,
@@ -121,7 +127,10 @@ beforeEach(() => {
     restore_version: () => null,
     undo_change: () => null,
     open_file: () => null,
+    sign_in_chatgpt: () => null,
     open_licences: () => null,
+    read_settings: () => ({ introduced: true }),
+    write_settings: () => null,
     begin_chat: () => 1,
     send_message: () => null,
     see_chat: () => null,
@@ -132,7 +141,7 @@ beforeEach(() => {
   };
   mockIPC((command, input) => {
     calls.push([command, input]);
-    if (command === "ai_accounts") return ACCOUNTS;
+    if (command === "ai_accounts") return structuredClone(accounts);
     if (command === "watch_chats") {
       if (watching) return Promise.reject(watching);
       const { list } = input as { list: Channel<ChatEntry[]> };
@@ -162,11 +171,10 @@ const heading = () => screen.getByRole("heading", { level: 1 }).textContent;
 const alert = () => screen.queryByRole("alert")?.textContent;
 const called = (command: Command) => calls.filter(([name]) => name === command);
 
-/** Shows the overview and opens a class. */
-async function start(name: string | RegExp = /^8b Geografie/) {
+/** Shows the start page and opens a class. */
+async function start(name = "8b Geografie") {
   render(<App />);
   fireEvent.click(await screen.findByRole("button", { name }));
-  await screen.findByRole("button", { name: "Startseite" });
   await vi.waitFor(() => expect(called("list_files").length).toBe(1));
 }
 
@@ -174,8 +182,9 @@ async function start(name: string | RegExp = /^8b Geografie/) {
 async function click(name: string | RegExp) {
   fireEvent.click(await screen.findByRole("button", { name }));
   await vi.waitFor(() => {
-    const always = screen.getByRole<HTMLButtonElement>("button", { name: /Startseite|Lizenzen/ });
-    expect(always.disabled).toBe(false);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Neue Klasse" }).disabled)
+      .toBe(false);
+    expect(document.querySelector("[aria-busy=true]")).toBeNull();
   });
 }
 
@@ -190,10 +199,12 @@ const allFiles = [
   ["Globus", "1.9 Längengrade.pptx", "1.10 Zeitzonen.pptx"],
 ];
 
+/** The rows of the bar. The open one shows its name as a heading. */
 const names = () =>
-  [...document.querySelectorAll(".classes .class")].map((one) =>
-    [...one.querySelectorAll("strong, span")].map((part) => part.textContent)
+  [...document.querySelectorAll(".classes > li")].map((one) =>
+    (one.querySelector("h1") ?? one).textContent
   );
+const START = { name: "Was möchtest du vorbereiten?", level: 1 };
 
 test("shows all classes first and opens one with a click", async () => {
   await start();
@@ -207,10 +218,10 @@ test("shows all classes first and opens one with a click", async () => {
   // With one folder its name says nothing new.
   expect(screen.queryByText("Unterricht 8b")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Startseite" }));
-  await screen.findByRole("heading", { name: "Deine Klassen" });
-  expect(names()).toEqual([["8b Geografie", "Unterricht 8b"], ["10c Mathe", "Mathe, Prüfungen"]]);
+  await screen.findByRole("heading", START);
+  expect(names()).toEqual(["8b Geografie", "10c Mathe"]);
   answers.list_files = () => ({ ...listing, ...maths });
-  await click(/^10c Mathe/);
+  await click("10c Mathe");
   await vi.waitFor(() => expect(called("list_files").at(-1)![1]).toEqual({ class: 2 }));
 });
 
@@ -238,19 +249,40 @@ test("sorts twelve classes as teachers number them", async () => {
   const twelve = ["12", "5a", "10c", "9b", "8b", "8a", "11", "7d", "6a", "5c", "7a", "10a"];
   answers.list_classes = () => twelve.map((name, id) => ({ ...geography, id, name }));
   render(<App />);
-  await screen.findByRole("heading", { name: "Deine Klassen" });
+  await screen.findByRole("heading", START);
   const sorted = ["5a", "5c", "6a", "7a", "7d", "8a", "8b", "9b", "10a", "10c", "11", "12"];
-  expect(names().map(([name]) => name)).toEqual(sorted);
+  expect(names()).toEqual(sorted);
+  const options = [...screen.getByLabelText("Klasse").querySelectorAll("option")];
+  expect(options.map((one) => one.textContent)).toEqual(["Ohne Klasse", ...sorted]);
 });
 
-test("leads to the first class and asks for its name", async () => {
+const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>("button", { name });
+const WELCOME = { name: "Willkommen bei Korrigio Agent" };
+
+test("the first start explains the app and leads to the first class", async () => {
+  accounts = { chatGpt: NONE, gemini: NONE };
+  answers.read_settings = () => ({ introduced: false });
   answers.list_classes = () => [];
-  answers.create_class = () => ({ ...geography, name: "Unterricht 8b" });
   answers.list_files = () => ({ ...listing, name: "Unterricht 8b" });
   render(<App />);
-  await screen.findByRole("heading", { name: "Deine erste Klasse" });
-  expect(screen.getAllByRole("button").map((button) => button.textContent))
-    .toEqual(["Ordner auswählen", "Neuer Chat ohne Klasse", "Ansehen und ändern", "Lizenzen"]);
+  await screen.findByRole("heading", WELCOME);
+  const page = () => screen.getByRole("main").textContent;
+  for (const fact of [/Andere Ordner kann er nicht öffnen/, /400 Tage/, /an OpenAI .* an Google/]) {
+    expect(page()).toMatch(fact);
+  }
+  // First the AI: the folder has no button yet.
+  button("Weiter mit ChatGPT");
+  expect(screen.queryByRole("button", { name: "Ordner auswählen" })).toBeNull();
+  expect(screen.queryByLabelText("Nachricht")).toBeNull();
+  answers.sign_in_chatgpt = () => {
+    accounts.chatGpt = CONNECTED;
+    return null;
+  };
+  await click("Weiter mit ChatGPT");
+  await screen.findByRole("heading", { name: "ChatGPT ist verbunden" });
+  await click("Verstanden");
+  await screen.findByText("Verbunden mit ChatGPT");
+  expect(called("write_settings")).toEqual([]);
   // The teacher cancels first.
   answers.create_class = () => null;
   await click("Ordner auswählen");
@@ -260,7 +292,7 @@ test("leads to the first class and asks for its name", async () => {
     answers.list_classes = () => [made];
     return made;
   };
-  fireEvent.click(screen.getByRole("button", { name: "Ordner auswählen" }));
+  fireEvent.click(button("Ordner auswählen"));
   const input = await screen.findByLabelText<HTMLInputElement>("Wie heißt die Klasse?");
   expect(input.value).toBe("Unterricht 8b");
   expect(document.activeElement).toBe(input);
@@ -272,6 +304,144 @@ test("leads to the first class and asks for its name", async () => {
   await vi.waitFor(() => expect(listed()).toEqual(allFiles));
   expect(heading()).toBe("8b Geografie");
   expect(screen.queryByLabelText(/Wie heißt die Klasse|Name der Klasse/)).toBeNull();
+  expect(called("write_settings")).toEqual([
+    ["write_settings", { settings: { introduced: true } }],
+  ]);
+  await click("Startseite");
+  await screen.findByRole("heading", START);
+});
+
+test("the first start goes on without a folder, and later starts do not explain again", async () => {
+  answers.read_settings = () => ({ introduced: false });
+  answers.list_classes = () => [];
+  render(<App />);
+  await screen.findByText("Verbunden mit ChatGPT");
+  await click("Erst einmal ohne Ordner");
+  await screen.findByRole("heading", START);
+  expect(called("write_settings")).toEqual([
+    ["write_settings", { settings: { introduced: true } }],
+  ]);
+  // There is no class to choose from.
+  expect(screen.queryByLabelText("Klasse")).toBeNull();
+  cleanup();
+
+  // The sign-in has expired since then.
+  accounts.chatGpt = { state: "expired", email: null };
+  answers.read_settings = () => ({ introduced: true });
+  render(<App />);
+  await screen.findByRole("heading", { name: "Verbinde eine KI" });
+  expect(screen.queryByRole("heading", WELCOME)).toBeNull();
+});
+
+test("the first start with a class only asks for an AI", async () => {
+  accounts = { chatGpt: NONE, gemini: NONE };
+  answers.read_settings = () => ({ introduced: false });
+  render(<App />);
+  await screen.findByRole("heading", WELCOME);
+  screen.getByText(/^Eingerichtet: .*8b Geografie/);
+  button("Weiter mit ChatGPT");
+  expect(screen.queryByRole("button", { name: "Ordner auswählen" })).toBeNull();
+});
+
+test("somebody who used the app before is not introduced to it", async () => {
+  chats = [chat(1, { class: null })];
+  accounts = { chatGpt: NONE, gemini: NONE };
+  answers.read_settings = () => ({ introduced: false });
+  answers.list_classes = () => [];
+  render(<App />);
+  await screen.findByRole("heading", { name: "Verbinde eine KI" });
+  await vi.waitFor(() => expect(called("write_settings").length).toBe(1));
+});
+
+test("explains itself again and shows all settings", async () => {
+  answers.list_classes = () => [];
+  render(<App />);
+  await click("So funktioniert's");
+  await screen.findByRole("heading", { name: "So funktioniert's", level: 1 });
+  screen.getByText(/Andere Ordner kann er nicht öffnen/);
+  await click("Einstellungen");
+  await screen.findByRole("heading", { name: "Einstellungen", level: 1 });
+  const page = within(screen.getByRole("main"));
+  expect(page.getAllByRole("heading", { level: 2 }).map((one) => one.textContent))
+    .toEqual(["KI-Zugänge", "Gedächtnis", "Lizenzen"]);
+  expect(button("Einstellungen").getAttribute("aria-current")).toBe("page");
+});
+
+test("the start page begins a chat in the chosen class or in none", async () => {
+  render(<App />);
+  const choice = await screen.findByLabelText<HTMLSelectElement>("Klasse");
+  // With several classes the app does not guess.
+  expect(choice.value).toBe("");
+  screen.getByText(/^Ohne Klasse kommt der Agent an keine Dateien/);
+  fireEvent.change(choice, { target: { value: "2" } });
+  expect(screen.queryByText(/^Ohne Klasse kommt/)).toBeNull();
+  fireEvent.change(screen.getByLabelText("Nachricht"), { target: { value: "Los." } });
+  // Both stay while the teacher looks at something else.
+  await click("Einstellungen");
+  await click("Startseite");
+  expect(screen.getByLabelText<HTMLSelectElement>("Klasse").value).toBe("2");
+  const begin = (id: number, inClass: number | null) => () => {
+    chats = [chat(id, { class: inClass, state: "working" }), ...chats];
+    tellChats();
+    return id;
+  };
+  answers.begin_chat = begin(1, 2);
+  answers.list_files = () => ({ ...listing, ...maths });
+  await click("Senden");
+  await screen.findByText("Gesagt in Chat 1");
+  expect(heading()).toBe("10c Mathe");
+  expect(called("begin_chat")[0][1]).toMatchObject({ class: 2, text: "Los." });
+
+  await click("Startseite");
+  expect((await screen.findByLabelText<HTMLSelectElement>("Klasse")).value).toBe("");
+  expect(screen.getByLabelText<HTMLTextAreaElement>("Nachricht").value).toBe("");
+  fireEvent.change(screen.getByLabelText("Nachricht"), { target: { value: "Idee" } });
+  answers.begin_chat = begin(2, null);
+  await click("Senden");
+  await screen.findByText("Gesagt in Chat 2");
+  expect(heading()).toBe("Ohne Klasse");
+  expect(called("begin_chat")[1][1]).toMatchObject({ class: null });
+});
+
+test("the only class is already chosen, but the teacher can begin without it", async () => {
+  answers.list_classes = () => [geography];
+  render(<App />);
+  const choice = await screen.findByLabelText<HTMLSelectElement>("Klasse");
+  expect(choice.value).toBe("7");
+  fireEvent.change(choice, { target: { value: "" } });
+  expect(choice.value).toBe("");
+});
+
+test("a class that is gone is no longer chosen on the start page", async () => {
+  render(<App />);
+  const choice = () => screen.findByLabelText<HTMLSelectElement>("Klasse");
+  fireEvent.change(await choice(), { target: { value: "2" } });
+  answers.list_classes = () => [geography];
+  fireEvent.focus(window);
+  await vi.waitFor(() => expect(names()).toEqual(["8b Geografie"]));
+  fireEvent.change(screen.getByLabelText("Nachricht"), { target: { value: "Los." } });
+  await click("Senden");
+  expect(called("begin_chat")[0][1]).toMatchObject({ class: 7 });
+});
+
+test("says when the settings cannot be stored or read, and works without them", async () => {
+  answers.read_settings = () => ({ introduced: false });
+  answers.write_settings = fail({ kind: "failed" });
+  answers.list_classes = () => [];
+  render(<App />);
+  await click("Erst einmal ohne Ordner");
+  await vi.waitFor(() => expect(alert()).toBe(explain({ kind: "failed" })));
+  screen.getByRole("heading", WELCOME);
+  cleanup();
+
+  calls = [];
+  answers.read_settings = fail({ kind: "failed" });
+  answers.list_classes = () => [geography];
+  render(<App />);
+  await screen.findByRole("heading", START);
+  expect(alert()).toBe(explain({ kind: "failed" }));
+  // What is stored stays as it is.
+  expect(called("write_settings")).toEqual([]);
 });
 
 test("a new class can keep the name of its folder and be changed later", async () => {
@@ -281,7 +451,7 @@ test("a new class can keep the name of its folder and be changed later", async (
     return geography;
   };
   render(<App />);
-  fireEvent.click(await screen.findByRole("button", { name: "Ordner auswählen" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Neue Klasse" }));
   await screen.findByLabelText("Wie heißt die Klasse?");
   await click("Klasse bearbeiten");
   await vi.waitFor(() => expect(listed()).toEqual(allFiles));
@@ -320,8 +490,44 @@ test("removes a class only after a question", async () => {
   answers.list_classes = () => [maths];
   await click("Klasse entfernen");
   expect(called("remove_class")).toEqual([["remove_class", { class: 7 }]]);
-  await screen.findByRole("heading", { name: "Deine Klassen" });
-  await vi.waitFor(() => expect(names().length).toBe(1));
+  await screen.findByRole("heading", START);
+  await vi.waitFor(() => expect(names()).toEqual(["10c Mathe"]));
+});
+
+test("a class can be removed from a chat that got it while it was open", async () => {
+  chats = [chat(5, { class: null })];
+  render(<App />);
+  await click("Ohne Klasse");
+  await click(/^Chat 5/);
+  await screen.findByRole("heading", { name: "Ohne Klasse" });
+  chats = [chat(5)];
+  tellChats();
+  await screen.findByRole("heading", { name: "8b Geografie" });
+  await click("Klasse bearbeiten");
+  await click("Klasse entfernen …");
+  answers.list_classes = () => [maths];
+  answers.remove_class = () => {
+    chats = [chat(5, { class: null })];
+    return tellChats();
+  };
+  await click("Klasse entfernen");
+  await screen.findByRole("heading", START);
+  await vi.waitFor(() => expect(names()).toEqual(["10c Mathe", "Ohne Klasse"]));
+});
+
+test("a class with a new name has it on the whole page", async () => {
+  answers.read_notes = () => [{ place: { kind: "class", class: 7 }, notes: [] }];
+  await start();
+  await click("Gedächtnis");
+  await click("Klasse bearbeiten");
+  fireEvent.change(await screen.findByLabelText("Name der Klasse"), {
+    target: { value: "8b neu" },
+  });
+  answers.list_classes = () => [{ ...geography, name: "8b neu" }, maths];
+  answers.list_files = () => ({ ...listing, name: "8b neu" });
+  await click("Name speichern");
+  // In the bar and above what the agent remembers.
+  await vi.waitFor(() => expect(screen.getAllByRole("heading", { name: "8b neu" }).length).toBe(2));
 });
 
 test("tells the files of several folders apart and says which folder is missing", async () => {
@@ -335,7 +541,7 @@ test("tells the files of several folders apart and says which folder is missing"
     ],
     gone: [{ folder: "Mathe/Terme", name: "Alt.docx", document: 4 }],
   });
-  await start(/^10c Mathe/);
+  await start("10c Mathe");
   const mathe = within(await screen.findByRole("region", { name: "Mathe" }));
   const exams = within(screen.getByRole("region", { name: "Prüfungen" }));
   expect(mathe.getAllByRole("heading").map((one) => one.textContent)).toEqual(["Mathe", "Terme"]);
@@ -359,11 +565,12 @@ test("tells the files of several folders apart and says which folder is missing"
 test("opens the licences, also without a class", async () => {
   answers.list_classes = () => [];
   render(<App />);
-  await click("Lizenzen");
+  await click("Einstellungen");
+  await click("Lizenzen ansehen");
   expect(called("open_licences").length).toBe(1);
   expect(alert()).toBeUndefined();
   answers.open_licences = fail({ kind: "noProgram" });
-  await click("Lizenzen");
+  await click("Lizenzen ansehen");
   expect(alert()).toBe(explain({ kind: "noProgram" }));
 });
 
@@ -405,7 +612,8 @@ test("says at the start why nothing can be shown", async () => {
   fireEvent.focus(window);
   await vi.waitFor(() => expect(alert()).toMatch(/Fassungen und Chats lassen sich nicht laden/));
   // It does not look as if there were no classes.
-  expect(screen.queryByRole("button", { name: "Ordner auswählen" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Neue Klasse" })).toBeNull();
+  expect(screen.queryByRole("heading", WELCOME)).toBeNull();
 });
 
 test("shows a history and restores a version", async () => {
@@ -516,32 +724,39 @@ test("explains every refusal", () => {
     .toMatch(/^Diese Ordner lassen .* „A“ und „B“/);
 });
 
-test("the start page shows the chats of each class and opens one with a click", async () => {
+test("the start page shows the latest chats, those that wait for the teacher first", async () => {
   chats = [
-    chat(9, { state: "working", name: "Zeitzonen" }),
-    chat(8, { state: "asks", isNew: true, name: "Globus" }),
-    chat(6, { class: null, state: "paused", at: null, name: "Wandertag" }),
+    chat(12, { state: "working", name: "Zeitzonen" }),
+    chat(11),
+    chat(10, { state: "asks", isNew: true, name: "Globus" }),
+    chat(9, { class: 2 }),
+    chat(8, { class: null, state: "asks", at: null, name: "Wandertag" }),
+    chat(7, { state: "paused" }),
+    chat(6),
     chat(5),
-    chat(4),
-    chat(3, { class: 2 }),
+    chat(4, { state: "asks" }),
+    chat(3, { state: "working" }),
+    chat(2, { isNew: true }),
   ];
   render(<App />);
-  const loose = within(await screen.findByRole("region", { name: "Chats ohne Klasse" }));
-  await loose.findByRole("button", { name: /^Wandertag ?Angehalten$/ });
-  const [first, second] = document.querySelectorAll<HTMLElement>(".classes > li");
-  const rows = () => within(first).getAllByRole("listitem").map((row) => row.textContent);
-  expect(rows()).toEqual([
-    expect.stringMatching(/^ZeitzonenArbeitet23.12.2026/),
-    expect.stringMatching(/^GlobusNeu: Wartet auf dich23.12.2026/),
-    expect.stringMatching(/^Chat 5Fertig/),
+  const latest = within(await screen.findByRole("region", { name: "Letzte Chats" }));
+  const rows = latest.getAllByRole("listitem").map((row) => row.textContent);
+  expect(rows).toEqual([
+    expect.stringMatching(/^GlobusNeu: Wartet auf dich8b Geografie23.12.2026/),
+    expect.stringMatching(/^WandertagWartet auf dich$/),
+    expect.stringMatching(/^ZeitzonenArbeitet8b Geografie/),
+    expect.stringMatching(/^Chat 11Fertig/),
+    expect.stringMatching(/^Chat 9Fertig10c Mathe/),
+    expect.stringMatching(/^Chat 7Angehalten/),
+    expect.stringMatching(/^Chat 6/),
+    expect.stringMatching(/^Chat 5/),
+    // Older ones only when something happens in them.
+    expect.stringMatching(/^Chat 3Arbeitet/),
+    expect.stringMatching(/^Chat 2Neu: Fertig/),
   ]);
-  expect(within(second).getAllByRole("listitem").length).toBe(1);
-  fireEvent.click(within(first).getByRole("button", { name: "1 weiterer Chat" }));
-  expect(rows().length).toBe(4);
-  fireEvent.click(within(first).getByRole("button", { name: "Weniger anzeigen" }));
-  expect(rows().length).toBe(3);
-
-  fireEvent.click(within(first).getByRole("button", { name: /^Globus/ }));
+  // They are not told a second time in the bar.
+  expect(screen.queryByRole("region", { name: "Andere Chats" })).toBeNull();
+  fireEvent.click(latest.getByRole("button", { name: /^Globus/ }));
   await screen.findByText("Gesagt in Globus");
   expect(heading()).toBe("8b Geografie");
 });
@@ -745,7 +960,7 @@ test("deletes a chat on the start page and stays there", async () => {
   render(<App />);
   // Of today the time counts, and of other days the date.
   expect((await screen.findByRole("button", { name: /^Chat 1/ })).textContent)
-    .toMatch(/^Chat 1Fertig\d\d:\d\d$/);
+    .toMatch(/^Chat 1Fertig8b Geografie\d\d:\d\d$/);
   fireEvent.click((await screen.findAllByRole("button", { name: "Löschen: Chat 4" }))[0]);
   answers.delete_chat = () => {
     chats = [chat(1)];
@@ -753,7 +968,7 @@ test("deletes a chat on the start page and stays there", async () => {
   };
   await click("Chat löschen");
   expect(called("delete_chat")).toEqual([["delete_chat", { chat: 4 }]]);
-  await screen.findByRole("heading", { name: "Deine Klassen" });
+  await screen.findByRole("heading", START);
   expect(document.querySelectorAll(".chats li").length).toBe(1);
 });
 
@@ -782,9 +997,7 @@ test("an icon says what it does, or why it does nothing", async () => {
 test("a chat without a class can get one", async () => {
   chats = [chat(1, { class: 2 })];
   render(<App />);
-  await click("Neuer Chat ohne Klasse");
-  await screen.findByRole("heading", { name: "Ohne Klasse" });
-  expect(screen.queryByRole("combobox")).toBeNull();
+  await screen.findByRole("heading", START);
   answers.begin_chat = () => {
     chats = [chat(5, { class: null, state: "asks" }), ...chats];
     tellChats();
@@ -793,6 +1006,7 @@ test("a chat without a class can get one", async () => {
   fireEvent.change(await screen.findByLabelText("Nachricht"), { target: { value: "Idee" } });
   await click("Senden");
   expect(called("begin_chat")[0][1]).toMatchObject({ class: null });
+  await screen.findByRole("heading", { name: "Ohne Klasse" });
   const choice = await screen.findByRole("combobox");
   expect([...choice.querySelectorAll("option")].map((one) => one.textContent))
     .toEqual(["Klasse wählen", "8b Geografie", "10c Mathe"]);
@@ -819,11 +1033,13 @@ test("a chat without a class can get one", async () => {
 
 test("finds each of forty chats", async () => {
   chats = Array.from({ length: 40 }, (_, id) => chat(id, { class: id % 2 ? 7 : 2 }));
-  render(<App />);
-  const more = await screen.findAllByRole("button", { name: "17 weitere Chats" });
-  expect(document.querySelectorAll(".chats li").length).toBe(6);
-  more.forEach((button) => fireEvent.click(button));
-  expect(document.querySelectorAll(".chats li").length).toBe(40);
+  await start();
+  const rows = () => document.querySelectorAll(".bar .chats li").length;
+  expect(rows()).toBe(3);
+  await click("17 weitere Chats");
+  expect(rows()).toBe(20);
+  await click("Weniger anzeigen");
+  expect(rows()).toBe(3);
 });
 
 test("the memory takes the place of the chat until one is opened", async () => {
@@ -841,11 +1057,12 @@ test("the memory takes the place of the chat until one is opened", async () => {
   expect(screen.queryByRole("heading", { name: "Was sich der Agent merkt" })).toBeNull();
 });
 
-test("the start page leads to everything that the agent remembers", async () => {
+test("the settings lead to everything that the agent remembers and back", async () => {
   render(<App />);
-  fireEvent.click(await screen.findByRole("button", { name: "Ansehen und ändern" }));
+  await click("Einstellungen");
+  await click("Ansehen und ändern");
   await screen.findByRole("region", { name: "Über dich" });
   expect(called("read_notes")).toEqual([["read_notes", { class: null }]]);
-  fireEvent.click(screen.getByRole("button", { name: "Startseite" }));
-  await screen.findByRole("heading", { name: "Deine Klassen" });
+  fireEvent.click(within(screen.getByRole("main")).getByRole("button", { name: "Einstellungen" }));
+  await screen.findByRole("heading", { name: "Einstellungen", level: 1 });
 });

@@ -1,8 +1,9 @@
+import type { Channel } from "@tauri-apps/api/core";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Account_Serialize as Account, AiProblem } from "./bindings.ts";
-import { Chat } from "./Chat.tsx";
+import { App } from "./App.tsx";
 import { explainAi } from "./problems.ts";
 
 const NONE: Account = { state: "notConnected" };
@@ -24,7 +25,18 @@ beforeEach(() => {
   mockIPC((command, input) => {
     calls.push([command, input]);
     if (command in answers) return answers[command as Command]?.();
-    return command === "ai_accounts" ? structuredClone(accounts) : null;
+    switch (command) {
+      case "ai_accounts":
+        return structuredClone(accounts);
+      case "list_classes":
+        return [];
+      case "read_settings":
+        return { introduced: true };
+      case "watch_chats":
+        return (input as { list: Channel<unknown[]> }).list.onmessage([]);
+      default:
+        return null;
+    }
   });
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
@@ -35,21 +47,17 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const ignore = () => {};
-const page = {
-  chats: [],
-  chat: null,
-  classNames: new Map(),
-  drafts: new Map(),
-  onOpenChat: ignore,
-  onDeleted: ignore,
-  onClose: ignore,
-};
-const showChat = () => render(<Chat classId={1} page={page} />);
+/** The start page, which needs an AI. */
+const show = () => render(<App />);
+async function showSettings() {
+  show();
+  fireEvent.click(await screen.findByRole("button", { name: "Einstellungen" }));
+  await heading("Einstellungen");
+}
 const called = (command: string) => calls.filter(([name]) => name === command);
 const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
 const card = (name: string) => within(screen.getByRole("region", { name }));
-const heading = (name: string) => screen.findByRole("heading", { level: 2, name });
+const heading = (name: string) => screen.findByRole("heading", { name });
 const message = () => vi.waitFor(() => screen.getByRole("alert").textContent);
 
 const key = () => screen.getByLabelText<HTMLInputElement>("Gemini-Schlüssel");
@@ -59,7 +67,7 @@ function enterKey(value: string) {
 }
 
 test("asks for an AI first and says once where the content goes", async () => {
-  showChat();
+  show();
   await heading("Verbinde eine KI");
   expect(screen.queryByRole("textbox", { name: "Nachricht" })).toBeNull();
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "Verbinden" }).disabled).toBe(true);
@@ -80,16 +88,16 @@ test("asks for an AI first and says once where the content goes", async () => {
   click("Verstanden");
   await heading("Was möchtest du vorbereiten?");
   expect(screen.getByText(/^Dieser Chat nutzt dein Google-Konto mit Abrechnung/)).toBeDefined();
-  click("Verbunden mit Google Gemini");
-  await heading("Deine KI-Zugänge");
+  click("Einstellungen");
+  await heading("Einstellungen");
   expect(card("Google Gemini").getByText("Verbunden.")).toBeDefined();
   expect(card("Google Gemini").queryByText(/kostenlosen Zugang/)).toBeNull();
-  click("Zurück zum Chat");
+  click("Startseite");
   await heading("Was möchtest du vorbereiten?");
 });
 
 test("says what the free plan of Google cannot do", async () => {
-  showChat();
+  show();
   await heading("Verbinde eine KI");
   answers.connect_gemini = () => {
     accounts.gemini = FREE;
@@ -108,15 +116,14 @@ test("says what the free plan of Google cannot do", async () => {
   click("Verstanden");
   await heading("Was möchtest du vorbereiten?");
   expect(screen.getByText(/^Dieser Chat nutzt deinen kostenlosen Zugang/)).toBeDefined();
-  click("Verbunden mit Google Gemini");
-  await heading("Deine KI-Zugänge");
+  click("Einstellungen");
+  await heading("Einstellungen");
   expect(card("Google Gemini").getByText(/kostenlosen Zugang/)).toBeDefined();
 });
 
 test("explains why a key was refused and keeps it in the field", async () => {
   accounts.chatGpt = CHATGPT;
-  showChat();
-  fireEvent.click(await screen.findByRole("button", { name: "Verbunden mit ChatGPT" }));
+  await showSettings();
   answers.connect_gemini = fail("billingNeeded");
   enterKey("free-key");
   expect(await message()).toBe(explainAi("billingNeeded"));
@@ -129,13 +136,15 @@ test("explains why a key was refused and keeps it in the field", async () => {
   click("Verbinden");
   await heading("Google Gemini ist verbunden");
   click("Verstanden");
-  await screen.findByRole("button", { name: "Verbunden mit ChatGPT und Google Gemini" });
+  await heading("Einstellungen");
+  expect(card("ChatGPT").getByText(/^Verbunden als/)).toBeDefined();
+  expect(card("Google Gemini").getByText("Verbunden.")).toBeDefined();
 });
 
 test("waits for the browser, shows the address and can be cancelled", async () => {
   let finish: (problem: AiProblem) => void = () => {};
   answers.sign_in_chatgpt = () => new Promise((_, reject) => finish = reject);
-  showChat();
+  show();
   await heading("Verbinde eine KI");
   click("Weiter mit ChatGPT");
   expect(screen.getByRole("status").textContent).toContain("Melde dich im Browser an");
@@ -157,7 +166,7 @@ test("waits for the browser, shows the address and can be cancelled", async () =
 
 test("explains why a sign-in failed", async () => {
   answers.sign_in_chatgpt = fail("notEligible");
-  showChat();
+  show();
   await heading("Verbinde eine KI");
   click("Weiter mit ChatGPT");
   expect(await message()).toBe(explainAi("notEligible"));
@@ -165,7 +174,7 @@ test("explains why a sign-in failed", async () => {
 
 test("offers a new sign-in when the old one has expired, without the notice", async () => {
   accounts.chatGpt = { state: "expired", email: "lehrkraft@example.org" };
-  showChat();
+  show();
   await heading("Verbinde eine KI");
   expect(card("ChatGPT").getByText(/als lehrkraft@example.org ist abgelaufen/)).toBeDefined();
   expect(card("ChatGPT").getByRole("button", { name: "Trennen" })).toBeDefined();
@@ -179,10 +188,7 @@ test("offers a new sign-in when the old one has expired, without the notice", as
 
 test("disconnects and says when OpenAI did not confirm it", async () => {
   accounts = { chatGpt: CHATGPT, gemini: GEMINI };
-  showChat();
-  fireEvent.click(
-    await screen.findByRole("button", { name: "Verbunden mit ChatGPT und Google Gemini" }),
-  );
+  await showSettings();
   for (const name of ["ChatGPT", "Google Gemini"]) {
     fireEvent.click(card(name).getByRole("button", { name: "Verbrauch ansehen" }));
   }
@@ -205,13 +211,15 @@ test("disconnects and says when OpenAI did not confirm it", async () => {
     return true;
   };
   fireEvent.click(card("Google Gemini").getByRole("button", { name: "Trennen" }));
-  await heading("Verbinde eine KI");
+  await screen.findByLabelText("Gemini-Schlüssel");
   expect(screen.queryByRole("alert")).toBeNull();
+  click("Startseite");
+  await heading("Verbinde eine KI");
 });
 
 test("never shows an unreadable key store as no account", async () => {
   accounts = { chatGpt: { state: "unreadable" }, gemini: NONE };
-  showChat();
+  show();
   await heading("Verbinde eine KI");
   expect(card("ChatGPT").getByText(/lässt sich nicht lesen/)).toBeDefined();
   expect(screen.queryByRole("button", { name: "Weiter mit ChatGPT" })).toBeNull();
@@ -225,7 +233,7 @@ test("never shows an unreadable key store as no account", async () => {
 
 test("says when a page does not open and when the accounts cannot be read again", async () => {
   answers.open_page = fail("noBrowser");
-  showChat();
+  show();
   await heading("Verbinde eine KI");
   click("Schlüssel bei Google erstellen");
   expect(await message()).toBe(explainAi("noBrowser"));
@@ -236,10 +244,9 @@ test("says when a page does not open and when the accounts cannot be read again"
   await screen.findByText(explainAi("keyRejected"));
 });
 
-test("also says beside the conversation that the accounts cannot be read again", async () => {
+test("says in the settings that the accounts cannot be read again", async () => {
   accounts.chatGpt = CHATGPT;
-  showChat();
-  fireEvent.click(await screen.findByRole("button", { name: "Verbunden mit ChatGPT" }));
+  await showSettings();
   answers.connect_gemini = () => {
     answers.ai_accounts = fail("failed");
     return GEMINI;
@@ -247,12 +254,27 @@ test("also says beside the conversation that the accounts cannot be read again",
   enterKey("new-key");
   await heading("Google Gemini ist verbunden");
   click("Verstanden");
-  await heading("Was möchtest du vorbereiten?");
+  await heading("Einstellungen");
   expect(await message()).toBe(explainAi("failed"));
 });
 
 test("says so when the accounts cannot be read at all", async () => {
   answers.ai_accounts = fail("failed");
-  showChat();
+  show();
   expect(await message()).toBe(explainAi("failed"));
+});
+
+test("shows where the content goes even when the teacher has left the page of the sign-in", async () => {
+  let finish = () => {};
+  answers.sign_in_chatgpt = () => new Promise<null>((resolve) => (finish = () => resolve(null)));
+  show();
+  await heading("Verbinde eine KI");
+  click("Weiter mit ChatGPT");
+  click("So funktioniert's");
+  await heading("So funktioniert's");
+  accounts.chatGpt = CHATGPT;
+  finish();
+  await heading("ChatGPT ist verbunden");
+  click("Verstanden");
+  await heading("So funktioniert's");
 });

@@ -4,7 +4,6 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -16,7 +15,7 @@ use uuid::Uuid;
 use super::tools::EARLIER;
 use super::{Item, notes, tidy};
 use crate::ai::{Message, Service, ToolCall};
-use crate::files::{Class, Problem, Version, now, version_of};
+use crate::files::{Class, Problem, Version, now, version_of, write_whole};
 
 /// Format 1. The current one is made from it step by step, also for a new database.
 const TABLES: &str = "
@@ -203,11 +202,7 @@ impl Contents {
         let version = version_of(bytes);
         let stored = self.0.join(&version);
         if !stored.exists() {
-            fs::create_dir_all(&self.0)?;
-            let mut part = tempfile::NamedTempFile::new_in(&self.0)?;
-            part.write_all(bytes)?;
-            part.as_file().sync_all()?;
-            part.persist(&stored).map_err(|error| error.error)?;
+            write_whole(&stored, bytes)?;
         }
         Ok(version)
     }

@@ -6,6 +6,7 @@ mod child;
 pub mod files;
 mod frames;
 pub mod pages;
+mod settings;
 mod window;
 pub mod workspace;
 
@@ -23,6 +24,7 @@ use agent::{Agent, Commons};
 use ai::{Ai, SystemKeyStore};
 use files::FileService;
 use pages::{Converter, Pages, find_libre_office};
+use settings::SettingsFile;
 use workspace::{Limits, Outcome, Workspace};
 
 /// Starts the app. With `--check-workspace` it only checks, without a window, that the supplied workspace and
@@ -61,6 +63,7 @@ fn set_up(app: &mut App) -> Result<(), Box<dyn Error>> {
         app: app.config().identifier.clone(),
     }));
     let files = Arc::new(FileService::new(data.clone()));
+    app.manage(SettingsFile::new(&data));
     app.manage(Arc::new(Agent {
         ai: ai.clone(),
         files: files.clone(),
@@ -101,6 +104,8 @@ fn commands() -> Builder<tauri::Wry> {
             window::undo_change,
             window::open_file,
             window::open_licences,
+            window::read_settings,
+            window::write_settings,
             window::ai_accounts,
             window::sign_in_chatgpt,
             window::cancel_sign_in,

@@ -25,6 +25,7 @@ use specta::Type;
 use crate::workspace;
 use classes::paths;
 pub use classes::{Class, LinkedFolder};
+pub(crate) use disk::write_whole;
 use history::version_of_file;
 use history::{Answer, AnswerKind, AnswerState, Document, Event, History, Place, Seen, Transition};
 pub use history::{Entry, LastChange, Version};

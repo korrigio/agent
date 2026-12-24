@@ -1,7 +1,7 @@
 import { Channel } from "@tauri-apps/api/core";
-import { LoaderCircle, Play, SendHorizontal, Square } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
-import { NAMES, USAGE } from "./Accounts.tsx";
+import { LoaderCircle, Play, Square } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { NAMES } from "./Accounts.tsx";
 import {
   commands,
   type Conversation_Serialize as Talk,
@@ -10,6 +10,7 @@ import {
   type Waiting,
 } from "./bindings.ts";
 import { Items, Markdown, type OpenFile } from "./Items.tsx";
+import { MessageField, PlanInUse, UsageLink } from "./MessageField.tsx";
 import { ask, explain, explainAi, explainPause } from "./problems.ts";
 
 /** The chat after the next thing that happened in it. */
@@ -36,46 +37,25 @@ const WAITING: Record<Waiting, string> = {
     "Speicher frei hat.",
 };
 
-/** The plan or account that a chat uses, as part of a sentence. */
-const PLANS: Record<Service | "free", string> = {
-  chatGpt: "dein ChatGPT-Abo",
-  gemini: "dein Google-Konto mit Abrechnung",
-  free: "deinen kostenlosen Zugang bei Google",
-};
-
 /** Nearer to the end than this, the text scrolls along. */
 const NEAR_END = 80;
 
-/** One chat, or an empty one that begins with the first message. The agent works on when the teacher leaves it. */
-export function Conversation(
-  { chat, classId, connected, freeGemini, accountsButton, drafts, onBegun, onOpenFile }: {
-    /** Nothing as long as it has not begun. */
-    chat: number | null;
-    /** The class in which it begins. */
-    classId: number | null;
-    /** The services that can be used, at least one. */
-    connected: Service[];
-    /** Gemini is used with Google's free plan. */
-    freeGemini: boolean;
-    accountsButton: ReactNode;
-    /** Messages that were not sent yet, by chat. */
-    drafts: Map<string, string>;
-    onBegun: (chat: number) => void;
-    onOpenFile: OpenFile;
-  },
-) {
+/** One chat. The agent works on when the teacher leaves it. */
+export function Conversation({ chat, connected, freeGemini, drafts, onOpenFile }: {
+  chat: number;
+  /** The services that can be used. */
+  connected: Service[];
+  freeGemini: boolean;
+  /** Messages that were not sent yet, by place. */
+  drafts: Map<string, string>;
+  onOpenFile: OpenFile;
+}) {
   const [talk, setTalk] = useState<Talk | null>(null);
-  const place = chat === null ? `new in ${classId}` : `${chat}`;
-  const [draft, setDraft] = useState(drafts.get(place) ?? "");
-  const [choice, setChoice] = useState<Service | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  /** The message is on its way. */
-  const [sending, setSending] = useState(false);
   const list = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
 
   useEffect(() => {
-    if (chat === null) return;
     let isShown = true;
     const progress = new Channel<Progress>((step) => {
       if (!isShown) return;
@@ -95,81 +75,40 @@ export function Conversation(
     if (atEnd.current && list.current) list.current.scrollTop = list.current.scrollHeight;
   }, [talk]);
 
-  const service = talk?.service ?? (choice && connected.includes(choice) ? choice : connected[0]);
-  const items = talk?.items ?? [];
-  const lost = !connected.includes(service);
+  const service = talk?.service;
+  const lost = service !== undefined && !connected.includes(service);
   const live = talk?.live;
-  const canWrite = (chat === null || talk !== null) && !lost;
 
-  const write = (text: string) => {
-    setDraft(text);
-    drafts.set(place, text);
-  };
-
-  const send = async () => {
-    const text = draft.trim();
-    if (!text || live || sending || !canWrite) return;
-    setSending(true);
+  const send = async (text: string) => {
     setProblem(null);
     atEnd.current = true;
-    const result = chat === null
-      ? await ask(commands.beginChat(classId, service, text), explain)
-      : await ask(commands.sendMessage(chat, text), explain);
-    setSending(false);
-    if ("message" in result) return setProblem(result.message);
-    write("");
-    if (result.data !== null) onBegun(result.data);
+    const result = await ask(commands.sendMessage(chat, text), explain);
+    if (!("message" in result)) return true;
+    setProblem(result.message);
+    return false;
   };
 
-  /** Does something with a chat that has begun. */
   const command = async (answer: ReturnType<typeof commands.continueChat>) => {
     const result = await ask(answer, explain);
     setProblem("message" in result ? result.message : null);
   };
 
-  const sendWithEnter = (event: KeyboardEvent) => {
-    // While an accent or a sign is still being put together, Enter only confirms it.
-    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
-    event.preventDefault();
-    void send();
-  };
-
-  const openInBrowser = async (answer: ReturnType<typeof commands.openLink>) => {
-    const result = await ask(answer, explainAi);
+  const openLink = async (address: string) => {
+    const result = await ask(commands.openLink(address), explainAi);
     setProblem("message" in result ? result.message : null);
   };
-  const openLink = (address: string) => openInBrowser(commands.openLink(address));
-  const usageLink = (
-    <button
-      type="button"
-      className="link"
-      onClick={() => openInBrowser(commands.openPage(USAGE[service]))}
-    >
-      Verbrauch ansehen
-    </button>
-  );
 
   return (
     <>
       <div
-        className={items.length > 0 ? "conversation" : "conversation empty"}
+        className="conversation"
         role="log"
         ref={list}
         onScroll={({ currentTarget: { scrollHeight, scrollTop, clientHeight } }) => {
           atEnd.current = scrollHeight - scrollTop - clientHeight < NEAR_END;
         }}
       >
-        {items.length === 0 && (
-          <>
-            <h2>Was möchtest du vorbereiten?</h2>
-            <p>
-              Eine Stunde, eine ganze Reihe, eine Prüfung oder nur ein Arbeitsblatt: Schreib dem
-              Agenten einfach, worum es geht. Ihr könnt auch erst eine Idee besprechen, ganz ohne
-              Dateien.
-            </p>
-          </>
-        )}
-        <Items items={items} onOpenFile={onOpenFile} onOpenLink={openLink} />
+        <Items items={talk?.items ?? []} onOpenFile={onOpenFile} onOpenLink={openLink} />
         {live?.text && <Markdown text={live.text} sources={[]} onOpenLink={openLink} />}
         {live && !live.text && (
           <p role="status" className="status">
@@ -177,11 +116,13 @@ export function Conversation(
             {live.waiting ? WAITING[live.waiting] : "Der Agent arbeitet …"}
           </p>
         )}
-        {chat !== null && talk?.pause && (
+        {talk?.pause && (
           <div role="alert" className="pause">
             <p>
               {explainPause(talk.pause)}{" "}
-              {talk.pause.kind === "ai" && talk.pause.problem === "limitReached" && usageLink}
+              {talk.pause.kind === "ai" && talk.pause.problem === "limitReached" && (
+                <UsageLink service={talk.service} onProblem={setProblem} />
+              )}
             </p>
             <button
               type="button"
@@ -194,76 +135,33 @@ export function Conversation(
           </div>
         )}
       </div>
-      <form
-        className="composer"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void send();
-        }}
+      <MessageField
+        place={`${chat}`}
+        drafts={drafts}
+        placeholder="Antworte dem Agenten"
+        disabled={!talk || lost}
+        instead={live && (
+          <button
+            type="button"
+            className="primary"
+            onClick={() => command(commands.stopChat(chat))}
+          >
+            <Square />Anhalten
+          </button>
+        )}
+        below={service && !lost && (
+          <PlanInUse service={service} freeGemini={freeGemini} onProblem={setProblem} />
+        )}
+        onSend={send}
       >
         {problem && <p role="alert">{problem}</p>}
         {lost && (
           <p role="alert">
             Dieser Chat läuft mit {NAMES[service]}. Verbinde {NAMES[service]}{" "}
-            wieder oder beginne einen neuen Chat.
+            in den Einstellungen wieder oder beginne einen neuen Chat.
           </p>
         )}
-        {chat === null && connected.length > 1 && (
-          <fieldset>
-            <legend>Mit welcher KI beginnt dieser Chat?</legend>
-            {connected.map((one) => (
-              <label key={one}>
-                <input
-                  type="radio"
-                  name="service"
-                  checked={one === service}
-                  onChange={() => setChoice(one)}
-                />
-                {NAMES[one]}
-              </label>
-            ))}
-          </fieldset>
-        )}
-        <textarea
-          aria-label="Nachricht"
-          placeholder={chat !== null
-            ? "Antworte dem Agenten"
-            : "Nächste Woche beginne ich mit Kapitel 1.8. Was schlägst du vor?"}
-          rows={3}
-          value={draft}
-          onChange={(event) => write(event.target.value)}
-          onKeyDown={sendWithEnter}
-          disabled={!canWrite}
-        />
-        <div className="below">
-          {accountsButton}
-          {chat !== null && live
-            ? (
-              <button
-                type="button"
-                className="primary"
-                onClick={() => command(commands.stopChat(chat))}
-              >
-                <Square />Anhalten
-              </button>
-            )
-            : (
-              <button
-                type="submit"
-                className="primary"
-                disabled={!canWrite || sending || draft.trim() === ""}
-              >
-                <SendHorizontal />Senden
-              </button>
-            )}
-        </div>
-        {!lost && (
-          <p className="plan">
-            Dieser Chat nutzt {PLANS[service === "gemini" && freeGemini ? "free" : service]}.{" "}
-            {usageLink}
-          </p>
-        )}
-      </form>
+      </MessageField>
     </>
   );
 }

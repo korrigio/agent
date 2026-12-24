@@ -1,6 +1,6 @@
 import { Channel } from "@tauri-apps/api/core";
 import { CircleCheck, ExternalLink, LogIn, Plug, RotateCcw, Unplug } from "lucide-react";
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type FormEvent, type ReactNode, useCallback, useState } from "react";
 import {
   type Account_Serialize as Account,
   type Accounts_Serialize as AccountsOfTeacher,
@@ -19,14 +19,41 @@ export const USAGE: Record<Service, Page> = { chatGpt: "chatGptUsage", gemini: "
 /** What the teacher reads below one service. */
 type Message = { service: Service; text: string; settings?: boolean };
 
-/** Where the teacher connects and disconnects their AI accounts. */
-export function Accounts({ accounts, onChange, onConnected }: {
+/** The accounts as the app knows them, and how to read them again. */
+export function useAccounts() {
+  const [accounts, setAccounts] = useState<AccountsOfTeacher | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const renew = useCallback(async () => {
+    const result = await ask(commands.aiAccounts(), explainAi);
+    if ("message" in result) return setProblem(result.message);
+    setProblem(null);
+    setAccounts(result.data);
+  }, []);
+  return { accounts, problem, renew };
+}
+
+export type AccountsProps = {
   accounts: AccountsOfTeacher;
+  /** Why they may be out of date. */
+  problem: string | null;
   /** Reads the accounts again. */
   onChange: () => Promise<void>;
   /** A service was connected that was not connected before. */
   onConnected: (service: Service, free: boolean) => void;
-}) {
+};
+
+/** Takes the place of a chat as long as no AI is connected. */
+export function Connect(props: AccountsProps) {
+  return (
+    <div className="page">
+      <h2>Verbinde eine KI</h2>
+      <Accounts {...props} />
+    </div>
+  );
+}
+
+/** Where the teacher connects and disconnects their AI accounts. */
+export function Accounts({ accounts, problem, onChange, onConnected }: AccountsProps) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<Message | null>(null);
   /** The address of the sign-in, as long as the app waits for the browser. */
@@ -36,9 +63,9 @@ export function Accounts({ accounts, onChange, onConnected }: {
   async function run(service: Service, action: () => Promise<Omit<Message, "service"> | null>) {
     setBusy(true);
     setMessage(null);
-    const problem = await action();
+    const answer = await action();
     await onChange();
-    setMessage(problem && { service, ...problem });
+    setMessage(answer && { service, ...answer });
     setBusy(false);
   }
 
@@ -114,6 +141,8 @@ export function Accounts({ accounts, onChange, onConnected }: {
 
   return (
     <>
+      {problem && <p role="alert">{problem}</p>}
+      <p>Korrigio Agent arbeitet mit ChatGPT oder mit Google Gemini. Ein Zugang reicht.</p>
       {card(
         "chatGpt",
         signIn
@@ -267,7 +296,7 @@ export function Notice({ service, free, onClose }: {
   onClose: () => void;
 }) {
   return (
-    <section className="notice" aria-label="Hinweis">
+    <section className="page notice" aria-label="Hinweis">
       <h2>{NAMES[service]} ist verbunden</h2>
       <p>
         Was der Agent für eine Aufgabe braucht, geht an {COMPANIES[service]}: {free

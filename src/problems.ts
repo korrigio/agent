@@ -91,14 +91,16 @@ const AI_PROBLEMS: Record<AiProblem, string> = {
   notEligible:
     "Dieses ChatGPT-Konto lässt sich hier nicht nutzen. Du brauchst ein bezahltes Abo, " +
     "zum Beispiel Plus oder Pro, und musst bei der Anmeldung die Nutzung erlauben.",
-  signInAgain: "Deine Anmeldung bei ChatGPT ist abgelaufen. Melde dich noch einmal an.",
+  signInAgain: "Deine Anmeldung bei ChatGPT ist abgelaufen. Melde dich in den Einstellungen " +
+    "noch einmal an.",
   signInFailed: "Die Anmeldung ist nicht abgeschlossen. Versuche es noch einmal.",
   otherAccount: "Das ist ein anderes ChatGPT-Konto als vorher. Trenne zuerst das alte Konto und " +
     "melde dich dann neu an.",
-  notConnected: "Es ist keine KI verbunden. Verbinde zuerst deinen Zugang.",
+  notConnected: "Es ist keine KI verbunden. Verbinde deinen Zugang in den Einstellungen.",
   noBrowser: "Der Browser lässt sich nicht öffnen. Starte ihn selbst und versuche es noch einmal.",
   modelUnavailable: "Dein KI-Zugang enthält das Modell nicht, das Korrigio Agent benutzt.",
   searchUnavailable: "Die Suche im Internet ist mit deinem KI-Zugang nicht verfügbar.",
+  searchNotInPlan: "Der kostenlose Zugang von Google kann nicht im Internet suchen.",
   cutOff: "Die Antwort ist zu lang geworden und bricht ab.",
   tooLong: "Dieser Chat ist für die KI zu lang geworden. Beginne einen neuen Chat.",
   blocked: "Der KI-Dienst lehnt diese Anfrage wegen ihres Inhalts ab.",

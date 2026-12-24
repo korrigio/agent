@@ -1,5 +1,6 @@
-//! What the app does to files, and what differs between the systems. Nothing here replaces a file without
-//! keeping it: the only way over an existing file is `swap`, which leaves the old one under another name.
+//! What the app does to files, and what differs between the systems. Nothing here replaces a file of the teacher without
+//! keeping it: the only way over an existing one is `swap`, which leaves the old one under another name. Only
+//! `write_whole`, which is for the app's own folder, replaces its file.
 
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
@@ -76,6 +77,18 @@ pub fn is_open(path: &Path) -> io::Result<bool> {
 /// Whether an operation failed because another program has the file open.
 pub fn is_in_use(error: &io::Error) -> bool {
     system::is_in_use(error)
+}
+
+/// Writes a file in the app's own folder, which is made if needed. Under its name there is always a whole content: the old
+/// one or this one.
+pub fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let folder = path.parent().ok_or(ErrorKind::InvalidInput)?;
+    fs::create_dir_all(folder)?;
+    let mut part = tempfile::NamedTempFile::new_in(folder)?;
+    part.write_all(bytes)?;
+    part.as_file().sync_all()?;
+    part.persist(path).map_err(|error| error.error)?;
+    Ok(())
 }
 
 /// Writes a helper file completely to the disk. It gets the rights of the file it will replace.

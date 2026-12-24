@@ -1,42 +1,51 @@
 import { Channel } from "@tauri-apps/api/core";
-import { House } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { ArrowLeft } from "lucide-react";
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { Connect, Notice, useAccounts } from "./Accounts.tsx";
+import { Bar, type View } from "./Bar.tsx";
 import {
   type ChatEntry_Serialize as ChatEntry,
   type Class_Serialize as Class,
   commands,
+  type Service,
+  type Settings_Serialize as Settings,
 } from "./bindings.ts";
-import { Brand } from "./Brand.tsx";
-import { ClassPage } from "./ClassPage.tsx";
-import { LoosePage } from "./LoosePage.tsx";
+import { Chat } from "./Chat.tsx";
+import { LatestChats } from "./ChatList.tsx";
+import { LooseChats } from "./LooseChats.tsx";
+import { NewChat } from "./NewChat.tsx";
 import { Notes } from "./Notes.tsx";
-import { Overview } from "./Overview.tsx";
+import { OpenClass } from "./OpenClass.tsx";
+import { compare } from "./Files.tsx";
 import { ask, explain } from "./problems.ts";
+import { SettingsPage } from "./SettingsPage.tsx";
 import { useAction } from "./useAction.ts";
+import { Help, Welcome } from "./Welcome.tsx";
 
 const NO_CHATS: ChatEntry[] = [];
+const SERVICES: Service[] = ["chatGpt", "gemini"];
 
-/** What the teacher looks at beside the start page. */
-type Open = {
-  /** Nothing for a chat without a class. */
-  classId: number | null;
-  /** Nothing for a chat that has not begun. */
-  chat: number | null;
-  /** The class was just made and has only the name of its folder. */
-  isNew?: boolean;
-};
-
-/** The start page with all classes and chats, or the page with one chat. */
+/** The bar with all classes and chats, and beside it one page. */
 export function App() {
-  const [classes, setClasses] = useState<Class[] | null>(null);
+  const [listed, setListed] = useState<Class[] | null>(null);
+  const classes = useMemo(
+    () => listed && [...listed].sort((a, b) => compare(a.name, b.name)),
+    [listed],
+  );
   const [chats, setChats] = useState<ChatEntry[] | null>(null);
-  const [open, setOpen] = useState<Open | null>(null);
-  /** The teacher looks at everything that the agent remembers. */
-  const [showsNotes, setShowsNotes] = useState(false);
+  const [settings, setSettings] = useState<Settings | null>(null);
+  /** Why there are no settings. Then none are stored either, and the app works without them. */
+  const [settingsProblem, setSettingsProblem] = useState<string | null>(null);
+  const { accounts, problem: accountsProblem, renew: renewAccounts } = useAccounts();
+  const [view, setView] = useState<View>({ kind: "start" });
+  /** What the teacher has chosen on the start page for the next chat: a class, null for none, or nothing chosen yet. */
+  const [startClass, setStartClass] = useState<number | null>();
+  /** A service was just connected, and the teacher reads where their content goes. */
+  const [notice, setNotice] = useState<{ service: Service; free: boolean } | null>(null);
   /** Why the classes cannot be shown. */
   const [listProblem, setListProblem] = useState<string | null>(null);
   const [chatsProblem, setChatsProblem] = useState<string | null>(null);
-  /** Messages that were not sent yet, by chat. */
+  /** Messages that were not sent yet, by view. */
   const [drafts] = useState(() => new Map<string, string>());
   const { busy, problem, setProblem, run } = useAction();
 
@@ -44,7 +53,7 @@ export function App() {
     const result = await ask(commands.listClasses(), explain);
     if ("message" in result) return setListProblem(result.message);
     setListProblem(null);
-    setClasses(result.data);
+    setListed(result.data);
   }, []);
 
   // Also when the teacher comes back, for example after closing another window of the app, and on every other page: a class
@@ -54,7 +63,10 @@ export function App() {
     const onFocus = () => void renew();
     globalThis.addEventListener("focus", onFocus);
     return () => globalThis.removeEventListener("focus", onFocus);
-  }, [open, renew]);
+  }, [view, renew]);
+
+  // A service can have ended the sign-in while the agent worked.
+  useEffect(() => void renewAccounts(), [view, renewAccounts]);
 
   // The chats can only be opened with the classes. From then on the app tells every change.
   const canWatch = classes !== null;
@@ -65,14 +77,50 @@ export function App() {
     );
   }, [canWatch]);
 
+  useEffect(() => {
+    void ask(commands.readSettings(), explain).then((result) => {
+      if ("message" in result) setSettingsProblem(result.message);
+      else setSettings(result.data);
+    });
+  }, []);
+  /** Settings count as soon as they are stored. Returns why they are not. */
+  const change = useCallback(async (next: Settings) => {
+    const result = await ask(commands.writeSettings(next), explain);
+    if ("message" in result) return result.message;
+    setSettings(next);
+    return null;
+  }, []);
+
+  const connected = SERVICES.filter((service) => accounts?.[service].state === "connected");
+  const hasClass = (classes?.length ?? 0) > 0;
+  const hasChat = (chats?.length ?? 0) > 0;
+  /** Everything that the introduction leads to is there, also when the app is older than the introduction. */
+  const isSetUp = (connected.length > 0 && hasClass) || hasChat;
+  useEffect(() => {
+    // If it cannot be stored, the next start tries it again. The teacher has asked for nothing here.
+    if (isSetUp && settings && !settings.introduced) void change({ ...settings, introduced: true });
+  }, [isSetUp, settings, change]);
+
+  const classNames = useMemo(
+    () => new Map((classes ?? []).map(({ id, name }) => [id, name])),
+    [classes],
+  );
+
+  const go = (next: View) => {
+    setProblem(null);
+    setNotice(null);
+    setView(next);
+  };
+  const openChat = (chat: ChatEntry) => go({ kind: "chat", classId: chat.class, chat: chat.id });
+
   const create = () =>
     run(async () => {
       const result = await ask(commands.createClass(), explain);
       if ("message" in result) return result.message;
       const created = result.data;
       if (created) {
-        setClasses((known) => [...known ?? [], created]);
-        setOpen({ classId: created.id, chat: null, isNew: true });
+        setListed((known) => [...known ?? [], created]);
+        go({ kind: "chat", classId: created.id, chat: null, isNew: true });
       }
       return null;
     });
@@ -83,68 +131,168 @@ export function App() {
       return "message" in result ? result.message : null;
     });
 
-  const classNames = useMemo(
-    () => new Map((classes ?? []).map(({ id, name }) => [id, name])),
-    [classes],
-  );
+  const chat = view.kind === "chat" ? view.chat : null;
+  const entry = chats?.find(({ id }) => id === chat);
+  /** The class of this page. A chat can get one while it is open. Nothing on a page about all of them. */
+  const known = "classId" in view &&
+    classes?.find(({ id }) => id === (entry ? entry.class : view.classId));
+  const openId = known ? known.id : null;
 
-  const show = (next: Open) => {
-    setProblem(null);
-    setOpen(next);
-  };
-  if (open) {
-    // A chat can get a class while it is open.
-    const entry = chats?.find(({ id }) => id === open.chat);
-    const classId = entry ? entry.class : open.classId;
-    const known = classes?.find(({ id }) => id === classId);
-    const page = {
-      chats: chats ?? NO_CHATS,
-      chat: open.chat,
-      classNames,
-      drafts,
-      onOpenChat: (chat: number | null) => {
-        const next = chats?.find(({ id }) => id === chat);
-        show({ classId: next ? next.class : classId, chat });
-      },
-      onDeleted: (chat: number) =>
-        // The teacher can have opened another one in the meantime.
-        setOpen((now) => (now?.chat === chat ? { classId, chat: null } : now)),
-      onClose: () => setOpen(null),
-    };
-    return known
-      ? <ClassPage key={known.id} known={known} isNew={open.isNew ?? false} {...page} />
-      : <LoosePage classes={classes ?? []} {...page} />;
-  }
-  if (showsNotes) {
-    return (
-      <div className="app">
-        <aside className="bar">
-          <Brand />
-          <nav>
-            <button type="button" className="plain" onClick={() => setShowsNotes(false)}>
-              <House />Startseite
-            </button>
-          </nav>
-          <h1>Gedächtnis</h1>
-        </aside>
-        <main className="chat">
-          <Notes classId={null} classNames={classNames} chats={chats} />
-        </main>
-      </div>
+  /** A chat is gone. If it is the open one, a new one takes its place; the teacher can have opened another one meanwhile. */
+  const onDeleted = (deleted: number) =>
+    setView((now) =>
+      now.kind === "chat" && now.chat === deleted
+        ? { kind: "chat", classId: openId, chat: null }
+        : now
     );
-  }
+
+  const openContents = () => {
+    const props = { chats: chats ?? NO_CHATS, chat, onGo: go, onOpenChat: openChat, onDeleted };
+    if (!known) return <LooseChats classes={classes ?? []} {...props} />;
+    return (
+      <OpenClass
+        key={known.id}
+        known={known}
+        isNew={view.kind === "chat" && (view.isNew ?? false)}
+        showsNotes={view.kind === "notes"}
+        onRenamed={renew}
+        onRemoved={() => {
+          void renew();
+          // The teacher can be somewhere else by now. A chat that got its class while it was open does not name it here.
+          setView((now) =>
+            now === view || ("classId" in now && now.classId === known.id) ? { kind: "start" } : now
+          );
+        }}
+        {...props}
+      />
+    );
+  };
+  const hasOpen = view.kind === "chat" || Boolean(known);
+
+  const accountsProps = accounts && {
+    accounts,
+    problem: accountsProblem,
+    onChange: renewAccounts,
+    onConnected: (service: Service, free: boolean) => setNotice({ service, free }),
+  };
+
+  const page = (): ReactNode => {
+    if (!classes) return listProblem && <p role="alert">{listProblem}</p>;
+    if (notice) return <Notice {...notice} onClose={() => setNotice(null)} />;
+    switch (view.kind) {
+      case "help":
+        return <Help />;
+      case "settings":
+        return (
+          <SettingsPage
+            accounts={accountsProps}
+            accountsProblem={accountsProblem}
+            busy={busy}
+            onOpenNotes={() => go({ kind: "notes", classId: null })}
+            onOpenLicences={openLicences}
+          />
+        );
+      case "notes":
+        return (
+          <>
+            {!known && (
+              <button
+                type="button"
+                className="plain back"
+                onClick={() => go({ kind: "settings" })}
+              >
+                <ArrowLeft />Einstellungen
+              </button>
+            )}
+            <Notes key={openId} classId={openId} classNames={classNames} chats={chats} />
+          </>
+        );
+    }
+    if (!accountsProps) return accountsProblem && <p role="alert">{accountsProblem}</p>;
+    // Until everything is known, the start page would only appear for a moment.
+    if (!(settings || settingsProblem) || !(chats || chatsProblem)) return null;
+    if (view.kind === "start" && settings && !settings.introduced && !isSetUp) {
+      return (
+        <Welcome
+          accounts={accountsProps}
+          connected={connected}
+          classes={classes}
+          busy={busy}
+          onChooseFolder={create}
+          onSkipFolder={() => run(() => change({ ...settings, introduced: true }))}
+        />
+      );
+    }
+    if (connected.length === 0) return <Connect {...accountsProps} />;
+    const { gemini } = accountsProps.accounts;
+    const service = {
+      connected,
+      freeGemini: gemini.state === "connected" && gemini.free,
+      drafts,
+    };
+    if (view.kind === "start") {
+      const only = classes.length === 1 ? classes[0].id : null;
+      const isThere = startClass === null || classes.some(({ id }) => id === startClass);
+      const classId = startClass !== undefined && isThere ? startClass : only;
+      return (
+        <NewChat
+          classId={classId}
+          choice={{ classes, onChoose: setStartClass }}
+          {...service}
+          onBegun={(chat) => {
+            setStartClass(undefined);
+            go({ kind: "chat", classId, chat });
+          }}
+        >
+          <LatestChats chats={chats ?? NO_CHATS} classNames={classNames} onOpen={openChat} />
+        </NewChat>
+      );
+    }
+    if (view.chat === null) {
+      return (
+        <NewChat
+          key={openId}
+          classId={openId}
+          {...service}
+          onBegun={(chat) => go({ kind: "chat", classId: openId, chat })}
+        />
+      );
+    }
+    const { chat } = view;
+    return (
+      <Chat
+        key={chat}
+        chat={chat}
+        entry={entry}
+        {...service}
+        onDeleted={() => onDeleted(chat)}
+        onOpenFile={known
+          ? (path) =>
+            void run(async () => {
+              const result = await ask(commands.openFile(known.id, path), explain);
+              return "message" in result ? result.message : null;
+            })
+          : null}
+      />
+    );
+  };
+
   return (
-    <Overview
-      classes={classes}
-      chats={chats}
-      problem={problem ?? listProblem}
-      chatsProblem={chatsProblem}
-      busy={busy}
-      onOpen={(classId) => show({ classId, chat: null })}
-      onOpenChat={(chat) => show({ classId: chat.class, chat: chat.id })}
-      onCreate={create}
-      onOpenNotes={() => setShowsNotes(true)}
-      onOpenLicences={openLicences}
-    />
+    <div className="app">
+      <Bar
+        view={view}
+        classes={classes}
+        chats={chats ?? NO_CHATS}
+        open={hasOpen ? { classId: openId, contents: openContents() } : null}
+        classNames={classNames}
+        problem={problem ?? settingsProblem ?? (classes && listProblem)}
+        chatsProblem={chatsProblem}
+        busy={busy}
+        onGo={go}
+        onOpenChat={openChat}
+        onCreate={create}
+      />
+      <main className="sheet">{page()}</main>
+    </div>
   );
 }
