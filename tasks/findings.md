@@ -580,6 +580,8 @@ it and `drain-findings.sh` works through it.
 * **Open question:** how does the teacher agree to many lines at once, so that it is one step for them and the rule about their own words still holds for every line?
 * **Found by:** Felix in the first real test, 2026-12-24
 * **Impact class:** behaviour
+* **Order (2026-12-24):** depends on f-20261224-02. While that is open, this entry does not join another cluster: leave it out, `open` and `Blocked: none`, and the queue reaches it later. Only a session that was started for this entry alone sets `Blocked: waits-for-earlier-step`; whoever closes f-20261224-02 sets it back to `none`.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"761f2ab9703ac7a4fa22201be2e9fb989ad017805f583d77faa64826b3b7a81b","input_sha256":"946fcb075cdaa2813044ee07ea168bdb1aa3a14c4e46da8f39d5151eb8ba9a9f","kind":"mutation-receipt","operation":"48a8dbcd59afa694b63c15b065a4490994bbeda5bf5e91603e741943912b76d8","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-08"],"target":"f-20261224-08","v":1} -->
 
 ---
 
