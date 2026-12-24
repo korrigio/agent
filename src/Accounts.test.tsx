@@ -42,6 +42,7 @@ const page = {
   classNames: new Map(),
   drafts: new Map(),
   onOpenChat: ignore,
+  onDeleted: ignore,
   onClose: ignore,
 };
 const showChat = () => render(<Chat classId={1} page={page} />);

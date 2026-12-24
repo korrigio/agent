@@ -1,3 +1,4 @@
+import { Check, Folder, FolderPlus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import type { LinkedFolder_Serialize as LinkedFolder } from "./bindings.ts";
 
@@ -38,7 +39,7 @@ export function EditClass({ name, folders, naming, busy, ...actions }: {
           />
         </label>
         <button type="submit" className="primary" disabled={busy || draft.trim() === ""}>
-          Name speichern
+          <Check />Name speichern
         </button>
       </form>
       {!naming && (
@@ -49,6 +50,7 @@ export function EditClass({ name, folders, naming, busy, ...actions }: {
             <ul>
               {folders.map((folder) => (
                 <li key={folder.name}>
+                  <Folder />
                   <div>
                     {folder.name}
                     <small>{folder.location}</small>
@@ -67,7 +69,9 @@ export function EditClass({ name, folders, naming, busy, ...actions }: {
                 </li>
               ))}
             </ul>
-            <button type="button" onClick={onLink} disabled={busy}>Ordner hinzufügen</button>
+            <button type="button" onClick={onLink} disabled={busy}>
+              <FolderPlus />Ordner hinzufügen
+            </button>
           </section>
           {removing
             ? (
@@ -78,14 +82,18 @@ export function EditClass({ name, folders, naming, busy, ...actions }: {
                   bleiben, wo sie sind.
                 </p>
                 <div className="actions">
-                  <button type="button" onClick={onRemove} disabled={busy}>Klasse entfernen</button>
-                  <button type="button" onClick={() => setRemoving(false)}>Behalten</button>
+                  <button type="button" className="danger" onClick={onRemove} disabled={busy}>
+                    <Trash2 />Klasse entfernen
+                  </button>
+                  <button type="button" onClick={() => setRemoving(false)} autoFocus>
+                    Behalten
+                  </button>
                 </div>
               </div>
             )
             : (
               <button type="button" onClick={() => setRemoving(true)} disabled={busy}>
-                Klasse entfernen …
+                <Trash2 />Klasse entfernen …
               </button>
             )}
         </>

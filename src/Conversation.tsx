@@ -1,4 +1,5 @@
 import { Channel } from "@tauri-apps/api/core";
+import { LoaderCircle, Play, SendHorizontal, Square } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { NAMES, USAGE } from "./Accounts.tsx";
 import {
@@ -172,6 +173,7 @@ export function Conversation(
         {live?.text && <Markdown text={live.text} sources={[]} onOpenLink={openLink} />}
         {live && !live.text && (
           <p role="status" className="status">
+            <LoaderCircle />
             {live.waiting ? WAITING[live.waiting] : "Der Agent arbeitet …"}
           </p>
         )}
@@ -187,7 +189,7 @@ export function Conversation(
               disabled={lost}
               onClick={() => command(commands.continueChat(chat))}
             >
-              Weiter
+              <Play />Weiter
             </button>
           </div>
         )}
@@ -242,7 +244,7 @@ export function Conversation(
                 className="primary"
                 onClick={() => command(commands.stopChat(chat))}
               >
-                Anhalten
+                <Square />Anhalten
               </button>
             )
             : (
@@ -251,7 +253,7 @@ export function Conversation(
                 className="primary"
                 disabled={!canWrite || sending || draft.trim() === ""}
               >
-                Senden
+                <SendHorizontal />Senden
               </button>
             )}
         </div>

@@ -1,3 +1,14 @@
+import {
+  BookOpen,
+  Check,
+  ListOrdered,
+  type LucideIcon,
+  Pencil,
+  Plus,
+  Trash2,
+  UserRound,
+  Users,
+} from "lucide-react";
 import { type FormEvent, useCallback, useState } from "react";
 import {
   type ChatEntry_Serialize as ChatEntry,
@@ -6,6 +17,7 @@ import {
   type Place,
   type Section,
 } from "./bindings.ts";
+import { IconButton } from "./IconButton.tsx";
 import { ask, explain } from "./problems.ts";
 import { useAction, useChanges } from "./useAction.ts";
 
@@ -28,6 +40,13 @@ const HINTS: Record<Place["kind"], string> = {
   subject: "Zum Beispiel Lehrplan und Schulbuch.",
   class: "Zum Beispiel wie die Klasse ist, was sie schon gemacht hat und wann Prüfungen sind.",
   series: "Zum Beispiel Ziele und die Stunden bisher.",
+};
+
+const ICONS: Record<Place["kind"], LucideIcon> = {
+  teacher: UserRound,
+  subject: BookOpen,
+  class: Users,
+  series: ListOrdered,
 };
 
 const key = (place: Place) => JSON.stringify(place);
@@ -122,11 +141,15 @@ export function Notes({ classId, classNames, chats }: {
         const here = key(section.place);
         const isDraftHere = place === here;
         const isChange = (note: Note) => isDraftHere && draft?.replaces === note.id;
+        const Icon = ICONS[section.place.kind];
         const isSubject = section.place.kind === "subject";
         return (
           <section key={here} aria-label={title(section.place)}>
             <div className="notes-head">
-              <h3>{title(section.place)}</h3>
+              <h3>
+                <Icon />
+                <span>{title(section.place)}</span>
+              </h3>
               {classId !== null && isSubject && subject === null && (
                 <button
                   type="button"
@@ -146,23 +169,21 @@ export function Notes({ classId, classNames, chats }: {
                       <span>
                         {note.text} {note.byTeacher && <small>von dir</small>}
                       </span>
-                      <button
-                        type="button"
-                        aria-label={`Ändern: ${note.text}`}
+                      <IconButton
+                        icon={Pencil}
+                        name="Ändern"
+                        label={`Ändern: ${note.text}`}
                         disabled={busy || draft !== null}
                         onClick={() =>
                           setDraft({ place: section.place, replaces: note.id, text: note.text })}
-                      >
-                        Ändern
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={`Löschen: ${note.text}`}
+                      />
+                      <IconButton
+                        icon={Trash2}
+                        name="Löschen"
+                        label={`Löschen: ${note.text}`}
                         disabled={busy}
                         onClick={() => change(() => commands.deleteNote(note.id))}
-                      >
-                        Löschen
-                      </button>
+                      />
                     </>
                   )}
                 </li>
@@ -177,7 +198,7 @@ export function Notes({ classId, classNames, chats }: {
                   disabled={busy || draft !== null}
                   onClick={() => setDraft({ place: section.place, replaces: null, text: "" })}
                 >
-                  Zeile ergänzen
+                  <Plus />Zeile ergänzen
                 </button>
               )
               : <p className="hint">Hier ist kein Platz mehr für eine neue Zeile.</p>)}
@@ -216,7 +237,7 @@ function Editor({ label, text, maxLength, busy, onChange, onSave, onCancel }: {
         />
       </label>
       <button type="submit" className="primary" disabled={busy || text.trim() === ""}>
-        Speichern
+        <Check />Speichern
       </button>
       {onCancel && <button type="button" onClick={onCancel}>Abbrechen</button>}
     </form>

@@ -1,7 +1,25 @@
+import {
+  BookmarkCheck,
+  BookOpen,
+  Eraser,
+  Eye,
+  FileCheck,
+  FileDiff,
+  FolderSearch,
+  FolderTree,
+  GlobeOff,
+  ImageDown,
+  Images,
+  ListChecks,
+  type LucideIcon,
+  NotebookPen,
+  Wrench,
+} from "lucide-react";
 import type { ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Item_Serialize as Item, Source } from "./bindings.ts";
+import { FileIcon } from "./FileIcon.tsx";
 import { nameOf } from "./Files.tsx";
 import { carriedOut, Plan } from "./Plan.tsx";
 
@@ -10,6 +28,23 @@ type OpenLink = (address: string) => void;
 export type OpenFile = ((path: string) => void) | null;
 
 type Step = Exclude<Item, { kind: "teacher" | "agent" }>;
+
+const STEPS: Record<Step["kind"], LucideIcon> = {
+  listed: FolderSearch,
+  opened: BookOpen,
+  compared: FileDiff,
+  planned: ListChecks,
+  tidiedUp: FolderTree,
+  calculated: Wrench,
+  lookedAt: Eye,
+  searchedPictures: Images,
+  fetchedPicture: ImageDown,
+  remembered: BookmarkCheck,
+  forgotten: Eraser,
+  searchOff: GlobeOff,
+  shortened: NotebookPen,
+  saved: FileCheck,
+};
 
 /** Everything said and done in a chat. */
 export function Items({ items, onOpenFile, onOpenLink }: {
@@ -21,11 +56,17 @@ export function Items({ items, onOpenFile, onOpenLink }: {
     if (Array.isArray(group)) {
       return (
         <ul className="steps" key={index}>
-          {withoutRepeats(group).map((step, position) => (
-            <li key={position}>
-              <StepText step={step} onOpenFile={onOpenFile} />
-            </li>
-          ))}
+          {withoutRepeats(group).map((step, position) => {
+            const Icon = STEPS[step.kind];
+            return (
+              <li key={position}>
+                <Icon />
+                <div>
+                  <StepText step={step} onOpenFile={onOpenFile} />
+                </div>
+              </li>
+            );
+          })}
         </ul>
       );
     }
@@ -108,6 +149,7 @@ function StepText({ step, onOpenFile }: { step: Step; onOpenFile: OpenFile }) {
               key={path}
               onClick={() => onOpenFile(path)}
             >
+              <FileIcon name={path} />
               {nameOf(path)}
             </button>
           ))}

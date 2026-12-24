@@ -1,5 +1,5 @@
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App } from "./App.tsx";
 import type { Channel } from "@tauri-apps/api/core";
@@ -182,7 +182,7 @@ async function click(name: string | RegExp) {
 const listed = () =>
   [...document.querySelectorAll(".files ul")].map((list) => [
     list.parentElement!.querySelector("h2, h3")?.textContent,
-    ...[...list.querySelectorAll(".file :first-child")].map((file) => file.textContent),
+    ...[...list.querySelectorAll(".file > :first-child")].map((file) => file.textContent),
   ]);
 
 const allFiles = [
@@ -192,7 +192,7 @@ const allFiles = [
 
 const names = () =>
   [...document.querySelectorAll(".classes .class")].map((one) =>
-    [...one.children].map((part) => part.textContent)
+    [...one.querySelectorAll("strong, span")].map((part) => part.textContent)
   );
 
 test("shows all classes first and opens one with a click", async () => {
@@ -204,6 +204,9 @@ test("shows all classes first and opens one with a click", async () => {
   for (const text of [TRUNCATED, UNREADABLE_PARTS, "Nicht mehr im Ordner"]) {
     expect(screen.queryByText(text)).toBeNull();
   }
+  const kinds = [...document.querySelectorAll(".files .file-icon")].map((icon) => icon.classList);
+  expect(kinds.map((kind) => kind.contains("slides"))).toEqual([false, true, true]);
+  expect(kinds[0].contains("text")).toBe(true);
   // With one folder its name says nothing new.
   expect(screen.queryByText("Unterricht 8b")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Startseite" }));
@@ -251,7 +254,7 @@ test("leads to the first class and asks for its name", async () => {
   expect(called("rename_class")).toEqual([["rename_class", { class: 7, name: "8b Geografie" }]]);
   await vi.waitFor(() => expect(listed()).toEqual(allFiles));
   expect(heading()).toBe("8b Geografie");
-  expect(screen.queryByLabelText(/Klasse/)).toBeNull();
+  expect(screen.queryByLabelText(/Wie heißt die Klasse|Name der Klasse/)).toBeNull();
 });
 
 test("a new class can keep the name of its folder and be changed later", async () => {
@@ -511,8 +514,8 @@ test("the start page shows the chats of each class and opens one with a click", 
   const [first, second] = document.querySelectorAll<HTMLElement>(".classes > li");
   const rows = () => within(first).getAllByRole("listitem").map((row) => row.textContent);
   expect(rows()).toEqual([
-    expect.stringMatching(/^ZeitzonenArbeitet gerade23.12.2026/),
-    expect.stringMatching(/^GlobusNeu: Wartet auf deine Antwort23.12.2026/),
+    expect.stringMatching(/^ZeitzonenArbeitet23.12.2026/),
+    expect.stringMatching(/^GlobusNeu: Wartet auf dich23.12.2026/),
     expect.stringMatching(/^Chat 5Fertig/),
   ]);
   expect(within(second).getAllByRole("listitem").length).toBe(1);
@@ -539,10 +542,13 @@ test("moves between chats while the agent works", async () => {
   chats = [chat(3, { state: "working" }), chat(2), chat(1, { class: 2, state: "working" })];
   await start();
   const others = () => screen.queryByRole("region", { name: "Andere Chats" });
-  await vi.waitFor(() => expect(others()?.textContent).toMatch(/Chat 110c MatheArbeitet gerade/));
+  await vi.waitFor(() => expect(others()?.textContent).toMatch(/Chat 1Arbeitet10c Mathe/));
   // The folders of the class stay as they are until the agent has finished.
-  const edit = screen.getByRole<HTMLButtonElement>("button", { name: "Klasse bearbeiten" });
-  expect(edit.disabled).toBe(true);
+  const edit = screen.getByRole("button", { name: "Klasse bearbeiten" });
+  const canEdit = () => edit.ariaDisabled !== "true";
+  expect(canEdit()).toBe(false);
+  fireEvent.click(edit);
+  expect(screen.queryByLabelText("Name der Klasse")).toBeNull();
   await click(/^Chat 3/);
   await screen.findByText("Gesagt in Chat 3");
   screen.getByRole("button", { name: "Anhalten" });
@@ -557,9 +563,9 @@ test("moves between chats while the agent works", async () => {
   const before = called("list_files").length;
   chats = [chat(3), chat(2), chat(1, { class: 2, isNew: true })];
   tellChats();
-  await vi.waitFor(() => expect(edit.disabled).toBe(false));
+  await vi.waitFor(() => expect(canEdit()).toBe(true));
   await vi.waitFor(() => expect(called("list_files").length).toBe(before + 1));
-  expect(others()?.textContent).toMatch(/Chat 110c MatheNeu: Fertig/);
+  expect(others()?.textContent).toMatch(/Chat 1Neu: Fertig10c Mathe/);
   await click(/^Chat 1/);
   await screen.findByRole("heading", { name: "10c Mathe" });
   // A class that has got another name has it everywhere.
@@ -567,7 +573,7 @@ test("moves between chats while the agent works", async () => {
   answers.list_classes = () => [{ ...geography, name: "8b Erdkunde" }, maths];
   tellChats();
   await click(/^Chat 1/);
-  await vi.waitFor(() => expect(others()?.textContent).toMatch(/Chat 38b Erdkunde/));
+  await vi.waitFor(() => expect(others()?.textContent).toMatch(/Chat 3Neu: Fertig8b Erdkunde/));
   chats = [chat(3), chat(1, { class: 2, isNew: true })];
   tellChats();
   await vi.waitFor(() => expect(others()).toBeNull());
@@ -588,11 +594,16 @@ test("a new chat opens as soon as it has begun", async () => {
   expect(called("begin_chat")[0][1]).toMatchObject({ class: 7, text: "Los." });
 });
 
-test("renames and deletes a chat", async () => {
+/** The buttons of one chat: the first in the list, the last above the open chat. */
+const actions = (what: "Umbenennen" | "Löschen", name: string) =>
+  screen.getAllByRole("button", { name: `${what}: ${name}` });
+
+test("renames and deletes the open chat", async () => {
   chats = [chat(3), chat(2)];
   await start();
   await click(/^Chat 3/);
-  await click("Umbenennen");
+  await screen.findByRole("heading", { name: "Chat 3" });
+  fireEvent.click(actions("Umbenennen", "Chat 3").at(-1)!);
   const name = screen.getByLabelText<HTMLInputElement>("Name des Chats");
   expect(name.value).toBe("Chat 3");
   fireEvent.change(name, { target: { value: "Vulkane" } });
@@ -603,12 +614,17 @@ test("renames and deletes a chat", async () => {
   await click("Name speichern");
   await screen.findByRole("heading", { name: "Vulkane" });
   expect(called("rename_chat")).toEqual([["rename_chat", { chat: 3, name: "Vulkane" }]]);
+  // The keyboard stays where it was.
+  expect(document.activeElement).toBe(actions("Umbenennen", "Vulkane").at(-1));
 
-  await click("Löschen");
+  fireEvent.click(actions("Löschen", "Vulkane").at(-1)!);
   expect(alert()).toMatch(/Die Dateien in deinen Ordnern bleiben/);
+  expect(document.activeElement?.textContent).toBe("Behalten");
   await click("Behalten");
+  expect(alert()).toBeUndefined();
+  expect(document.activeElement).toBe(actions("Löschen", "Vulkane").at(-1));
   expect(called("delete_chat")).toEqual([]);
-  await click("Löschen");
+  fireEvent.click(actions("Löschen", "Vulkane").at(-1)!);
   answers.delete_chat = fail({ kind: "agentWorks" });
   await click("Chat löschen");
   await screen.findByText(/Der Agent arbeitet hier gerade/);
@@ -619,12 +635,131 @@ test("renames and deletes a chat", async () => {
   await click("Chat löschen");
   await screen.findByText("Was möchtest du vorbereiten?");
   expect(screen.queryByText("Vulkane")).toBeNull();
+});
+
+test("renames and deletes chats in the list", async () => {
+  chats = [chat(3), chat(2), chat(1, { state: "working" })];
+  await start();
+  await click(/^Chat 3/);
+  await screen.findByText("Gesagt in Chat 3");
+  fireEvent.click(actions("Umbenennen", "Chat 2")[0]);
+  const name = () => screen.queryByLabelText<HTMLInputElement>("Name des Chats");
+  fireEvent.change(name()!, { target: { value: "Verworfen" } });
+  fireEvent.keyDown(name()!, { key: "Escape" });
+  expect(name()).toBeNull();
+  expect(called("rename_chat")).toEqual([]);
+  fireEvent.click(actions("Umbenennen", "Chat 2")[0]);
+  expect(name()!.value).toBe("Chat 2");
+  fireEvent.change(name()!, { target: { value: "Vulkane" } });
+  answers.rename_chat = fail({ kind: "failed" });
+  await click("Name speichern");
+  await vi.waitFor(() => expect(alert()).toBe(explain({ kind: "failed" })));
+  expect(name()!.value).toBe("Vulkane");
+  answers.rename_chat = () => {
+    chats = [chat(3), chat(2, { name: "Vulkane" }), chat(1, { state: "working" })];
+    return tellChats();
+  };
+  calls = [];
+  await click("Name speichern");
+  expect(called("rename_chat")).toEqual([["rename_chat", { chat: 2, name: "Vulkane" }]]);
+  await screen.findByRole("button", { name: /^Vulkane/ });
+  expect(name()).toBeNull();
+  expect(alert()).toBeUndefined();
+
+  // Another chat goes, and the open one stays.
+  fireEvent.click(actions("Löschen", "Vulkane")[0]);
+  answers.delete_chat = () => {
+    chats = chats.slice(0, 1).concat(chats.slice(2));
+    return tellChats();
+  };
+  await click("Chat löschen");
+  expect(called("delete_chat")).toEqual([["delete_chat", { chat: 2 }]]);
+  expect(screen.queryByRole("button", { name: /^Vulkane/ })).toBeNull();
+  screen.getByText("Gesagt in Chat 3");
+
   // Not while the agent works in it.
-  chats = [chat(2, { state: "working" })];
+  const [remove] = actions("Löschen", "Chat 1");
+  expect(remove.ariaDisabled).toBe("true");
+  fireEvent.click(remove);
+  expect(alert()).toBeUndefined();
+
+  // Without the open chat a new one can begin.
+  fireEvent.click(actions("Löschen", "Chat 3")[0]);
+  answers.delete_chat = () => {
+    chats = chats.slice(1);
+    return tellChats();
+  };
+  await click("Chat löschen");
+  await screen.findByText("Was möchtest du vorbereiten?");
+  expect(heading()).toBe("8b Geografie");
+});
+
+test("a chat that is opened while another one is deleted stays open", async () => {
+  chats = [chat(3), chat(2)];
+  await start();
+  await click(/^Chat 3/);
+  await screen.findByText("Gesagt in Chat 3");
+  const question = () => screen.getByRole<HTMLButtonElement>("button", { name: "Chat löschen" });
+  fireEvent.click(actions("Löschen", "Chat 3")[0]);
+  // The agent can begin to work before the teacher has answered.
+  chats = [chat(3, { state: "working" }), chat(2)];
   tellChats();
+  await vi.waitFor(() => expect(question().disabled).toBe(true));
+  chats = [chat(3), chat(2)];
+  tellChats();
+  await vi.waitFor(() => expect(question().disabled).toBe(false));
+  let finish = () => {};
+  answers.delete_chat = () => new Promise<null>((resolve) => (finish = () => resolve(null)));
+  fireEvent.click(question());
+  await vi.waitFor(() => expect(called("delete_chat").length).toBe(1));
   await click(/^Chat 2/);
-  const remove = await screen.findByRole<HTMLButtonElement>("button", { name: "Löschen" });
-  expect(remove.disabled).toBe(true);
+  await screen.findByText("Gesagt in Chat 2");
+  await act(() => {
+    chats = [chat(2)];
+    tellChats();
+    finish();
+  });
+  await vi.waitFor(() => expect(screen.queryByText("Chat 3")).toBeNull());
+  screen.getByText("Gesagt in Chat 2");
+});
+
+test("deletes a chat on the start page and stays there", async () => {
+  chats = [chat(1, { at: Date.now() / 1000 }), chat(4, { class: null })];
+  render(<App />);
+  // Of today the time counts, and of other days the date.
+  expect((await screen.findByRole("button", { name: /^Chat 1/ })).textContent)
+    .toMatch(/^Chat 1Fertig\d\d:\d\d$/);
+  fireEvent.click((await screen.findAllByRole("button", { name: "Löschen: Chat 4" }))[0]);
+  answers.delete_chat = () => {
+    chats = [chat(1)];
+    return tellChats();
+  };
+  await click("Chat löschen");
+  expect(called("delete_chat")).toEqual([["delete_chat", { chat: 4 }]]);
+  await screen.findByRole("heading", { name: "Deine Klassen" });
+  expect(document.querySelectorAll(".chats li").length).toBe(1);
+});
+
+test("an icon says what it does, or why it does nothing", async () => {
+  chats = [chat(3), chat(2, { state: "working" })];
+  await start();
+  const tip = () => document.querySelector(".tip")?.textContent;
+  const [rename] = await screen.findAllByRole("button", { name: "Umbenennen: Chat 3" });
+  fireEvent.mouseEnter(rename);
+  expect(tip()).toBe("Umbenennen");
+  fireEvent.mouseLeave(rename);
+  expect(tip()).toBeUndefined();
+  act(() => rename.focus());
+  expect(tip()).toBe("Umbenennen");
+  fireEvent.keyDown(rename, { key: "Escape" });
+  expect(tip()).toBeUndefined();
+  const [remove] = actions("Löschen", "Chat 2");
+  act(() => remove.focus());
+  expect(tip()).toBe("Halte den Agenten zuerst an.");
+  const reason = remove.getAttribute("aria-describedby")!;
+  expect(document.getElementById(reason)!.textContent).toBe(tip());
+  act(() => remove.blur());
+  expect(tip()).toBeUndefined();
 });
 
 test("a chat without a class can get one", async () => {

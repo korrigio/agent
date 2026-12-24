@@ -1,10 +1,12 @@
 import { Channel } from "@tauri-apps/api/core";
+import { House } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   type ChatEntry_Serialize as ChatEntry,
   type Class_Serialize as Class,
   commands,
 } from "./bindings.ts";
+import { Brand } from "./Brand.tsx";
 import { ClassPage } from "./ClassPage.tsx";
 import { LoosePage } from "./LoosePage.tsx";
 import { Notes } from "./Notes.tsx";
@@ -104,6 +106,9 @@ export function App() {
         const next = chats?.find(({ id }) => id === chat);
         show({ classId: next ? next.class : classId, chat });
       },
+      onDeleted: (chat: number) =>
+        // The teacher can have opened another one in the meantime.
+        setOpen((now) => (now?.chat === chat ? { classId, chat: null } : now)),
       onClose: () => setOpen(null),
     };
     return known
@@ -113,9 +118,12 @@ export function App() {
   if (showsNotes) {
     return (
       <div className="app">
-        <aside className="board">
+        <aside className="bar">
+          <Brand />
           <nav>
-            <button type="button" onClick={() => setShowsNotes(false)}>Startseite</button>
+            <button type="button" className="plain" onClick={() => setShowsNotes(false)}>
+              <House />Startseite
+            </button>
           </nav>
           <h1>Gedächtnis</h1>
         </aside>

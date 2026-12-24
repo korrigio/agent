@@ -43,7 +43,7 @@ COMMIT;
 /// After this time without a step, a chat keeps only those contents that are nowhere else.
 const KEEP_SAVED: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
-/// Longer is no name for a chat, a subject or a series. The window knows it too, see `MAX_NAME` in `src/ChatHead.tsx` and
+/// Longer is no name for a chat, a subject or a series. The window knows it too, see `MAX_NAME` in `src/ChatActions.tsx` and
 /// `src/Notes.tsx`.
 const MAX_NAME: usize = 60;
 

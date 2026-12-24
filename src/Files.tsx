@@ -1,14 +1,26 @@
+import { History as HistoryIcon, RotateCcw, Undo2 } from "lucide-react";
 import type {
   Entry_Serialize as Entry,
   LastChange,
   ListedFile_Serialize as ListedFile,
   Listing_Serialize as Listing,
 } from "./bindings.ts";
+import { FileIcon } from "./FileIcon.tsx";
+import { IconButton } from "./IconButton.tsx";
 
 export type History = { document: number; entries: Entry[] };
 
 const { format } = new Intl.DateTimeFormat("de", { dateStyle: "medium", timeStyle: "short" });
 export const time = (seconds: number) => format(seconds * 1000);
+
+const ofToday = new Intl.DateTimeFormat("de", { timeStyle: "short" });
+const ofBefore = new Intl.DateTimeFormat("de", { dateStyle: "medium" });
+/** The time of today or an earlier day, where there is little room. */
+export const shortTime = (seconds: number) => {
+  const at = new Date(seconds * 1000);
+  const isToday = at.toDateString() === new Date().toDateString();
+  return (isToday ? ofToday : ofBefore).format(at);
+};
 
 export function Undo({ change, busy, onUndo }: {
   change: LastChange;
@@ -22,7 +34,7 @@ export function Undo({ change, busy, onUndo }: {
         {change.description}
       </p>
       <button type="button" onClick={() => onUndo(change.answer)} disabled={busy}>
-        Rückgängig machen
+        <Undo2 />Rückgängig machen
       </button>
     </section>
   );
@@ -121,26 +133,33 @@ function FileRow({ file, gone, history, busy, onOpen, onShowHistory, onRestore }
   return (
     <li>
       <div className="file">
-        {gone !== undefined ? <span>{gone}</span> : (
-          <button
-            type="button"
-            title="Öffnen"
-            onClick={() => onOpen(pathOf(file))}
-            disabled={busy}
-          >
-            {name}
-          </button>
-        )}
+        {gone !== undefined
+          ? (
+            <span>
+              <FileIcon name={name} />
+              <span>{gone}</span>
+            </span>
+          )
+          : (
+            <button
+              type="button"
+              className="plain"
+              title="Öffnen"
+              onClick={() => onOpen(pathOf(file))}
+              disabled={busy}
+            >
+              <FileIcon name={name} />
+              <span>{name}</span>
+            </button>
+          )}
         {document !== null && (
-          <button
-            type="button"
-            className="history-button"
-            aria-label={`Verlauf von ${name}`}
+          <IconButton
+            icon={HistoryIcon}
+            name="Verlauf"
+            label={`Verlauf von ${name}`}
             aria-expanded={open}
             onClick={() => onShowHistory(open ? null : document)}
-          >
-            Verlauf
-          </button>
+          />
         )}
       </div>
       {open && <Versions entries={history.entries} busy={busy} onRestore={onRestore} />}
@@ -186,7 +205,7 @@ function Versions({ entries, busy, onRestore }: {
               onClick={() => onRestore(entry.id)}
               disabled={busy}
             >
-              Wiederherstellen
+              <RotateCcw />Wiederherstellen
             </button>
           )}
         </li>

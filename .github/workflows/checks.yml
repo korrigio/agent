@@ -97,6 +97,9 @@ jobs:
           cp -R "src-tauri/target/release/bundle/macos/Korrigio Agent.app" "$RUNNER_TEMP"
           cd "$RUNNER_TEMP/empty"
           "$RUNNER_TEMP/Korrigio Agent.app/Contents/MacOS/korrigio-agent" --check-workspace
+          # Pictures cannot be seen in the log, but their text can be turned back into one.
+          sips -s format png -Z 64 "$RUNNER_TEMP/Korrigio Agent.app/Contents/Resources/icon.icns" --out "$RUNNER_TEMP/icon.png"
+          echo "Icon: $(base64 -i "$RUNNER_TEMP/icon.png")"
       - name: Start the workspace and the converter of the installed app (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -107,3 +110,10 @@ jobs:
           $check = Start-Process "$env:LOCALAPPDATA/Korrigio Agent/korrigio-agent.exe" --check-workspace -Wait -PassThru -WorkingDirectory "$env:RUNNER_TEMP/empty" -RedirectStandardError "$env:RUNNER_TEMP/message.txt"
           Get-Content "$env:RUNNER_TEMP/message.txt"
           if ($check.ExitCode -ne 0) { throw "the check ended with $($check.ExitCode)" }
+          # Pictures cannot be seen in the log, but their text can be turned back into one.
+          Add-Type -AssemblyName System.Drawing
+          foreach ($program in (Get-Item src-tauri/target/release/bundle/nsis/*.exe).FullName, "$env:LOCALAPPDATA/Korrigio Agent/korrigio-agent.exe") {
+            $png = [IO.MemoryStream]::new()
+            [Drawing.Icon]::ExtractAssociatedIcon((Resolve-Path $program)).ToBitmap().Save($png, [Drawing.Imaging.ImageFormat]::Png)
+            "Icon: $([Convert]::ToBase64String($png.ToArray()))"
+          }

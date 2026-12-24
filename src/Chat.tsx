@@ -1,3 +1,4 @@
+import { Plug } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Accounts, NAMES, Notice } from "./Accounts.tsx";
 import {
@@ -5,7 +6,7 @@ import {
   commands,
   type Service,
 } from "./bindings.ts";
-import { ChatHead } from "./ChatHead.tsx";
+import { ChatActions } from "./ChatActions.tsx";
 import type { ChatPage } from "./ClassPage.tsx";
 import { Conversation } from "./Conversation.tsx";
 import type { OpenFile } from "./Items.tsx";
@@ -19,7 +20,7 @@ export function Chat({ classId, page, onOpenFile = null }: {
   page: ChatPage;
   onOpenFile?: OpenFile;
 }) {
-  const { chats, chat, drafts, onOpenChat } = page;
+  const { chats, chat, drafts, onOpenChat, onDeleted } = page;
   const [accounts, setAccounts] = useState<AccountsOfTeacher | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [managing, setManaging] = useState(false);
@@ -73,11 +74,11 @@ export function Chat({ classId, page, onOpenFile = null }: {
     <main className="chat">
       {problem && <p role="alert">{problem}</p>}
       {entry && (
-        <ChatHead
-          key={`head of ${entry.id}`}
-          chat={entry}
-          onDeleted={() => onOpenChat(null)}
-        />
+        <header className="chat-head">
+          <ChatActions key={entry.id} chat={entry} onDeleted={() => onDeleted(entry.id)}>
+            <h2>{entry.name}</h2>
+          </ChatActions>
+        </header>
       )}
       <Conversation
         key={chat ?? `new in ${classId}`}
@@ -88,7 +89,7 @@ export function Chat({ classId, page, onOpenFile = null }: {
         freeGemini={accounts.gemini.state === "connected" && accounts.gemini.free}
         accountsButton={
           <button type="button" onClick={() => setManaging(true)}>
-            Verbunden mit {connected.map((service) => NAMES[service]).join(" und ")}
+            <Plug />Verbunden mit {connected.map((service) => NAMES[service]).join(" und ")}
           </button>
         }
         onBegun={onOpenChat}

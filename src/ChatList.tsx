@@ -1,25 +1,37 @@
+import {
+  ChevronDown,
+  ChevronUp,
+  CircleCheck,
+  CirclePause,
+  LoaderCircle,
+  type LucideIcon,
+  MessageCircleQuestionMark,
+} from "lucide-react";
 import { useState } from "react";
 import type { ChatEntry_Serialize as ChatEntry, ChatState } from "./bindings.ts";
-import { time } from "./Files.tsx";
+import { ChatActions } from "./ChatActions.tsx";
+import { shortTime } from "./Files.tsx";
 
 /** So many chats of a class are visible at first. */
 const FIRST = 3;
 
-const STATES: Record<ChatState, string> = {
-  working: "Arbeitet gerade",
-  asks: "Wartet auf deine Antwort",
-  paused: "Angehalten",
-  finished: "Fertig",
+const STATES: Record<ChatState, { icon: LucideIcon; word: string }> = {
+  working: { icon: LoaderCircle, word: "Arbeitet" },
+  asks: { icon: MessageCircleQuestionMark, word: "Wartet auf dich" },
+  paused: { icon: CirclePause, word: "Angehalten" },
+  finished: { icon: CircleCheck, word: "Fertig" },
 };
 
 /** Chats with their state, in the order in which they come: the newest first. */
-export function ChatList({ chats, open = null, classNames, onOpen }: {
+export function ChatList({ chats, open = null, classNames, onOpen, onDeleted }: {
   chats: ChatEntry[];
   /** The chat that is open beside the list. */
   open?: number | null;
   /** Names of classes by their number, for chats of different classes in one list. */
   classNames?: Map<number, string>;
   onOpen: (chat: ChatEntry) => void;
+  /** Only for a page with an open chat. The list itself is renewed by the app. */
+  onDeleted?: (chat: number) => void;
 }) {
   const [all, setAll] = useState(false);
   const isVisible = ({ id }: ChatEntry, index: number) => all || index < FIRST || id === open;
@@ -32,21 +44,25 @@ export function ChatList({ chats, open = null, classNames, onOpen }: {
           // What the teacher sees right now is not new.
           const isNew = chat.isNew && chat.id !== open;
           const className = classNames && chat.class !== null && classNames.get(chat.class);
+          const { icon: Icon, word } = STATES[chat.state];
           return (
             <li key={chat.id}>
-              <button
-                type="button"
-                aria-current={chat.id === open ? "page" : undefined}
-                className={isNew ? `${chat.state} new` : chat.state}
-                onClick={() => onOpen(chat)}
-              >
-                <strong>{chat.name}</strong>
-                {className && <span>{className}</span>}
-                <span>
-                  <em>{isNew && "Neu: "}{STATES[chat.state]}</em>
-                  {chat.at !== null && <time>{time(chat.at)}</time>}
-                </span>
-              </button>
+              <ChatActions chat={chat} onDeleted={() => onDeleted?.(chat.id)}>
+                <button
+                  type="button"
+                  aria-current={chat.id === open ? "page" : undefined}
+                  className={isNew ? `plain ${chat.state} new` : `plain ${chat.state}`}
+                  onClick={() => onOpen(chat)}
+                >
+                  <Icon />
+                  <strong>{chat.name}</strong>
+                  <span>
+                    <em>{isNew && "Neu: "}{word}</em>
+                    {className && <span>{className}</span>}
+                    {chat.at !== null && <time>{shortTime(chat.at)}</time>}
+                  </span>
+                </button>
+              </ChatActions>
             </li>
           );
         })}
@@ -54,10 +70,11 @@ export function ChatList({ chats, open = null, classNames, onOpen }: {
       {(hidden > 0 || all) && (
         <button
           type="button"
-          className="more"
+          className="plain more"
           aria-expanded={all}
           onClick={() => setAll(!all)}
         >
+          {all ? <ChevronUp /> : <ChevronDown />}
           {all ? "Weniger anzeigen" : hidden === 1 ? "1 weiterer Chat" : `${hidden} weitere Chats`}
         </button>
       )}

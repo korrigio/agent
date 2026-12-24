@@ -1,3 +1,4 @@
+import { Brain, House, MessageSquarePlus, SquarePen } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
 import {
   type ChatEntry_Serialize as ChatEntry,
@@ -5,10 +6,12 @@ import {
   commands,
   type Listing_Serialize as Listing,
 } from "./bindings.ts";
+import { Brand } from "./Brand.tsx";
 import { Chat } from "./Chat.tsx";
 import { ChatList, OtherChats } from "./ChatList.tsx";
 import { EditClass } from "./EditClass.tsx";
 import { FileList, type History, Undo } from "./Files.tsx";
+import { IconButton } from "./IconButton.tsx";
 import { Notes } from "./Notes.tsx";
 import { ask, explain } from "./problems.ts";
 import { useAction, useChanges } from "./useAction.ts";
@@ -24,6 +27,8 @@ export type ChatPage = {
   drafts: Map<string, string>;
   /** Nothing opens a new one. */
   onOpenChat: (chat: number | null) => void;
+  /** The chat is gone. If it was open, a new one takes its place. */
+  onDeleted: (chat: number) => void;
   onClose: () => void;
 };
 
@@ -90,33 +95,37 @@ export function ClassPage({ known, isNew, ...page }: {
   const own = chats.filter((one) => one.class === id);
   const agentWorks = own.some((one) => one.state === "working");
   const fixed = busy || agentWorks;
-  const why = agentWorks ? "Das geht wieder, sobald der Agent fertig ist." : undefined;
   return (
     <div className="app">
-      <aside className="board">
+      <aside className="bar">
+        <Brand />
         <nav>
-          <button type="button" onClick={onClose} disabled={busy}>Startseite</button>
+          <button type="button" className="plain" onClick={onClose} disabled={busy}>
+            <House />Startseite
+          </button>
           <button
             type="button"
+            className="plain"
+            aria-pressed={showsNotes}
+            onClick={() => setShowsNotes(!showsNotes)}
+          >
+            <Brain />Gedächtnis
+          </button>
+        </nav>
+        <div className="title">
+          <h1>{name}</h1>
+          <IconButton
+            icon={SquarePen}
+            name="Klasse bearbeiten"
             aria-expanded={editing}
             onClick={() => {
               setEditing(!editing);
               setNaming(false);
             }}
-            disabled={fixed}
-            title={why}
-          >
-            Klasse bearbeiten
-          </button>
-          <button
-            type="button"
-            aria-pressed={showsNotes}
-            onClick={() => setShowsNotes(!showsNotes)}
-          >
-            Gedächtnis
-          </button>
-        </nav>
-        <h1>{name}</h1>
+            disabled={busy}
+            unavailable={agentWorks ? "Das geht wieder, sobald der Agent fertig ist." : undefined}
+          />
+        </div>
         {message && <p role="alert">{message}</p>}
         {editing && (
           <EditClass
@@ -138,9 +147,16 @@ export function ClassPage({ known, isNew, ...page }: {
           <section aria-label="Chats">
             <div className="section-head">
               <h2>Chats</h2>
-              <button type="button" onClick={() => onOpenChat(null)}>Neuer Chat</button>
+              <button type="button" onClick={() => onOpenChat(null)}>
+                <MessageSquarePlus />Neuer Chat
+              </button>
             </div>
-            <ChatList chats={own} open={chat} onOpen={({ id }) => onOpenChat(id)} />
+            <ChatList
+              chats={own}
+              open={chat}
+              onOpen={({ id }) => onOpenChat(id)}
+              onDeleted={page.onDeleted}
+            />
           </section>
         )}
         <OtherChats

@@ -1,9 +1,11 @@
+import { FolderInput, House, MessageSquarePlus } from "lucide-react";
 import { useState } from "react";
 import {
   type ChatEntry_Serialize as ChatEntry,
   type Class_Serialize as Class,
   commands,
 } from "./bindings.ts";
+import { Brand } from "./Brand.tsx";
 import { Chat } from "./Chat.tsx";
 import { ChatList, OtherChats } from "./ChatList.tsx";
 import type { ChatPage } from "./ClassPage.tsx";
@@ -18,9 +20,12 @@ export function LoosePage({ classes, ...page }: { classes: Class[] } & ChatPage)
   const open = loose.find((one) => one.id === chat);
   return (
     <div className="app">
-      <aside className="board">
+      <aside className="bar">
+        <Brand />
         <nav>
-          <button type="button" onClick={onClose}>Startseite</button>
+          <button type="button" className="plain" onClick={onClose}>
+            <House />Startseite
+          </button>
         </nav>
         <h1>Ohne Klasse</h1>
         <p>Hier kommt der Agent an keine Dateien und kann keine speichern.</p>
@@ -28,9 +33,16 @@ export function LoosePage({ classes, ...page }: { classes: Class[] } & ChatPage)
         <section aria-label="Chats">
           <div className="section-head">
             <h2>Chats</h2>
-            <button type="button" onClick={() => onOpenChat(null)}>Neuer Chat</button>
+            <button type="button" onClick={() => onOpenChat(null)}>
+              <MessageSquarePlus />Neuer Chat
+            </button>
           </div>
-          <ChatList chats={loose} open={chat} onOpen={({ id }) => onOpenChat(id)} />
+          <ChatList
+            chats={loose}
+            open={chat}
+            onOpen={({ id }) => onOpenChat(id)}
+            onDeleted={page.onDeleted}
+          />
         </section>
         <OtherChats
           chats={chats.filter((one) => one.class !== null)}
@@ -70,13 +82,10 @@ function Assign({ chat, classes }: { chat: ChatEntry; classes: Class[] }) {
           {sorted.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
         </select>
       </label>
-      <button
-        type="submit"
-        disabled={busy || works || choice === ""}
-        title={works ? "Das geht, sobald der Agent fertig ist." : undefined}
-      >
-        Zuordnen
+      <button type="submit" disabled={busy || works || choice === ""}>
+        <FolderInput />Zuordnen
       </button>
+      {works && <small>Das geht, sobald der Agent fertig ist.</small>}
       {problem && <p role="alert">{problem}</p>}
     </form>
   );

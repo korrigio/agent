@@ -1,4 +1,5 @@
 import { Channel } from "@tauri-apps/api/core";
+import { CircleCheck, ExternalLink, LogIn, Plug, RotateCcw, Unplug } from "lucide-react";
 import { type FormEvent, type ReactNode, useState } from "react";
 import {
   type Account_Serialize as Account,
@@ -103,7 +104,7 @@ export function Accounts({ accounts, onChange, onConnected }: {
               type="button"
               onClick={() => openPage("chatGpt", USAGE.chatGpt)}
             >
-              Einstellungen öffnen
+              <ExternalLink />Einstellungen öffnen
             </button>
           )}
         </div>
@@ -147,7 +148,7 @@ export function Accounts({ accounts, onChange, onConnected }: {
                 onClick={signInWithChatGpt}
                 disabled={busy}
               >
-                Weiter mit ChatGPT
+                <LogIn />Weiter mit ChatGPT
               </button>
             </>
           ),
@@ -174,10 +175,10 @@ export function Accounts({ accounts, onChange, onConnected }: {
           </label>
           <div className="actions">
             <button type="submit" className="primary" disabled={busy || key.trim() === ""}>
-              Verbinden
+              <Plug />Verbinden
             </button>
             <button type="button" onClick={() => openPage("gemini", "geminiKeys")}>
-              Schlüssel bei Google erstellen
+              <ExternalLink />Schlüssel bei Google erstellen
             </button>
           </div>
         </form>,
@@ -196,7 +197,10 @@ function State({ account, busy, whenNotConnected, onShowUsage, onDisconnect, onR
   onRetry: () => void;
 }) {
   const disconnect = (label: string) => (
-    <button type="button" onClick={onDisconnect} disabled={busy}>{label}</button>
+    <button type="button" onClick={onDisconnect} disabled={busy}>
+      <Unplug />
+      {label}
+    </button>
   );
   switch (account.state) {
     case "notConnected":
@@ -204,7 +208,10 @@ function State({ account, busy, whenNotConnected, onShowUsage, onDisconnect, onR
     case "connected":
       return (
         <>
-          <p>{account.email ? `Verbunden als ${account.email}.` : "Verbunden."}</p>
+          <p className="connected">
+            <CircleCheck />
+            <span>{account.email ? `Verbunden als ${account.email}.` : "Verbunden."}</span>
+          </p>
           {account.free && (
             <p>
               Du nutzt den kostenlosen Zugang, ohne Suche im Internet und mit einem Tageslimit. Hast
@@ -213,7 +220,9 @@ function State({ account, busy, whenNotConnected, onShowUsage, onDisconnect, onR
             </p>
           )}
           <div className="actions">
-            <button type="button" onClick={onShowUsage}>Verbrauch ansehen</button>
+            <button type="button" onClick={onShowUsage}>
+              <ExternalLink />Verbrauch ansehen
+            </button>
             {disconnect("Trennen")}
           </div>
         </>
@@ -238,7 +247,9 @@ function State({ account, busy, whenNotConnected, onShowUsage, onDisconnect, onR
             verbinde ihn neu.
           </p>
           <div className="actions">
-            <button type="button" onClick={onRetry} disabled={busy}>Noch einmal versuchen</button>
+            <button type="button" onClick={onRetry} disabled={busy}>
+              <RotateCcw />Noch einmal versuchen
+            </button>
             {disconnect("Zugang entfernen")}
           </div>
         </>
