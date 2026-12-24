@@ -756,3 +756,20 @@ it and `drain-findings.sh` works through it.
 
 * **Pushed (2026-12-24):** 73cb2f4. CI run 51612412963 is green on Linux and Windows. macOS not proven for the app: no machine was free, two attempts were cancelled; the workspace on macOS is green.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"1df540f0116b2c512d1dada7cd201babebf929ba3cf5cc94ea1a22f713d03e1c","input_sha256":"dee8fd4c2c3c0634e0bdeb3ed9e35da5d95a922bebcc07785acbee31aa94d21d","kind":"mutation-receipt","operation":"44b310e26de6ae4796dab142768cecec9c151f144f685bf6c500d9b650702d27","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-12"],"target":"f-20261224-12","v":1} -->
+
+---
+
+## 2026-12-24 — filed through the inbox spool
+
+### 2026-12-24 — On Windows the app can end programs that have nothing to do with it
+* **ID:** f-20261224-13 · **Status:** open · **Area:** app · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Filed from:** 0f57b919-4f9c-45ff-9a43-606531d4c27f
+
+* **Defect:** `Family` in `src-tauri/src/pages/limited.rs` finds everything that a converter started by the number of the parent, and ends all of it afterwards with `taskkill /F`. Windows keeps this number when the parent is long gone, and gives it to new processes. When the converter gets the number of such a parent, the old children of that parent count as its own, although they are older than it.
+* **Failure scenario:** a launcher starts Word and ends. Later the app converts a document, and the converter gets the number of the launcher. When the converter has finished, the app ends Word without asking, and what was not saved is lost.
+* **CI run:** 51599175951 (first red run of `app (windows-latest)`, commit 5423dfb, whose code is the same as that of the green commit a96864a): `cargo test` vanished in the middle of the tests with the exit code 1 and without any message, as after `taskkill /F`. That this was the cause fits but is not proven.
+* **Where:** `src-tauri/src/pages/limited.rs` (`Family::refresh`).
+* **Goal:** a process that is older than its alleged parent never belongs to it.
+* **Proof:** a test with an old process whose parent number was given away again, a real child and grandchild, and a number that was reused; the Windows job is green.
+* **Found by:** drain session 0f57b919-4f9c-45ff-9a43-606531d4c27f before the push of f-20261224-04
+* **Impact class:** data-loss
