@@ -448,3 +448,20 @@ it and `drain-findings.sh` works through it.
 * **Open question:** which of Korrigio's colours and shapes fit a window for hours of work, and where do icons help instead of filling the page?
 * **Found by:** Felix in the first real test, 2026-12-24
 * **Impact class:** behaviour
+
+---
+
+## 2026-12-24 — filed through the inbox spool
+
+### 2026-12-24 — A start page that explains the app, and one page for all settings
+* **ID:** f-20261224-02 · **Status:** open · **Area:** app · **Root:** - · **Entry:** build · **Blocked:** none
+
+* **Defect:** the start page lists classes and links without saying what the app does. One sentence about the folder exists, but it disappears with the first class. There is no place for settings: the AI accounts are behind a button under the message field, the memory is a link. Read "The window" in `docs/CONCEPT.md` first.
+* **Felix, 2026-12-24:** "It looks like I'm missing somehow a structure here and a general explanation of what Corigio Agent does, why I have to select a folder, that it is restricted to only this folder, some kind of explanations and some settings."
+* **Where:** `src/Overview.tsx`, `src/App.tsx`, `src/ClassPage.tsx`, `src/LoosePage.tsx`, `src/Accounts.tsx`, `src/Notes.tsx`, `src-tauri/src/window.rs`; a new small store for settings in the app's data.
+* **Depends on:** the entry "Give the app Korrigio's look". If that is not handled, do not start: set `Blocked` to `waits-for-earlier-step`.
+* **Goal:** (1) The first start says in a few German sentences what the app does, and leads through its steps: connect an AI, choose a folder. It explains that the agent works with the material in the folder and saves new files there, that it cannot open any other folder, that every change can be undone for 400 days, and that messages, what it reads and its web searches go to OpenAI or Google. The third step, getting to know each other, is added by the entry about the interview. (2) Every later start has the bar with the classes on the left and in the middle the message field "Was möchtest du vorbereiten?" with a choice of the class or none, and below it the latest chats, those that wait for the teacher first. No buttons with kinds of tasks (concept, "Product"). (3) The same left bar is on every page, with "Einstellungen" and "So funktioniert's", which shows the explanation again. (4) The page for settings holds the AI accounts, the memory and the licences now. The entries about models, wording and messages add their part, so it needs a simple, typed store for settings that survives an update. (5) The chat says "Kostenloser Zugang: ohne Suche im Internet" instead of a sentence that sounds like an error (`src/Items.tsx`, `searchOff`), when the reason is Gemini's free plan.
+* **Proof:** tests for the first start with nothing, with an AI but no class, and with a class but no AI; a chat begun from the start page with and without a class; screenshots of the first start, the start page with none, one and twelve classes, and the settings, in light and dark and in a small window.
+* **Open question:** how short can the explanation be so that teachers read it and still know what the agent can reach and where their content goes?
+* **Found by:** Felix in the first real test, 2026-12-24
+* **Impact class:** behaviour
