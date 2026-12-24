@@ -531,3 +531,19 @@ it and `drain-findings.sh` works through it.
 * **Proof:** tests for a formula in a line and one of its own, a chemical one, a half and a wrong one, a price, and a formula that tries to contain a link or a picture; a screenshot of a physics answer in light and dark.
 * **Found by:** screenshot of Felix's first real test, 2026-12-24
 * **Impact class:** behaviour
+
+---
+
+## 2026-12-24 — filed through the inbox spool
+
+### 2026-12-24 — The agent writes "die Schüler", and the teacher can change that
+* **ID:** f-20261224-07 · **Status:** open · **Area:** lessons · **Root:** - · **Entry:** lens · **Blocked:** none
+
+* **Defect:** nothing tells the agent how to name groups of people, so the model decides. In the first real test ChatGPT wrote "Die Schüler:innen", Gemini "die Lernenden" and "die Schülerinnen und Schüler". The same worksheet could mix all of them. Read "Wording" in `docs/CONCEPT.md` first.
+* **Felix, 2026-12-24:** "I don't like this formulation with the gender speech at all. [...] By default, it should definitely be off and only say, die Schüler erklären". He agreed to offer other forms as a setting.
+* **Where:** `src-tauri/src/agent/instructions.md`, `src-tauri/src/agent/mod.rs` (where the instructions are put together), the page for settings.
+* **Depends on:** the entry about the start page and the settings. If that is not handled, do not start: set `Blocked` to `waits-for-earlier-step`.
+* **Goal:** (1) Without a choice the agent writes "die Schüler", "die Lehrer" and so on, in the chat and in every document, not "Schüler:innen", "Schülerinnen und Schüler" or "Lernende" as a way around it. (2) The settings offer two other forms: "Schülerinnen und Schüler" and "Schüler:innen". (3) What the teacher says in a chat counts more than the setting. (4) Existing texts and quotes keep their wording when the agent works on such a file. (5) The app does not raise the topic by itself, neither at the first start nor in the interview.
+* **Proof:** tests that the right rule is in the instructions of both services for each setting, and that a change counts from the next message on. Whether both models keep to it is tried with real accounts and annotated to f-20261223-06.
+* **Found by:** Felix in the first real test, 2026-12-24
+* **Impact class:** behaviour
