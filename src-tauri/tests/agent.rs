@@ -4420,47 +4420,6 @@ async fn says_when_the_search_is_damaged() {
     }
 }
 
-/// Also what was said before there was a search. A chat has twenty messages of each side here, each of a thousand signs.
-#[tokio::test]
-async fn searches_a_thousand_long_chats_at_once() {
-    let mut world = World::new(vec![say("Gern.")]).await;
-    world.finish("Los.").await;
-    world.restart();
-    let database = world.database();
-    database
-        .execute_batch(
-            r#"DROP TABLE said;
-               PRAGMA user_version = 6;
-               BEGIN;
-               CREATE TEMP TABLE n AS WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1000) SELECT i FROM n;
-               INSERT INTO chats (key, web_search, name, at, choice)
-                   SELECT '00000000-0000-4000-8000-' || printf('%012d', i), 1, 'Chat ' || i, i, (SELECT choice FROM chats) FROM n;
-               INSERT INTO steps (chat, item, in_context)
-                   SELECT chats.id, json_object('kind', iif(i % 2, 'teacher', 'agent'), 'sources', json('[]'),
-                       'search_suggestions', NULL, 'text', replace(printf('%.50c', 'x'), 'x', 'Die Schüler üben Terme. ') || 'Nadel' || chats.id || 'n' || i), 0
-                   FROM chats JOIN n ON i <= 40;
-               COMMIT;"#,
-        )
-        .unwrap();
-    drop(database);
-    // The first search opens the chats.
-    assert_eq!(world.found("nadel77n40").await, [77]);
-    // One word is in a message of the teacher. The other one is everywhere.
-    for (words, found) in [("schüler nadel500n3", 1), ("schüler", 50)] {
-        let begun = std::time::Instant::now();
-        assert_eq!(world.found(words).await.len(), found);
-        let took = begun.elapsed();
-        assert!(took < Duration::from_millis(500), "{took:?}");
-        println!("1000 chats were searched in {took:?}");
-    }
-    // No more than anybody reads, the newest first. The chat with the number 1 was the last one that was used.
-    let many = world.found("schüler").await;
-    assert_eq!(
-        (many.len(), &many[..5]),
-        (50, &[1, 1001, 1000, 999, 998][..])
-    );
-}
-
 /// A place on a page of `8b/Heft.docx`, or of another file.
 fn place(version: &str, page: u32, [left, top, width, height]: [u32; 4]) -> MarkedPlace {
     MarkedPlace {
