@@ -561,6 +561,8 @@ it and `drain-findings.sh` works through it.
 * **Proof:** tests that the right rule is in the instructions of both services for each setting, and that a change counts from the next message on. Whether both models keep to it is tried with real accounts and annotated to f-20261223-06.
 * **Found by:** Felix in the first real test, 2026-12-24
 * **Impact class:** behaviour
+* **Order (2026-12-24):** depends on f-20261224-02. While that is open, this entry does not join another cluster: leave it out, `open` and `Blocked: none`, and the queue reaches it later. Only a session that was started for this entry alone sets `Blocked: waits-for-earlier-step`; whoever closes f-20261224-02 sets it back to `none`.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"761f2ab9703ac7a4fa22201be2e9fb989ad017805f583d77faa64826b3b7a81b","input_sha256":"946fcb075cdaa2813044ee07ea168bdb1aa3a14c4e46da8f39d5151eb8ba9a9f","kind":"mutation-receipt","operation":"99c2ec72a370c86c061e7ed1031843996fd8140047ab0c8f83ed9880e015fde1","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-07"],"target":"f-20261224-07","v":1} -->
 
 ---
 
