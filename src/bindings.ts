@@ -820,6 +820,7 @@ export type SuggestedNote_Deserialize = {
 	/**  Nothing if the others only go. */
 	text?: string | null,
 	replaces: ReplacedNote[],
+	/**  What the agent said about a similar line that the teacher deleted. It is checked again when this one is stored. */
 	isNew: boolean,
 };
 
@@ -829,6 +830,7 @@ export type SuggestedNote_Serialize = {
 	/**  Nothing if the others only go. */
 	text: string | null,
 	replaces: ReplacedNote[],
+	/**  What the agent said about a similar line that the teacher deleted. It is checked again when this one is stored. */
 	isNew: boolean,
 };
 
