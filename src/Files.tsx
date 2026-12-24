@@ -4,7 +4,6 @@ import {
   FolderOpen,
   History as HistoryIcon,
   RotateCcw,
-  Search,
   Undo2,
 } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -16,6 +15,7 @@ import type {
 } from "./bindings.ts";
 import { FileIcon } from "./FileIcon.tsx";
 import { IconButton } from "./IconButton.tsx";
+import { SearchField } from "./SearchField.tsx";
 
 export type History = { document: number; entries: Entry[] };
 
@@ -101,16 +101,12 @@ export function FileList({ listing, ofChat, ...actions }: {
   );
   return (
     <>
-      <label className="search">
-        <Search />
-        <input
-          type="search"
-          aria-label="Dateien suchen"
-          placeholder="Datei suchen"
-          value={words}
-          onChange={(event) => setWords(event.target.value)}
-        />
-      </label>
+      <SearchField
+        label="Dateien suchen"
+        placeholder="Datei suchen"
+        words={words}
+        onSearch={setWords}
+      />
       {listing.truncated && (
         <p role="status">
           In dieser Klasse gibt es sehr viele Dateien. Du siehst nur einen Teil davon.

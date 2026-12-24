@@ -58,6 +58,8 @@ export const commands = {
 	openLink: (address: string, options?: InvokeOptions) => typedError<null, AiProblem>(__TAURI_INVOKE("open_link", { address }, options)),
 	/** Tells the list of all chats, now and after every change. */
 	watchChats: (list: Channel<ChatEntry_Serialize[]>, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("watch_chats", { list }, options)),
+	/** Searches the names of all chats and what was said in them. */
+	searchChats: (words: string, options?: InvokeOptions) => typedError<FoundChat_Serialize[], Problem>(__TAURI_INVOKE("search_chats", { words }, options)),
 	/** Tells the whole chat and then every step in it, until another chat is opened. */
 	openChat: (chat: number, progress: Channel<Progress_Serialize>, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("open_chat", { chat, progress }, options)),
 	/** Begins a chat, with or without a class, and returns its number. The agent works on its own from then on. */
@@ -358,6 +360,32 @@ export type FilesPanel_Serialize = {
 };
 
 export type Found = Found_Serialize | Found_Deserialize;
+
+/**  A chat that contains all words. */
+export type FoundChat = FoundChat_Serialize | FoundChat_Deserialize;
+
+/**  A chat that contains all words. */
+export type FoundChat_Deserialize = {
+	chat: number,
+	/**  The message with the words. Nothing if they are only in the name. */
+	message?: FoundMessage | null,
+};
+
+/**  A chat that contains all words. */
+export type FoundChat_Serialize = {
+	chat: number,
+	/**  The message with the words. Nothing if they are only in the name. */
+	message: FoundMessage | null,
+};
+
+export type FoundMessage = {
+	/**  Its place among everything said and done in the chat, counted from 0. */
+	item: number,
+	/**  The text around the first word that was found. */
+	before: string,
+	word: string,
+	after: string,
+};
 
 export type Found_Deserialize = {
 	files: ListedFile_Deserialize[],

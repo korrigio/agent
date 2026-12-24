@@ -118,6 +118,7 @@ fn commands() -> Builder<tauri::Wry> {
             window::open_page,
             window::open_link,
             window::watch_chats,
+            window::search_chats,
             window::open_chat,
             window::begin_chat,
             window::send_message,

@@ -8,6 +8,7 @@ import type {
   ChatEntry_Serialize as ChatEntry,
   Class_Serialize as Class,
   Entry_Serialize as Entry,
+  Item_Serialize as Item,
   Listing_Serialize as Listing,
   Problem,
   Progress_Serialize as Progress,
@@ -101,7 +102,8 @@ type Command =
   | "rename_chat"
   | "delete_chat"
   | "assign_chat"
-  | "read_notes";
+  | "read_notes"
+  | "search_chats";
 
 let calls: [string, unknown][];
 let answers: Record<Command, () => unknown>;
@@ -110,6 +112,10 @@ let chats: ChatEntry[];
 /** Tells the window the chats as they are now. */
 let tellChats: () => void;
 let watching: Problem | null;
+/** What else was said and done in every chat. */
+let more: Item[];
+/** Tells the next step in the open chat. */
+let tell: (step: Progress) => void;
 /** A chat in which only its name was said. */
 const chat = (id: number, rest: Partial<ChatEntry> = {}): ChatEntry => ({
   id,
@@ -126,6 +132,7 @@ beforeEach(() => {
   calls = [];
   chats = [];
   watching = null;
+  more = [];
   accounts = { chatGpt: CONNECTED, gemini: NONE };
   // jsdom has no layout to scroll in. Newer browsers return a promise here.
   Element.prototype.scrollIntoView = () => Promise.resolve();
@@ -155,6 +162,7 @@ beforeEach(() => {
     delete_chat: () => null,
     assign_chat: () => null,
     read_notes: () => [{ place: { kind: "teacher" }, notes: [] }],
+    search_chats: () => [],
   };
   mockIPC((command, input) => {
     calls.push([command, input]);
@@ -167,9 +175,11 @@ beforeEach(() => {
     }
     if (command === "open_chat") {
       const { chat, progress } = input as { chat: number; progress: Channel<Progress> };
+      tell = (step) => progress.onmessage(step);
       const known = chats.find(({ id }) => id === chat)!;
       const live = known.state === "working" ? { text: "", waiting: null } : null;
-      const items = [{ kind: "teacher" as const, text: `Gesagt in ${known.name}` }];
+      const said = [{ kind: "teacher" as const, text: `Gesagt in ${known.name}` }];
+      const items = [...said, ...more];
       const value = {
         choice: { model: "astra" as const, effort: "balanced" as const },
         items,
@@ -1214,4 +1224,144 @@ test("the settings lead to everything that the agent remembers and back", async 
   expect(called("read_notes")).toEqual([["read_notes", { class: null }]]);
   fireEvent.click(within(screen.getByRole("main")).getByRole("button", { name: "Einstellungen" }));
   await screen.findByRole("heading", { name: "Einstellungen", level: 1 });
+});
+
+const searchField = () =>
+  screen.getByRole<HTMLInputElement>("searchbox", { name: "Chats durchsuchen" });
+const search = (value: string) => fireEvent.change(searchField(), { target: { value } });
+
+test("a search finds chats of all classes and opens one at the message", async () => {
+  chats = [chat(1, { class: 2 }), chat(2, { class: null }), chat(3, { name: "Tokio" })];
+  // Its class was removed a moment ago.
+  chats.push(chat(4, { class: 99 }));
+  answers.search_chats = () => [
+    { chat: 3, message: null },
+    { chat: 1, message: { item: 0, before: "… Gesagt ", word: "in", after: " Chat 1" } },
+    { chat: 2, message: null },
+    { chat: 4, message: null },
+    // It was deleted a moment ago.
+    { chat: 9, message: null },
+  ];
+  await start();
+  const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+  const list = screen.getByRole("region", { name: "Klassen" });
+  search(" tok");
+  search(" tokio ");
+  const found = await screen.findByRole("region", { name: "Gefundene Chats" });
+  // Only when the teacher has stopped to write.
+  expect(called("search_chats")).toEqual([["search_chats", { words: "tokio" }]]);
+  expect(within(found).getAllByRole("listitem").map((one) => one.textContent)).toEqual([
+    "Tokio8b Geografie23.12.2026",
+    "Chat 1… Gesagt in Chat 110c Mathe23.12.2026",
+    "Chat 223.12.2026",
+    "Chat 423.12.2026",
+  ]);
+  expect(found.querySelector("mark")!.textContent).toBe("in");
+  expect(found.querySelector("span:empty")).toBeNull();
+  expect(list.closest("[hidden]")).not.toBeNull();
+
+  fireEvent.click(button(/^Chat 1/));
+  const message = await screen.findByText("Gesagt in Chat 1");
+  await vi.waitFor(() => expect(message.className).toContain("sought"));
+  expect(scrolled.mock.contexts).toContain(message);
+  // The results stay for the next one, until the field is empty again.
+  fireEvent.click(button(/^Tokio/));
+  const other = await screen.findByText("Gesagt in Tokio");
+  expect(other.className).not.toContain("sought");
+  fireEvent.keyDown(searchField(), { key: "Escape" });
+  expect(searchField().value).toBe("");
+  expect(screen.queryByRole("region", { name: "Gefundene Chats" })).toBeNull();
+  expect(screen.getByRole("region", { name: "Klassen" })).toBe(list);
+  expect(list.closest("[hidden]")).toBeNull();
+});
+
+test("says when nothing was found, when there is more, and when a search failed", async () => {
+  chats = Array.from({ length: 50 }, (_, id) => chat(id));
+  render(<App />);
+  await screen.findByRole("heading", START);
+  search("nichts");
+  await screen.findByText("Dazu gibt es keinen Chat.");
+  answers.search_chats = () => chats.map(({ id }) => ({ chat: id, message: null }));
+  search("chat");
+  await screen.findByText(/Es gibt vielleicht noch mehr/);
+  answers.search_chats = fail({ kind: "historyUnavailable" });
+  search("chats");
+  await vi.waitFor(() => expect(alert()).toBe(explain({ kind: "historyUnavailable" })));
+});
+
+test("a late answer to earlier words does not replace the newest one", async () => {
+  chats = [chat(1), chat(2)];
+  let answer = (_: unknown) => {};
+  answers.search_chats = () => new Promise((resolve) => answer = resolve);
+  render(<App />);
+  await screen.findByRole("heading", START);
+  search("eins");
+  await vi.waitFor(() => expect(called("search_chats").length).toBe(1));
+  const late = answer;
+  answers.search_chats = () => [{ chat: 2, message: null }];
+  search("zwei");
+  const found = await screen.findByRole("region", { name: "Gefundene Chats" });
+  await act(() => Promise.resolve(late([{ chat: 1, message: null }])));
+  expect(within(found).getAllByRole("listitem").map((one) => one.textContent))
+    .toEqual([expect.stringMatching(/^Chat 2/)]);
+});
+
+test("a search leads to an answer between other steps, and stays there", async () => {
+  chats = [chat(1)];
+  const answer = (text: string): Item => ({
+    kind: "agent",
+    text,
+    sources: [],
+    searchSuggestions: null,
+  });
+  more = [{ kind: "listed" }, { kind: "calculated" }, answer("Erstens."), { kind: "listed" }];
+  more.push(answer("Zweitens."));
+  const found = (item: number) => () => [
+    { chat: 1, message: { item, before: "", word: "tens", after: "" } },
+  ];
+  render(<App />);
+  await screen.findByRole("heading", START);
+  const sought = () => document.querySelector(".sought")?.textContent;
+  answers.search_chats = found(3);
+  search("erstens");
+  fireEvent.click(await screen.findByRole("button", { name: /^Chat 1tens/ }));
+  await vi.waitFor(() => expect(sought()).toBe("Erstens."));
+  // The next step of the agent does not scroll away.
+  const log = screen.getByRole("log");
+  Object.defineProperty(log, "scrollHeight", { value: 1000 });
+  act(() => tell({ kind: "item", value: { kind: "listed" } }));
+  expect(log.scrollTop).toBe(0);
+  answers.search_chats = found(5);
+  search("zweitens");
+  await vi.waitFor(() => expect(called("search_chats").length).toBe(2));
+  await act(() => Promise.resolve());
+  fireEvent.click(button(/^Chat 1tens/));
+  await vi.waitFor(() => expect(sought()).toBe("Zweitens."));
+  // Once more leads there once more.
+  const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+  fireEvent.click(button(/^Chat 1tens/));
+  await vi.waitFor(() => expect(scrolled).toHaveBeenCalled());
+});
+
+test("a problem can be read during a search", async () => {
+  answers.create_class = fail({ kind: "failed" });
+  render(<App />);
+  await screen.findByRole("heading", START);
+  await click("Neue Klasse");
+  search("globus");
+  await screen.findByText("Dazu gibt es keinen Chat.");
+  expect(alert()).toMatch(/hat nicht geklappt/);
+  expect(screen.getByRole("alert").closest("[hidden]")).toBeNull();
+});
+
+test("missing chats are not taken for no results", async () => {
+  watching = { kind: "historyUnavailable" };
+  answers.search_chats = () => [{ chat: 1, message: null }];
+  render(<App />);
+  await screen.findByRole("heading", START);
+  search("globus");
+  await vi.waitFor(() => expect(called("search_chats").length).toBe(1));
+  await act(() => Promise.resolve());
+  expect(alert()).toMatch(/^Deine Chats fehlen hier/);
+  expect(screen.queryByText("Dazu gibt es keinen Chat.")).toBeNull();
 });

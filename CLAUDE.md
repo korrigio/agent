@@ -73,6 +73,8 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
 - What the agent remembers between chats is in `src-tauri/src/agent/notes.rs`. A chat reads and changes only the notes above
   it. The agent never changes a note of the teacher, never brings back one that they deleted, and needs words of the teacher
   for each one. The notes go into every request, so their number and length stay limited.
+- What was said is stored a second time for the teacher's search, in the table `said` (`src-tauri/src/agent/search.rs`). The
+  agent does not get this search: a chat loads nothing from other classes.
 - Every program that needs much memory waits for its share with `Agent::memory`: all chats together use at most 2 GB.
 - Every operation on files names its class. Paths begin with the name of a folder of that class, also when it
   has only one (`src-tauri/src/files/classes.rs`).

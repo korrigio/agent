@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::tools::EARLIER;
-use super::{Item, SEARCH_OFF, notes, tidy};
+use super::{Item, SEARCH_OFF, notes, search, tidy};
 use crate::ai::{Choice, Message, Service, ToolCall};
 use crate::files::{Class, Problem, Version, now, version_of, write_whole};
 
@@ -251,7 +251,7 @@ impl Store {
         database.pragma_update(None, "synchronous", "FULL")?;
         database.pragma_update(None, "foreign_keys", true)?;
         let format: i32 = database.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        if !(0..=6).contains(&format) {
+        if !(0..=7).contains(&format) {
             eprintln!("the chats have the unknown format {format}");
             return Err(Problem::HistoryUnavailable);
         }
@@ -274,6 +274,9 @@ impl Store {
         }
         if format < 6 {
             to_format_6(&mut database)?;
+        }
+        if format < 7 {
+            search::to_format_7(&mut database)?;
         }
         let mut store = Self {
             database,
@@ -453,6 +456,7 @@ impl Store {
         let change = self.database.transaction()?;
         for query in [
             "DELETE FROM work WHERE chat = ?",
+            "DELETE FROM said WHERE chat = ?",
             "DELETE FROM steps WHERE chat = ?",
             "DELETE FROM chats WHERE id = ?",
         ] {
@@ -753,9 +757,13 @@ fn add_step(
 ) -> Result<i64, Problem> {
     let query = "INSERT INTO steps (chat, message, item, in_context) VALUES (?, ?, ?, ?)";
     let in_context = message.is_some();
-    let (message, item) = (message.map(to_json), item.map(to_json));
-    change.execute(query, params![chat, message, item, in_context])?;
-    Ok(change.last_insert_rowid())
+    let (message, json) = (message.map(to_json), item.map(to_json));
+    change.execute(query, params![chat, message, json, in_context])?;
+    let step = change.last_insert_rowid();
+    if let Some(item) = item {
+        search::add(change, chat, step, item)?;
+    }
+    Ok(step)
 }
 
 fn read_work(database: &Connection, chat: u32) -> Result<Work, Problem> {
@@ -781,11 +789,11 @@ fn to_json(value: &impl Serialize) -> String {
     serde_json::to_string(value).expect("these types are always valid JSON")
 }
 
-fn from_json<T: DeserializeOwned>(json: &str) -> Result<T, Problem> {
+pub(super) fn from_json<T: DeserializeOwned>(json: &str) -> Result<T, Problem> {
     serde_json::from_str(json).map_err(|error| damaged(&format!("a step of a chat ({error})")))
 }
 
-fn damaged(what: &str) -> Problem {
+pub(super) fn damaged(what: &str) -> Problem {
     eprintln!("{what} is damaged");
     Problem::HistoryUnavailable
 }

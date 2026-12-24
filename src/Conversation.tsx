@@ -80,8 +80,10 @@ function nameOfWay(way: Choice, now: Choice): string {
 
 /** One chat. The agent works on when the teacher leaves it. */
 export function Conversation(
-  { chat, access, drafts, choices, noticed, onConnect, onItems, onOpenFile }: {
+  { chat, access, drafts, choices, noticed, onConnect, place, onItems, onOpenFile }: {
     chat: number;
+    /** The message to begin with, as its place among all items. Another object means that it is wanted again. */
+    place?: { item?: number | null };
     /** Everything said and done in the chat, now and after every step. */
     onItems: (chat: number, items: Item[]) => void;
     onOpenFile: OpenFile;
@@ -113,6 +115,17 @@ export function Conversation(
   }, [talk]);
 
   const items = talk?.items;
+  const isLoaded = items !== undefined;
+  useEffect(() => {
+    if (!isLoaded || typeof place?.item !== "number") return;
+    const message = list.current?.querySelector<HTMLElement>(`[data-item="${place.item}"]`);
+    if (!message) return;
+    // Otherwise the next step of the agent would scroll away from it.
+    atEnd.current = false;
+    message.scrollIntoView({ block: "center" });
+    message.classList.add("sought");
+    return () => message.classList.remove("sought");
+  }, [isLoaded, place]);
   useEffect(() => {
     if (items) onItems(chat, items);
   }, [chat, items, onItems]);

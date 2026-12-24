@@ -11,6 +11,8 @@ import type { ReactNode } from "react";
 import type { ChatEntry_Serialize as ChatEntry, Class_Serialize as Class } from "./bindings.ts";
 import { Brand } from "./Brand.tsx";
 import { OtherChats } from "./ChatList.tsx";
+import { FoundChats, useChatSearch } from "./ChatSearch.tsx";
+import { SearchField } from "./SearchField.tsx";
 
 /** What the teacher looks at beside the bar. */
 export type View =
@@ -21,6 +23,8 @@ export type View =
     classId: number | null;
     /** Nothing for a chat that has not begun. */
     chat: number | null;
+    /** The place of a message that was searched for, among everything said and done in the chat. */
+    item?: number | null;
     /** The class was just made and has only the name of its folder. */
     isNew?: boolean;
   }
@@ -44,7 +48,8 @@ export function Bar({ view, classes, chats, open, problem, chatsProblem, busy, .
   chatsProblem: string | null;
   busy: boolean;
   onGo: (view: View) => void;
-  onOpenChat: (chat: ChatEntry) => void;
+  /** With the place of a message in it, if there is one to show. */
+  onOpenChat: (chat: ChatEntry, item?: number | null) => void;
   onCreate: () => void;
 }) {
   const { classNames, onGo, onOpenChat, onCreate } = actions;
@@ -58,37 +63,56 @@ export function Bar({ view, classes, chats, open, problem, chatsProblem, busy, .
         : link(icon, name, { kind: "chat", classId, chat: null }, false)}
     </li>
   );
+  const { words, setWords, isSearching, ...search } = useChatSearch();
   const isMemory = view.kind === "notes" && view.classId === null;
   return (
     <aside className="bar">
       <Brand />
       <nav aria-label="Startseite">{link(House, "Startseite", { kind: "start" })}</nav>
+      <SearchField
+        label="Chats durchsuchen"
+        placeholder="Chats durchsuchen"
+        words={words}
+        onSearch={setWords}
+      />
       <div className="bar-list">
         {problem && <p role="alert">{problem}</p>}
         {chatsProblem && <p role="alert">Deine Chats fehlen hier. {chatsProblem}</p>}
-        {/* The start page has them in the middle, see `LatestChats`. */}
-        {view.kind !== "start" && (
-          <OtherChats
-            chats={chats.filter((chat) => chat.class !== open?.classId)}
+        {isSearching && !chatsProblem && (
+          <FoundChats
+            {...search}
+            chats={chats}
+            open={view.kind === "chat" ? view.chat : null}
             classNames={classNames}
             onOpen={onOpenChat}
           />
         )}
-        {classes && (
-          <section aria-label="Klassen">
-            <div className="section-head">
-              <h2>Klassen</h2>
-              <button type="button" onClick={onCreate} disabled={busy}>
-                <FolderPlus />Neue Klasse
-              </button>
-            </div>
-            <ul className="classes">
-              {classes.map(({ id, name }) => row(id, Users, name))}
-              {(open?.classId === null || chats.some((chat) => chat.class === null)) &&
-                row(null, MessageSquare, "Ohne Klasse")}
-            </ul>
-          </section>
-        )}
+        {/* The lists stay as they are until the search is over. */}
+        <div className="lists" hidden={isSearching}>
+          {/* The start page has them in the middle, see `LatestChats`. */}
+          {view.kind !== "start" && (
+            <OtherChats
+              chats={chats.filter((chat) => chat.class !== open?.classId)}
+              classNames={classNames}
+              onOpen={onOpenChat}
+            />
+          )}
+          {classes && (
+            <section aria-label="Klassen">
+              <div className="section-head">
+                <h2>Klassen</h2>
+                <button type="button" onClick={onCreate} disabled={busy}>
+                  <FolderPlus />Neue Klasse
+                </button>
+              </div>
+              <ul className="classes">
+                {classes.map(({ id, name }) => row(id, Users, name))}
+                {(open?.classId === null || chats.some((chat) => chat.class === null)) &&
+                  row(null, MessageSquare, "Ohne Klasse")}
+              </ul>
+            </section>
+          )}
+        </div>
       </div>
       <nav aria-label="App">
         {link(

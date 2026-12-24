@@ -9,6 +9,7 @@ export function Chat({ chat, entry, onDeleted, ...conversation }: {
   /** Nothing until the list of the chats has it. */
   entry?: ChatEntry;
   onDeleted: () => void;
+  place: { item?: number | null };
   onItems: (chat: number, items: Item[]) => void;
   onOpenFile: OpenFile;
 } & Talking) {

@@ -76,32 +76,39 @@ export function Items({ items, onOpenFile, onOpenLink }: {
         </ul>
       );
     }
-    if (group.kind === "teacher") return <p className="teacher" key={index}>{group.text}</p>;
+    const { said, place } = group;
+    if (said.kind === "teacher") {
+      return <p className="teacher" data-item={place} key={index}>{said.text}</p>;
+    }
     return (
-      <section className="agent" aria-label="Antwort" key={index}>
-        <Markdown text={group.text} sources={group.sources} onOpenLink={onOpenLink} />
-        {group.sources.length > 0 && (
+      <section className="agent" aria-label="Antwort" data-item={place} key={index}>
+        <Markdown text={said.text} sources={said.sources} onOpenLink={onOpenLink} />
+        {said.sources.length > 0 && (
           <p className="sources">
             Quellen:{" "}
-            {group.sources.map((source) => (
+            {said.sources.map((source) => (
               <Link key={source.url} address={source.url} onOpen={onOpenLink}>{source.title}</Link>
             ))}
           </p>
         )}
-        {group.searchSuggestions && <Suggestions html={group.searchSuggestions} />}
+        {said.searchSuggestions && <Suggestions html={said.searchSuggestions} />}
       </section>
     );
   });
 }
 
-type Said = Extract<Item, { kind: "teacher" | "agent" }>;
+type Said = {
+  said: Extract<Item, { kind: "teacher" | "agent" }>;
+  /** Its place among all items, where a search leads to. */
+  place: number;
+};
 
 /** Messages, and between them lists of steps. */
 function inGroups(items: Item[]): (Said | Step[])[] {
   const groups: (Said | Step[])[] = [];
-  for (const item of items) {
+  for (const [place, item] of items.entries()) {
     const last = groups.at(-1);
-    if (item.kind === "teacher" || item.kind === "agent") groups.push(item);
+    if (item.kind === "teacher" || item.kind === "agent") groups.push({ said: item, place });
     else if (Array.isArray(last)) last.push(item);
     else groups.push([item]);
   }

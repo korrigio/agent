@@ -251,8 +251,12 @@ small {
   overflow-y: auto;
 }
 
-.bar-list > * {
+:is(.bar-list, .lists) > * {
   flex: none;
+}
+
+.lists {
+  display: contents;
 }
 
 .bar button:not(.plain, .icon) {
@@ -335,6 +339,62 @@ small {
   gap: 0.75rem;
   align-items: center;
   justify-content: space-between;
+}
+
+.bar > .search {
+  margin: 0 1rem;
+}
+
+.found {
+  margin: 0 -0.5rem;
+}
+
+.found button {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  align-items: start;
+  width: 100%;
+  padding: 0.375rem 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.found button[aria-current] {
+  background: var(--tint);
+}
+
+.found :is(strong, span) {
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+.found strong {
+  font-size: 1rem;
+}
+
+.found small {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 0.75rem;
+  font-size: 0.8125rem;
+}
+
+mark {
+  font-weight: 600;
+  color: var(--teal);
+  background: none;
+}
+
+/* The message to which a search has led. */
+.sought {
+  outline: 2px solid var(--teal);
+  /* Outside, the edge of the chat would cut it off. */
+  outline-offset: -2px;
+  border-radius: 0.75rem;
+}
+
+.agent.sought {
+  padding: 0.625rem 1rem;
 }
 
 /* Chats: the state as an icon, the name, and below it one line. What can be done with a chat lies over the end of this

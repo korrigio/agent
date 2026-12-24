@@ -142,7 +142,8 @@ export function App() {
     setNotice(null);
     setView(next);
   };
-  const openChat = (chat: ChatEntry) => go({ kind: "chat", classId: chat.class, chat: chat.id });
+  const openChat = (chat: ChatEntry, item: number | null = null) =>
+    go({ kind: "chat", classId: chat.class, chat: chat.id, item });
 
   const create = () =>
     run(async () => {
@@ -331,6 +332,7 @@ export function App() {
         key={chat}
         chat={chat}
         entry={entry}
+        place={view}
         {...talking}
         onConnect={() => go({ kind: "settings" })}
         onDeleted={() => onDeleted(chat)}

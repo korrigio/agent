@@ -9,7 +9,7 @@ use tauri::ipc::{Channel, IpcResponse};
 use tauri::{Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
-use crate::agent::{Agent, ChatEntry, Document, Drawing, Place, Progress, Section};
+use crate::agent::{Agent, ChatEntry, Document, Drawing, FoundChat, Place, Progress, Section};
 use crate::ai::{self, Account, Accounts, Ai, Choice};
 use crate::files::{Class, Entry, FileService, Listing, Problem};
 use crate::settings::{Settings, SettingsFile};
@@ -288,6 +288,12 @@ pub async fn watch_chats(
     list: Channel<Vec<ChatEntry>>,
 ) -> Result<(), Problem> {
     agent.watch_chats(pass_on(list)).await
+}
+
+/// Searches the names of all chats and what was said in them.
+#[tauri::command]
+pub async fn search_chats(agent: TheAgent<'_>, words: String) -> Result<Vec<FoundChat>, Problem> {
+    agent.search(words).await
 }
 
 /// Tells the whole chat and then every step in it, until another chat is opened.

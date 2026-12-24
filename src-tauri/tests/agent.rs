@@ -11,8 +11,8 @@ use axum::extract::State;
 use axum::http::{StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use korrigio_agent::agent::{
-    self, Agent, ChatEntry, ChatState, Commons, Content, Conversation, Document, Drawing, Item,
-    Limits, Live, Pause, Place, Progress, Section, Unshown, Waiting, Work,
+    self, Agent, ChatEntry, ChatState, Commons, Content, Conversation, Document, Drawing,
+    FoundChat, Item, Limits, Live, Pause, Place, Progress, Section, Unshown, Waiting, Work,
 };
 use korrigio_agent::ai::{Ai, Choice, Effort, KeyStore, Model, Problem as AiProblem, Service};
 use korrigio_agent::files::{FileService, Files, Problem};
@@ -1920,6 +1920,7 @@ async fn saves_a_file_from_the_top_of_the_working_folder() {
 
 /// Makes the database as it was when a chat had a service and the app chose the model.
 const TO_FORMAT_5: &str = r#"
+    DROP TABLE said;
     ALTER TABLE chats ADD COLUMN service TEXT NOT NULL DEFAULT '"gemini"';
     UPDATE chats SET service = '"chatGpt"' WHERE choice LIKE '%astra%';
     ALTER TABLE chats DROP COLUMN choice;
@@ -4245,4 +4246,187 @@ async fn a_large_document_gets_all_of_the_memory() {
     ));
     assert_eq!(world.pages_of("8b/gross.docx").await.1, 1);
     assert_eq!(std::fs::read_to_string(tries).unwrap().lines().count(), 2);
+}
+
+impl World {
+    async fn search(&self, words: &str) -> Vec<FoundChat> {
+        self.agent.search(words.into()).await.unwrap()
+    }
+
+    async fn found(&self, words: &str) -> Vec<u32> {
+        let found = self.search(words).await.into_iter();
+        found.map(|found| found.chat).collect()
+    }
+}
+
+#[tokio::test]
+async fn the_teacher_finds_words_in_all_chats() {
+    let mut world = World::new(vec![]).await;
+    world.then_in(
+        "Wüste",
+        vec![python("print('Oase')"), say("Zur **Übung** 100 % Sand.")],
+    );
+    world.then_in(
+        "Brüche",
+        vec![say(
+            "Kürze \"richtig\". In C# ist 2*3 sechs.\n## Potenz\n`2**3` ist acht. Eine Übung folgt.",
+        )],
+    );
+    world.then_in("Idee", vec![say("Gern.")]);
+    let mut chats = Vec::new();
+    for (class, text) in [
+        (Some(world.class), "Die Wüste Gobi"),
+        (None, "Brüche in Klasse 6"),
+        (None, "Eine Idee"),
+    ] {
+        let (chat, work) = world.begin(class, text).await;
+        work.await.unwrap();
+        chats.push(chat);
+    }
+    let [desert, fractions, idea] = chats[..] else {
+        unreachable!()
+    };
+    world.agent.rename(idea, "ÜBUNGEN für morgen").unwrap();
+
+    // A name comes before what was said, and the newer chat before the older one.
+    assert_eq!(world.found("übung").await, [idea, fractions, desert]);
+    assert_eq!(world.found("U\u{308}BUNG").await, [idea, fractions, desert]);
+    // What the teacher wrote, parts of words, and signs that mean something to a database.
+    assert_eq!(world.found("wüst").await, [desert]);
+    assert_eq!(world.found("%").await, [desert]);
+    assert_eq!(world.found("\"richtig\"").await, [fractions]);
+    assert!(world.found("_").await.is_empty());
+    assert!(world.found("  ").await.is_empty());
+    // All words count, also when they are in different messages.
+    assert_eq!(world.found("übung sand").await, [desert]);
+    assert_eq!(world.found("gobi sand").await, [desert]);
+    assert!(world.found("gobi richtig").await.is_empty());
+    // Results of tools are not searched.
+    assert!(world.found("oase").await.is_empty());
+
+    // The names come first, then all words in one message, and then words that are spread, each time the newest first.
+    let mut more = Vec::new();
+    for (name, text) in [
+        ("Tal und Berg", "Hm"),
+        ("Zwei", "Berg und Tal"),
+        ("Drei", "Tal ohne Fluss"),
+    ] {
+        world.then_in(
+            text,
+            vec![say("Berg."), say("Kein Tal, sagt der Berg."), say("Berg!")],
+        );
+        let (chat, work) = world.begin(None, text).await;
+        work.await.unwrap();
+        world.agent.rename(chat, name).unwrap();
+        more.push(chat);
+    }
+    let [named, whole, spread] = more[..] else {
+        unreachable!()
+    };
+    assert_eq!(world.found("berg tal").await, [named, whole, spread]);
+    // The message with the most words, and the newest one of them. The same word twice counts once.
+    let place = async |words: &str, chat: u32| {
+        let mut found = world.search(words).await.into_iter();
+        let found = found.find(|found| found.chat == chat).unwrap();
+        found.message.unwrap().item
+    };
+    for (step, expected) in [
+        ("Tal ohne Fluss, weiter", 3),
+        ("Tal ohne Fluss, Schluss", 3),
+    ] {
+        let work = world.agent.send(spread, world.choice, step).await.unwrap();
+        work.await;
+        assert_eq!(place("berg tal", spread).await, expected, "{step}");
+    }
+    assert_eq!(place("berg", spread).await, 5);
+    assert_eq!(place("fluss fluss berg", spread).await, 5);
+
+    // Signs that can also format an answer are found as they were written.
+    for sign in ["c#", "2*3", "2**3", "`2", "##"] {
+        let found = world.search(sign).await.remove(0);
+        assert_eq!(found.chat, fractions, "{sign}");
+        assert_eq!(found.message.unwrap().word.to_lowercase(), sign);
+    }
+
+    // Sixteen different words count, and the same one again takes no place from another.
+    let letters = "ü b u n g r i c h t f o l k e";
+    assert_eq!(world.found(&format!("{letters} z aaa")).await, [fractions]);
+    for missing in [format!("{letters} aaa"), format!("{} aaa", "ü ".repeat(16))] {
+        assert!(world.found(&missing).await.is_empty(), "{missing}");
+    }
+
+    // The place is the one that the window gets.
+    let message = world.search("sand").await.remove(0).message.unwrap();
+    let items = world.shown(desert).await.items;
+    assert!(
+        matches!(&items[message.item as usize], Item::Agent { text, .. } if text.contains("Sand"))
+    );
+    let [before, word, after] = [&message.before, &message.word, &message.after];
+    assert_eq!([before, word, after], ["Zur Übung 100 % ", "Sand", "."]);
+    // In a chat that was only found by its name there is none.
+    assert_eq!(world.search("morgen").await[0].message, None);
+
+    world.agent.remove_class(world.class).await.unwrap();
+    assert_eq!(world.found("wüste").await, [desert]);
+    world.agent.delete(desert).unwrap();
+    assert!(world.found("wüste").await.is_empty());
+    world.restart();
+    assert_eq!(world.found("übung").await, [idea, fractions]);
+}
+
+/// A damaged store is not taken for a chat without the words.
+#[tokio::test]
+async fn says_when_the_search_is_damaged() {
+    let world = World::new(vec![say("Gern.")]).await;
+    world.finish("Los.").await;
+    for damage in [
+        // The words belong to a step in which nobody has said them.
+        "UPDATE said SET text = 'globus' WHERE step = 1",
+        "UPDATE said SET text = x'ff' WHERE step = 1",
+    ] {
+        world.database().execute(damage, []).unwrap();
+        let found = world.agent.search("globus".into()).await;
+        assert_eq!(found, Err(Problem::HistoryUnavailable), "{damage}");
+    }
+}
+
+/// Also what was said before there was a search. A chat has twenty messages of each side here, each of a thousand signs.
+#[tokio::test]
+async fn searches_a_thousand_long_chats_at_once() {
+    let mut world = World::new(vec![say("Gern.")]).await;
+    world.finish("Los.").await;
+    world.restart();
+    let database = world.database();
+    database
+        .execute_batch(
+            r#"DROP TABLE said;
+               PRAGMA user_version = 6;
+               BEGIN;
+               CREATE TEMP TABLE n AS WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1000) SELECT i FROM n;
+               INSERT INTO chats (key, web_search, name, at, choice)
+                   SELECT '00000000-0000-4000-8000-' || printf('%012d', i), 1, 'Chat ' || i, i, (SELECT choice FROM chats) FROM n;
+               INSERT INTO steps (chat, item, in_context)
+                   SELECT chats.id, json_object('kind', iif(i % 2, 'teacher', 'agent'), 'sources', json('[]'),
+                       'search_suggestions', NULL, 'text', replace(printf('%.50c', 'x'), 'x', 'Die Schüler üben Terme. ') || 'Nadel' || chats.id || 'n' || i), 0
+                   FROM chats JOIN n ON i <= 40;
+               COMMIT;"#,
+        )
+        .unwrap();
+    drop(database);
+    // The first search opens the chats.
+    assert_eq!(world.found("nadel77n40").await, [77]);
+    // One word is in a message of the teacher. The other one is everywhere.
+    for (words, found) in [("schüler nadel500n3", 1), ("schüler", 50)] {
+        let begun = std::time::Instant::now();
+        assert_eq!(world.found(words).await.len(), found);
+        let took = begun.elapsed();
+        assert!(took < Duration::from_millis(500), "{took:?}");
+        println!("1000 chats were searched in {took:?}");
+    }
+    // No more than anybody reads, the newest first. The chat with the number 1 was the last one that was used.
+    let many = world.found("schüler").await;
+    assert_eq!(
+        (many.len(), &many[..5]),
+        (50, &[1, 1001, 1000, 999, 998][..])
+    );
 }
