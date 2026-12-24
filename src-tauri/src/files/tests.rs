@@ -1726,7 +1726,7 @@ fn copies_a_file_into_another_folder_and_renames_it_within_one() {
     let class = school.class(&["A", "B"]);
     for name in ["a", "b"] {
         let from = school.path(&format!("A/{name}"));
-        fs::hard_link(from, school.path(name)).unwrap();
+        fs::hard_link(from, school.path(&format!("link {name}"))).unwrap();
     }
     let moves = vec![
         rename("A/a", "1", "B/a", None),
@@ -1735,13 +1735,13 @@ fn copies_a_file_into_another_folder_and_renames_it_within_one() {
     let answer = school.save(class, moves).unwrap();
     school.write("B/a", "neu");
     school.write("A/c", "neu");
-    assert_eq!([school.read("a"), school.read("b")], ["1", "neu"]);
+    assert_eq!([school.read("link a"), school.read("link b")], ["1", "neu"]);
     // The same on the way back.
-    fs::hard_link(school.path("B/a"), school.path("a2")).unwrap();
+    fs::hard_link(school.path("B/a"), school.path("link c")).unwrap();
     school.files.undo(class, answer).unwrap();
     assert_eq!([school.read("A/a"), school.read("A/b")], ["1", "1"]);
     school.write("A/a", "zurück");
-    assert_eq!(school.read("a2"), "neu");
+    assert_eq!(school.read("link c"), "neu");
 }
 
 #[test]

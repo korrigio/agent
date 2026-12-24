@@ -1715,7 +1715,11 @@ async fn goes_on_while_one_folder_cannot_be_reached() {
     assert_eq!(read(&stick.join("b.txt")), "eins zwei");
 
     std::fs::rename(&stick, &away).unwrap();
-    std::fs::rename(world.path(""), world.root.path().join("weg 2")).unwrap();
+    std::fs::rename(
+        world.root.path().join("8b"),
+        world.root.path().join("weg 2"),
+    )
+    .unwrap();
     world.then(vec![call("list_files", json!({}))]);
     let pause = world.send("Was ist da?").await.pause;
     assert_eq!(pause, unreadable(&["8b", "Stick"]));
