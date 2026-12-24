@@ -479,6 +479,9 @@ it and `drain-findings.sh` works through it.
 * **Order (2026-12-24):** depends on f-20261224-01. While that is open, this entry does not join another cluster: leave it out, `open` and `Blocked: none`, and the queue reaches it later. Only a session that was started for this entry alone sets `Blocked: waits-for-earlier-step`; whoever closes f-20261224-01 sets it back to `none`.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"38c1a27e6b5e71e5079a660fa776bd2dd6fd2b315f473696aac846823533bd59","input_sha256":"e89bf6476a58cd49adddf679a04f9eb7c1b4cfbacd624c1193e02c92486b06b2","kind":"mutation-receipt","operation":"86ee208964bc3f0b5b10af14f7b1eb18f8c52f09b8019c5cef68554d9f16a675","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-02"],"target":"f-20261224-02","v":1} -->
 
+* **Already built elsewhere (looked up 2026-12-24, places only, not read in detail):** Korrigio (`~/Projekte/correction-app/frontend/web/src`): `components/dashboard/WelcomeOnboarding.tsx` (first steps), `components/settings/SettingsTabs.tsx`. ChessRiddle Studio (`~/Projekte/chessfable`): `src/components/settings/SettingsPage.tsx`, `src/components/settings/SettingsLayout.tsx`. Read these first and reuse what fits, or use it as a reference; see "Reuse before building" in `CLAUDE.md`.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"4a93b8fb99661f396875bfb31be5d80b52259a2fd8aea761ee786a9061d27104","input_sha256":"367fa2d46fda72793ed4136734c20de50f8a012756f3492c769ba788681e556b","kind":"mutation-receipt","operation":"a17dff79c7e33f8efab7daf7afc1bcd569b9012a3d18050f15ffa385a22556d5","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-02"],"target":"f-20261224-02","v":1} -->
+
 ---
 
 ## 2026-12-24 — filed through the inbox spool
