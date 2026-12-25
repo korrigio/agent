@@ -843,7 +843,7 @@ it and `drain-findings.sh` works through it.
 ## 2026-12-24 — filed through the inbox spool
 
 ### 2026-12-24 — Python's cache beside findings.py makes the tree look changed
-* **ID:** f-20261224-14 · **Status:** open · **Area:** app · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261224-14 · **Status:** handled · **Area:** app · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** 53c2b110-5e68-459f-a4a6-0c995f1edff6
 
 * **Defect:** `.gitignore` does not name `__pycache__/`. Something that imports `scripts/findings.py` leaves `scripts/__pycache__/findings.cpython-314.pyc` there, and git shows it as an untracked file.
@@ -852,3 +852,6 @@ it and `drain-findings.sh` works through it.
 * **Proof:** `python3 -c "import sys; sys.path.insert(0, 'scripts'); import findings"` leaves `git status --porcelain --untracked-files=all` empty.
 * **Found by:** drain session 53c2b110-5e68-459f-a4a6-0c995f1edff6, 2026-12-24
 * **Impact class:** tooling
+* **Handled:** 2026-12-25, commit 664b794. `.gitignore` names `__pycache__/` without a leading slash, so it also covers `notices/` and `workspace/office/`. Proof on the clean commit: the import wrote `scripts/__pycache__/findings.cpython-312.pyc` and `git status --porcelain --untracked-files=all` stayed empty; before the change the same command showed the file as untracked.
+* **Review:** `review-correctness` and `review-root-cause` on the staged diff, both APPROVED, no findings.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"4b476a7a6174754124ea73dd38e3e1441a54ed06503302c78cfd2cec859afa5f","header_sha256":"8c998c37d5462e144d67fac23c5378f5f0638a18c78b6aec10ae615e571291eb","header_status":"handled","input_sha256":"2f071e50b0a046de2a56166fdf0fad7677cb3a02d6cc0774814af1aad4eebd7e","kind":"mutation-receipt","operation":"66041e5687f3bc10404ccdab6c444af62bab247173387fbc4f4524c6c73c5078","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-14"],"target":"f-20261224-14","v":1} -->
