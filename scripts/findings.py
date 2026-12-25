@@ -1,5 +1,5 @@
 #!/usr/bin/env -S uv run --script
-# agent-kit-sha256: a7661a0d3c80d3e9e54c6233fec5f8459784b0c1bb5ab82b30260d2fd297b667
+# agent-kit-sha256: e7519cecc71a770b4b79e72b5055e89fee3859ba7b9ac3bf42091f5997b9a218
 # /// script
 # requires-python = ">=3.14"
 # ///
@@ -1576,21 +1576,67 @@ class LedgerCommitResult:
 
 
 @dataclass(frozen=True)
-class ClaimIntent:
-    """The validated durable state describing one inbox or answers claim."""
+class InboxClaimIntent:
+    """The validated durable state of one claimed batch of filed findings."""
 
     phase: str
-    ids: list[str]
-    receipt_ids: dict[str, str | dict[str, str]]
-    has_receipt_ids: bool
-    fixed: set[str]
-    has_fixed: bool
-    claimed: tuple[Path, ...]
+    claimed: tuple[Path, ...] = ()
+    ids: list[str] = field(default_factory=list)
+    # None marks a record written before the field existed.
+    receipt_ids: dict[str, str | dict[str, str]] | None = None
+    fixed: set[str] | None = None
+    provisional_ids: dict[str, set[str]] | None = None
+    refused: bool = False
+    # Fields this kind does not interpret, written back as they were read.
+    carried: dict[str, object] = field(default_factory=dict)
+
+    @property
+    def receipts(self) -> dict[str, str | dict[str, str]]:
+        return self.receipt_ids or {}
+
+    def payload(self) -> dict[str, object]:
+        """The on-disk record."""
+        payload = {**self.carried, "phase": self.phase, "ids": sorted(self.ids)}
+        if self.receipt_ids is not None:
+            payload["receipt_ids"] = self.receipt_ids
+        if self.fixed is not None:
+            payload["fixed"] = sorted(self.fixed)
+        if self.provisional_ids is not None:
+            payload["provisional_ids"] = {
+                name: sorted(identifiers)
+                for name, identifiers in self.provisional_ids.items()
+            }
+        if self.refused:
+            payload["refused"] = True
+        return payload
+
+
+@dataclass(frozen=True)
+class AnswersClaimIntent:
+    """The validated durable state of one claimed batch of answers."""
+
+    phase: str
+    claimed: tuple[Path, ...] = ()
+    ids: list[str] = field(default_factory=list)
+    # None marks a record written before answer effects were recorded.
     files: dict[str, dict[str, object]] | None = None
     quarantined: dict[str, str] = field(default_factory=dict)
     manual_repair: bool = False
-    refused: bool = False
-    provisional_ids: dict[str, set[str]] | None = None
+    # Recorded files whose bytes cannot be read and that no quarantine names yet.
+    unreadable: tuple[str, ...] = ()
+    # Fields this kind does not interpret, written back as they were read.
+    carried: dict[str, object] = field(default_factory=dict)
+
+    def payload(self) -> dict[str, object]:
+        """The on-disk record."""
+        payload = {**self.carried, "phase": self.phase, "ids": sorted(self.ids)}
+        if self.files is not None:
+            payload["files"] = self.files
+        if self.quarantined:
+            payload["quarantined"] = self.quarantined
+        if self.manual_repair:
+            payload["manual_repair"] = True
+        return payload
 
 
 @dataclass(frozen=True)
@@ -8018,46 +8064,53 @@ def _cmd_commit_ledger_clone_locked(args: argparse.Namespace) -> int:
 MERGE_INTENT_NAME = ".merge-intent.json"
 
 
-def _read_answers_claim_intent(
-    claim: Path,
-    *,
-    error_context: Literal["inspect", "read"],
-    allow_missing_ids: bool,
-    validate_ids_only_when_manual_repair: bool = False,
-    require_valid_ids: bool = False,
-) -> tuple[dict[str, object], bool, list[str] | None]:
-    """Read and validate the shared answers-claim intent fields."""
-    intent_path = _claim_intent_path(claim)
-    try:
-        record = json.loads(intent_path.read_text(encoding="utf-8"))
-    except _READ_JSON_ERRORS as exc:
-        if error_context == "inspect":
-            message = f"could not inspect answers claim {claim}: {exc}"
-        else:
-            message = f"could not read {intent_path}: {exc}"
-        raise LedgerError(message) from exc
+def _load_claim_record(claim: Path) -> dict[str, object]:
+    """Read a claim's raw intent record. Raises ``_READ_JSON_ERRORS`` only."""
+    record = json.loads(_claim_intent_path(claim).read_text(encoding="utf-8"))
     if not isinstance(record, dict):
-        raise LedgerError(f"answers claim intent {intent_path} is not an object")
-    manual_value = record.get("manual_repair", False)
-    if not isinstance(manual_value, bool):
-        raise LedgerError(
-            f"answers claim intent {intent_path} has an invalid manual_repair field"
-        )
+        raise ValueError("the claim intent is not an object")
+    return record
 
-    manual_repair = manual_value
-    validate_ids = not validate_ids_only_when_manual_repair or manual_repair
-    raw_ids = record.get("ids", [] if allow_missing_ids else None)
-    if validate_ids:
-        if not isinstance(raw_ids, list) or not all(
-            isinstance(identifier, str)
-            and (not require_valid_ids or ID_RE.fullmatch(identifier) is not None)
-            for identifier in raw_ids
-        ):
-            raise LedgerError(f"answers claim intent {intent_path} has invalid ids")
-        identifiers = cast(list[str], raw_ids)
-    else:
-        identifiers = None
-    return record, manual_repair, identifiers
+
+def _claim_flag(record: Mapping[str, object], name: str) -> bool:
+    value = record.get(name, False)
+    if not isinstance(value, bool):
+        raise ValueError(f"{name} must be a boolean")
+    return value
+
+
+def _claim_id_list(value: object, name: str) -> list[str]:
+    if not isinstance(value, list) or not all(
+        isinstance(identifier, str) and ID_RE.fullmatch(identifier) is not None
+        for identifier in value
+    ):
+        raise ValueError(f"invalid {name}")
+    return list(value)
+
+
+def _recorded_answer_ids(record: Mapping[str, object]) -> set[str]:
+    """Every finding id an answers record names, without judging its effects."""
+    raw_ids = record.get("ids", [])
+    if not isinstance(raw_ids, list) or not all(
+        isinstance(identifier, str) for identifier in raw_ids
+    ):
+        raise ValueError("invalid ids")
+    candidates: list[object] = list(raw_ids)
+    for name in ("files", "receipt_ids"):
+        members = record.get(name)
+        if members is None:
+            continue
+        if not isinstance(members, dict):
+            raise ValueError(f"{name} must be an object")
+        candidates += [
+            value.get("id") if isinstance(value, dict) else value
+            for value in members.values()
+        ]
+    return {
+        identifier
+        for identifier in candidates
+        if isinstance(identifier, str) and ID_RE.fullmatch(identifier)
+    }
 
 
 def _standing_answers_claim(
@@ -8070,38 +8123,15 @@ def _standing_answers_claim(
     if not claim.is_dir():
         raise LedgerError(f"answers claim {claim} exists but is not a directory")
 
-    intent_path = _claim_intent_path(claim)
     manual_repair = False
     identifiers: set[str] = set()
-    if _entry_state(intent_path) != _ENTRY_ABSENT:
-        record, manual_repair, raw_ids = _read_answers_claim_intent(
-            claim,
-            error_context="inspect",
-            allow_missing_ids=True,
-        )
-        raw_ids = cast(list[str], raw_ids)
-        identifiers.update(
-            identifier for identifier in raw_ids if ID_RE.fullmatch(identifier)
-        )
-        raw_files = record.get("files", {})
-        if raw_files is not None and not isinstance(raw_files, dict):
-            raise LedgerError(f"answers claim intent {intent_path} has invalid files")
-        if isinstance(raw_files, dict):
-            for value in raw_files.values():
-                if isinstance(value, dict):
-                    identifier = value.get("id")
-                    if isinstance(identifier, str) and ID_RE.fullmatch(identifier):
-                        identifiers.add(identifier)
-        raw_receipts = record.get("receipt_ids", {})
-        if raw_receipts is not None and not isinstance(raw_receipts, dict):
-            raise LedgerError(
-                f"answers claim intent {intent_path} has invalid receipt_ids"
-            )
-        if isinstance(raw_receipts, dict):
-            for value in raw_receipts.values():
-                identifier = value.get("id") if isinstance(value, dict) else value
-                if isinstance(identifier, str) and ID_RE.fullmatch(identifier):
-                    identifiers.add(identifier)
+    if _entry_state(_claim_intent_path(claim)) != _ENTRY_ABSENT:
+        try:
+            record = _load_claim_record(claim)
+            manual_repair = _claim_flag(record, "manual_repair")
+            identifiers = _recorded_answer_ids(record)
+        except _READ_JSON_ERRORS as exc:
+            raise LedgerError(f"could not inspect answers claim {claim}: {exc}") from exc
 
     for answer_path in sorted(claim.glob("*.md")):
         try:
@@ -8134,17 +8164,13 @@ def _manual_repair_answers_claim_ids(spool: Path) -> tuple[str, ...]:
         state == _ENTRY_PRESENT and not intent_path.is_file()
     ):
         return ()
-    _record, marker, raw_ids = _read_answers_claim_intent(
-        claim,
-        error_context="read",
-        allow_missing_ids=False,
-        validate_ids_only_when_manual_repair=True,
-        require_valid_ids=True,
-    )
-    if not marker:
-        return ()
-    identifiers = cast(list[str], raw_ids)
-    return tuple(sorted(set(identifiers)))
+    try:
+        record = _load_claim_record(claim)
+        if not _claim_flag(record, "manual_repair"):
+            return ()
+        return tuple(sorted(set(_claim_id_list(record.get("ids"), "ids"))))
+    except _READ_JSON_ERRORS as exc:
+        raise LedgerError(f"could not read {intent_path}: {exc}") from exc
 
 
 def claim_spool(
@@ -8213,7 +8239,7 @@ def claim_spool(
             return None
 
         try:
-            _write_claim_intent(claim, "claimed")
+            _open_claim_intent(claim)
         except OSError:
             with suppress(OSError):
                 claim.rmdir()
@@ -8243,40 +8269,16 @@ def _claim_intent_path(claim: Path) -> Path:
     return claim / MERGE_INTENT_NAME
 
 
-def _write_claim_intent(
-    claim: Path,
-    phase: str,
-    ids: set[str] | None = None,
-    receipt_ids: dict[str, str | dict[str, str]] | None = None,
-    fixed: Collection[str] | None = None,
-    *,
-    files: dict[str, dict[str, object]] | None = None,
-    quarantined: dict[str, str] | None = None,
-    manual_repair: bool = False,
-    refused: bool = False,
-    provisional_ids: dict[str, set[str]] | None = None,
+def _open_claim_intent(claim: Path) -> None:
+    """Record a claim of either kind whose batch nothing has judged yet."""
+    _persist_claim_intent(claim, {"phase": "claimed"}, None)
+
+
+def _save_claim_intent(
+    claim: Path, intent: InboxClaimIntent | AnswersClaimIntent
 ) -> None:
-    payload: dict[str, object] = {"phase": phase}
-    if ids is not None:
-        payload["ids"] = sorted(ids)
-    if receipt_ids is not None:
-        payload["receipt_ids"] = dict(sorted(receipt_ids.items()))
-    if fixed is not None:
-        payload["fixed"] = sorted(fixed)
-    if files is not None:
-        payload["files"] = dict(sorted(files.items()))
-    if quarantined:
-        payload["quarantined"] = dict(sorted(quarantined.items()))
-    if manual_repair:
-        payload["manual_repair"] = True
-    if refused:
-        payload["refused"] = True
-    if provisional_ids is not None:
-        payload["provisional_ids"] = {
-            name: sorted(identifiers)
-            for name, identifiers in sorted(provisional_ids.items())
-        }
-    _persist_claim_intent(claim, payload, ids)
+    """Replace the durable record, and reserve exactly the ids it names."""
+    _persist_claim_intent(claim, intent.payload(), intent.ids)
 
 
 def _persist_claim_intent(
@@ -8296,20 +8298,18 @@ def _persist_claim_intent(
 def _mark_refused_inbox_claim(claim: Path) -> None:
     """Record a never-written deferred batch without changing its intent fields."""
     try:
-        intent = _read_claim_intent(claim)
+        intent = _read_inbox_claim_intent(claim)
         if intent is None or intent.phase != "prepared":
             return
-        path = _claim_intent_path(claim)
-        payload = json.loads(path.read_text(encoding="utf-8"))
-        payload["refused"] = True
-        _atomic_write(path, json.dumps(payload, sort_keys=True), durable_directory=True)
-    except (LedgerError, OSError, UnicodeError, ValueError) as exc:
+        # The refused merge may have reserved ids this record does not name yet.
+        _persist_claim_intent(claim, replace(intent, refused=True).payload(), None)
+    except (LedgerError, OSError) as exc:
         # Replacement may have succeeded before directory fsync failed.
         print(f"FAIL could not record refusal of {claim}: {exc}", file=sys.stderr)
 
 
 def _kept_claim_provisional_ids(
-    intent: ClaimIntent, names: Collection[str]
+    intent: InboxClaimIntent, names: Collection[str]
 ) -> dict[str, set[str]] | None:
     """Keep cumulative provisional provenance for the surviving filings."""
     if intent.provisional_ids is None:
@@ -8349,7 +8349,7 @@ def _relocate_claim_file_durably(
 
 def _mark_answers_claim_manual_repair(claim: Path, ids: Collection[str]) -> None:
     """Durably type an inconsistent prepared answers claim for later readers."""
-    intent = _read_claim_intent(claim)
+    intent = _read_answers_claim_intent(claim)
     if intent is None or intent.phase != "prepared" or intent.files is None:
         raise LedgerError(
             f"cannot mark answers claim {claim} for manual repair: "
@@ -8361,18 +8361,7 @@ def _mark_answers_claim_manual_repair(claim: Path, ids: Collection[str]) -> None
             f"cannot mark answers claim {claim} for manual repair: "
             "its intent does not record the inconsistent finding ids"
         )
-    _write_claim_intent(
-        claim,
-        intent.phase,
-        set(intent.ids),
-        cast(dict[str, dict[str, str]], intent.receipt_ids)
-        if intent.has_receipt_ids
-        else None,
-        fixed=intent.fixed if intent.has_fixed else None,
-        files=intent.files,
-        quarantined=intent.quarantined,
-        manual_repair=True,
-    )
+    _save_claim_intent(claim, replace(intent, manual_repair=True))
 
 
 def _remove_claim_intent(claim: Path) -> None:
@@ -8445,14 +8434,25 @@ def _relocate_quarantined_files(
 
 
 def _quarantine_claim_files(
-    claim: Path, spool: Path, intent: ClaimIntent
-) -> None:
-    """Move intent-recorded irregular answer files to a durable side directory.
+    claim: Path, spool: Path, intent: AnswersClaimIntent
+) -> AnswersClaimIntent:
+    """Move quarantined answer files to a durable side directory.
 
-    Quarantine is part of the claim lifecycle. The intent is written before this
-    move, so a crash leaves a restartable record; a file already at its refused
-    destination is the completed half of that move and is accepted on replay.
+    Quarantine is part of the claim lifecycle. The intent names every file before
+    this move, newly discovered unreadable ones included, so a crash leaves a
+    restartable record; a file already at its refused destination is the completed
+    half of that move and is accepted on replay. Returns the intent of the claim
+    without the moved files.
     """
+    if intent.unreadable:
+        intent = replace(
+            intent,
+            quarantined={
+                **intent.quarantined, **dict.fromkeys(intent.unreadable, "unreadable"),
+            },
+            unreadable=(),
+        )
+        _save_claim_intent(claim, intent)
     _relocate_quarantined_files(
         claim,
         spool.with_name(f"{spool.name}.refused"),
@@ -8460,15 +8460,18 @@ def _quarantine_claim_files(
         directory_kind="answers",
         missing_kind="answer",
     )
+    return replace(intent, claimed=tuple(
+        path for path in intent.claimed if path.name not in intent.quarantined
+    ))
 
 
 def _inbox_quarantines_from_intent(
-    inbox: Path, intent: ClaimIntent
+    inbox: Path, intent: InboxClaimIntent
 ) -> dict[str, str]:
     """Find inbox files whose receipts durably record a quarantine outcome."""
     refused = inbox.with_name(f"{inbox.name}.refused")
     quarantined: dict[str, str] = {}
-    for value in intent.receipt_ids.values():
+    for value in intent.receipts.values():
         if not isinstance(value, dict):
             continue
         receipt_name = value.get("receipt")
@@ -8536,8 +8539,8 @@ def _write_quarantined_inbox_receipts(
 
 
 def _recover_inbox_quarantines(
-    claim: Path, inbox: Path, intent: ClaimIntent
-) -> ClaimIntent:
+    claim: Path, inbox: Path, intent: InboxClaimIntent
+) -> InboxClaimIntent:
     """Finish receipt-recorded inbox quarantines and trim the claim to kept files."""
     quarantined = _inbox_quarantines_from_intent(inbox, intent)
     if not quarantined:
@@ -8546,7 +8549,7 @@ def _recover_inbox_quarantines(
     # Complete every receipt before the first move. A crash during this loop is
     # replayable because at least one already-written terminal receipt names the
     # file and this function repairs the remaining receipts on the next pass.
-    _write_quarantined_inbox_receipts(inbox, intent.receipt_ids, quarantined)
+    _write_quarantined_inbox_receipts(inbox, intent.receipts, quarantined)
 
     _relocate_quarantined_files(
         claim,
@@ -8558,32 +8561,26 @@ def _recover_inbox_quarantines(
 
     quarantined_ids = {
         value["id"]
-        for value in intent.receipt_ids.values()
+        for value in intent.receipts.values()
         if isinstance(value, dict) and value["published"] in quarantined
     }
-    kept_receipts = {
-        key: value
-        for key, value in intent.receipt_ids.items()
-        if not isinstance(value, dict) or value["published"] not in quarantined
-    }
-    kept_ids = set(intent.ids) - quarantined_ids
-    kept_fixed = set(intent.fixed) - quarantined_ids
-    _write_claim_intent(
-        claim,
-        intent.phase,
-        kept_ids,
-        kept_receipts,
-        fixed=kept_fixed if intent.has_fixed else None,
-        **({"manual_repair": True} if intent.manual_repair else {}),
-        refused=intent.refused,
+    claimed = tuple(path for path in intent.claimed if path.name not in quarantined)
+    kept = replace(
+        intent,
+        claimed=claimed,
+        ids=sorted(set(intent.ids) - quarantined_ids),
+        receipt_ids={
+            key: value
+            for key, value in intent.receipts.items()
+            if not isinstance(value, dict) or value["published"] not in quarantined
+        },
+        fixed=None if intent.fixed is None else intent.fixed - quarantined_ids,
         provisional_ids=_kept_claim_provisional_ids(
-            intent, {path.name for path in intent.claimed} - set(quarantined)
+            intent, {path.name for path in claimed}
         ),
     )
-    updated = _read_claim_intent(claim)
-    if updated is None:
-        raise LedgerError(f"claim {claim} disappeared while recording quarantine")
-    return updated
+    _save_claim_intent(claim, kept)
+    return kept
 
 
 def _immediate_entry_id(
@@ -8770,7 +8767,7 @@ def _claimed_file_content_proven(
 
 
 def _immediate_claim_content_proven(
-    claim: Path, ledger: LedgerSnapshot, intent: ClaimIntent
+    claim: Path, ledger: LedgerSnapshot, intent: InboxClaimIntent
 ) -> bool:
     """Prove ordered content coverage with insertions allowed, not write provenance.
 
@@ -8791,10 +8788,9 @@ def _immediate_claim_content_proven(
         ) from exc
     actual = {finding.id: finding for finding in findings}
     current_ids = header_ids(ledger.text)
-    receipt_ids = intent.receipt_ids if intent.has_receipt_ids else None
-    dict_records = any(isinstance(value, dict) for value in intent.receipt_ids.values())
+    dict_records = any(isinstance(value, dict) for value in intent.receipts.values())
     claimed_names = {path.name for path in intent.claimed}
-    for record in intent.receipt_ids.values():
+    for record in intent.receipts.values():
         if (
             isinstance(record, dict)
             and record["published"] not in claimed_names
@@ -8814,7 +8810,7 @@ def _immediate_claim_content_proven(
         name: str, index: int, count: int, expected: FindingExpectation
     ) -> str | None:
         return _immediate_entry_id(
-            expected.identifier, name, index, count, receipt_ids
+            expected.identifier, name, index, count, intent.receipt_ids
         )
 
     for path in intent.claimed:
@@ -8922,9 +8918,12 @@ def _validate_answers_files(
     claim: Path,
     files: object,
     ids: list[str],
-    quarantined: dict[str, str] | None = None,
-) -> dict[str, dict[str, object]]:
-    """Validate and authenticate the recorded effect of an answers claim."""
+    quarantined: Collection[str],
+) -> tuple[dict[str, dict[str, object]], tuple[str, ...]]:
+    """Validate and authenticate the recorded effect of an answers claim.
+
+    Returns the records and the names of recorded files that cannot be read.
+    """
     if not isinstance(files, dict):
         raise ValueError("files must be an object")
     if len(ids) != len(set(ids)) or set(ids) != {
@@ -8945,12 +8944,11 @@ def _validate_answers_files(
         if not isinstance(value, dict):
             raise ValueError("answers file records must be objects")
         identifier = value.get("id")
-        is_quarantined = quarantined is not None and name in quarantined
         # A fresh unreadable answer cannot reveal its id or answer class.  The
         # caller records an explicit tombstone so the durable quarantine name is
         # still a member of ``files``; prepared claims retain their real id and
         # continue through the full schema below.
-        if is_quarantined and identifier is None:
+        if name in quarantined and identifier is None:
             if value.get("kind") != "quarantine":
                 raise ValueError("invalid quarantined answer record")
             result[name] = value
@@ -9005,18 +9003,15 @@ def _validate_answers_files(
     ):
         raise ValueError("duplicate answers file ids")
 
+    unreadable: list[str] = []
     for name, value in result.items():
         path = claim / name
-        if _entry_state(path) == _ENTRY_ABSENT:
-            continue
-        if quarantined is not None and name in quarantined:
+        if name in quarantined or _entry_state(path) == _ENTRY_ABSENT:
             continue
         try:
             parsed = _parse_answer_file(path)
-        except (OSError, UnicodeError) as exc:
-            if quarantined is None:
-                raise LedgerError(f"could not read {path}: {exc}") from exc
-            quarantined[name] = "unreadable"
+        except (OSError, UnicodeError):
+            unreadable.append(name)
             continue
         if parsed is None:
             raise LedgerError(f"could not read {path}: invalid answer file")
@@ -9031,244 +9026,305 @@ def _validate_answers_files(
                 f"could not read {path}: recorded evidence does not match the "
                 "answer file"
             )
-    return result
+    return result, tuple(unreadable)
 
 
-def _read_claim_intent(
-    claim: Path, *, strict: bool = True
-) -> ClaimIntent | None:
-    """Read one claim intent and preserve whether it uses a legacy shape."""
+def _claim_receipt_ids(
+    record: Mapping[str, object],
+) -> dict[str, str | dict[str, str]] | None:
+    """The receipt map of a record; a plain string value is the legacy form."""
+    raw_receipts = record.get("receipt_ids")
+    if raw_receipts is None:
+        return None
+    if not isinstance(raw_receipts, dict):
+        raise TypeError("receipt_ids must be an object")
+    receipt_ids: dict[str, str | dict[str, str]] = {}
+    for filing_key, receipt in raw_receipts.items():
+        if not _receipt_intent_key_is_valid(filing_key):
+            raise ValueError("invalid receipt_ids key")
+        if isinstance(receipt, str):
+            if ID_RE.fullmatch(receipt) is None:
+                raise ValueError("invalid receipt id")
+            receipt_ids[filing_key] = receipt
+            continue
+        if not isinstance(receipt, dict):
+            raise TypeError("receipt_ids values must be objects")
+        if set(receipt) not in (
+            {"id", "published"},
+            {"id", "published", "receipt"},
+        ):
+            raise ValueError("invalid receipt record")
+        identifier = receipt.get("id")
+        published = receipt.get("published")
+        receipt_name = receipt.get("receipt")
+        if (
+            not isinstance(identifier, str)
+            or ID_RE.fullmatch(identifier) is None
+            or not isinstance(published, str)
+            or not published
+            or Path(published).name != published
+            or (
+                receipt_name is not None
+                and (
+                    not isinstance(receipt_name, str)
+                    or not receipt_name.endswith(".json")
+                    or Path(receipt_name).name != receipt_name
+                )
+            )
+        ):
+            raise ValueError("invalid receipt record")
+        receipt_ids[filing_key] = {
+            "id": identifier,
+            "published": published,
+            **({"receipt": receipt_name} if receipt_name is not None else {}),
+        }
+    return receipt_ids
+
+
+def _claim_provisional_ids(
+    record: Mapping[str, object],
+) -> dict[str, set[str]] | None:
+    raw_provisional = record.get("provisional_ids")
+    if raw_provisional is None:
+        return None
+    if not isinstance(raw_provisional, dict):
+        raise TypeError("provisional_ids must be an object")
+    for name in raw_provisional:
+        if not name.endswith(".md") or Path(name).name != name:
+            raise ValueError("invalid provisional_ids record")
+    return {
+        name: set(_claim_id_list(identifiers, "provisional_ids record"))
+        for name, identifiers in raw_provisional.items()
+    }
+
+
+@dataclass(frozen=True)
+class _ClaimFields:
+    """The validated fields whose shape does not depend on the kind of claim."""
+
+    phase: str
+    ids: list[str]
+    receipt_ids: dict[str, str | dict[str, str]] | None
+    fixed: set[str] | None
+    provisional_ids: dict[str, set[str]] | None
+    manual_repair: bool
+    refused: bool
+
+
+def _claim_fields(record: Mapping[str, object], *, strict: bool) -> _ClaimFields:
+    """Validate one record; without ``strict`` a malformed id list reads as empty."""
+    phase = record["phase"]
+    if phase not in {"claimed", "prepared"}:
+        raise ValueError(f"unknown phase {phase!r}")
+    receipt_ids = _claim_receipt_ids(record)
+    raw_ids = record.get("ids")
+    if raw_ids is None:
+        ids = [
+            receipt["id"] if isinstance(receipt, dict) else receipt
+            for receipt in (receipt_ids or {}).values()
+        ]
+    elif strict:
+        ids = _claim_id_list(raw_ids, "ids")
+        if len(ids) != len(set(ids)):
+            raise ValueError("duplicate ids")
+    elif isinstance(raw_ids, list) and all(isinstance(item, str) for item in raw_ids):
+        ids = list(raw_ids)
+    else:
+        ids = []
+    raw_fixed = record.get("fixed")
+    fixed: set[str] | None = None
+    if raw_fixed is not None:
+        try:
+            fixed = set(_claim_id_list(raw_fixed, "fixed ids"))
+        except ValueError:
+            if strict:
+                raise
+            fixed = set()
+    return _ClaimFields(
+        phase=cast(str, phase),
+        ids=ids,
+        receipt_ids=receipt_ids,
+        fixed=fixed,
+        provisional_ids=_claim_provisional_ids(record),
+        manual_repair=_claim_flag(record, "manual_repair"),
+        refused=_claim_flag(record, "refused"),
+    )
+
+
+def _carried_fields(
+    record: Mapping[str, object], interpreted: Collection[str]
+) -> dict[str, object]:
+    return {name: value for name, value in record.items() if name not in interpreted}
+
+
+def _parse_inbox_claim_intent(
+    record: Mapping[str, object], claimed: tuple[Path, ...], *, strict: bool
+) -> InboxClaimIntent:
+    if "files" in record or record.get("quarantined") is not None:
+        raise ValueError("files and quarantined belong to an answers claim")
+    fields = _claim_fields(record, strict=strict)
+    return InboxClaimIntent(
+        phase=fields.phase,
+        claimed=claimed,
+        ids=fields.ids,
+        receipt_ids=fields.receipt_ids,
+        fixed=fields.fixed,
+        provisional_ids=fields.provisional_ids,
+        refused=fields.refused,
+        carried=_carried_fields(
+            record,
+            {"phase", "ids", "receipt_ids", "fixed", "provisional_ids", "refused"},
+        ),
+    )
+
+
+def _parse_answers_claim_intent(
+    claim: Path,
+    record: Mapping[str, object],
+    claimed: tuple[Path, ...],
+    *,
+    strict: bool,
+) -> AnswersClaimIntent:
+    fields = _claim_fields(record, strict=strict)
+    raw_quarantined = record.get("quarantined")
+    quarantined: dict[str, str] = {}
+    if raw_quarantined is not None:
+        if not isinstance(raw_quarantined, dict):
+            raise TypeError("quarantined must be an object")
+        for name, reason in raw_quarantined.items():
+            if not isinstance(reason, str) or not reason:
+                raise ValueError("invalid quarantined record")
+            quarantined[name] = reason
+    files = None
+    unreadable: tuple[str, ...] = ()
+    if "files" in record:
+        files, unreadable = _validate_answers_files(
+            claim, record["files"], fields.ids, quarantined
+        )
+        # Prepared claims carry a complete file record for every answer,
+        # including a file discovered unreadable during recovery.  A
+        # direct apply may have no readable id to record at all; its
+        # quarantine-only intent is the one explicit empty-files case.
+        if any(name not in files for name in quarantined):
+            raise ValueError("quarantined file is absent from files")
+    elif quarantined:
+        raise ValueError("quarantined requires files")
+    return AnswersClaimIntent(
+        phase=fields.phase,
+        claimed=claimed,
+        ids=fields.ids,
+        files=files,
+        quarantined=quarantined,
+        manual_repair=fields.manual_repair,
+        unreadable=unreadable,
+        carried=_carried_fields(
+            record, {"phase", "ids", "files", "quarantined", "manual_repair"}
+        ),
+    )
+
+
+@contextmanager
+def _claim_intent_errors(claim: Path) -> Iterator[None]:
+    """Refuse an unreadable or malformed intent under its path."""
+    try:
+        yield
+    except _MERGE_INTENT_ERRORS as exc:
+        raise LedgerError(
+            f"could not read {_claim_intent_path(claim)}: {exc}"
+        ) from exc
+
+
+def _read_claim_record(
+    claim: Path,
+) -> tuple[dict[str, object], tuple[Path, ...]] | None:
+    """Read a claim's raw intent and its members; None when neither exists."""
     if not _entry_exists(claim, directory=True):
         return None
-    intent_path = _claim_intent_path(claim)
     claimed = tuple(sorted(claim.glob("*.md")))
     # The claim itself was proven present above; a missing or dangling intent
     # with claimed members is refused just below, while one without members is
     # handled by the caller.
-    if not intent_path.exists():
+    if not _claim_intent_path(claim).exists():
         if not claimed:
             return None
         raise LedgerError(
             f"a claim at {claim} has no {MERGE_INTENT_NAME}; it predates durable "
             "claim recovery. Restore or inspect it before retrying."
         )
-    try:
-        record = json.loads(intent_path.read_text(encoding="utf-8"))
-        if not isinstance(record, dict):
-            raise TypeError("expected a JSON object")
-        phase = record["phase"]
-        if phase not in {"claimed", "prepared"}:
-            raise ValueError(f"unknown phase {phase!r}")
-        manual_repair = record.get("manual_repair", False)
-        if not isinstance(manual_repair, bool):
-            raise ValueError("manual_repair must be a boolean")
-        refused = record.get("refused", False)
-        if not isinstance(refused, bool):
-            raise ValueError("refused must be a boolean")
-        provisional_ids = None
-        raw_provisional = record.get("provisional_ids")
-        if raw_provisional is not None:
-            if not isinstance(raw_provisional, dict):
-                raise TypeError("provisional_ids must be an object")
-            provisional_ids = {}
-            for name, identifiers in raw_provisional.items():
-                if (
-                    not isinstance(name, str)
-                    or not name.endswith(".md")
-                    or Path(name).name != name
-                    or not isinstance(identifiers, list)
-                    or not all(
-                        isinstance(identifier, str) and ID_RE.fullmatch(identifier) is not None
-                        for identifier in identifiers
-                    )
-                ):
-                    raise ValueError("invalid provisional_ids record")
-                provisional_ids[name] = set(identifiers)
-        raw_receipts = record.get("receipt_ids")
-        receipt_ids: dict[str, str | dict[str, str]] = {}
-        if raw_receipts is not None:
-            if not isinstance(raw_receipts, dict):
-                raise TypeError("receipt_ids must be an object")
-            for filing_key, receipt in raw_receipts.items():
-                if not _receipt_intent_key_is_valid(filing_key):
-                    raise ValueError("invalid receipt_ids key")
-                if isinstance(receipt, str):
-                    if ID_RE.fullmatch(receipt) is None:
-                        raise ValueError("invalid receipt id")
-                    receipt_ids[filing_key] = receipt
-                    continue
-                if not isinstance(receipt, dict):
-                    raise TypeError("receipt_ids values must be objects")
-                if set(receipt) not in (
-                    {"id", "published"},
-                    {"id", "published", "receipt"},
-                ):
-                    raise ValueError("invalid receipt record")
-                identifier = receipt.get("id")
-                published = receipt.get("published")
-                receipt_name = receipt.get("receipt")
-                if (
-                    not isinstance(identifier, str)
-                    or ID_RE.fullmatch(identifier) is None
-                    or not isinstance(published, str)
-                    or not published
-                    or Path(published).name != published
-                    or (
-                        receipt_name is not None
-                        and (
-                            not isinstance(receipt_name, str)
-                            or not receipt_name.endswith(".json")
-                            or Path(receipt_name).name != receipt_name
-                        )
-                    )
-                ):
-                    raise ValueError("invalid receipt record")
-                receipt_ids[filing_key] = {
-                    "id": identifier,
-                    "published": published,
-                    **({"receipt": receipt_name} if receipt_name is not None else {}),
-                }
-
-        raw_ids = record.get("ids")
-        if raw_ids is None:
-            ids = [
-                receipt["id"] if isinstance(receipt, dict) else receipt
-                for receipt in receipt_ids.values()
-            ]
-        elif not strict:
-            ids = (
-                list(raw_ids)
-                if isinstance(raw_ids, list)
-                and all(isinstance(identifier, str) for identifier in raw_ids)
-                else []
-            )
-        else:
-            if not isinstance(raw_ids, list) or not all(
-                isinstance(identifier, str) and ID_RE.fullmatch(identifier) is not None
-                for identifier in raw_ids
-            ):
-                raise ValueError("invalid ids")
-            ids = list(raw_ids)
-            if len(ids) != len(set(ids)):
-                raise ValueError("duplicate ids")
-
-        raw_fixed = record.get("fixed")
-        if raw_fixed is None:
-            fixed: set[str] = set()
-        elif not strict:
-            fixed = set()
-        else:
-            if not isinstance(raw_fixed, list) or not all(
-                isinstance(identifier, str)
-                and ID_RE.fullmatch(identifier) is not None
-                for identifier in raw_fixed
-            ):
-                raise ValueError("invalid fixed ids")
-            fixed = set(raw_fixed)
-        files = None
-        quarantined: dict[str, str] = {}
-        raw_quarantined = record.get("quarantined")
-        if raw_quarantined is not None:
-            if not isinstance(raw_quarantined, dict):
-                raise TypeError("quarantined must be an object")
-            for name, reason in raw_quarantined.items():
-                if (
-                    not isinstance(name, str)
-                    or not isinstance(reason, str)
-                    or not reason
-                ):
-                    raise ValueError("invalid quarantined record")
-                quarantined[name] = reason
-        if "files" in record:
-            files = _validate_answers_files(
-                claim, record["files"], ids, quarantined
-            )
-            # Prepared claims carry a complete file record for every answer,
-            # including a file discovered unreadable during recovery.  A
-            # direct apply may have no readable id to record at all; its
-            # quarantine-only intent is the one explicit empty-files case.
-            if any(name not in files for name in quarantined):
-                raise ValueError("quarantined file is absent from files")
-            # Persist unreadable-file discoveries before a recovery caller can
-            # move or replay any member of this claim.
-            if quarantined and raw_quarantined != quarantined:
-                _write_claim_intent(
-                    claim,
-                    phase,
-                    set(ids),
-                    receipt_ids if raw_receipts is not None else None,
-                    fixed if raw_fixed is not None else None,
-                    files=files,
-                    quarantined=quarantined,
-                    **({"manual_repair": True} if manual_repair else {}),
-                )
-        elif quarantined:
-            raise ValueError("quarantined requires files")
-        return ClaimIntent(
-            phase,
-            ids,
-            receipt_ids,
-            raw_receipts is not None,
-            fixed,
-            raw_fixed is not None,
-            claimed,
-            files,
-            quarantined,
-            manual_repair,
-            refused,
-            provisional_ids,
-        )
-    except _MERGE_INTENT_ERRORS as exc:
-        raise LedgerError(f"could not read {intent_path}: {exc}") from exc
+    with _claim_intent_errors(claim):
+        return _load_claim_record(claim), claimed
 
 
-def _recover_claim(
+def _read_inbox_claim_intent(
+    claim: Path, *, strict: bool = True
+) -> InboxClaimIntent | None:
+    """Read and validate one inbox claim intent. Never writes."""
+    read = _read_claim_record(claim)
+    if read is None:
+        return None
+    with _claim_intent_errors(claim):
+        return _parse_inbox_claim_intent(*read, strict=strict)
+
+
+def _read_answers_claim_intent(
+    claim: Path, *, strict: bool = True
+) -> AnswersClaimIntent | None:
+    """Read and validate one answers claim intent. Never writes."""
+    read = _read_claim_record(claim)
+    if read is None:
+        return None
+    with _claim_intent_errors(claim):
+        return _parse_answers_claim_intent(claim, *read, strict=strict)
+
+
+def _drop_empty_claim(claim: Path) -> None:
+    _remove_claim_intent(claim)
+    claim.rmdir()
+
+
+def _recover_answers_claim(claim: Path, spool: Path) -> None:
+    """Quarantine what a stranded answers claim names, and return the rest."""
+    if not _entry_exists(claim, directory=True):
+        return
+    intent = _read_answers_claim_intent(claim, strict=False)
+    if intent is not None:
+        intent = _quarantine_claim_files(claim, spool, intent)
+        spool.mkdir(parents=True, exist_ok=True)
+        for path in intent.claimed:
+            _return_claimed_file(path, spool, None)
+    _drop_empty_claim(claim)
+
+
+def _recover_inbox_claim(
     claim: Path,
     spool: Path,
     ledger: Path,
     *,
-    answers: bool = False,
     publish_locked: bool = False,
     durable_replay: bool = False,
 ) -> None:
-    """Finish or replay a stranded claim using its durable intent record."""
+    """Finish or replay a stranded inbox claim using its durable intent record."""
     if not _entry_exists(claim, directory=True):
         return
 
-    intent = _read_claim_intent(claim, strict=False)
+    intent = _read_inbox_claim_intent(claim, strict=False)
     if intent is None:
-        _remove_claim_intent(claim)
-        claim.rmdir()
+        _drop_empty_claim(claim)
         return
-    if not answers:
-        intent = _recover_inbox_quarantines(claim, spool, intent)
-    else:
-        _quarantine_claim_files(claim, spool, intent)
+    intent = _recover_inbox_quarantines(claim, spool, intent)
     claimed = list(intent.claimed)
-    if intent.phase == "prepared" and not answers:
-        ids = [
-            cast(str, value["id"])
-            for name, value in (intent.files or {}).items()
-            if name not in intent.quarantined and isinstance(value.get("id"), str)
-        ] or [identifier for identifier in intent.ids if not intent.quarantined]
-        if ids:
-            try:
-                ledger_before = _read_snapshot(ledger)
-            except (OSError, UnicodeError) as exc:
-                raise LedgerError(
-                    f"could not read ledger {ledger} while recovering {claim}: {exc}"
-                ) from exc
-            current_ids = header_ids(ledger_before.text)
-            complete = all(identifier in current_ids for identifier in ids)
-            if complete:
-                records = _claim_release_records(
-                    claim, spool, claimed,
-                    intent.receipt_ids if intent.has_receipt_ids else None, ids,
-                )
-                complete = _immediate_claim_content_proven(
-                    claim, ledger_before, intent
-                )
-            if complete:
+    if intent.phase == "prepared" and intent.ids:
+        try:
+            ledger_before = _read_snapshot(ledger)
+        except (OSError, UnicodeError) as exc:
+            raise LedgerError(
+                f"could not read ledger {ledger} while recovering {claim}: {exc}"
+            ) from exc
+        if set(intent.ids) <= header_ids(ledger_before.text):
+            records = _claim_release_records(
+                claim, spool, claimed, intent.receipt_ids, intent.ids,
+            )
+            if _immediate_claim_content_proven(claim, ledger_before, intent):
                 _complete_claim(
                     claim,
                     spool,
@@ -9286,21 +9342,19 @@ def _recover_claim(
     # Immediate replay must never resemble an interrupted release. Deferred
     # prepared claims go through reconciliation, which refuses missing filings
     # rather than completing by id presence, so deferred replay needs no sync.
-    if durable_replay and not answers:
+    if durable_replay:
         try:
             if intent.phase == "prepared":
-                _write_claim_intent(claim, "claimed")
+                _open_claim_intent(claim)
             _fsync_directory(claim)
         except OSError as exc:
             raise LedgerError(f"could not durably prepare replay of {claim}: {exc}") from exc
 
     # The work returns first, then the intent and claim disappear.
-    legacy = None if answers else spool.with_suffix(".md")
     spool.mkdir(parents=True, exist_ok=True)
     for path in claimed:
-        _return_claimed_file(path, spool, legacy)
-    _remove_claim_intent(claim)
-    claim.rmdir()
+        _return_claimed_file(path, spool, spool.with_suffix(".md"))
+    _drop_empty_claim(claim)
 
 
 def _return_claimed_file(path: Path, spool: Path, legacy: Path | None) -> None:
@@ -9563,12 +9617,12 @@ def _claim_finalisation_mode(
     return "deferred"
 
 
-def _claim_repeated_id(claim: Path, intent: ClaimIntent) -> str | None:
+def _claim_repeated_id(claim: Path, intent: InboxClaimIntent) -> str | None:
     """Refuse impossible receipt reuse before testing proof of an unwritten batch."""
     ids: set[str] = set()
     receipts: set[str] = set()
     repeated_id = None
-    for filing_key, record in intent.receipt_ids.items():
+    for filing_key, record in intent.receipts.items():
         assert isinstance(record, dict)
         identifier = record["id"]
         receipt_name = record.get("receipt", f"{filing_key}.json")
@@ -9585,11 +9639,11 @@ def _claim_repeated_id(claim: Path, intent: ClaimIntent) -> str | None:
 
 
 def _claim_entry_expectations(
-    claim: Path, ledger: Path, intent: ClaimIntent
+    claim: Path, ledger: Path, intent: InboxClaimIntent
 ) -> dict[str, tuple[Path, FindingExpectation]]:
     """Parse every claimed entry and map it to exactly one intent record."""
     records_by_file: dict[str, list[str]] = {}
-    for filing_key, record in intent.receipt_ids.items():
+    for filing_key, record in intent.receipts.items():
         if not isinstance(record, dict):
             raise LedgerError(
                 f"claim intent {_claim_intent_path(claim)} predates deferred "
@@ -9642,7 +9696,7 @@ def _claim_entry_expectations(
                 "claim is kept — inspect it by hand"
             )
         for filing_key, entry_text in zip(expected_keys, entries, strict=True):
-            record = intent.receipt_ids[filing_key]
+            record = intent.receipts[filing_key]
             assert isinstance(record, dict)
             finding = _claimed_entry_finding(entry_text, ledger_now)
             if finding is None:
@@ -9663,7 +9717,7 @@ def _claim_entry_expectations(
                 expected = replace(expected, identifier=record["id"])
             result[filing_key] = (path, expected)
 
-    if set(result) != set(intent.receipt_ids):
+    if set(result) != set(intent.receipts):
         raise LedgerError(
             f"{claim} holds entries its intent does not record; the claim is kept — "
             "inspect it by hand"
@@ -9685,29 +9739,28 @@ def _reset_nonfixed_ids(text: str, fixed: Collection[str]) -> str:
 def _reconcile_prepared_claim(
     claim: Path,
     spool: Path,
+    intent: InboxClaimIntent | AnswersClaimIntent,
     head: LedgerSnapshot | None,
     working_text: str,
     *,
-    records: dict[str, tuple[Path, object]],
+    records: Mapping[str, tuple[Path, object]],
     classify: Callable[[object, str | None, str], str],
     finish_present: Callable[[Collection[str]], None],
+    without: Callable[[Collection[str]], InboxClaimIntent | AnswersClaimIntent],
     waiting_message: Callable[[Path, str], str],
     missing_message: Callable[[Path, str], str],
 ) -> Reconciliation:
-    """Run the crash-safe lifecycle shared by inbox and answers claims."""
-    intent = _read_claim_intent(claim)
-    if intent is None:
-        return Reconciliation([], {}, set(), False)
+    """Run the crash-safe lifecycle shared by inbox and answers claims.
+
+    ``records`` holds one record per entry of every claimed file, and ``without``
+    returns the intent that no longer names the given ones.
+    """
     if intent.phase != "prepared":
         raise LedgerError(
             f"claim intent {_claim_intent_path(claim)} has phase {intent.phase!r}; "
             "the claim is kept — inspect it by hand"
         )
 
-    quarantined_names = set(intent.quarantined)
-    records = {
-        key: value for key, value in records.items() if key not in quarantined_names
-    }
     claimed_paths = set(intent.claimed)
     keys_by_path: dict[Path, list[str]] = {}
     for key, (path, _record) in records.items():
@@ -9715,8 +9768,6 @@ def _reconcile_prepared_claim(
         if path not in claimed_paths:
             raise LedgerError(missing_message(path, key))
     for path in intent.claimed:
-        if path.name in quarantined_names:
-            continue
         if path not in keys_by_path:
             raise LedgerError(
                 f"{path} is in {claim} but not in its intent; move it back to "
@@ -9747,65 +9798,9 @@ def _reconcile_prepared_claim(
         for path, path_state in path_states.items()
         if path_state == {"absent"}
     ]
-    receipt_names: dict[str, str] = {}
-    for key in records:
-        receipt = intent.receipt_ids.get(key)
-        receipt_names[key] = (
-            receipt.get("receipt", f"{key}.json")
-            if isinstance(receipt, dict)
-            else f"{key}.json"
-        )
-
     if present_keys:
         finish_present(present_keys)
-        absent_names = {path.name for path in absent}
-        remaining_keys = set(records) - set(present_keys)
-        present_ids = {
-            (
-                intent.receipt_ids[key]["id"]
-                if isinstance(intent.receipt_ids.get(key), dict)
-                else cast(dict[str, object], records[key][1])["id"]
-            )
-            for key in present_keys
-            if (
-                isinstance(intent.receipt_ids.get(key), dict)
-                or (
-                    isinstance(records[key][1], dict)
-                    and isinstance(records[key][1].get("id"), str)
-                )
-            )
-        }
-        remaining_ids = set(intent.ids) - cast(set[str], present_ids)
-        remaining_receipts = {
-            key: value
-            for key, value in intent.receipt_ids.items()
-            if key in remaining_keys
-        }
-        remaining_files = None
-        if intent.files is not None:
-            remaining_files = {
-                name: value
-                for name, value in intent.files.items()
-                if name in quarantined_names or name in absent_names
-            }
-        intent_kwargs: dict[str, object] = {}
-        if remaining_files is not None:
-            intent_kwargs["files"] = remaining_files
-            if intent.quarantined:
-                intent_kwargs["quarantined"] = intent.quarantined
-        _write_claim_intent(
-            claim,
-            "prepared",
-            cast(set[str], remaining_ids),
-            cast(dict[str, dict[str, str]], remaining_receipts)
-            if remaining_receipts
-            else None,
-            fixed=intent.fixed,
-            **({"manual_repair": True} if intent.manual_repair else {}),
-            refused=intent.refused,
-            provisional_ids=_kept_claim_provisional_ids(intent, absent_names),
-            **intent_kwargs,
-        )
+        _save_claim_intent(claim, without(present_keys))
         for path, path_state in path_states.items():
             if path_state == {"present"}:
                 path.unlink()
@@ -9820,11 +9815,8 @@ def _reconcile_prepared_claim(
     ]
     if not remaining_paths:
         release_spool(claim, spool, [], publish_locked=True)
-        return Reconciliation([], receipt_names, set(intent.fixed), not claim.exists())
-    return Reconciliation(
-        absent, receipt_names, set(intent.fixed), False,
-        provisional_ids=intent.provisional_ids or {},
-    )
+        return Reconciliation([], {}, set(), not claim.exists())
+    return Reconciliation(absent, {}, set(), False)
 
 
 def _active_clone_allocation_root(ledger: Path) -> Path | None:
@@ -9903,10 +9895,10 @@ def _claim_never_committed_under(ledger: Path, expected: FindingExpectation) -> 
 def _renumber_provisional_collisions(
     claim: Path,
     ledger: Path,
-    intent: ClaimIntent,
+    intent: InboxClaimIntent,
     expectations: Mapping[str, tuple[Path, FindingExpectation]],
     head_findings: Collection[Finding],
-) -> bool:
+) -> InboxClaimIntent:
     """Move a never-committed claim off a provisional id another checkout committed.
 
     Each checkout's merge hands out ids before its commit lands. When another
@@ -9914,7 +9906,7 @@ def _renumber_provisional_collisions(
     claimed filing is still unwritten, so it takes the next free id for its
     date and waits for the next merge. Hand-chosen ids, content conflicts, a
     filing some commit already held under that id, and a caller without the
-    clone-wide id fence keep the refusal.
+    clone-wide id fence keep the refusal. Returns the intent that is now durable.
     """
     head_by_id = {finding.id: finding for finding in head_findings}
     collided: dict[Path, set[str]] = {}
@@ -9922,26 +9914,27 @@ def _renumber_provisional_collisions(
         head = head_by_id.get(expected.identifier)
         if (
             head is None
-            or expected.identifier in intent.fixed
+            or expected.identifier in (intent.fixed or ())
             or _head_partly_holds(expected, head, head_findings)
             or not _claim_never_committed_under(ledger, expected)
         ):
             continue
         collided.setdefault(path, set()).add(key)
     if not collided:
-        return False
+        return intent
     root = _active_clone_allocation_root(ledger)
     if root is None:
-        return False
+        return intent
 
     taken = _clone_allocation_ids(root, ledger, own_claim=claim)
     taken |= set(head_by_id) | set(intent.ids)
-    for record in intent.receipt_ids.values():
+    for record in intent.receipts.values():
         taken.add(cast(dict[str, str], record)["id"])
     for path in intent.claimed:
         taken |= header_ids(path.read_text(encoding="utf-8"))
 
-    payload = json.loads(_claim_intent_path(claim).read_text(encoding="utf-8"))
+    receipt_ids = dict(intent.receipts)
+    provisional_ids = None if intent.provisional_ids is None else dict(intent.provisional_ids)
     renamed: dict[str, str] = {}
     rewrites: list[tuple[Path, str, str]] = []
     for path, keys in collided.items():
@@ -9952,15 +9945,13 @@ def _renumber_provisional_collisions(
             key = path.name if len(headers) == 1 else f"{path.name}#{index}"
             if key not in keys:
                 continue
-            old = payload["receipt_ids"][key]["id"]
+            record = cast(dict[str, str], receipt_ids[key])
+            old = record["id"]
             new = _next_high_water_id("f", old.split("-")[1], taken)
-            payload["receipt_ids"][key]["id"] = new
+            receipt_ids[key] = {**record, "id": new}
             renamed[old] = new
-            provisional = payload.get("provisional_ids")
-            if isinstance(provisional, dict):
-                provisional[path.name] = sorted(
-                    set(provisional.get(path.name, [])) | {new}
-                )
+            if provisional_ids is not None:
+                provisional_ids[path.name] = provisional_ids.get(path.name, set()) | {new}
             if match.group("id") == old:
                 pending_lines[line_index] = lines[line_index].replace(old, PENDING_ID, 1)
                 lines[line_index] = lines[line_index].replace(old, new, 1)
@@ -9968,27 +9959,31 @@ def _renumber_provisional_collisions(
         rewrites.append(
             (path, "\n".join(pending_lines) + suffix, "\n".join(lines) + suffix)
         )
-    ids = {renamed.get(identifier, identifier) for identifier in payload.get("ids", [])}
-    payload["ids"] = sorted(ids)
+    renumbered = replace(
+        intent,
+        ids=sorted({renamed.get(identifier, identifier) for identifier in intent.ids}),
+        receipt_ids=receipt_ids,
+        provisional_ids=provisional_ids,
+    )
 
     # Every step leaves a state the next run accepts: a placeholder file is read
     # under its recorded id, so the file goes pending, the intent moves, then the
     # file takes the new id.
     for path, pending_text, _final in rewrites:
         _atomic_write(path, pending_text, durable_directory=True)
-    _persist_claim_intent(claim, payload, ids)
+    _save_claim_intent(claim, renumbered)
     for path, _pending, final_text in rewrites:
         _atomic_write(path, final_text, durable_directory=True)
     # Silent on purpose: the drain accepts a replayable finalize-claims only with
     # empty stderr, and the next merge prints the id it finally allocates.
-    return True
+    return renumbered
 
 
 def _reconcile_inbox_claim(
     claim: Path, inbox: Path, ledger: Path, decisions: Path
 ) -> Reconciliation:
     """Classify and, once safe, finalise a prepared findings claim."""
-    intent = _read_claim_intent(claim)
+    intent = _read_inbox_claim_intent(claim)
     if intent is None:
         return Reconciliation([], {}, set(), False)
     intent = _recover_inbox_quarantines(claim, inbox, intent)
@@ -9997,8 +9992,9 @@ def _reconcile_inbox_claim(
             f"claim intent {_claim_intent_path(claim)} has phase {intent.phase!r}; "
             "the claim is kept — inspect it by hand"
         )
-    if not intent.has_receipt_ids or not intent.has_fixed or any(
-        not isinstance(record, dict) for record in intent.receipt_ids.values()
+    fixed = intent.fixed
+    if intent.receipt_ids is None or fixed is None or any(
+        not isinstance(record, dict) for record in intent.receipts.values()
     ):
         raise LedgerError(
             f"claim intent {_claim_intent_path(claim)} predates deferred finalisation; "
@@ -10007,26 +10003,26 @@ def _reconcile_inbox_claim(
             "or inspect it by hand"
         )
 
+    receipt_names = {
+        key: record.get("receipt", f"{key}.json")
+        for key, record in intent.receipts.items()
+        if isinstance(record, dict)
+    }
     if _claim_repeated_id(claim, intent) is not None or intent.refused:
         # A refusal, or repeated ids the writer could never validate, proves
         # the batch unwritten. Adopt the files as corrected, not as recorded.
         provisional_ids = intent.provisional_ids
         if provisional_ids is None:
             provisional_ids = {}
-            for record in intent.receipt_ids.values():
+            for record in intent.receipts.values():
                 assert isinstance(record, dict)
                 ids = provisional_ids.setdefault(record["published"], set())
-                if record["id"] not in intent.fixed:
+                if record["id"] not in fixed:
                     ids.add(record["id"])
-        receipt_names = {
-            key: record.get("receipt", f"{key}.json")
-            for key, record in intent.receipt_ids.items()
-            if isinstance(record, dict)
-        }
         if not intent.claimed:
             release_spool(claim, inbox, [], publish_locked=True)
         return Reconciliation(
-            list(intent.claimed), receipt_names, set(intent.fixed), not claim.exists(),
+            list(intent.claimed), receipt_names, fixed, not claim.exists(),
             refused=True, provisional_ids=provisional_ids,
         )
 
@@ -10036,17 +10032,18 @@ def _reconcile_inbox_claim(
     head = _valid_head_findings(ledger, decisions)
     head_findings = head.parsed[0]
 
-    if _renumber_provisional_collisions(
+    renumbered = _renumber_provisional_collisions(
         claim, ledger, intent, entry_expectations, head_findings
-    ):
-        intent = cast(ClaimIntent, _read_claim_intent(claim))
+    )
+    if renumbered is not intent:
+        intent = renumbered
         entry_expectations = _claim_entry_expectations(claim, ledger, intent)
 
     head_by_id = {finding.id: finding for finding in head_findings}
     working_by_id = {finding.id: finding for finding in working_findings}
     path_by_id: dict[str, Path] = {}
     for filing_key, (path, expected) in entry_expectations.items():
-        if filing_key not in intent.receipt_ids:
+        if filing_key not in intent.receipts:
             raise LedgerError(
                 f"{path} in {claim} holds entries its intent does not record; the "
                 "claim is kept — inspect it by hand"
@@ -10088,7 +10085,7 @@ def _reconcile_inbox_claim(
             name: str, index: int, count: int, _expected: FindingExpectation
         ) -> str:
             key = name if count == 1 else f"{name}#{index}"
-            record = intent.receipt_ids[key]
+            record = intent.receipts[key]
             assert isinstance(record, dict)
             return record["id"]
 
@@ -10104,18 +10101,34 @@ def _reconcile_inbox_claim(
                 )
         _write_merged_receipts(
             inbox,
-            _receipt_records_from_intent(claim, intent.receipt_ids, keys=keys),
+            _receipt_records_from_intent(claim, intent.receipts, keys=keys),
+        )
+
+    def without(keys: Collection[str]) -> InboxClaimIntent:
+        kept = {key: record for key, record in intent.receipts.items() if key not in keys}
+        settled = {entry_expectations[key][1].identifier for key in keys}
+        # A file's entries all share one durability state.
+        settled_names = {entry_expectations[key][0].name for key in keys}
+        return replace(
+            intent,
+            ids=sorted(set(intent.ids) - settled),
+            receipt_ids=kept or None,
+            provisional_ids=_kept_claim_provisional_ids(
+                intent, {path.name for path in intent.claimed} - settled_names
+            ),
         )
 
     decisions_hint = f" [{decisions}]" if decisions.exists() else ""
-    return _reconcile_prepared_claim(
+    outcome = _reconcile_prepared_claim(
         claim,
         inbox,
+        intent,
         head,
         working_text,
         records=entry_expectations,
         classify=classify,
         finish_present=finish_present,
+        without=without,
         waiting_message=lambda _path, _key: (
             f"a merged batch in {claim} is not durable yet (the entries are in "
             f"the working ledger but not in HEAD); commit it first: git commit -- "
@@ -10126,6 +10139,12 @@ def _reconcile_inbox_claim(
             "kept — if its receipt reads merged and HEAD holds that filing, "
             "remove the record by hand, otherwise restore the file"
         ),
+    )
+    return replace(
+        outcome,
+        receipt_names=receipt_names,
+        fixed=fixed,
+        provisional_ids=(intent.provisional_ids or {}) if outcome.absent else {},
     )
 
 
@@ -10258,25 +10277,26 @@ def _reconcile_answers_claim(
     mode: str,
 ) -> Reconciliation:
     """Classify a prepared answers claim by its recorded effect."""
-    intent = _read_claim_intent(claim)
+    intent = _read_answers_claim_intent(claim)
     if intent is None:
         return Reconciliation([], {}, set(), False)
     if intent.files is None:
         raise LedgerError(_answers_legacy_intent_message(claim, answers, ledger, mode))
-    _quarantine_claim_files(claim, answers, intent)
-    intent = _read_claim_intent(claim)
-    if intent is None:
-        return Reconciliation([], {}, set(), False)
-    records = {
-        name: (claim / name, value)
-        for name, value in intent.files.items()
-        if name not in intent.quarantined
-    }
+    intent = _quarantine_claim_files(claim, answers, intent)
+
+    def standing_records() -> dict[str, tuple[Path, dict[str, object]]]:
+        return {
+            name: (claim / name, record)
+            for name, record in (intent.files or {}).items()
+            if name not in intent.quarantined
+        }
+
+    records = standing_records()
     working_text = _read_ledger_text(ledger)
     # Every later ``records`` is a subset of these, so one parse per ledger text
     # serves every answer, however the quarantine narrows the batch.
     answered_ids = {
-        cast(str, cast(dict[str, object], record)["id"])
+        cast(str, record["id"])
         for _path, record in records.values()
     }
 
@@ -10308,32 +10328,13 @@ def _reconcile_answers_claim(
 
         if not stale_names:
             return
-        quarantined = dict(intent.quarantined)
-        quarantined.update({name: "stale" for name in stale_names})
-        _write_claim_intent(
-            claim,
-            "prepared",
-            set(intent.ids),
-            cast(dict[str, dict[str, str]], intent.receipt_ids)
-            if intent.has_receipt_ids
-            else None,
-            fixed=intent.fixed if intent.has_fixed else None,
-            files=intent.files,
-            quarantined=quarantined,
-            **({"manual_repair": True} if intent.manual_repair else {}),
+        intent = replace(
+            intent,
+            quarantined={**intent.quarantined, **dict.fromkeys(stale_names, "stale")},
         )
-        intent = _read_claim_intent(claim)
-        if intent is None:
-            raise LedgerError(f"claim {claim} disappeared after recording stale answers")
-        _quarantine_claim_files(claim, answers, intent)
-        intent = _read_claim_intent(claim)
-        if intent is None:
-            raise LedgerError(f"claim {claim} disappeared while quarantining stale answers")
-        records = {
-            name: (claim / name, value)
-            for name, value in intent.files.items()
-            if name not in intent.quarantined
-        }
+        _save_claim_intent(claim, intent)
+        intent = _quarantine_claim_files(claim, answers, intent)
+        records = standing_records()
 
     def missing(path: Path, name: str) -> str:
         if (answers / name).exists():
@@ -10405,15 +10406,29 @@ def _reconcile_answers_claim(
             f"{ledger}"
         )
 
+    def without(names: Collection[str]) -> AnswersClaimIntent:
+        settled = {cast(str, records[name][1]["id"]) for name in names}
+        return replace(
+            intent,
+            ids=sorted(set(intent.ids) - settled),
+            files={
+                name: record
+                for name, record in (intent.files or {}).items()
+                if name not in names
+            },
+        )
+
     def run(head: LedgerSnapshot | None) -> Reconciliation:
         return _reconcile_prepared_claim(
             claim,
             answers,
+            intent,
             head,
             working_text,
             records=records,
             classify=classify,
             finish_present=lambda _keys: None,
+            without=without,
             waiting_message=waiting,
             missing_message=missing,
         )
@@ -10425,11 +10440,10 @@ def _reconcile_answers_claim(
     return run(None)
 
 
-def _finalizable_intent(claim: Path, ledger: Path, mode: str) -> ClaimIntent | str:
-    """Load a claim's intent, or the outcome that settles it without reconciling."""
-    if mode == "deferred":
-        _require_deferred_ledger_tracked(ledger)
-    intent = _read_claim_intent(claim, strict=mode == "deferred")
+def _unreconciled_outcome(
+    claim: Path, intent: InboxClaimIntent | AnswersClaimIntent | None
+) -> str | None:
+    """The outcome that settles a claim without reconciling it, if there is one."""
     if intent is None:
         if claim.exists():
             raise LedgerError(
@@ -10439,7 +10453,7 @@ def _finalizable_intent(claim: Path, ledger: Path, mode: str) -> ClaimIntent | s
         return FINALIZE_OUTCOME_NONE
     if intent.phase == "claimed":
         return FINALIZE_OUTCOME_REPLAY
-    return intent
+    return None
 
 
 def _reconciled_outcome(claim: Path, reconciliation: Reconciliation) -> str:
@@ -10459,9 +10473,12 @@ def _finalize_inbox_claim_locked(
     decisions: Path,
     mode: str,
 ) -> str:
-    intent = _finalizable_intent(claim, ledger, mode)
-    if isinstance(intent, str):
-        return intent
+    if mode == "deferred":
+        _require_deferred_ledger_tracked(ledger)
+    intent = _read_inbox_claim_intent(claim, strict=mode == "deferred")
+    settled = _unreconciled_outcome(claim, intent)
+    if settled is not None:
+        return settled
     if mode == "deferred":
         return _reconciled_outcome(
             claim, _reconcile_inbox_claim(claim, inbox, ledger, decisions)
@@ -10471,11 +10488,11 @@ def _finalize_inbox_claim_locked(
         ledger_now = _read_snapshot(ledger)
     except (OSError, UnicodeError) as exc:
         raise LedgerError(f"could not read ledger {ledger} while finalising {claim}: {exc}") from exc
+    assert intent is not None
     if not intent.ids or not set(intent.ids) <= header_ids(ledger_now.text):
         return FINALIZE_OUTCOME_REPLAY
     records = _claim_release_records(
-        claim, inbox, list(intent.claimed),
-        intent.receipt_ids if intent.has_receipt_ids else None, intent.ids,
+        claim, inbox, list(intent.claimed), intent.receipt_ids, intent.ids,
     )
     if not _immediate_claim_content_proven(claim, ledger_now, intent):
         return FINALIZE_OUTCOME_REPLAY
@@ -10498,9 +10515,12 @@ def _finalize_answers_claim_locked(
     decisions: Path,
     mode: str,
 ) -> str:
-    intent = _finalizable_intent(claim, ledger, mode)
-    if isinstance(intent, str):
-        return intent
+    if mode == "deferred":
+        _require_deferred_ledger_tracked(ledger)
+    intent = _read_answers_claim_intent(claim, strict=mode == "deferred")
+    settled = _unreconciled_outcome(claim, intent)
+    if settled is not None:
+        return settled
     return _reconciled_outcome(
         claim, _reconcile_answers_claim(claim, answers, ledger, decisions, mode)
     )
@@ -11320,7 +11340,7 @@ def _warn_pending_inbox(inbox: Path) -> None:
     )
     if any(p.parent == claim for p in sources):
         try:
-            intent = _read_claim_intent(claim)
+            intent = _read_inbox_claim_intent(claim)
         except LedgerError as exc:
             print(f"NOTE claim intent could not be read: {exc}", file=sys.stderr)
             return
@@ -11541,15 +11561,15 @@ def _merge_inbox_publish_locked(
     )
     reconciliation: Reconciliation | None = None
     if mode == "deferred":
-        existing = _read_claim_intent(claim)
+        existing = _read_inbox_claim_intent(claim)
         if existing is not None and existing.phase == "prepared":
             reconciliation = _reconcile_inbox_claim(claim, inbox, ledger, decisions)
         elif existing is not None:
-            _recover_claim(
+            _recover_inbox_claim(
                 claim, inbox, ledger, publish_locked=True, durable_replay=False
             )
     else:
-        _recover_claim(
+        _recover_inbox_claim(
             claim, inbox, ledger, publish_locked=True, durable_replay=True
         )
     try:
@@ -11795,14 +11815,15 @@ def _merge_inbox_publish_locked(
                 )
                 for path, raw in zip(claimed, raw_sources, strict=True)
             }
-        _write_claim_intent(
-            claim,
-            "prepared",
-            header_ids(body),
-            receipt_ids,
+        intent = InboxClaimIntent(
+            phase="prepared",
+            claimed=tuple(claimed),
+            ids=sorted(header_ids(body)),
+            receipt_ids=receipt_ids,
             fixed=fixed,
             provisional_ids=provisional_ids,
         )
+        _save_claim_intent(claim, intent)
     except LedgerReadRefused:
         raise
     except (LedgerError, OSError) as exc:
@@ -11892,10 +11913,7 @@ def _merge_inbox_publish_locked(
             return refuse()
 
         _write_quarantined_inbox_receipts(inbox, receipt_ids, quarantined)
-        current_intent = _read_claim_intent(claim)
-        if current_intent is None:
-            raise LedgerError(f"claim {claim} disappeared before quarantine")
-        _recover_inbox_quarantines(claim, inbox, current_intent)
+        _recover_inbox_quarantines(claim, inbox, intent)
 
         dropped_names = set(quarantined)
         original_claimed = claimed
@@ -12326,12 +12344,7 @@ def _answered_summary(
         if stat.S_ISDIR(claim.stat().st_mode):
             intent_path = _claim_intent_path(claim)
             try:
-                intent = json.loads(intent_path.read_text(encoding="utf-8"))
-                if not isinstance(intent, dict):
-                    raise ValueError("answers claim intent is not an object")
-                manual_repair = intent.get("manual_repair", False)
-                if not isinstance(manual_repair, bool):
-                    raise ValueError("manual_repair must be a boolean")
+                manual_repair = _claim_flag(_load_claim_record(claim), "manual_repair")
             except FileNotFoundError:
                 directories.append(claim)
             except _READ_JSON_ERRORS as exc:
@@ -13517,7 +13530,7 @@ def cmd_apply_answers(args: argparse.Namespace) -> int:
                     f"could not adopt every orphan in answers spool {spool}"
                 )
             if claim.exists():
-                existing_intent = _read_claim_intent(
+                existing_intent = _read_answers_claim_intent(
                     claim, strict=mode == "deferred"
                 )
                 if (
@@ -13537,21 +13550,9 @@ def cmd_apply_answers(args: argparse.Namespace) -> int:
                         claim, spool, args.ledger, decisions, mode
                     )
                     if mode != "deferred" and reconciliation.replay:
-                        _recover_claim(
-                            claim,
-                            spool,
-                            args.ledger,
-                            answers=True,
-                            publish_locked=True,
-                        )
+                        _recover_answers_claim(claim, spool)
                 else:
-                    _recover_claim(
-                        claim,
-                        spool,
-                        args.ledger,
-                        answers=True,
-                        publish_locked=True,
-                    )
+                    _recover_answers_claim(claim, spool)
             existing_claimed = (
                 sorted(claim.glob("*.md")) if claim.exists() else []
             )
@@ -13571,7 +13572,7 @@ def cmd_apply_answers(args: argparse.Namespace) -> int:
             )
         if not claimed:
             if claim.exists():
-                existing_intent = _read_claim_intent(
+                existing_intent = _read_answers_claim_intent(
                     claim, strict=mode == "deferred"
                 )
                 if (
@@ -13783,7 +13784,9 @@ def cmd_apply_answers(args: argparse.Namespace) -> int:
                 )
 
         if waiting_records or unreadable_current:
-            existing_intent = _read_claim_intent(claim, strict=mode == "deferred")
+            existing_intent = _read_answers_claim_intent(
+                claim, strict=mode == "deferred"
+            )
             if existing_intent is not None and existing_intent.files is not None:
                 existing_files = dict(existing_intent.files)
                 existing_files.update(answer_files)
@@ -13805,22 +13808,21 @@ def cmd_apply_answers(args: argparse.Namespace) -> int:
                         "kind": "quarantine",
                     },
                 )
-            _write_claim_intent(
-                claim,
-                "prepared",
-                {
+            intent = AnswersClaimIntent(
+                phase="prepared",
+                claimed=tuple(claimed),
+                ids=sorted({
                     cast(str, record["id"])
                     for record in answer_files.values()
                     if isinstance(record.get("id"), str)
-                },
+                }),
                 files=answer_files,
                 quarantined=existing_quarantined,
             )
+            _save_claim_intent(claim, intent)
             if existing_quarantined:
                 with _publish_lock(publish_lock_path(spool)):
-                    intent = _read_claim_intent(claim, strict=mode == "deferred")
-                    if intent is not None:
-                        _quarantine_claim_files(claim, spool, intent)
+                    _quarantine_claim_files(claim, spool, intent)
             if mode == "deferred" and _ACTIVE_LEDGER_COMMIT is not None:
                 _ACTIVE_LEDGER_COMMIT.claim = claim
                 _ACTIVE_LEDGER_COMMIT.finalize = lambda: _finalize_claim(
