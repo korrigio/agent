@@ -1,5 +1,5 @@
 #!/usr/bin/env -S uv run --script
-# agent-kit-sha256: ff4a61e374c5900771e764e6550dc99055040ceb95617521e7e480445f6131d1
+# agent-kit-sha256: 2ac0464221c401d4143b04c77ab88b5478c5f0bf2337759304558831a0b379f9
 # /// script
 # requires-python = ">=3.14"
 # ///
@@ -4167,7 +4167,17 @@ def _drain_lock_state(lock: Path) -> tuple[bool, str | None, bool]:
     return False, reason, False
 
 
-def _try_consumer_lock(ledger: Path | None = None) -> tuple[int | None, Path, str | None]:
+@dataclass(frozen=True)
+class ConsumerLockFailure:
+    """Why the consumer lock could not be tried at all, unlike a lock the drain holds."""
+
+    message: str
+    error: OSError
+
+
+def _try_consumer_lock(
+    ledger: Path | None = None,
+) -> tuple[int | None, Path, ConsumerLockFailure | None]:
     """Take the drain's shared consumer lock without waiting.
 
     The returned descriptor is kept by ``main`` until the exact ledger commit
@@ -4179,7 +4189,9 @@ def _try_consumer_lock(ledger: Path | None = None) -> tuple[int | None, Path, st
     try:
         fd = os.open(lock, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o644)
     except OSError as exc:
-        return None, lock, f"could not open consumer lock {lock}: {exc}"
+        return None, lock, ConsumerLockFailure(
+            f"could not open consumer lock {lock}: {exc}", exc
+        )
     try:
         fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
     except OSError as exc:
@@ -4187,7 +4199,9 @@ def _try_consumer_lock(ledger: Path | None = None) -> tuple[int | None, Path, st
             os.close(fd)
         if exc.errno in (errno.EWOULDBLOCK, errno.EAGAIN):
             return None, lock, None
-        return None, lock, f"could not acquire consumer lock {lock}: {exc}"
+        return None, lock, ConsumerLockFailure(
+            f"could not acquire consumer lock {lock}: {exc}", exc
+        )
     return fd, lock, None
 
 
@@ -5170,13 +5184,7 @@ def _ranked_clusters(
     dict[tuple[str, str], list[Finding]],
     dict[str, tuple[str, str]],
 ]:
-    """Evaluate pickability once and group evidenced roots in one queue pass."""
-    if _impact_queue_enabled():
-        cells = _impact_cells(
-            findings, excluded_ids=excluded_ids, tooling_areas=tooling_areas,
-            exclude_tooling=exclude_tooling, tooling_pin=tooling_pin,
-        )
-        return cells.clusters, cells.pickable, cells.grouped, cells.key_by_id
+    """Rank the queue for callers below IMPACT_QUEUE_CONTRACT_LEVEL. `_impact_cells` ranks it for all others."""
     queue_keys = _effective_queue_cluster_keys(
         findings, exclude_tooling=exclude_tooling, tooling_areas=tooling_areas,
         tooling_pin=tooling_pin,
@@ -12758,16 +12766,24 @@ def cmd_list(args: argparse.Namespace) -> int:
     return 0
 
 
-def _print_related_decisions(
+@dataclass(frozen=True)
+class RelatedDecisions:
+    """Settled decisions that concern a cluster, with the files each touching one shares."""
+
+    binding: list[Decision]
+    touching: list[tuple[Decision, set[str]]]
+
+
+def _related_decisions(
     members: list[Finding], decisions_path: Path, ledger_path: Path
-) -> None:
-    """Surface settled decisions BEFORE the session forms its own view.
+) -> RelatedDecisions:
+    """Find the settled decisions the session must see BEFORE it forms its own view.
 
     This is the anti-oscillation mechanism: findings are worked in fresh contexts, so
     without it a later run re-derives a question an earlier one settled and can land on
     the other option.
 
-    Two blocks, and the difference between them is load-bearing. A decision that NAMES
+    Two groups, and the difference between them is load-bearing. A decision that NAMES
     the cluster (or is named by it) binds. A decision that merely touches the same files
     is a lead to check, printed separately and labelled as such -- it is matched by
     filename, and a filename is evidence, not proof.
@@ -12787,7 +12803,7 @@ def _print_related_decisions(
     }
 
     # The files the cluster is about. This is the only arm that fires without one side
-    # already knowing the other exists -- see the note above the second block below.
+    # already knowing the other exists -- see the note in `_print_related_decisions`.
     member_full: set[str] = set()
     member_bare: set[str] = set()
     for f in members:
@@ -12805,13 +12821,14 @@ def _print_related_decisions(
             continue
         if not has_files:
             continue
-        # Computed once: the display below needs the same set, and rescanning a
-        # decision body to render it is the kind of duplicate the reviewer catches.
         shared = shared_source_files(source_file_keys(d.paths()), member_files)
         if shared:
             touching.append((d, shared))
-    if not binding and not touching:
-        return
+    return RelatedDecisions(binding, touching)
+
+
+def _print_related_decisions(related: RelatedDecisions) -> None:
+    """Print the binding decisions, then the ones that only touch the same files."""
 
     def render(d: Decision, trailer: str = "") -> None:
         superseded = (
@@ -12821,14 +12838,14 @@ def _print_related_decisions(
         )
         print(f"  {d.id} — {d.question}{superseded}{trailer}")
 
-    if binding:
+    if related.binding:
         print("\nDECISIONS GOVERNING THIS CLUSTER — input, not open questions.")
         print(
             "Reversing one needs new evidence it did not consider, never a different opinion."
         )
-        for d in binding:
+        for d in related.binding:
             render(d)
-    if touching:
+    if related.touching:
         # `Governs:` and `Governed-by:` are hand-written cross-references, so they can
         # only connect a decision to a finding whose author already knew the decision
         # existed -- which is never true of the case that costs the most: a question
@@ -12839,7 +12856,7 @@ def _print_related_decisions(
         # Matching the files both sides name is what closes that hole.
         print("\nDECISIONS TOUCHING THE SAME FILES — read before treating any of this")
         print("as an open question. Matched by filename, so check the fit yourself.")
-        for d, shared in touching:
+        for d, shared in related.touching:
             names = sorted(shared)[:SHARED_FILES_SHOWN]
             more = len(shared) - len(names)
             tail = f" (+{more} more)" if more else ""
@@ -12855,10 +12872,9 @@ def _waiting_rows(findings: list[Finding]) -> list[tuple[str, str, str]]:
     ]
 
 
-def _cluster_entry_and_ids(members: list[Finding]) -> tuple[str, list[str]]:
-    """CLUSTER entry= and IDS values, computed once for both renderings."""
-    entry = max(members, key=lambda f: ENTRY_RANK[f.entry]).entry
-    return entry, [f.id for f in members]
+def _cluster_entry(members: list[Finding]) -> str:
+    """The highest filed tier of a cluster."""
+    return max(members, key=lambda f: ENTRY_RANK[f.entry]).entry
 
 
 def _next_exclusion_keys(values: list[str]) -> set[tuple[str, str]]:
@@ -12976,24 +12992,25 @@ def _next_with_pick_claims(
         fid: _pick_claim_reason(directory, fid, record)
         for fid, record in records.items() if not _pick_claim_is_own(record, owner)
     }
-    output = io.StringIO()
-    if claim:
-        with redirect_stdout(output):
-            result = _cmd_next_selection(args, pick_claims)
-    else:
-        result = _cmd_next_selection(args, pick_claims)
+    selection: NextSelection | None = None
+    try:
+        selection = _select_next(args, pick_claims)
+    except _NextRefused as exc:
+        print(exc, file=sys.stderr)
     for diagnostic in diagnostics:
         print(diagnostic, file=sys.stderr)
-    if claim and result.status == 0:
-        ids = result.ids
-        if ids:
-            assert owner is not None
-            label = (os.environ.get("CLAUDE_CODE_SESSION_ID")
-                     or os.environ.get("DRAIN_SESSION_ID") or "unknown")
-            _write_pick_claims(directory, ids, owner, records, label)
-            print(f"claimed {' '.join(ids)} for {label} pid {owner[0]}", file=sys.stderr)
-        print(output.getvalue(), end="")
-    return result.status
+    if selection is None:
+        return 1
+    # Claim first: a pick is announced only once its claims are on disk.
+    if claim and selection.members:
+        assert owner is not None
+        ids = selection.offered_ids
+        label = (os.environ.get("CLAUDE_CODE_SESSION_ID")
+                 or os.environ.get("DRAIN_SESSION_ID") or "unknown")
+        _write_pick_claims(directory, ids, owner, records, label)
+        print(f"claimed {' '.join(ids)} for {label} pid {owner[0]}", file=sys.stderr)
+    _render_next(selection, as_json=_json_requested(args))
+    return 0
 
 
 def cmd_next(args: argparse.Namespace) -> int:
@@ -13032,21 +13049,80 @@ def cmd_unclaim(args: argparse.Namespace) -> int:
     return 1 if refused else 0
 
 
-class NextSelection(NamedTuple):
-    status: int
-    ids: list[str]
+class _NextRefused(Exception):
+    """`next` offers nothing. The message says why."""
 
 
-def _cmd_next_selection(
+@dataclass(frozen=True)
+class NextSelection:
+    """The cluster `next` offers, or no members and the findings that wait on a blocker."""
+
+    cluster_key: tuple[str, str] | None = None
+    entry: str | None = None
+    reason: str = ""
+    members: tuple[Finding, ...] = ()
+    co_located: list[str] | None = None
+    # Read only for the text form.
+    related: RelatedDecisions | None = None
+    waiting: tuple[tuple[str, str, str], ...] = ()
+
+    @property
+    def ids(self) -> list[str]:
+        return [finding.id for finding in self.members]
+
+    @property
+    def offered_ids(self) -> list[str]:
+        """The cluster and its co-located joiners, which one claim covers."""
+        return list(dict.fromkeys(self.ids + (self.co_located or [])))
+
+
+def _render_next(selection: NextSelection, *, as_json: bool) -> None:
+    """Print a selection as text or as the one JSON object."""
+    if as_json:
+        if selection.members:
+            outcome = NEXT_OUTCOME_CLUSTER
+        else:
+            outcome = NEXT_OUTCOME_BLOCKED_ONLY if selection.waiting else NEXT_OUTCOME_EMPTY
+        _print_json(_next_json_payload(
+            outcome=outcome,
+            cluster_key=selection.cluster_key,
+            entry=selection.entry,
+            ids=selection.ids,
+            waiting=[(fid, slug) for fid, slug, _title in selection.waiting],
+            co_located=selection.co_located,
+        ))
+        return
+    if selection.cluster_key is None:
+        print("QUEUE EMPTY")
+        for fid, slug, title in selection.waiting:
+            print(f"  blocked: {fid} on {slug} — {title}")
+        return
+    print(f"CLUSTER {selection.cluster_key[1]}  entry={selection.entry}")
+    print(f"WHY     {selection.reason}")
+    print(f"IDS     {' '.join(selection.ids)}")
+    if selection.co_located:
+        print(f"CO-LOCATED {' '.join(selection.co_located)}")
+    print()
+    for f in selection.members:
+        print(f.summary())
+        print(f"    section: {f.section}")
+    if selection.related is not None:
+        _print_related_decisions(selection.related)
+
+
+def _select_next(
     args: argparse.Namespace, pick_claims: Mapping[str, str]
 ) -> NextSelection:
+    """Choose the pinned or the highest-ranked cluster, or raise _NextRefused.
+
+    Nothing here writes to stdout. Warnings about the queue go to stderr as they are found.
+    """
     text = _read_ledger_text(args.ledger)
     findings, problems, vocabulary = parse(args.ledger, text=text)
     issues = validate(findings, problems, vocabulary)
     issues += _impact_class_issues(findings)
     if issues:
-        print("refusing to pick from an invalid ledger; run `check`", file=sys.stderr)
-        return NextSelection(1, [])
+        raise _NextRefused("refusing to pick from an invalid ledger; run `check`")
 
     try:
         answers_claim, answers_claim_ids, answers_claim_kept = _standing_answers_claim(
@@ -13055,15 +13131,13 @@ def _cmd_next_selection(
     except LedgerReadRefused:
         raise
     except LedgerError as exc:
-        print(f"refusing to pick while {exc}", file=sys.stderr)
-        return NextSelection(1, [])
+        raise _NextRefused(f"refusing to pick while {exc}") from exc
     # The caller read the pick claims first: a closure is committed before its claim
     # is released, so this order cannot miss both.
     closures = _unpublished_closures(args.ledger, findings)
     held = {
         fid: f"closed on {ref}, not merged here" for fid, ref in closures.items()
     } | dict(pick_claims)
-    waiting_rows = _waiting_rows(findings)
     cells = None
     tooling_areas = load_tooling_areas_from_text(text)
     exclude_tooling = getattr(args, "exclude_tooling", False)
@@ -13090,47 +13164,37 @@ def _cmd_next_selection(
         try:
             excluded = _next_exclusion_keys(list(getattr(args, "exclude", None) or []))
         except ValueError as exc:
-            print(f"invalid next filter: {exc}", file=sys.stderr)
-            return NextSelection(1, [])
+            raise _NextRefused(f"invalid next filter: {exc}") from exc
 
     if args.pin:
         chosen = next((f for f in findings if f.id == args.pin), None)
         if chosen is None:
-            print(f"no finding with id {args.pin}", file=sys.stderr)
-            return NextSelection(1, [])
+            raise _NextRefused(f"no finding with id {args.pin}")
         if args.pin in held:
-            print(f"{args.pin} is not pickable ({held[args.pin]})", file=sys.stderr)
-            return NextSelection(1, [])
+            raise _NextRefused(f"{args.pin} is not pickable ({held[args.pin]})")
         if args.pin in answers_claim_ids:
             claim_reason = (
                 "answers claim kept for manual repair"
                 if answers_claim_kept
                 else "finding is held by a standing answers claim"
             )
-            print(
-                f"{args.pin} is not pickable ({claim_reason}: {answers_claim})",
-                file=sys.stderr,
+            raise _NextRefused(
+                f"{args.pin} is not pickable ({claim_reason}: {answers_claim})"
             )
-            return NextSelection(1, [])
         if cells is not None and args.pin in cells.waiting_builds:
             build_member = cells.waiting_builds[args.pin]
-            print(
+            raise _NextRefused(
                 f"{args.pin} is not pickable (waits on the design question of "
-                f"{build_member.id} in root {chosen.root})",
-                file=sys.stderr,
+                f"{build_member.id} in root {chosen.root})"
             )
-            return NextSelection(1, [])
-        key = key_by_id.get(args.pin)
-        if key is None:
+        if args.pin not in key_by_id:
             if exclude_tooling and getattr(args, "automatic_pin", False) and chosen.pickable:
-                print(f"{args.pin} is not pickable (excluded tooling)", file=sys.stderr)
-                return NextSelection(1, [])
-            print(
+                raise _NextRefused(f"{args.pin} is not pickable (excluded tooling)")
+            raise _NextRefused(
                 f"{args.pin} is not pickable (status={chosen.status}, "
-                f"blocked={chosen.blocked})",
-                file=sys.stderr,
+                f"blocked={chosen.blocked})"
             )
-            return NextSelection(1, [])
+        key = key_by_id[args.pin]
         members = grouped[key]
         reason = f"pinned: {args.pin}"
     else:
@@ -13144,9 +13208,7 @@ def _cmd_next_selection(
         requested_entry = getattr(args, "entry", None)
         remaining: list[tuple[tuple[str, str], list[Finding]]] = []
         for candidate_key, candidate_members in clusters:
-            effective_entry, _candidate_ids = _cluster_entry_and_ids(
-                candidate_members
-            )
+            effective_entry = _cluster_entry(candidate_members)
             if cells is not None:
                 effective_entry = _impact_cell_entry(candidate_members, cells)
             if candidate_key in excluded:
@@ -13155,24 +13217,7 @@ def _cmd_next_selection(
                 continue
             remaining.append((candidate_key, candidate_members))
         if not remaining:
-            if _json_requested(args):
-                return NextSelection(_print_json(
-                    _next_json_payload(
-                        outcome=(
-                            NEXT_OUTCOME_BLOCKED_ONLY
-                            if waiting_rows
-                            else NEXT_OUTCOME_EMPTY
-                        ),
-                        cluster_key=None,
-                        entry=None,
-                        ids=[],
-                        waiting=[(fid, slug) for fid, slug, _title in waiting_rows],
-                    )
-                ), [])
-            print("QUEUE EMPTY")
-            for fid, slug, title in waiting_rows:
-                print(f"  blocked: {fid} on {slug} — {title}")
-            return NextSelection(0, [])
+            return NextSelection(waiting=tuple(_waiting_rows(findings)))
         key, members = remaining[0]
         kind, name = key
         reason = (
@@ -13181,7 +13226,7 @@ def _cmd_next_selection(
             else f"oldest pickable singleton '{name}'; no pickable roots remain"
         )
 
-    entry, ids = _cluster_entry_and_ids(members)
+    entry = _cluster_entry(members)
     if cells is not None:
         entry = _impact_cell_entry(members, cells)
         co_located = _impact_joiners(key, members, cells, excluded, tooling_areas)
@@ -13200,29 +13245,17 @@ def _cmd_next_selection(
         co_located = _co_located_singletons(
             key, entry, members, pickable, key_by_id
         )
-    selected_ids = list(dict.fromkeys(ids + (co_located or [])))
-    if _json_requested(args):
-        return NextSelection(_print_json(
-            _next_json_payload(
-                outcome=NEXT_OUTCOME_CLUSTER,
-                cluster_key=key,
-                entry=entry,
-                ids=ids,
-                waiting=[],
-                co_located=co_located,
-            )
-        ), selected_ids)
-    print(f"CLUSTER {key[1]}  entry={entry}")
-    print(f"WHY     {reason}")
-    print(f"IDS     {' '.join(ids)}")
-    if co_located:
-        print(f"CO-LOCATED {' '.join(co_located)}")
-    print()
-    for f in members:
-        print(f.summary())
-        print(f"    section: {f.section}")
-    _print_related_decisions(members, args.decisions, args.ledger)
-    return NextSelection(0, selected_ids)
+    return NextSelection(
+        cluster_key=key,
+        entry=entry,
+        reason=reason,
+        members=tuple(members),
+        co_located=co_located,
+        related=(
+            None if _json_requested(args)
+            else _related_decisions(members, args.decisions, args.ledger)
+        ),
+    )
 
 
 def cmd_related(args: argparse.Namespace) -> int:
@@ -13513,7 +13546,7 @@ def cmd_apply_answers(args: argparse.Namespace) -> int:
             _drain_lock_ledger(args)
         )
         if consumer_error is not None:
-            print(f"FAIL {consumer_error}", file=sys.stderr)
+            print(f"FAIL {consumer_error.message}", file=sys.stderr)
             return 2
         if consumer_fd is None:
             print(
@@ -15273,7 +15306,7 @@ def _warn_filing_entry(entry: str, ledger: Path, decisions: Path) -> None:
     if finding.entry == "build":
         try:
             with redirect_stdout(sys.stderr):
-                _print_related_decisions([finding], decisions, ledger)
+                _print_related_decisions(_related_decisions([finding], decisions, ledger))
         except LedgerReadRefused:
             raise
         except (LedgerError, OSError, UnicodeError) as exc:
@@ -15345,37 +15378,41 @@ def cmd_file_status(args: argparse.Namespace) -> int:
     return 0
 
 
-def _refuse_terminal_filing_receipt(
-    receipt: dict[str, str] | None, receipt_path: Path, *, invite_again: bool = True
-) -> bool:
-    """Report a terminal merged or quarantined filing receipt."""
-    if receipt is None:
-        return False
-    if receipt["state"] == "merged":
-        invitation = " Use --again to file it deliberately." if invite_again else ""
-        print(
-            f"FAIL this entry was already filed as {receipt['id']} according to "
-            f"{receipt_path}.{invitation}",
-            file=sys.stderr,
-        )
-        return True
-    if receipt["state"] == "quarantined":
-        print(
-            f"FAIL this entry was quarantined: {receipt['reason']} at "
-            f"{receipt['refused']}. Use --again to file it deliberately.",
-            file=sys.stderr,
-        )
-        return True
-    return False
+@dataclass(frozen=True)
+class _StagedEntry:
+    """One entry whose bytes the intake keeps until the filing is settled."""
+
+    inbox: Path
+    source: Path
+    raw: bytes
+    display_path: Path
+    # Tells an --again filing apart from every other filing of the same text.
+    token: str | None
+    intake_sourced: bool
+
+    @property
+    def owned(self) -> bool:
+        """This run minted the token, so a receipt under it can only be its own filing."""
+        return self.token is not None and not self.intake_sourced
 
 
-def cmd_file(args: argparse.Namespace) -> int:
-    """Publish one pending finding, then merge it when no live drain owns the ledger."""
-    try:
-        _refuse_controller_export_at(args.ledger, "file")
-    except LedgerError as exc:
-        print(f"FAIL {exc}", file=sys.stderr)
-        return 1
+@dataclass(frozen=True)
+class FileOutcome:
+    """How far one filing came.
+
+    With ``published`` the entry is in the inbox and waits for a merge. Without it the
+    command ends with ``status``, and ``keeps_source`` says whether the intake copy is
+    still the one to correct.
+    """
+
+    published: Path | None = None
+    status: int = 0
+    keeps_source: bool = False
+    preconditions_checked: bool = False
+
+
+def _stage_entry(args: argparse.Namespace) -> _StagedEntry | int:
+    """Put the entry into the intake before anything can refuse it, or return an exit status."""
     inbox: Path = args.inbox.resolve()
     intake = intake_directory(inbox)
     source = args.entry.resolve()
@@ -15431,82 +15468,231 @@ def cmd_file(args: argparse.Namespace) -> int:
     except (OSError, UnicodeError) as exc:
         print(f"FAIL could not stage entry: {exc}", file=sys.stderr)
         return 1
+    return _StagedEntry(inbox, source, raw, display_path, token, intake_sourced)
 
-    promoted = False
-    superseded = False
-    merged_refused = False
-    owned = token is not None and not intake_sourced
 
-    def consumed_filing(receipt: dict[str, str] | None, *, locked: bool = False) -> int | None:
-        nonlocal promoted, published
-        # A fresh token proves ownership even when a sweep could not remove the source.
-        owned_covered = owned and receipt is not None and (
-            receipt["state"] in {"merged", "quarantined"}
-            or (receipt["state"] == "published" and _intake_covered(inbox, entry, token))
+def _receipt_covers(staged: _StagedEntry, entry: str, receipt: dict[str, str] | None) -> bool:
+    """Whether the receipt's own copy of the entry makes the intake copy redundant."""
+    return receipt is not None and (
+        receipt["state"] in {"merged", "quarantined"}
+        or (
+            receipt["state"] == "published"
+            and _intake_covered(staged.inbox, entry, staged.token)
         )
-        if owned_covered:
-            promoted = True
-            if receipt["state"] == "published":
-                published = inbox / receipt["published"]
-            if source.exists():
-                if locked:
-                    _complete_intake_filing(source, inbox / receipt["published"])
-                else:
-                    with ExitStack() as cleanup_lock:
-                        try:
-                            cleanup_lock.enter_context(_publish_lock(publish_lock_path(inbox)))
-                        except LedgerError as exc:
-                            print(
-                                f"WARN published {inbox / receipt['published']}; could not clean up "
-                                f"the retained intake copy {source}: {exc} — the next merge clears it",
-                                file=sys.stderr,
-                            )
-                        else:
-                            if receipt["state"] == "published":
-                                return consumed_filing(_read_receipt(receipt_path), locked=True)
-                            _complete_intake_filing(source, inbox / receipt["published"])
-        elif source.exists():
-            return None
-        if receipt is not None:
-            if receipt["state"] == "merged":
-                promoted = True
-                print(f"already filed as {receipt['id']}")
-                return 0
-            if receipt["state"] == "quarantined":
-                if owned:
-                    promoted = True
-                _refuse_terminal_filing_receipt(receipt, receipt_path)
-                return 1
-            if receipt["state"] == "published" and _intake_covered(inbox, entry, token):
-                promoted = True
-                published = inbox / receipt["published"]
-                return None
+    )
+
+
+def _settle_filing(
+    staged: _StagedEntry, entry: str, receipt_path: Path, receipt: dict[str, str] | None,
+    *, locked: bool,
+) -> FileOutcome | None:
+    """Return what the receipt already decides about this filing, or None to publish it.
+
+    ``locked`` says the caller holds the publish lock. Only then can the intake copy be
+    removed, and only then is a missing or superseded copy final.
+    """
+    source = staged.source
+    # A fresh token proves ownership even when a sweep could not remove the source.
+    own = (staged.owned or not source.exists()) and _receipt_covers(staged, entry, receipt)
+    if not own and not source.exists():
         if locked:
             raise LedgerError(
                 f"{source} was removed before this filing published it; nothing is kept"
             )
         return None
-
-    def refuse_terminal_source(receipt: dict[str, str] | None) -> bool:
-        nonlocal merged_refused
-        if receipt is not None and receipt["state"] == "merged":
-            merged_refused = _refuse_terminal_filing_receipt(
-                receipt, receipt_path, invite_again=False
-            )
-            return merged_refused
-        return _refuse_terminal_filing_receipt(receipt, receipt_path)
-
-    def refuse_superseded() -> bool:
-        nonlocal superseded
+    if not own and locked:
         members = _intake_family_members(source)
         if members and _intake_name_order(members[-1]).order > _intake_name_order(source).order:
-            superseded = True
             print(
                 f"FAIL {source} is superseded by {members[-1]}; correct or retry that file instead",
                 file=sys.stderr,
             )
-        return superseded
+            return FileOutcome(status=1)
+    if receipt is None or not (own or receipt["state"] in {"merged", "quarantined"}):
+        return None
+    published = staged.inbox / receipt["published"]
+    filed_from_intake = staged.intake_sourced and receipt["state"] == "merged"
+    if locked and source.exists() and (own or filed_from_intake):
+        _complete_intake_filing(source, published)
+    if receipt["state"] == "published":
+        return FileOutcome(published=published)
+    if receipt["state"] == "quarantined":
+        print(
+            f"FAIL this entry was quarantined: {receipt['reason']} at "
+            f"{receipt['refused']}. Use --again to file it deliberately.",
+            file=sys.stderr,
+        )
+        return FileOutcome(status=1, keeps_source=not own)
+    if not own and not filed_from_intake:
+        print(
+            f"FAIL this entry was already filed as {receipt['id']} according to "
+            f"{receipt_path}.",
+            file=sys.stderr,
+        )
+        return FileOutcome(status=1)
+    print(f"already filed as {receipt['id']}")
+    return FileOutcome()
 
+
+def _settle_before_publishing(
+    staged: _StagedEntry, entry: str, receipt_path: Path, receipt: dict[str, str] | None
+) -> FileOutcome | None:
+    """Settle without the publish lock unless a redundant intake copy must be removed."""
+    redundant = staged.source.exists() and receipt is not None and (
+        _receipt_covers(staged, entry, receipt) if staged.owned
+        else staged.intake_sourced and receipt["state"] == "merged"
+    )
+    if not redundant:
+        return _settle_filing(staged, entry, receipt_path, receipt, locked=False)
+    with ExitStack() as cleanup_lock:
+        try:
+            cleanup_lock.enter_context(_publish_lock(publish_lock_path(staged.inbox)))
+        except LedgerError as exc:
+            if not staged.owned:
+                raise
+            assert receipt is not None
+            print(
+                f"WARN published {staged.inbox / receipt['published']}; could not clean up "
+                f"the retained intake copy {staged.source}: {exc} — the next merge clears it",
+                file=sys.stderr,
+            )
+            return _settle_filing(staged, entry, receipt_path, receipt, locked=False)
+        return _settle_filing(
+            staged, entry, receipt_path, _read_receipt(receipt_path), locked=True
+        )
+
+
+def _publish_entry(
+    args: argparse.Namespace, staged: _StagedEntry, entry: str, receipt_path: Path
+) -> FileOutcome:
+    """Publish the staged entry once, or report the filing its receipt already settled."""
+    try:
+        receipt = _read_receipt(receipt_path)
+    except LedgerError as exc:
+        raise LedgerError(f"{exc}. Use --again to file deliberately.") from exc
+    outcome = _settle_before_publishing(staged, entry, receipt_path, receipt)
+    if outcome is not None:
+        return outcome
+    decisions = _args_decisions(args)
+    citation_issues = _filing_citation_issues(entry, args.ledger, decisions)
+    if citation_issues:
+        raise LedgerError(
+            f"{staged.display_path} does not validate with {decisions}: "
+            + "; ".join(citation_issues)
+        )
+    preconditions_checked = False
+    if not bool(getattr(args, "spool_only", False)):
+        drain_held, _reason, _unreadable = _drain_lock_state(
+            drain_lock_path(_drain_lock_ledger(args))
+        )
+        if not drain_held:
+            mode = _claim_finalisation_mode(
+                args.ledger, merge_without_intent=_ACTIVE_LEDGER_COMMIT is None
+            )
+            if mode == "deferred":
+                _deferred_preconditions(args.ledger, decisions)
+                preconditions_checked = True
+    with _publish_lock(publish_lock_path(staged.inbox)):
+        outcome = _settle_filing(
+            staged, entry, receipt_path, _read_receipt(receipt_path), locked=True
+        )
+        if outcome is None:
+            try:
+                published = _publish_filing(staged.inbox, entry, filing_token=staged.token)
+            except OSError as exc:
+                raise LedgerError(f"could not publish filing to {staged.inbox}: {exc}") from exc
+            _complete_intake_filing(staged.source, published)
+            outcome = FileOutcome(published=published)
+    return replace(outcome, preconditions_checked=preconditions_checked)
+
+
+def _merge_published(
+    args: argparse.Namespace, staged: _StagedEntry, published: Path, receipt_path: Path,
+    *, preconditions_checked: bool,
+) -> int:
+    """Merge the published entry now, unless a drain owns the ledger and will do it."""
+    drain_owns = f"drain owns the ledger and will merge this entry: {published}"
+    lock_fd, lock, failure = _try_consumer_lock(_drain_lock_ledger(args))
+    if lock_fd is None and failure is None:
+        print(drain_owns)
+        return 0
+    if failure is not None:
+        print(
+            f"WARNING consumer mutex {lock} unavailable "
+            f"({_errno_name(failure.error)}: {failure.error}); falling back to diagnostic read"
+        )
+    # With the lock held, the marker describes the state this merge runs in. Without it,
+    # this read is the only sign of a live drain.
+    drain_held, reason, unreadable = _drain_lock_state(lock)
+    if lock_fd is None and drain_held:
+        print(drain_owns)
+        return 0
+    if reason is not None:
+        # An unreadable lock and a leftover pid need different remedies, so only the
+        # second one says STALE.
+        warning = reason if unreadable else f"STALE drain lock {lock}: {reason}"
+        print(f"WARNING {warning}; proceeding to merge")
+
+    try:
+        result = merge_inbox(
+            staged.inbox,
+            args.ledger,
+            decisions=_args_decisions(args),
+            preconditions_checked=preconditions_checked,
+        )
+    finally:
+        if lock_fd is not None:
+            args._consumer_lock_fd = lock_fd
+            if not bool(getattr(args, "_hold_consumer_lock", False)):
+                _release_consumer_lock(args)
+    if result.returncode != 0:
+        return result.returncode
+
+    allocated = result.assigned_by_file.get(published, [])
+    if allocated:
+        print(f"filed finding as {allocated[0]}{_written_ledger_suffix(args.ledger)}")
+        return 0
+    try:
+        merged_receipt = _read_receipt(receipt_path)
+    except LedgerError as exc:
+        print(
+            f"WARNING filing completed, but could not read its final receipt "
+            f"{receipt_path}: {exc}",
+            file=sys.stderr,
+        )
+        return 0
+    if merged_receipt is not None and merged_receipt["state"] == "quarantined":
+        print(
+            f"FAIL this entry was quarantined: {merged_receipt['reason']} at "
+            f"{merged_receipt['refused']}.",
+            file=sys.stderr,
+        )
+        return 1
+    if merged_receipt is not None and merged_receipt["state"] == "merged":
+        print(
+            f"filed finding as {merged_receipt['id']}"
+            f"{_written_ledger_suffix(args.ledger)} (concurrent merge)"
+        )
+    else:
+        print(
+            "entry was merged by a concurrent writer; the id could not be "
+            "determined"
+        )
+    return 0
+
+
+def cmd_file(args: argparse.Namespace) -> int:
+    """Publish one pending finding, then merge it when no live drain owns the ledger."""
+    try:
+        _refuse_controller_export_at(args.ledger, "file")
+    except LedgerError as exc:
+        print(f"FAIL {exc}", file=sys.stderr)
+        return 1
+    staged = _stage_entry(args)
+    if isinstance(staged, int):
+        return staged
+
+    outcome: FileOutcome | None = None
     try:
         # Intake is durable before any lock, as on every other filing path.
         # Settle before validation or the first terminal receipt read, including
@@ -15514,190 +15700,34 @@ def cmd_file(args: argparse.Namespace) -> int:
         if REPO_ROOT is not None and _renumber_pending_path(REPO_ROOT).exists():
             with renumber_receipt_scope(REPO_ROOT):
                 pass
-        entry, issues = _validate_entry_text(_decode_entry_bytes(raw), args.ledger, display_path)
+        entry, issues = _validate_entry_text(
+            _decode_entry_bytes(staged.raw), args.ledger, staged.display_path
+        )
         if issues:
             raise LedgerError("; ".join(issues))
         assert entry is not None
-        decisions = _args_decisions(args)
-        _warn_filing_entry(entry, args.ledger, decisions)
-        receipt_path = _receipt_path(inbox, entry, filing_token=token)
-        try:
-            terminal = _read_receipt(receipt_path)
-        except LedgerError as exc:
-            raise LedgerError(f"{exc}. Use --again to file deliberately.") from exc
-        outcome = consumed_filing(terminal)
-        if outcome is not None:
-            return outcome
-        if not promoted:
-            if terminal is not None and terminal["state"] == "merged" and intake_sourced:
-                with _publish_lock(publish_lock_path(inbox)):
-                    if refuse_superseded():
-                        return 1
-                    _complete_intake_filing(source, inbox / terminal["published"])
-                promoted = True
-                print(f"already filed as {terminal['id']}")
-                return 0
-            if not owned and refuse_terminal_source(terminal):
-                return 1
-        preconditions_checked = False
-        if not promoted:
-            citation_issues = _filing_citation_issues(entry, args.ledger, decisions)
-            if citation_issues:
-                raise LedgerError(
-                    f"{display_path} does not validate with {decisions}: "
-                    + "; ".join(citation_issues)
-                )
-            if not bool(getattr(args, "spool_only", False)):
-                drain_held, _reason, _unreadable = _drain_lock_state(
-                    drain_lock_path(_drain_lock_ledger(args))
-                )
-                if not drain_held:
-                    mode = _claim_finalisation_mode(
-                        args.ledger, merge_without_intent=_ACTIVE_LEDGER_COMMIT is None
-                    )
-                    if mode == "deferred":
-                        _deferred_preconditions(args.ledger, decisions)
-                        preconditions_checked = True
-            with _publish_lock(publish_lock_path(inbox)):
-                current = _read_receipt(receipt_path)
-                outcome = consumed_filing(current, locked=True)
-                if outcome is not None:
-                    return outcome
-                if not promoted:
-                    if refuse_superseded():
-                        return 1
-                    if intake_sourced and current is not None and current["state"] == "merged":
-                        promoted = True
-                        published = inbox / current["published"]
-                        _complete_intake_filing(source, published)
-                        print(f"already filed as {current['id']}")
-                        return 0
-                    if not owned and refuse_terminal_source(current):
-                        return 1
-                    try:
-                        published = _publish_filing(inbox, entry, filing_token=token)
-                    except OSError as exc:
-                        raise LedgerError(f"could not publish filing to {inbox}: {exc}") from exc
-                    promoted = True
-                    _complete_intake_filing(source, published)
+        _warn_filing_entry(entry, args.ledger, _args_decisions(args))
+        receipt_path = _receipt_path(staged.inbox, entry, filing_token=staged.token)
+        outcome = _publish_entry(args, staged, entry, receipt_path)
     except LedgerReadRefused:
         raise
     except (LedgerError, OSError, UnicodeError) as exc:
         print(f"FAIL {exc}", file=sys.stderr)
         return 2 if isinstance(exc, (PublishLockBusyError, LedgerDirtyError)) else 1
     finally:
-        if not promoted and not superseded and not merged_refused and source.exists():
-            _print_kept_intake(args, source, token)
+        # Without an outcome the filing stopped early, and the intake copy is all there is.
+        if (outcome is None or outcome.keeps_source) and staged.source.exists():
+            _print_kept_intake(args, staged.source, staged.token)
 
+    if outcome.published is None:
+        return outcome.status
     if bool(getattr(args, "spool_only", False)):
-        print(f"published finding entry: {published}; entry awaits a merge")
+        print(f"published finding entry: {outcome.published}; entry awaits a merge")
         return 0
-
-    lock = drain_lock_path(_drain_lock_ledger(args))
-    lock_fd: int | None = None
-    mutex_error: OSError | None = None
-    try:
-        lock_fd = os.open(lock, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o644)
-    except OSError as exc:
-        mutex_error = exc
-    else:
-        try:
-            fcntl.flock(lock_fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
-        except OSError as exc:
-            with suppress(OSError):
-                os.close(lock_fd)
-            lock_fd = None
-            if exc.errno in (errno.EWOULDBLOCK, errno.EAGAIN):
-                print(f"drain owns the ledger and will merge this entry: {published}")
-                return 0
-            mutex_error = exc
-        else:
-            # This is strictly better than the old probe-then-read path: the held
-            # descriptor makes the diagnostic describe the state this merge
-            # actually runs in, instead of a marker already obsolete when printed.
-            try:
-                os.lseek(lock_fd, 0, os.SEEK_SET)
-                reason = _drain_lock_marker_reason(
-                    os.read(lock_fd, DRAIN_LOCK_READ_BYTES)
-                )
-            except (OSError, UnicodeError) as exc:
-                print(f"WARNING could not read {lock}: {exc}; proceeding to merge")
-            else:
-                if reason is not None:
-                    print(
-                        f"WARNING STALE drain lock {lock}: {reason}; "
-                        "proceeding to merge"
-                    )
-
-    if mutex_error is not None:
-        errno_name = _errno_name(mutex_error)
-        print(
-            f"WARNING consumer mutex {lock} unavailable "
-            f"({errno_name}: {mutex_error}); falling back to diagnostic read"
-        )
-        drain_held, reason, unreadable = _drain_lock_state(lock)
-        if drain_held:
-            print(f"drain owns the ledger and will merge this entry: {published}")
-            return 0
-        if reason is not None:
-            if unreadable:
-                # `reason` already names the path and the error. The two branches
-                # stay distinguishable because only the other one says STALE: an
-                # unreadable lock and a leftover pid need different remedies.
-                print(f"WARNING {reason}; proceeding to merge")
-            else:
-                print(f"WARNING STALE drain lock {lock}: {reason}; proceeding to merge")
-
-    try:
-        result = merge_inbox(
-            inbox,
-            args.ledger,
-            decisions=decisions,
-            preconditions_checked=preconditions_checked,
-        )
-    finally:
-        if lock_fd is not None:
-            if bool(getattr(args, "_hold_consumer_lock", False)):
-                args._consumer_lock_fd = lock_fd
-            else:
-                with suppress(OSError):
-                    fcntl.flock(lock_fd, fcntl.LOCK_UN)
-                with suppress(OSError):
-                    os.close(lock_fd)
-    if result.returncode != 0:
-        return result.returncode
-
-    allocated = result.assigned_by_file.get(published, [])
-    if allocated:
-        print(f"filed finding as {allocated[0]}{_written_ledger_suffix(args.ledger)}")
-    else:
-        try:
-            merged_receipt = _read_receipt(receipt_path)
-        except LedgerError as exc:
-            print(
-                f"WARNING filing completed, but could not read its final receipt "
-                f"{receipt_path}: {exc}",
-                file=sys.stderr,
-            )
-            return 0
-        if merged_receipt is not None and merged_receipt["state"] == "quarantined":
-            print(
-                f"FAIL this entry was quarantined: {merged_receipt['reason']} at "
-                f"{merged_receipt['refused']}.",
-                file=sys.stderr,
-            )
-            return 1
-        if merged_receipt is not None and merged_receipt["state"] == "merged":
-            print(
-                f"filed finding as {merged_receipt['id']}"
-                f"{_written_ledger_suffix(args.ledger)} (concurrent merge)"
-            )
-        else:
-            print(
-                "entry was merged by a concurrent writer; the id could not be "
-                "determined"
-            )
-    return 0
+    return _merge_published(
+        args, staged, outcome.published, receipt_path,
+        preconditions_checked=outcome.preconditions_checked,
+    )
 
 
 # ==== src/findings/cli.py: The argument parser, plan-only and vendored-copy refusals, and dispatch.
