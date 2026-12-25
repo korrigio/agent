@@ -1,6 +1,9 @@
 //! The agent with simulated AI services, and everything else real: the closed workspace, the converter, the file
 //! service and a folder. The simulated model follows a script; every request it gets is kept.
 
+#[cfg(unix)]
+mod common;
+
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -4592,18 +4595,13 @@ impl World {
     /// Replaces the converter by a script that does something before the real one.
     #[cfg(unix)]
     fn convert_after(&mut self, commands: &str) {
-        use std::os::unix::fs::PermissionsExt;
         let supplied = Path::new(REPOSITORY).join("converter/runtime");
         let supplied = supplied.canonicalize().unwrap();
         let folder = self.root.path().join("converter");
         std::fs::create_dir_all(&folder).unwrap();
         let convert = format!("exec '{}' \"$@\"", supplied.join("x2t").display());
-        let script = format!(
-            "#!/bin/sh\n[ \"$1\" = -create-allfonts ] && {convert}\n{commands}\n{convert}\n"
-        );
-        let program = folder.join("x2t");
-        std::fs::write(&program, script).unwrap();
-        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let commands = format!("[ \"$1\" = -create-allfonts ] && {convert}\n{commands}\n{convert}");
+        common::write_script(&folder.join("x2t"), &commands);
         std::os::unix::fs::symlink(supplied.join("fonts"), folder.join("fonts")).unwrap();
         let app = std::env::var_os("CARGO_BIN_EXE_korrigio-agent").unwrap();
         let kept = self.root.path().join("data/pages");

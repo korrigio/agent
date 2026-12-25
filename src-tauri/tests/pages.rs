@@ -1,6 +1,9 @@
 //! Turns documents into pictures with the converter supplied with the app. The files in `documents/` were made for
 //! these tests; the other documents are made here by the Python of the closed workspace.
 
+#[cfg(unix)]
+mod common;
+
 use std::io::Read;
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
@@ -555,14 +558,6 @@ async fn replaces_missing_fonts() {
     }
 }
 
-#[cfg(unix)]
-fn write_script(program: &Path, commands: &str) {
-    use std::os::unix::fs::PermissionsExt;
-
-    std::fs::write(program, format!("#!/bin/sh\n{commands}\n")).unwrap();
-    std::fs::set_permissions(program, std::fs::Permissions::from_mode(0o755)).unwrap();
-}
-
 /// A crash comes from the PDF. That the files could not be read or written, or an answer nobody expects, does not.
 #[cfg(unix)]
 #[tokio::test]
@@ -571,7 +566,7 @@ async fn tells_a_crash_from_a_fault_of_the_app() {
     let app = folder.path().join("app");
     let pages = Pages::new(&app, &supplied(), None, &folder.path().join("pages"));
     let look = async |commands: &str| {
-        write_script(&app, commands);
+        common::write_script(&app, commands);
         pages.look(&stored("scan.pdf"), 1..=1).await
     };
     // Not ABRT: the system would store a core dump and report a crash.
@@ -597,7 +592,7 @@ fn other_converter(folder: &Path, conversion: &str) {
         "[ \"$1\" = -create-allfonts ] && exec '{}' \"$@\"\n{conversion}",
         list_fonts.display()
     );
-    write_script(&folder.join("x2t"), &commands);
+    common::write_script(&folder.join("x2t"), &commands);
     std::os::unix::fs::symlink(supplied.join("fonts"), folder.join("fonts")).unwrap();
 }
 
