@@ -1007,7 +1007,7 @@ it and `drain-findings.sh` works through it.
 
 ### 2026-12-25 — The next lessons on the start page, and how a lesson went
 
-* **ID:** f-20261225-07 · **Status:** open · **Area:** app · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20261225-07 · **Status:** handled · **Area:** app · **Root:** - · **Entry:** build · **Blocked:** none
 
 * **Defect:** with a timetable the app knows the next lessons, but the start page shows only chats. The teacher does not see what still has to be prepared, and what happened in a lesson reaches the agent only when somebody writes it into a chat. Read "Calendar and timetable" in `docs/CONCEPT.md` first; it is the specification.
 * **Depends on:** the entry "The timetable, entered by hand or read from a calendar link". If that is not handled, do not start: leave this entry out, `open` and `Blocked: none`; only a session that was started for this entry alone sets `Blocked: waits-for-earlier-step`, and whoever closes the other entry sets it back to `none`.
@@ -1019,6 +1019,17 @@ it and `drain-findings.sh` works through it.
 * **Open question:** where do the sentences about past lessons belong so that they do not fill the 15 lines of the memory and are not a second memory beside it?
 * **Found by:** Felix, 2026-12-25 ("Your ideas are very good. Let's implement all of them.", 2026-12-24, about this idea among others); step 4 of `docs/CONCEPT.md`
 * **Impact class:** behaviour
+
+**Handled 2026-12-25** in 3c097d1 (core and agent), 8f45b63 (window) and 00ec4fb (repair), drain session f24b492e-d078-4dc5-903f-bc9271850f28.
+
+- **Built:** all six points of the goal. The start page shows the lessons of today and the next day with one, and the exams of the next two weeks, each with its chats and files, "Noch nichts vorbereitet" or "Fertig". A click begins a chat for the lesson; a chat with a class has "Stunden zuordnen" beside its name for several lessons and exams. "Wie lief es?" is one line until the next lesson begins, and the memory page of the class has the section "Wie die Stunden liefen".
+- **Open question:** decided in d-20261225-06. A sentence belongs to its lesson and is in the calendar, not in the memory; each request has the last five, and `read_calendar` shows earlier ones.
+- **Also decided:** lessons of one class with at most 30 minutes between them are shown as one double lesson. An exam without a class is shown without a preparation. The sentences count as words of the teacher for notes, not for dates.
+- **Tests:** a day without lessons, a cancelled lesson with a preparation, two lessons of one class on one day, a double lesson and one with a cancelled half, holidays, the turn of the day in Rust and in the open window, every change of a date and a timetable, a broken calendar, an unreachable folder, a backup, and a real request that has nothing of another class. Screenshots with made-up answers in Chrome: without a timetable, one lesson, a full day, the dialog, the memory, in light and dark, at 1100x900 and 720x480.
+- **Repaired on the way:** five places of the window took an older answer after a newer one (classes, memory, files, history, missing folders).
+- **Reuse:** from ChessRiddle Studio only the pattern of its daily tasks (a tick that is stored at once, a comment in its line); its data and interface library do not fit.
+- **Not proven:** the built app was not clicked through by hand, and whether a real model uses the sentences well is noted in f-20261223-06.
+<!-- ledger-meta {"command":"close","effect_lines":9,"effect_sha256":"1a44b2d18db42fa65e83edee996aab73d06b1ca733a56e0881eeb11eca0d6d6c","header_sha256":"5e029cb2f7bfb9b4702750d21b3af1f82823bde0959f63ea9d8c2ad3fd25d525","header_status":"handled","input_sha256":"d8b11b823224a1f995846f41355c548408fa3bffe0f68c33652f00659a3663dd","kind":"mutation-receipt","operation":"acedfbc535f113bcc5791bcb10f97c0b27aef5bb33a4a7f6b10088744943c526","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-07"],"target":"f-20261225-07","v":1} -->
 
 ---
 
