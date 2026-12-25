@@ -1040,7 +1040,7 @@ it and `drain-findings.sh` works through it.
 
 ### 2026-12-25 — PDF and printing from the app
 
-* **ID:** f-20261225-08 · **Status:** open · **Area:** files · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20261225-08 · **Status:** handled · **Area:** files · **Root:** - · **Entry:** build · **Blocked:** none
 
 * **Defect:** at the end of a preparation stands a sheet that is printed, or a PDF that is put into the class's cloud. The app offers neither. `docs/CONCEPT.md` ("Files and versions") promises that the app offers to renew a PDF beside a changed document, but `src-tauri/src/agent/instructions.md` only lets the agent say that it is out of date. The agent cannot make a PDF of a Word file either: the converter runs outside its workspace. Yet the app makes exactly this PDF for the panel each time (`Pages::pdf` in `src-tauri/src/pages/mod.rs`).
 * **Where:** `src-tauri/src/pages/`, `src-tauri/src/files/`, `src-tauri/src/agent/tools.rs` and `save.rs`, `src/DocumentView.tsx`, `src/FilesPanel.tsx`.
@@ -1051,6 +1051,16 @@ it and `drain-findings.sh` works through it.
 * **Open question:** which way to print works on Windows, macOS and Linux without a second program that the app would have to supply?
 * **Found by:** the planning session, 2026-12-25, after Felix asked for additions that do not wait for his test ("Think for yourself what could be a nice addition … and add this to the ledger"). The idea is not his own wish.
 * **Impact class:** behaviour
+
+**Handled 2026-12-25** in b5bd5a8, drain session 1fbb5215-fe21-44f5-be32-9ad30d59c977.
+
+- **Built:** all six points of the goal. A document in the panel has "Als PDF speichern" and "Zum Drucken öffnen". The PDF lies beside the document with its name, is the one that the panel shows, and is in the history with an undo. When the document changes, one line offers "PDF erneuern". A PDF that the app has not made from this document, or that was changed since, is only replaced after a question. The agent has the tool `make_pdfs` for up to 20 documents, all or none, learns from `save` which PDFs are out of date now, and never replaces a foreign one.
+- **Open question:** decided in d-20261225-07. The PDF opens in the teacher's own program on every system, and the button says so.
+- **Found on the way:** the converter wrote its own file name "onlyoffice.pdf" as the title that PDF programs show. It is taken out of every PDF that leaves the app.
+- **Tests:** a new PDF, renewed, current, foreign, changed by the teacher, the same name with another ending, a folder or a broken link in the way, open, the document changed or gone meanwhile, undo, the end of the app and the teacher at every point of saving, a history of format 2, a backup with wrong rows, a chat without a class, a stop, and the same pages as in the panel. Six guards were removed once and each turned a test red. Screenshots with made-up answers in Chrome of the buttons, the offer and the question, in light and dark, at 280, 440 and 800 pixels.
+- **Reuse:** the conversion of this app; Korrigio's website, ChessRiddle Studio and Hermes have no print function that fits.
+- **Not proven:** the click that opens the PDF program was not tried by hand on any system, Windows and macOS included; it uses the function that opens documents already. Whether a real model uses the tool well is noted in f-20261223-06.
+<!-- ledger-meta {"command":"close","effect_lines":8,"effect_sha256":"878778fb16614939c5f6e8bc06ff6ac985e133e70f45d51483eea362dad5c3f6","header_sha256":"084b05b3814faaa70df6e2cec606cfe3d92af0667ef429d845f7e2671bbd4e91","header_status":"handled","input_sha256":"624926b84517a05419724c37a519d41c5cae11c75f55b746953f0938631d55c4","kind":"mutation-receipt","operation":"362f474e307e79b489a71da204e03c7ca72911fe3007f2a31d7517d73834413d","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-08"],"target":"f-20261225-08","v":1} -->
 
 ### 2026-12-25 — The teacher's own templates for worksheets and slides
 
