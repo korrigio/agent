@@ -11,9 +11,9 @@ use tauri::{Manager, State};
 use tauri_plugin_dialog::{DialogExt, FileDialogBuilder, FilePath};
 
 use crate::agent::{
-    Added, Agent, ChatEntry, Comparison, Document, Drawing, FoundChat, MarkedPlace, PdfOfDocument,
-    Place, Preparation, Progress, Section, TEMPLATE_ENDINGS, Template, TemplateProblem, Unshown,
-    Upcoming,
+    Added, Agent, Background, ChatEntry, Comparison, Document, Drawing, FoundChat, HandedOver,
+    MarkedPlace, PdfOfDocument, Place, Preparation, Progress, Section, TEMPLATE_ENDINGS, Template,
+    TemplateProblem, Unshown, Upcoming,
 };
 use crate::ai::{self, Account, Accounts, Ai, Choice};
 use crate::backup::{
@@ -429,6 +429,17 @@ pub async fn remove_files(agent: TheAgent<'_>, files: Vec<u32>) -> Result<(), Pr
     Ok(())
 }
 
+/// Prepares what the teacher takes along from a chat into another class: copies of these files, which wait like added ones, and a summary
+/// of the goal and the concept. The new chat begins only with its first message.
+#[tauri::command]
+pub async fn hand_over(
+    agent: TheAgent<'_>,
+    chat: u32,
+    files: Vec<String>,
+) -> Result<HandedOver, Problem> {
+    agent.hand_over(chat, &files).await
+}
+
 /// Tells from now on when files are dragged over the window or dropped.
 #[tauri::command]
 pub async fn watch_drops(drops: State<'_, Drops>, drag: Channel<Drag>) -> Result<(), Problem> {
@@ -455,9 +466,9 @@ pub async fn begin_chat(
     text: String,
     places: Vec<MarkedPlace>,
     files: Vec<u32>,
-    prepares: Vec<Part>,
+    background: Background,
 ) -> Result<u32, Problem> {
-    let begun = agent.begin(class, choice, &text, places, &files, &prepares);
+    let begun = agent.begin(class, choice, &text, places, &files, background);
     let (chat, work) = begun.await?;
     tauri::async_runtime::spawn(work);
     Ok(chat)

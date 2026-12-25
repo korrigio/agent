@@ -28,23 +28,28 @@ const WIDEST = 1600;
 const STEP = 24;
 
 /**
- * The files that a chat opened or saved, the newest first, and with them the names that they got when the folders were
- * tidied. Some of them can be gone, or have their old name again.
+ * The files that a chat opened or saved, the newest last, and whether it saved them. With them come the names that they got
+ * when the folders were tidied. Some of them can be gone, or have their old name again.
  */
-export function filesOf(items: Item[]): string[] {
-  const used = new Set<string>();
-  const use = (path: string) => {
+export function usedFiles(items: Item[]): Map<string, boolean> {
+  const used = new Map<string, boolean>();
+  const use = (path: string, isSaved = used.get(path) ?? false) => {
     used.delete(path);
-    used.add(path);
+    used.set(path, isSaved);
   };
   for (const item of items) {
-    if (item.kind === "opened" || item.kind === "saved") item.files.forEach(use);
+    if (item.kind === "opened") item.files.forEach((path) => use(path));
+    if (item.kind === "saved") item.files.forEach((path) => use(path, true));
     if (item.kind === "planned") {
-      item.moves.filter(({ from }) => used.has(from)).forEach(({ to }) => use(to));
+      item.moves.filter(({ from }) => used.has(from))
+        .forEach(({ from, to }) => use(to, used.get(from)));
     }
   }
-  return [...used].reverse();
+  return used;
 }
+
+/** Their paths, the newest first. */
+export const filesOf = (items: Item[]) => [...usedFiles(items).keys()].reverse();
 
 /** The files of the class on the right of a chat, and one of them as a document. */
 export function FilesPanel(

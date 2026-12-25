@@ -10,6 +10,7 @@ import type {
   ChatEntry_Serialize as ChatEntry,
   Class_Serialize as Class,
   Entry_Serialize as Entry,
+  HandedOver_Serialize as HandedOver,
   Item_Serialize as Item,
   Listing_Serialize as Listing,
   Preparation_Serialize as Preparation,
@@ -117,6 +118,8 @@ type Command =
   | "see_chat"
   | "rename_chat"
   | "delete_chat"
+  | "hand_over"
+  | "remove_files"
   | "assign_chat"
   | "read_notes"
   | "read_templates"
@@ -153,6 +156,18 @@ const chat = (id: number, rest: Partial<ChatEntry> = {}): ChatEntry => ({
   state: "finished",
   isNew: false,
   ...rest,
+});
+/** What the app has prepared for another class. */
+const handed = (
+  rest: Partial<Extract<HandedOver, { kind: "ready" }>["value"]> = {},
+): HandedOver => ({
+  kind: "ready",
+  value: {
+    origin: { chat: "Globus", class: "8b Geografie", summary: "Ziel: Orte finden." },
+    files: [{ id: 21, name: "Blatt.docx", preview: null }],
+    problem: null,
+    ...rest,
+  },
 });
 const fail = (problem: Problem) => () => Promise.reject(problem);
 
@@ -199,6 +214,8 @@ beforeEach(() => {
     see_chat: () => null,
     rename_chat: () => null,
     delete_chat: () => null,
+    hand_over: () => handed(),
+    remove_files: () => null,
     assign_chat: () => null,
     read_notes: () => [{ place: { kind: "teacher" }, notes: [] }],
     read_templates: () => [],
@@ -233,6 +250,7 @@ beforeEach(() => {
       const live = known.state === "working" ? { text: "", waiting: null } : null;
       const said = [{
         kind: "teacher" as const,
+        origin: null,
         text: `Gesagt in ${known.name}`,
         places: [],
         files: [],
@@ -493,7 +511,14 @@ test("the first start ends with a talk if the teacher likes", async () => {
   const text = "Lern mich kennen: Stell mir ein paar Fragen zu mir und meinem Unterricht.";
   const choice = { model: "astra", effort: "balanced" };
   expect(called("begin_chat")).toEqual([
-    ["begin_chat", { class: null, choice, text, places: [], files: [], prepares: [] }],
+    ["begin_chat", {
+      class: null,
+      choice,
+      text,
+      places: [],
+      files: [],
+      background: { prepares: [], origin: null },
+    }],
   ]);
   await vi.waitFor(() =>
     expect(called("write_settings").at(-1)).toEqual(
@@ -1175,7 +1200,11 @@ test("prepares a lesson in a new chat, which begins with the first message", asy
   await click("Senden");
   await vi.waitFor(() => expect(called("begin_chat").length).toBe(1));
   const { parts } = lesson.occasion;
-  expect(called("begin_chat")[0][1]).toMatchObject({ class: 7, text: "Los.", prepares: parts });
+  expect(called("begin_chat")[0][1]).toMatchObject({
+    class: 7,
+    text: "Los.",
+    background: { prepares: parts },
+  });
 });
 
 test("an exam is prepared in the same way", async () => {
@@ -1194,7 +1223,7 @@ test("an exam is prepared in the same way", async () => {
   fireEvent.change(screen.getByRole("textbox"), { target: { value: "Los." } });
   await click("Senden");
   await screen.findByRole("alert");
-  expect(called("begin_chat")[0][1]).toMatchObject({ class: 7, prepares: parts });
+  expect(called("begin_chat")[0][1]).toMatchObject({ class: 7, background: { prepares: parts } });
 });
 
 test("the start page learns that the link to the timetable was read", async () => {
@@ -2266,4 +2295,277 @@ test("every problem with a backup has a sentence", () => {
   ];
   for (const [problem, sentence] of sentences) expect(explainBackup(problem)).toMatch(sentence);
   expect(explain({ kind: "noSpace" })).toMatch(/nicht genug Platz/);
+});
+
+const TAKE_ALONG = "Für eine andere Klasse verwenden";
+const PREPARE = "Chat vorbereiten";
+const ofOtherClass = () => screen.queryByRole("region", { name: "Aus einer anderen Klasse" });
+const message = () => screen.getByLabelText<HTMLTextAreaElement>("Nachricht").value;
+
+/** Opens the chat "Globus", in which the agent has read, made and renamed files and the teacher has added one. */
+async function openGlobus(rest: Partial<ChatEntry> = {}) {
+  chats = [chat(5, { name: "Globus", ...rest })];
+  more = [
+    { kind: "opened", files: ["8b/Plan.docx", "8b/Weg.docx", "8b/Alt.docx"], added: [] },
+    { kind: "saved", description: "Erstellt.", files: ["8b/Blatt.docx"], unchecked: [] },
+    {
+      kind: "planned",
+      answer: 1,
+      newFolders: [],
+      moves: [{ from: "8b/Blatt.docx", to: "8b/Globus/Blatt.docx" }],
+      copies: [],
+      unsure: [],
+    },
+    {
+      kind: "teacher",
+      text: "Dazu das Foto.",
+      places: [],
+      files: [{ path: "Angehängt/Tafel.jpg", preview: null }],
+      origin: null,
+    },
+  ];
+  answers.list_files = () => ({
+    ...listing,
+    files: [
+      { folder: "8b", name: "Plan.docx", document: null },
+      { folder: "8b", name: "Alt.docx", document: null },
+      { folder: "8b/Globus", name: "Blatt.docx", document: 1 },
+      { folder: "8b", name: "Fremd.docx", document: null },
+    ],
+  });
+  render(<App />);
+  const latest = await screen.findByRole("region", { name: "Letzte Chats" });
+  fireEvent.click(within(latest).getByText("Globus"));
+  await screen.findByText("Dazu das Foto.");
+}
+
+/** Opens the choice and returns its files with their ticks. */
+async function openChoice() {
+  await click(TAKE_ALONG);
+  const list = await screen.findByRole("list", { name: "Dateien, die mitgehen" });
+  return within(list).getAllByRole<HTMLInputElement>("checkbox");
+}
+const rows = (boxes: HTMLInputElement[]) =>
+  boxes.map((box) => [box.closest("label")!.querySelector("span")!.textContent, box.checked]);
+const isClosed = () => vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+test("takes a lesson along into another class, where it waits until it is sent", async () => {
+  await openGlobus();
+  const boxes = await openChoice();
+  // What the chat made comes first and is ticked. What is gone or was never used is not there.
+  expect(rows(boxes)).toEqual([
+    ["Blatt.docx8b / Globus", true],
+    ["Alt.docx8b", false],
+    ["Plan.docx8b", false],
+    ["Tafel.jpgAngehängt", false],
+  ]);
+  // There is only one other class.
+  screen.getByRole("combobox", { name: "Klasse: 10c Mathe" });
+  fireEvent.click(boxes[3]);
+  fireEvent.click(boxes[1]);
+  fireEvent.click(boxes[1]);
+  await click(PREPARE);
+  await isClosed();
+  expect(called("hand_over")).toEqual([
+    ["hand_over", { chat: 5, files: ["8b/Globus/Blatt.docx", "Angehängt/Tafel.jpg"] }],
+  ]);
+
+  expect(heading()).toBe("10c Mathe");
+  expect(ofOtherClass()!.textContent).toContain("Aus dem Chat „Globus“ der Klasse „8b Geografie“");
+  const summary = () => screen.getByLabelText<HTMLTextAreaElement>("Ziel und Konzept");
+  expect(summary().value).toBe("Ziel: Orte finden.");
+  screen.getByText("Blatt.docx");
+  expect(message()).toContain("Was würdest du dafür ändern?");
+  expect(called("begin_chat")).toEqual([]);
+
+  // It waits while the teacher is somewhere else.
+  fireEvent.change(summary(), { target: { value: "Ziel: Orte schnell finden." } });
+  await click("Startseite");
+  await click("10c Mathe");
+  expect(summary().value).toBe("Ziel: Orte schnell finden.");
+  fireEvent.change(screen.getByLabelText("Nachricht"), { target: { value: "Mehr Übungen." } });
+  answers.begin_chat = () => {
+    chats = [chat(6, { class: 2, name: "Globus" }), ...chats];
+    tellChats();
+    return 6;
+  };
+  await click("Senden");
+  await vi.waitFor(() => expect(called("begin_chat").length).toBe(1));
+  expect(called("begin_chat")[0][1]).toMatchObject({
+    class: 2,
+    text: "Mehr Übungen.",
+    files: [21],
+    background: {
+      prepares: [],
+      origin: { chat: "Globus", class: "8b Geografie", summary: "Ziel: Orte schnell finden." },
+    },
+  });
+  await click("Neuer Chat");
+  await screen.findByRole("heading", { name: "Was möchtest du vorbereiten?" });
+  expect([ofOtherClass(), message()]).toEqual([null, ""]);
+  expect(called("remove_files")).toEqual([]);
+});
+
+test("what was taken along can be discarded, and a message from before stays", async () => {
+  await openGlobus();
+  await click("10c Mathe");
+  fireEvent.change(await screen.findByLabelText("Nachricht"), { target: { value: "Angefangen" } });
+  const take = async (id: number) => {
+    answers.hand_over = () => handed({ files: [{ id, name: `${id}.docx`, preview: null }] });
+    await click("8b Geografie");
+    await click(/Fertig/);
+    await openChoice();
+    await click(PREPARE);
+    await isClosed();
+    await screen.findByText(`${id}.docx`);
+  };
+  await take(21);
+  // Another one takes its place, and the app gets the files of the first one back.
+  await take(22);
+  expect(screen.queryByText("21.docx")).toBeNull();
+  expect(called("remove_files")).toEqual([["remove_files", { files: [21] }]]);
+  await click("Was aus der anderen Klasse kommt, verwerfen");
+  expect([ofOtherClass(), message()]).toEqual([null, "Angefangen"]);
+  expect(screen.queryByText("22.docx")).toBeNull();
+  expect(called("remove_files").at(-1)).toEqual(["remove_files", { files: [22] }]);
+
+  // It goes with its class.
+  await take(23);
+  await click("Klasse bearbeiten");
+  await click(/^Klasse entfernen/);
+  await click(/^(Klasse )?[Ee]ntfernen$/);
+  await vi.waitFor(() =>
+    expect(called("remove_files").at(-1)).toEqual(["remove_files", { files: [23] }])
+  );
+});
+
+test("says which files cannot come along and goes on without them", async () => {
+  await openGlobus();
+  const refuse = (name: string, reason: "tooLarge" | "damaged") => ({ name, reason });
+  answers.hand_over = () => ({
+    kind: "refused",
+    value: [refuse("8b/Globus/Blatt.docx", "damaged"), refuse("Angehängt/Tafel.jpg", "tooLarge")],
+  });
+  const boxes = await openChoice();
+  fireEvent.click(boxes[3]);
+  await click(PREPARE);
+  await vi.waitFor(() => expect(alert()).toContain("Nicht hinzugefügt: „Blatt.docx“"));
+  expect(alert()).toContain("„Tafel.jpg“. Das ist zu groß.");
+  expect(boxes.map(({ checked }) => checked)).toEqual([false, false, false, false]);
+
+  // One that is gone since the list was read.
+  fireEvent.click(boxes[2]);
+  answers.hand_over = fail({ kind: "missing", files: ["8b/Plan.docx"] });
+  answers.list_files = () => ({
+    ...listing,
+    files: [{ folder: "8b", name: "Alt.docx", document: null }],
+  });
+  await click(PREPARE);
+  await vi.waitFor(() => expect(alert()).toContain("„8b/Plan.docx“ ist nicht mehr"));
+  await vi.waitFor(() => expect(screen.getAllByRole("checkbox").length).toBe(2));
+  answers.hand_over = () => handed({ files: [] });
+  await click(PREPARE);
+  await isClosed();
+  expect(called("hand_over").at(-1)![1]).toEqual({ chat: 5, files: [] });
+  expect(ofOtherClass()).not.toBeNull();
+});
+
+test("a chat without files and one without a summary can be taken along too", async () => {
+  await openGlobus();
+  await click(TAKE_ALONG);
+  await screen.findByRole("list", { name: "Dateien, die mitgehen" });
+  await click("Abbrechen");
+  await isClosed();
+  expect(called("hand_over")).toEqual([]);
+
+  // Files in a folder that cannot be reached are not gone.
+  answers.list_files = () => ({ ...listing, files: [], missing: ["Stick"] });
+  await click(TAKE_ALONG);
+  await vi.waitFor(() => expect(alert()).toContain("lässt sich nicht öffnen: „Stick“"));
+  expect(rows(screen.getAllByRole("checkbox"))).toEqual([["Tafel.jpgAngehängt", false]]);
+  await click("Abbrechen");
+  answers.list_files = fail({ kind: "historyUnavailable" });
+  await click(TAKE_ALONG);
+  await vi.waitFor(() => expect(alert()).toContain("lassen sich nicht laden"));
+
+  answers.hand_over = () =>
+    handed({
+      files: [],
+      problem: "limitReached",
+      origin: { chat: "Globus", class: "8b Geografie", summary: "" },
+    });
+  await click(PREPARE);
+  await isClosed();
+  expect(ofOtherClass()!.textContent).toContain("Das Limit deines KI-Zugangs ist erreicht.");
+  expect(screen.getByLabelText<HTMLTextAreaElement>("Ziel und Konzept").value).toBe("");
+});
+
+test("what arrives after the teacher has cancelled is given back", async () => {
+  await openGlobus();
+  await openChoice();
+  let arrive: (handed: HandedOver) => void = () => {};
+  answers.hand_over = () => new Promise<HandedOver>((resolve) => arrive = resolve);
+  fireEvent.click(screen.getByRole("button", { name: PREPARE }));
+  await screen.findByText("Deine KI fasst den Chat zusammen …");
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: PREPARE }).disabled).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Abbrechen" }));
+  await isClosed();
+  act(() => arrive(handed()));
+  await vi.waitFor(() =>
+    expect(called("remove_files")).toEqual([["remove_files", { files: [21] }]])
+  );
+  expect(heading()).toBe("8b Geografie");
+  await click("10c Mathe");
+  expect(ofOtherClass()).toBeNull();
+});
+
+test("says when a chat cannot be taken along, and lets the teacher choose the class", async () => {
+  await openGlobus({ state: "working" });
+  const button = () => screen.findByRole("button", { name: TAKE_ALONG });
+  const reason = async () => (await button()).textContent;
+  expect(await reason()).toBe("Das geht wieder, sobald der Agent fertig ist.");
+  fireEvent.click(await button());
+  expect(screen.queryByRole("dialog")).toBeNull();
+  cleanup();
+
+  answers.list_classes = () => [geography];
+  await openGlobus();
+  expect(await reason()).toBe("Dafür brauchst du eine zweite Klasse.");
+  cleanup();
+
+  const history: Class = { id: 9, name: "9a Geschichte", folders: [] };
+  answers.list_classes = () => [geography, maths, history];
+  await openGlobus();
+  await openChoice();
+  const prepare = screen.getByRole<HTMLButtonElement>("button", { name: PREPARE });
+  expect(prepare.disabled).toBe(true);
+  fireEvent.click(screen.getByRole("combobox", { name: "Klasse: Klasse auswählen" }));
+  const options = screen.getAllByRole("option").map((option) => option.textContent);
+  expect(options).toEqual(["9a Geschichte", "10c Mathe"]);
+  fireEvent.click(screen.getByRole("option", { name: "9a Geschichte" }));
+  expect(prepare.disabled).toBe(false);
+  await click(PREPARE);
+  await isClosed();
+  expect(heading()).toBe("9a Geschichte");
+  cleanup();
+
+  await openGlobus({ class: null });
+  expect(screen.queryByRole("button", { name: TAKE_ALONG })).toBeNull();
+});
+
+test("a chat says from which chat and class it comes", async () => {
+  chats = [chat(5, { name: "Globus" })];
+  more = [{
+    kind: "teacher",
+    text: "Was würdest du ändern?",
+    places: [],
+    files: [],
+    origin: { chat: "Längengrade", class: "9c", summary: "Ziel: Orte finden." },
+  }];
+  render(<App />);
+  const latest = await screen.findByRole("region", { name: "Letzte Chats" });
+  fireEvent.click(within(latest).getByText("Globus"));
+  const origin = await screen.findByText("Aus dem Chat „Längengrade“ der Klasse „9c“");
+  expect(origin.closest(".teacher")!.querySelector("details")!.textContent)
+    .toBe("Ziel und KonzeptZiel: Orte finden.");
 });

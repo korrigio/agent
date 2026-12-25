@@ -15,7 +15,9 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::tools::EARLIER;
-use super::{Item, MarkedPlace, SEARCH_OFF, SavedFile, SentFile, notes, search, templates, tidy};
+use super::{
+    ChatOrigin, Item, MarkedPlace, SEARCH_OFF, SavedFile, SentFile, notes, search, templates, tidy,
+};
 use crate::ai::{Choice, Message, Service, ToolCall};
 use crate::backup::{self, BackupProblem};
 use crate::files::{Class, Problem, Version, is_version, now, version_of, write_whole};
@@ -109,6 +111,7 @@ pub struct Enclosed {
     pub position: usize,
     pub places: Vec<MarkedPlace>,
     pub files: Vec<SentFile>,
+    pub origin: Option<ChatOrigin>,
 }
 
 /// How far a chat is.
@@ -403,14 +406,21 @@ impl Store {
         Ok(chat)
     }
 
-    /// Stores a new chat together with its first step, a message of the teacher, and takes both over into `chat`.
-    pub fn create(&mut self, chat: &mut Chat, step: Step, name: &str) -> Result<(), Problem> {
+    /// Stores a new chat together with its first step, a message of the teacher, and takes both over into `chat`. A name that
+    /// is only the beginning of the message is not final: the model finds a better one.
+    pub fn create(
+        &mut self,
+        chat: &mut Chat,
+        step: Step,
+        name: &str,
+        is_final: bool,
+    ) -> Result<(), Problem> {
         let change = self.database.transaction()?;
         let query =
-            "INSERT INTO chats (key, class, choice, web_search, name) VALUES (?, ?, ?, ?, ?)
+            "INSERT INTO chats (key, class, choice, web_search, name, named) VALUES (?, ?, ?, ?, ?, ?)
                      RETURNING id";
         let (key, choice) = (chat.key.to_string(), to_json(&chat.choice));
-        let values = params![key, chat.class, choice, chat.web_search, name];
+        let values = params![key, chat.class, choice, chat.web_search, name, is_final];
         chat.id = change.query_row(query, values, |row| row.get(0))?;
         let stored = store_step(&change, chat, &step)?;
         change.commit()?;
@@ -621,7 +631,7 @@ impl Store {
         Ok(())
     }
 
-    /// Marked places and files of the teacher's messages since the last round, the newest first.
+    /// Marked places, files and the origin of the teacher's messages since the last round, the newest first.
     pub fn enclosed(&self, chat: &Chat) -> Result<Vec<Enclosed>, Problem> {
         let mut enclosed = Vec::new();
         for (position, message) in chat.messages.iter().enumerate().rev() {
@@ -634,13 +644,19 @@ impl Store {
                     let item: Option<String> =
                         (self.database).query_row(query, step, |row| row.get(0))?;
                     if let Some(item) = item
-                        && let Item::Teacher { places, files, .. } = from_json(&item)?
-                        && !(places.is_empty() && files.is_empty())
+                        && let Item::Teacher {
+                            places,
+                            files,
+                            origin,
+                            ..
+                        } = from_json(&item)?
+                        && !(places.is_empty() && files.is_empty() && origin.is_none())
                     {
                         enclosed.push(Enclosed {
                             position,
                             places,
                             files,
+                            origin,
                         });
                     }
                 }

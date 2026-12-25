@@ -3,7 +3,7 @@
 Status: 25 December 2026. The closed workspace, the app's window with the overview of the classes, the file service with
 history and undo, the connections to ChatGPT and Gemini, the page images, the agent with its tools, many chats at the same
 time, the visible memory, templates of the teacher, the calendar with dates, holidays and the timetable, and the backup with its way to another computer exist, and the agent can tidy the folders of a class and
-interview the teacher to fill the memory. On 24 December Felix began the first test with real accounts: ChatGPT and Gemini's free
+interview the teacher to fill the memory. A lesson can be taken along into another class. On 24 December Felix began the first test with real accounts: ChatGPT and Gemini's free
 plan both read his material and suggested ideas for a lesson. A file made with a real account has not been judged yet. The sections
 "The window" and "Wording" and what is marked with "(planned)" were decided on that day. `tasks/findings.md` says which of it is
 built. Items under "Still to settle" are open.
@@ -203,7 +203,7 @@ agent and does not take it into a backup.
 ## Context and memory
 
 The context is the core of the product. A chat loads the levels above it and nothing from other
-classes.
+classes. There is one way on which something reaches another class, and only the teacher goes it, see "The same lesson in another class".
 
 | Level | Contains |
 | --- | --- |
@@ -227,6 +227,22 @@ the teacher in the chat, so that a text from a file or a web page cannot leave a
 class: one short question at a time, or the teacher just tells. Every question can be skipped. At the end the
 agent shows what it wants to remember, and stores it when the teacher agrees. It also mentions once that there are templates. The app offers this at the first start and on
 the page of the memory and never requires it.
+
+## The same lesson in another class
+
+Many teachers have the same subject in two classes, and the same lesson again a year later. A chat with a class therefore offers "Für eine andere
+Klasse verwenden". The teacher chooses the class and which files of this chat go along; those that the chat has made or changed are already chosen.
+
+- **A new chat waits in the other class,** with copies of these files, as if the teacher had added them, and with a short summary of the goal and the concept. The
+  teacher reads and changes the summary before sending. Until then it waits there, also when they do something else first, and they can discard it.
+- **Their AI writes the summary** in one short request, only from what the teacher and the agent have said in the first chat. If that does not work, the app says why, and
+  the teacher writes it themselves or goes on without it.
+- **Nothing else goes along:** no notes, no dates, no lessons, and no other files. The app asks the AI to leave out of the summary what is only true for the first class. The first
+  chat, its files and what the agent remembers stay as they are.
+- **The agent first says what it would change** for this class, and saves nothing there before the teacher has said what should happen. Then it makes new files in the order and with the names
+  of this class. The chat shows from which chat and class it comes.
+
+The two lessons are separate from then on: a change of one does not reach the other.
 
 ## Files and versions
 

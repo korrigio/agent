@@ -176,6 +176,7 @@ fn commands() -> Builder<tauri::Wry> {
             window::open_chat,
             window::add_files,
             window::remove_files,
+            window::hand_over,
             window::watch_drops,
             window::watch_messages,
             window::begin_chat,

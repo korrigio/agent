@@ -7,12 +7,14 @@ import type {
 } from "./bindings.ts";
 import { ClassMenu } from "./ClassMenu.tsx";
 import type { Talking } from "./Conversation.tsx";
+import { FromOtherClass } from "./HandOver.tsx";
 import { whenOf } from "./days.ts";
 import { IconButton } from "./IconButton.tsx";
 import { MessageField, PlanInUse } from "./MessageField.tsx";
 import { ModelMenu, useChosen } from "./ModelMenu.tsx";
 import { serviceOf, startingChoice } from "./models.ts";
 import { useBegin } from "./useBegin.ts";
+import type { Handover } from "./useHandovers.ts";
 
 /** Where a message for a new chat in a class waits until it is sent. */
 export const newIn = (classId: number | null) => `new in ${classId}`;
@@ -32,6 +34,7 @@ export function NewChat(
     marked,
     prepares,
     onForget,
+    from,
     onBegun,
     children,
   }: {
@@ -45,12 +48,18 @@ export function NewChat(
     prepares?: Occasion;
     /** It shall not prepare this any more. */
     onForget?: () => void;
+    /** What the teacher took along from another class. */
+    from?: {
+      handover: Handover;
+      onChange: (summary: string) => void;
+      onDiscard: () => void;
+    };
     onBegun: (chat: number) => void;
     /** Stands below the message field. */
     children?: ReactNode;
   } & Omit<Talking, "onConnect">,
 ) {
-  const place = classChoice ? "start" : newIn(classId);
+  const place = classChoice ? "start" : from?.handover.place ?? newIn(classId);
   const [chosen, choose] = useChosen(place, choices);
   /** There is at least one connected service. */
   const next = startingChoice(chosen ?? wanted, access);
@@ -62,6 +71,7 @@ export function NewChat(
     access,
     noticed,
     prepares: prepares?.parts ?? [],
+    origin: from?.handover.origin,
     onBegun: (chat) => {
       choose(null);
       onBegun(chat);
@@ -70,11 +80,14 @@ export function NewChat(
 
   return (
     <div className="page new-chat">
-      <Heading>Was möchtest du vorbereiten?</Heading>
-      <p>
-        Eine Stunde, eine Unterrichtssequenz, eine Prüfung oder nur ein Arbeitsblatt: Schreib dem
-        Agenten einfach, worum es geht. Ihr könnt auch erst eine Idee besprechen, ganz ohne Dateien.
-      </p>
+      <Heading>{from ? "Für diese Klasse anpassen" : "Was möchtest du vorbereiten?"}</Heading>
+      {!from && (
+        <p>
+          Eine Stunde, eine Unterrichtssequenz, eine Prüfung oder nur ein Arbeitsblatt: Schreib dem
+          Agenten einfach, worum es geht. Ihr könnt auch erst eine Idee besprechen, ganz ohne
+          Dateien.
+        </p>
+      )}
       {notice}
       {prepares && (
         <p className="for-lesson">
@@ -93,6 +106,7 @@ export function NewChat(
           )}
         </p>
       )}
+      {from && <FromOtherClass {...from} />}
       <MessageField
         place={place}
         hidden={notice !== null}

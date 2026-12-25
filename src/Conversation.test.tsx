@@ -15,7 +15,13 @@ import { Conversation } from "./Conversation.tsx";
 import { NewChat } from "./NewChat.tsx";
 import type { Speech } from "./useSpeech.ts";
 
-const QUESTION: Item = { kind: "teacher", text: "Plane eine Stunde.", places: [], files: [] };
+const QUESTION: Item = {
+  kind: "teacher",
+  origin: null,
+  text: "Plane eine Stunde.",
+  places: [],
+  files: [],
+};
 const agent = (text: string, rest: Partial<Extract<Item, { kind: "agent" }>> = {}): Item => ({
   kind: "agent",
   text,
@@ -175,7 +181,7 @@ test("a new chat begins with the first message", async () => {
       text: QUESTION.text,
       places: [],
       files: [],
-      prepares: [],
+      background: { prepares: [], origin: null },
     }],
   ]);
   expect(input().value).toBe("");

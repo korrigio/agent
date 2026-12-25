@@ -85,12 +85,17 @@ export const commands = {
 	addFiles: (source: FileSource, beside: number[], options?: InvokeOptions) => typedError<Added_Serialize, Problem>(__TAURI_INVOKE("add_files", { source, beside }, options)),
 	/** Forgets files that waited for a message. */
 	removeFiles: (files: number[], options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("remove_files", { files }, options)),
+	/**
+	 * Prepares what the teacher takes along from a chat into another class: copies of these files, which wait like added ones, and a summary
+	 * of the goal and the concept. The new chat begins only with its first message.
+	 */
+	handOver: (chat: number, files: string[], options?: InvokeOptions) => typedError<HandedOver_Serialize, Problem>(__TAURI_INVOKE("hand_over", { chat, files }, options)),
 	/** Tells from now on when files are dragged over the window or dropped. */
 	watchDrops: (drag: Channel<Drag>, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("watch_drops", { drag }, options)),
 	/** Tells from now on when the teacher clicks a message of the computer: the chat that it is about, or nothing for several. */
 	watchMessages: (chat: Channel<number | null>, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("watch_messages", { chat }, options)),
 	/** Begins a chat, with or without a class, and returns its number. The agent works on its own from then on. */
-	beginChat: (_class: number | null, choice: Choice, text: string, places: MarkedPlace[], files: number[], prepares: Part[], options?: InvokeOptions) => typedError<number, Problem>(__TAURI_INVOKE("begin_chat", { class: _class, choice, text, places, files, prepares }, options)),
+	beginChat: (_class: number | null, choice: Choice, text: string, places: MarkedPlace[], files: number[], background: Background_Deserialize, options?: InvokeOptions) => typedError<number, Problem>(__TAURI_INVOKE("begin_chat", { class: _class, choice, text, places, files, background }, options)),
 	/** Returns as soon as the message is stored. From then on the chat works with this choice. */
 	sendMessage: (chat: number, choice: Choice, text: string, places: MarkedPlace[], files: number[], options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("send_message", { chat, choice, text, places, files }, options)),
 	/** Goes on after a pause, from then on with this choice. */
@@ -319,6 +324,25 @@ export type Area = {
 	height: number,
 };
 
+/**  What a new chat is for, besides its first message. */
+export type Background = Background_Serialize | Background_Deserialize;
+
+/**  What a new chat is for, besides its first message. */
+export type Background_Deserialize = {
+	/**  These lessons or this exam of its class. */
+	prepares: Part[],
+	/**  It continues a chat of another class. */
+	origin?: ChatOrigin | null,
+};
+
+/**  What a new chat is for, besides its first message. */
+export type Background_Serialize = {
+	/**  These lessons or this exam of its class. */
+	prepares: Part[],
+	/**  It continues a chat of another class. */
+	origin: ChatOrigin | null,
+};
+
 /**  Why there is no backup, or why it cannot be restored. The present state is then as it was. */
 export type BackupProblem = BackupProblem_Serialize | BackupProblem_Deserialize;
 
@@ -400,6 +424,16 @@ export type ChatEntry_Serialize = {
 	state: ChatState,
 	/**  The agent has stopped, and the teacher has not seen it yet. */
 	isNew: boolean,
+};
+
+/**  From where the content of a new chat comes. */
+export type ChatOrigin = {
+	/**  The name of the first chat, as it was then. */
+	chat: string,
+	/**  The name of its class. */
+	class: string,
+	/**  The goal and the concept, as the teacher has sent them. */
+	summary: string,
 };
 
 export type ChatState = "working" |
@@ -848,6 +882,31 @@ export type GoesTo =
 /**  They are not shown. */
 { kind: "nowhere" };
 
+/**  What the teacher takes along. */
+export type HandedOver = HandedOver_Serialize | HandedOver_Deserialize;
+
+/**  What the teacher takes along. */
+export type HandedOver_Deserialize =
+/**  Nothing was prepared, because these files cannot be taken along. They are named by their paths. */
+{ kind: "refused"; value: Refused[] } | { kind: "ready"; value: {
+	origin: ChatOrigin,
+	/**  Copies that wait for the first message of the new chat. */
+	files: WaitingFile_Deserialize[],
+	/**  Why there is no summary. */
+	problem?: AiProblem | null,
+} };
+
+/**  What the teacher takes along. */
+export type HandedOver_Serialize =
+/**  Nothing was prepared, because these files cannot be taken along. They are named by their paths. */
+{ kind: "refused"; value: Refused[] } | { kind: "ready"; value: {
+	origin: ChatOrigin,
+	/**  Copies that wait for the first message of the new chat. */
+	files: WaitingFile_Serialize[],
+	/**  Why there is no summary. */
+	problem: AiProblem | null,
+} };
+
 export type Holiday = Holiday_Serialize | Holiday_Deserialize;
 
 export type Holiday_Deserialize = {
@@ -912,41 +971,43 @@ export type Item_Deserialize = ({ kind: "teacher"; text: string;
 /**  What the teacher has marked in documents and writes about. */
 places?: MarkedPlace[];
 /**  What the teacher has added to the message. */
-files?: SentFile_Deserialize[] }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; free?: never; moved?: never; name?: never; notes?: never; removed?: never; searchSuggestions?: never; sources?: never; texts?: never; title?: never; unchecked?: never; words?: never } | ({ kind: "agent"; text: string; sources: Source[];
+files?: SentFile_Deserialize[];
+/**  The chat in another class whose content the teacher uses here again. */
+origin?: ChatOrigin | null }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; free?: never; moved?: never; name?: never; notes?: never; removed?: never; searchSuggestions?: never; sources?: never; texts?: never; title?: never; unchecked?: never; words?: never } | ({ kind: "agent"; text: string; sources: Source[];
 /**  HTML from Google that has to be shown unchanged with the text. */
-searchSuggestions?: string | null }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; free?: never; moved?: never; name?: never; notes?: never; places?: never; removed?: never; texts?: never; title?: never; unchecked?: never; words?: never } | ({ kind: "listed" }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; free?: never; moved?: never; name?: never; notes?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } | ({ kind: "opened";
+searchSuggestions?: string | null }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; free?: never; moved?: never; name?: never; notes?: never; origin?: never; places?: never; removed?: never; texts?: never; title?: never; unchecked?: never; words?: never } | ({ kind: "listed" }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; free?: never; moved?: never; name?: never; notes?: never; origin?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } | ({ kind: "opened";
 /**  Files of the class. */
 files: string[];
 /**  Files that the teacher has added to the chat. The window has nowhere to show them. */
-added?: string[] }) & { after?: never; before?: never; change?: never; description?: never; file?: never; free?: never; moved?: never; name?: never; notes?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } | ({ kind: "calculated" }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; free?: never; moved?: never; name?: never; notes?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } | ({ kind: "lookedAt"; file: string }) & { added?: never; after?: never; before?: never; change?: never; description?: never; files?: never; free?: never; moved?: never; name?: never; notes?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } | ({ kind: "saved"; description: string; files: string[];
+added?: string[] }) & { after?: never; before?: never; change?: never; description?: never; file?: never; free?: never; moved?: never; name?: never; notes?: never; origin?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } | ({ kind: "calculated" }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; free?: never; moved?: never; name?: never; notes?: never; origin?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } | ({ kind: "lookedAt"; file: string }) & { added?: never; after?: never; before?: never; change?: never; description?: never; files?: never; free?: never; moved?: never; name?: never; notes?: never; origin?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } | ({ kind: "saved"; description: string; files: string[];
 /**  Documents among them whose pages could not be shown to the agent. */
-unchecked: string[] }) & { added?: never; after?: never; before?: never; change?: never; file?: never; free?: never; moved?: never; name?: never; notes?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; words?: never } |
+unchecked: string[] }) & { added?: never; after?: never; before?: never; change?: never; file?: never; free?: never; moved?: never; name?: never; notes?: never; origin?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; words?: never } |
 /**  The agent has compared the files of the class to find copies. */
-({ kind: "compared" }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; free?: never; moved?: never; name?: never; notes?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } |
+({ kind: "compared" }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; free?: never; moved?: never; name?: never; notes?: never; origin?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } |
 /**  A better order for the folders, which waits until the teacher agrees. */
 {
 	kind: "planned",
 } & Plan |
 /**  The last plan was carried out: so many files got another place or name, and so many copies were removed. */
-({ kind: "tidiedUp"; moved: number; removed: number }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; free?: never; name?: never; notes?: never; places?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } | ({ kind: "searchedPictures"; words: string }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; free?: never; moved?: never; name?: never; notes?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never } | ({ kind: "fetchedPicture"; title: string }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; free?: never; moved?: never; name?: never; notes?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; unchecked?: never; words?: never } |
+({ kind: "tidiedUp"; moved: number; removed: number }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; free?: never; name?: never; notes?: never; origin?: never; places?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } | ({ kind: "searchedPictures"; words: string }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; free?: never; moved?: never; name?: never; notes?: never; origin?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never } | ({ kind: "fetchedPicture"; title: string }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; free?: never; moved?: never; name?: never; notes?: never; origin?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; unchecked?: never; words?: never } |
 /**  The agent has stored this line in its memory. */
-({ kind: "remembered"; text: string }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; free?: never; moved?: never; name?: never; notes?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; texts?: never; title?: never; unchecked?: never; words?: never } |
+({ kind: "remembered"; text: string }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; free?: never; moved?: never; name?: never; notes?: never; origin?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; texts?: never; title?: never; unchecked?: never; words?: never } |
 /**  These lines are out of date, and the agent has deleted them. */
-({ kind: "forgotten"; texts: string[] }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; free?: never; moved?: never; name?: never; notes?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; title?: never; unchecked?: never; words?: never } |
+({ kind: "forgotten"; texts: string[] }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; free?: never; moved?: never; name?: never; notes?: never; origin?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; title?: never; unchecked?: never; words?: never } |
 /**  What the agent would like to remember, which waits until the teacher agrees. */
-({ kind: "suggestedNotes"; notes: SuggestedNote_Deserialize[] }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; free?: never; moved?: never; name?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } |
+({ kind: "suggestedNotes"; notes: SuggestedNote_Deserialize[] }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; free?: never; moved?: never; name?: never; origin?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } |
 /**  The last suggestion is in the memory now. */
-({ kind: "storedNotes" }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; free?: never; moved?: never; name?: never; notes?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } |
+({ kind: "storedNotes" }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; free?: never; moved?: never; name?: never; notes?: never; origin?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } |
 /**  The agent has changed the calendar: a date without `before` is new, and one without `after` is gone. */
 ({ kind: "eventChange";
 /**  With this number it can be taken back. */
-change: number; before?: CalendarEvent_Deserialize | null; after?: CalendarEvent_Deserialize | null }) & { added?: never; description?: never; file?: never; files?: never; free?: never; moved?: never; name?: never; notes?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } |
+change: number; before?: CalendarEvent_Deserialize | null; after?: CalendarEvent_Deserialize | null }) & { added?: never; description?: never; file?: never; files?: never; free?: never; moved?: never; name?: never; notes?: never; origin?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } |
 /**  The agent makes a document in the look of this template. */
-({ kind: "usedTemplate"; name: string }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; free?: never; moved?: never; notes?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } |
+({ kind: "usedTemplate"; name: string }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; free?: never; moved?: never; notes?: never; origin?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } |
 /**  The service does not search the web in this chat. */
 ({ kind: "searchOff";
 /**  Because Google's free plan has no search. A chat from before the app kept this does not say it. */
-free?: boolean }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; moved?: never; name?: never; notes?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } | ({ kind: "shortened" }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; free?: never; moved?: never; name?: never; notes?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } |
+free?: boolean }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; moved?: never; name?: never; notes?: never; origin?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } | ({ kind: "shortened" }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; free?: never; moved?: never; name?: never; notes?: never; origin?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } |
 /**  From here on the agent works with another model or another thoroughness, because the teacher wanted it. */
 {
 	kind: "changed",
@@ -957,41 +1018,43 @@ export type Item_Serialize = ({ kind: "teacher"; text: string;
 /**  What the teacher has marked in documents and writes about. */
 places: MarkedPlace[];
 /**  What the teacher has added to the message. */
-files: SentFile_Serialize[] }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; free?: never; moved?: never; name?: never; notes?: never; removed?: never; searchSuggestions?: never; sources?: never; texts?: never; title?: never; unchecked?: never; words?: never } | ({ kind: "agent"; text: string; sources: Source[];
+files: SentFile_Serialize[];
+/**  The chat in another class whose content the teacher uses here again. */
+origin: ChatOrigin | null }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; free?: never; moved?: never; name?: never; notes?: never; removed?: never; searchSuggestions?: never; sources?: never; texts?: never; title?: never; unchecked?: never; words?: never } | ({ kind: "agent"; text: string; sources: Source[];
 /**  HTML from Google that has to be shown unchanged with the text. */
-searchSuggestions: string | null }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; free?: never; moved?: never; name?: never; notes?: never; places?: never; removed?: never; texts?: never; title?: never; unchecked?: never; words?: never } | ({ kind: "listed" }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; free?: never; moved?: never; name?: never; notes?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } | ({ kind: "opened";
+searchSuggestions: string | null }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; free?: never; moved?: never; name?: never; notes?: never; origin?: never; places?: never; removed?: never; texts?: never; title?: never; unchecked?: never; words?: never } | ({ kind: "listed" }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; free?: never; moved?: never; name?: never; notes?: never; origin?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } | ({ kind: "opened";
 /**  Files of the class. */
 files: string[];
 /**  Files that the teacher has added to the chat. The window has nowhere to show them. */
-added: string[] }) & { after?: never; before?: never; change?: never; description?: never; file?: never; free?: never; moved?: never; name?: never; notes?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } | ({ kind: "calculated" }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; free?: never; moved?: never; name?: never; notes?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } | ({ kind: "lookedAt"; file: string }) & { added?: never; after?: never; before?: never; change?: never; description?: never; files?: never; free?: never; moved?: never; name?: never; notes?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } | ({ kind: "saved"; description: string; files: string[];
+added: string[] }) & { after?: never; before?: never; change?: never; description?: never; file?: never; free?: never; moved?: never; name?: never; notes?: never; origin?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } | ({ kind: "calculated" }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; free?: never; moved?: never; name?: never; notes?: never; origin?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } | ({ kind: "lookedAt"; file: string }) & { added?: never; after?: never; before?: never; change?: never; description?: never; files?: never; free?: never; moved?: never; name?: never; notes?: never; origin?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } | ({ kind: "saved"; description: string; files: string[];
 /**  Documents among them whose pages could not be shown to the agent. */
-unchecked: string[] }) & { added?: never; after?: never; before?: never; change?: never; file?: never; free?: never; moved?: never; name?: never; notes?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; words?: never } |
+unchecked: string[] }) & { added?: never; after?: never; before?: never; change?: never; file?: never; free?: never; moved?: never; name?: never; notes?: never; origin?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; words?: never } |
 /**  The agent has compared the files of the class to find copies. */
-({ kind: "compared" }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; free?: never; moved?: never; name?: never; notes?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } |
+({ kind: "compared" }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; free?: never; moved?: never; name?: never; notes?: never; origin?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } |
 /**  A better order for the folders, which waits until the teacher agrees. */
 {
 	kind: "planned",
 } & Plan |
 /**  The last plan was carried out: so many files got another place or name, and so many copies were removed. */
-({ kind: "tidiedUp"; moved: number; removed: number }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; free?: never; name?: never; notes?: never; places?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } | ({ kind: "searchedPictures"; words: string }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; free?: never; moved?: never; name?: never; notes?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never } | ({ kind: "fetchedPicture"; title: string }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; free?: never; moved?: never; name?: never; notes?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; unchecked?: never; words?: never } |
+({ kind: "tidiedUp"; moved: number; removed: number }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; free?: never; name?: never; notes?: never; origin?: never; places?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } | ({ kind: "searchedPictures"; words: string }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; free?: never; moved?: never; name?: never; notes?: never; origin?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never } | ({ kind: "fetchedPicture"; title: string }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; free?: never; moved?: never; name?: never; notes?: never; origin?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; unchecked?: never; words?: never } |
 /**  The agent has stored this line in its memory. */
-({ kind: "remembered"; text: string }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; free?: never; moved?: never; name?: never; notes?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; texts?: never; title?: never; unchecked?: never; words?: never } |
+({ kind: "remembered"; text: string }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; free?: never; moved?: never; name?: never; notes?: never; origin?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; texts?: never; title?: never; unchecked?: never; words?: never } |
 /**  These lines are out of date, and the agent has deleted them. */
-({ kind: "forgotten"; texts: string[] }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; free?: never; moved?: never; name?: never; notes?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; title?: never; unchecked?: never; words?: never } |
+({ kind: "forgotten"; texts: string[] }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; free?: never; moved?: never; name?: never; notes?: never; origin?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; title?: never; unchecked?: never; words?: never } |
 /**  What the agent would like to remember, which waits until the teacher agrees. */
-({ kind: "suggestedNotes"; notes: SuggestedNote_Serialize[] }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; free?: never; moved?: never; name?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } |
+({ kind: "suggestedNotes"; notes: SuggestedNote_Serialize[] }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; free?: never; moved?: never; name?: never; origin?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } |
 /**  The last suggestion is in the memory now. */
-({ kind: "storedNotes" }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; free?: never; moved?: never; name?: never; notes?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } |
+({ kind: "storedNotes" }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; free?: never; moved?: never; name?: never; notes?: never; origin?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } |
 /**  The agent has changed the calendar: a date without `before` is new, and one without `after` is gone. */
 ({ kind: "eventChange";
 /**  With this number it can be taken back. */
-change: number; before: CalendarEvent_Serialize | null; after: CalendarEvent_Serialize | null }) & { added?: never; description?: never; file?: never; files?: never; free?: never; moved?: never; name?: never; notes?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } |
+change: number; before: CalendarEvent_Serialize | null; after: CalendarEvent_Serialize | null }) & { added?: never; description?: never; file?: never; files?: never; free?: never; moved?: never; name?: never; notes?: never; origin?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } |
 /**  The agent makes a document in the look of this template. */
-({ kind: "usedTemplate"; name: string }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; free?: never; moved?: never; notes?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } |
+({ kind: "usedTemplate"; name: string }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; free?: never; moved?: never; notes?: never; origin?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } |
 /**  The service does not search the web in this chat. */
 ({ kind: "searchOff";
 /**  Because Google's free plan has no search. A chat from before the app kept this does not say it. */
-free: boolean }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; moved?: never; name?: never; notes?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } | ({ kind: "shortened" }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; free?: never; moved?: never; name?: never; notes?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } |
+free: boolean }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; moved?: never; name?: never; notes?: never; origin?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } | ({ kind: "shortened" }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; free?: never; moved?: never; name?: never; notes?: never; origin?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } |
 /**  From here on the agent works with another model or another thoroughness, because the teacher wanted it. */
 {
 	kind: "changed",

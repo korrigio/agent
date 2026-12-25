@@ -9,6 +9,7 @@
 mod added;
 mod commons;
 mod events;
+mod handover;
 mod lessons;
 mod name;
 mod news;
@@ -45,6 +46,7 @@ use crate::settings::{Settings, SettingsFile, Wording};
 use crate::workspace::{self, Workspace};
 pub use added::{Added, Chosen, Refusal, Refused, SentFile, WaitingFile};
 pub use commons::Commons;
+pub use handover::{ChatOrigin, HandedOver};
 pub use news::News;
 pub use notes::{Note, Place, Section, SuggestedNote};
 pub use pdfs::PdfOfDocument;
@@ -141,6 +143,9 @@ pub enum Item {
         /// What the teacher has added to the message.
         #[serde(default)]
         files: Vec<SentFile>,
+        /// The chat in another class whose content the teacher uses here again.
+        #[serde(default)]
+        origin: Option<ChatOrigin>,
     },
     Agent {
         text: String,
@@ -320,6 +325,15 @@ pub(crate) fn try_open_chats(data: &Path, classes: &[Class]) -> Result<usize, Pr
     store::Store::open(data, classes)?.checked_count()
 }
 
+/// What a new chat is for, besides its first message.
+#[derive(Clone, Debug, Default, Deserialize, Type)]
+pub struct Background {
+    /// These lessons or this exam of its class.
+    pub prepares: Vec<Part>,
+    /// It continues a chat of another class.
+    pub origin: Option<ChatOrigin>,
+}
+
 /// The rest of the work after a message of the teacher was stored. Dropping it is like a crash: the chat can go on later.
 pub type Work = Pin<Box<dyn Future<Output = ()> + Send>>;
 
@@ -379,7 +393,7 @@ impl Agent {
             .await
     }
 
-    /// Begins a chat with a message of the teacher. It prepares these lessons or this exam of its class.
+    /// Begins a chat with a message of the teacher.
     pub async fn begin(
         self: &Arc<Self>,
         class: Option<u32>,
@@ -387,18 +401,24 @@ impl Agent {
         text: &str,
         places: Vec<MarkedPlace>,
         files: &[u32],
-        prepares: &[Part],
+        background: Background,
     ) -> Result<(u32, Work), Problem> {
+        let Background { prepares, origin } = background;
         match class {
             Some(class) => self.check_known(class).await?,
             None => drop(self.enter().await?),
         }
         let mut chat = Chat::new(class, choice);
-        let step = self.teacher_message(&chat, text, places, files)?;
-        self.store(|store| store.create(&mut chat, step, &short_name(text)))?;
+        // Its first message does not have to say what it is about, but the name of the first chat does.
+        let origin = origin.map(ChatOrigin::checked);
+        let known = origin.as_ref().map(|origin| origin.chat.clone());
+        let known = known.filter(|name| !name.is_empty());
+        let step = self.teacher_message(&chat, text, places, files, origin)?;
+        let name = known.clone().unwrap_or_else(|| short_name(text));
+        self.store(|store| store.create(&mut chat, step, &name, known.is_some()))?;
         self.remove_files(files);
         if !prepares.is_empty()
-            && let Err(problem) = self.prepare(chat.id, prepares, true).await
+            && let Err(problem) = self.prepare(chat.id, &prepares, true).await
         {
             // The chat goes on without it, and the teacher can choose the lesson again beside its name.
             eprintln!(
@@ -435,7 +455,7 @@ impl Agent {
         files: &[u32],
     ) -> Result<Chat, Problem> {
         let mut chat = self.store(|store| store.chat(chat))?;
-        let mut step = self.teacher_message(&chat, text, places, files)?;
+        let mut step = self.teacher_message(&chat, text, places, files, None)?;
         // The services refuse a chat with an open call.
         for call in chat.open_calls() {
             let message = Message::ToolResult(ToolResult {
@@ -535,6 +555,7 @@ impl Agent {
         text: &str,
         places: Vec<MarkedPlace>,
         files: &[u32],
+        origin: Option<ChatOrigin>,
     ) -> Result<Step, Problem> {
         if chat.class.is_none() && !places.is_empty() {
             return Err(Problem::Unknown);
@@ -577,13 +598,14 @@ impl Agent {
                 text: text.into(),
                 places: places::checked(places),
                 files: sent,
+                origin,
             }),
             work: (!contents.is_empty()).then_some(work),
             choice: None,
         })
     }
 
-    /// Tells the model what the teacher has marked and added in the messages that it has not seen yet.
+    /// Tells the model what the teacher has marked and added in the messages that it has not seen yet, and from where the chat comes.
     async fn explain_enclosed(
         &self,
         chat: &mut Chat,
@@ -594,6 +616,7 @@ impl Agent {
                 position,
                 places,
                 files,
+                origin,
             } = enclosed;
             let (mut note, mut pictures) = match places.is_empty() {
                 true => (String::new(), Vec::new()),
@@ -608,6 +631,12 @@ impl Agent {
                 // The other half is for what the agent looks at before its next answer.
                 let room = (self.limits.picture_bytes / 2).saturating_sub(taken);
                 self.describe_added(chat, &files, room, &mut note, &mut pictures)?;
+            }
+            if let Some(origin) = origin {
+                note = match note.as_str() {
+                    "" => origin.describe(),
+                    others => format!("{}\n\n{others}", origin.describe()),
+                };
             }
             if let Message::Teacher(said) = &mut chat.messages[position] {
                 (said.note, said.pictures) = (note, pictures);

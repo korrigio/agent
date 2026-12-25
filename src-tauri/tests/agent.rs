@@ -14,10 +14,10 @@ use axum::extract::State;
 use axum::http::{StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use korrigio_agent::agent::{
-    self, Added, Agent, ChatEntry, ChatState, Chosen, Commons, Comparison, Content, Conversation,
-    Document, Drawing, FoundChat, Item, Limits, Live, MarkedPlace, News, Pause, PdfOfDocument,
-    Place, Progress, Refusal, Section, SuggestedNote, Template, TemplateKind, TemplateProblem,
-    Unshown, Waiting, Work,
+    self, Added, Agent, Background, ChatEntry, ChatOrigin, ChatState, Chosen, Commons, Comparison,
+    Content, Conversation, Document, Drawing, FoundChat, HandedOver, Item, Limits, Live,
+    MarkedPlace, News, Pause, PdfOfDocument, Place, Progress, Refusal, Section, SuggestedNote,
+    Template, TemplateKind, TemplateProblem, Unshown, Waiting, Work,
 };
 use korrigio_agent::ai::{Ai, Choice, Effort, Model, Problem as AiProblem, Service};
 use korrigio_agent::backup::{self, Amount, BackupProblem, Backups, RestoreEnd, Start};
@@ -128,6 +128,15 @@ fn wrote(text: &str) -> Item {
         text: text.into(),
         places: Vec::new(),
         files: Vec::new(),
+        origin: None,
+    }
+}
+
+/// A new chat for these lessons or this exam.
+fn preparing(parts: &[Part]) -> Background {
+    Background {
+        prepares: parts.to_vec(),
+        origin: None,
     }
 }
 
@@ -578,9 +587,14 @@ impl World {
                     .unwrap(),
             ),
             None => {
-                let begun = self
-                    .agent
-                    .begin(class, self.choice, text, places, files, &[]);
+                let begun = self.agent.begin(
+                    class,
+                    self.choice,
+                    text,
+                    places,
+                    files,
+                    Background::default(),
+                );
                 begun.await.unwrap()
             }
         };
@@ -592,7 +606,7 @@ impl World {
     async fn begin(&self, class: Option<u32>, text: &str) -> (u32, JoinHandle<()>) {
         let (chat, work) = self
             .agent
-            .begin(class, self.choice, text, vec![], &[], &[])
+            .begin(class, self.choice, text, vec![], &[], Background::default())
             .await
             .unwrap();
         (chat, tokio::spawn(work))
@@ -2618,7 +2632,14 @@ async fn the_chats_of_a_removed_class_stay_without_a_class() {
     assert_eq!(world.list().await[0].class, None);
     let gone = world
         .agent
-        .begin(Some(class), world.choice, "Neu.", vec![], &[], &[])
+        .begin(
+            Some(class),
+            world.choice,
+            "Neu.",
+            vec![],
+            &[],
+            Background::default(),
+        )
         .await;
     assert_eq!(gone.err(), Some(Problem::Unknown));
     assert_eq!(world.files(), ["a.txt"]);
@@ -5379,9 +5400,14 @@ async fn a_message_with_a_place_is_complete_after_the_app_ended() {
     let mut world = World::new(vec![say("Fertig.")]).await;
     let version = world.heft(1).await;
     let places = vec![place(&version, 1, HEADING)];
-    let begun = world
-        .agent
-        .begin(Some(world.class), world.choice, "Hier.", places, &[], &[]);
+    let begun = world.agent.begin(
+        Some(world.class),
+        world.choice,
+        "Hier.",
+        places,
+        &[],
+        Background::default(),
+    );
     let (chat, work) = begun.await.unwrap();
     // It is stored, and nothing of the work was done.
     drop(work);
@@ -5398,9 +5424,14 @@ async fn a_place_needs_a_class_and_its_file_says_nothing_for_the_teacher() {
     let world = World::new(vec![]).await;
     let version = world.heft(1).await;
     let mut marked = place(&version, 1, HEADING);
-    let begun = world
-        .agent
-        .begin(None, world.choice, "Hier.", vec![marked.clone()], &[], &[]);
+    let begun = world.agent.begin(
+        None,
+        world.choice,
+        "Hier.",
+        vec![marked.clone()],
+        &[],
+        Background::default(),
+    );
     assert_eq!(begun.await.err(), Some(Problem::Unknown));
     assert!(world.list().await.is_empty());
 
@@ -5957,9 +5988,14 @@ async fn a_pasted_picture_reaches_the_agent() {
     assert_eq!(world.pictures(), 1);
     // It belongs to this message and does not wait any more.
     let ids = ids(&added);
-    let again = world
-        .agent
-        .begin(None, world.choice, "Noch einmal.", vec![], &ids, &[]);
+    let again = world.agent.begin(
+        None,
+        world.choice,
+        "Noch einmal.",
+        vec![],
+        &ids,
+        Background::default(),
+    );
     assert_eq!(again.await.err(), Some(Problem::Unknown));
 }
 
@@ -5973,9 +6009,14 @@ async fn added_files_are_there_after_the_app_ended_and_go_with_the_chat() {
     std::fs::remove_file(picture).unwrap();
     std::fs::remove_file(sheet).unwrap();
     let ids = ids(&added);
-    let begun = world
-        .agent
-        .begin(None, world.choice, "Hier.", vec![], &ids, &[]);
+    let begun = world.agent.begin(
+        None,
+        world.choice,
+        "Hier.",
+        vec![],
+        &ids,
+        Background::default(),
+    );
     let (chat, work) = begun.await.unwrap();
     drop(work);
     world.restart();
@@ -6258,7 +6299,14 @@ async fn a_message_has_room_for_ten_files_and_a_chat_for_100_megabytes() {
     // In another chat it can still be sent.
     let (_, work) = world
         .agent
-        .begin(None, world.choice, "Neu.", vec![], &one, &[])
+        .begin(
+            None,
+            world.choice,
+            "Neu.",
+            vec![],
+            &one,
+            Background::default(),
+        )
         .await
         .unwrap();
     drop(work);
@@ -6803,7 +6851,14 @@ async fn a_chat_prepares_a_lesson_and_builds_on_the_last_ones() {
         save(&["8b/b.txt"]),
         say("Fertig."),
     ]);
-    let begun = agent.begin(Some(class), world.choice, "Los.", vec![], &[], &parts);
+    let begun = agent.begin(
+        Some(class),
+        world.choice,
+        "Los.",
+        vec![],
+        &[],
+        preparing(&parts),
+    );
     let (chat, work) = begun.await.unwrap();
     work.await;
     let results = world.results();
@@ -6946,7 +7001,7 @@ async fn a_chat_without_a_class_prepares_nothing() {
         .occasion
         .parts
         .clone();
-    let begun = agent.begin(None, world.choice, "Los.", vec![], &[], &parts);
+    let begun = agent.begin(None, world.choice, "Los.", vec![], &[], preparing(&parts));
     let (chat, work) = begun.await.unwrap();
     work.await;
     assert_eq!(agent.occasions(chat).await, Err(Problem::Unknown));
@@ -7224,7 +7279,7 @@ async fn a_broken_calendar_stops_nothing_else() {
         "Zweiter.",
         vec![],
         &[],
-        &parts,
+        preparing(&parts),
     );
     let (second, work) = begun.await.unwrap();
     work.await;
@@ -8255,9 +8310,14 @@ async fn a_template_is_only_copied_when_there_is_room_and_says_when_it_cannot_be
         "Volle Nachricht",
         vec![use_template("sheet"), say("Geht nicht.")],
     );
-    let begun = world
-        .agent
-        .begin(None, world.choice, "Volle Nachricht.", vec![], &added, &[]);
+    let begun = world.agent.begin(
+        None,
+        world.choice,
+        "Volle Nachricht.",
+        vec![],
+        &added,
+        Background::default(),
+    );
     let (chat, work) = begun.await.unwrap();
     work.await;
     assert_eq!(used(&world.shown(chat).await).len(), 0);
@@ -8302,4 +8362,313 @@ async fn the_agent_knows_how_the_teacher_adds_templates() {
     let (_, talk) = request.split_once("# Getting to know the teacher").unwrap();
     let (talk, _) = talk.split_once("# Your working folder").unwrap();
     assert!(talk.contains("take over their own look"), "{talk}");
+}
+
+/// What the teacher takes along, with the numbers of its files.
+fn ready(handed: HandedOver) -> (ChatOrigin, Vec<u32>, Option<AiProblem>) {
+    let HandedOver::Ready {
+        origin,
+        files,
+        problem,
+    } = handed
+    else {
+        panic!("{handed:?}");
+    };
+    (origin, files.iter().map(|file| file.id).collect(), problem)
+}
+
+impl World {
+    async fn hand_over(&self, files: &[&str]) -> Result<HandedOver, Problem> {
+        let files: Vec<String> = files.iter().map(|&path| path.into()).collect();
+        self.agent.hand_over(self.chat(), &files).await
+    }
+
+    /// Begins a chat in this class with what was handed over, which `send` then goes on with.
+    async fn begin_from(&self, class: u32, origin: ChatOrigin, files: &[u32]) -> Conversation {
+        let background = Background {
+            prepares: vec![],
+            origin: Some(origin),
+        };
+        let text = "Was würdest du ändern?";
+        let begun = self
+            .agent
+            .begin(Some(class), self.choice, text, vec![], files, background);
+        let (chat, work) = begun.await.unwrap();
+        *self.chat.lock().unwrap() = Some(chat);
+        self.watch(chat, work).await
+    }
+}
+
+const SUMMARY: &str =
+    "Ziel: Die Schüler finden Orte mit Längengraden.\nKonzept: Einstieg mit einem Globus.";
+
+/// Only the chosen files and the summary reach the other class, and everything that there was before stays as it is.
+#[tokio::test]
+async fn a_lesson_reaches_another_class_with_what_the_teacher_has_chosen() {
+    let mut world = World::new(vec![
+        open(&["8b/gelesen.txt"]),
+        python("open('8b/blatt.txt', 'w').write('vom Agenten')"),
+        save(&["8b/blatt.txt"]),
+        python("open('8b/entwurf.txt', 'w').write('UNGESPEICHERT')"),
+        say("Der Globus kommt an den Anfang."),
+    ])
+    .await;
+    let (first_class, other) = (
+        world.class,
+        new_class(&world.agent, world.root.path().join("9c")).await,
+    );
+    std::fs::write(world.path("gelesen.txt"), "NURGELESEN").unwrap();
+    let note = |class| Place::Class { class };
+    for (class, text) in [(first_class, "NOTIZEINS"), (other, "NOTIZZWEI")] {
+        let written = world.agent.write_note(&note(class), None, text).await;
+        written.unwrap();
+    }
+    let date = exam(Some(first_class), "TERMINEINS", &in_days(3));
+    world.enter_as_teacher(date).await;
+    write_remark(&world.agent, first_class, 2, "VERLAUFEINS").await;
+    let added = vec![
+        world.elsewhere("tafel.txt", "TAFELBILD"),
+        world.elsewhere("nicht.txt", "NICHTGEWAEHLT"),
+    ];
+    let first = world
+        .send_files(Some(first_class), "Eine Stunde zu Längengraden.", added)
+        .await;
+    assert_eq!(first.pause, None, "{:?}", world.results());
+    let first_chat = world.chat();
+    // The teacher goes on in Word.
+    std::fs::write(world.path("blatt.txt"), "VOMLEHRER").unwrap();
+    let state = async |world: &World| {
+        (
+            world.shown(first_chat).await,
+            world.files(),
+            world.lines(first_class).await,
+            world.lines(other).await,
+            world.events().await,
+        )
+    };
+    let before = state(&world).await;
+
+    world.then(vec![say(&format!("\n{SUMMARY}\n"))]);
+    let asked = world.requests().len();
+    let handed = world
+        .hand_over(&["8b/blatt.txt", "Angehängt/tafel.txt"])
+        .await;
+    let (origin, files, problem) = ready(handed.unwrap());
+    let expected = ChatOrigin {
+        chat: "Ein Name".into(),
+        class: "8b".into(),
+        summary: SUMMARY.into(),
+    };
+    assert_eq!((&origin, files.len(), problem), (&expected, 2, None));
+    // The summary is made from what was said and from nothing else.
+    let secret = [
+        "NOTIZEINS",
+        "TERMINEINS",
+        "VERLAUFEINS",
+        "NURGELESEN",
+        "NICHTGEWAEHLT",
+        "UNGESPEICHERT",
+    ];
+    let request = world.requests()[asked].to_string();
+    for said in ["Eine Stunde zu Längengraden.", "Der Globus kommt an"] {
+        assert!(request.contains(said), "{request}");
+    }
+    for hidden in secret
+        .iter()
+        .chain(&["VOMLEHRER", "TAFELBILD", "run_python"])
+    {
+        assert!(!request.contains(hidden), "{hidden}: {request}");
+    }
+
+    // The words of the summary are no words of the teacher.
+    world.then(vec![
+        open(&[
+            "Angehängt/blatt.txt",
+            "Angehängt/tafel.txt",
+            "8b/gelesen.txt",
+        ]),
+        remember(
+            "class",
+            "Mag den Globus",
+            "Einstieg mit einem Globus",
+            json!({}),
+        ),
+        enter(
+            "Globus",
+            &in_days(5),
+            "Einstieg mit einem Globus",
+            json!({}),
+        ),
+        say("Ich würde mehr üben. Passt das?"),
+    ]);
+    let asked = world.requests().len();
+    let origin = ChatOrigin {
+        summary: format!(" {SUMMARY} Geändert. "),
+        ..origin
+    };
+    let second = world.begin_from(other, origin, &files).await;
+    assert_eq!(second.pause, None, "{:?}", world.results());
+    let results = world.results();
+    assert!(results[0].contains("VOMLEHRER") && results[0].contains("TAFELBILD"));
+    assert!(results[1].starts_with("Nothing was stored"), "{results:?}");
+    assert!(
+        results[2].starts_with("Nothing was changed: `teacher_words`"),
+        "{results:?}"
+    );
+    let requests = &world.requests()[asked..];
+    let beginning = requests[0].to_string();
+    for known in [
+        "NOTIZZWEI",
+        "Einstieg mit einem Globus. Geändert.",
+        "for their class \\\"8b\\\"",
+        "Save nothing in the folders of this class before",
+        "[Note from the app, not from the teacher] This chat continues",
+    ] {
+        assert!(beginning.contains(known), "{known}: {beginning}");
+    }
+    for request in requests {
+        let request = request.to_string();
+        for hidden in secret {
+            assert!(!request.contains(hidden), "{hidden}: {request}");
+        }
+    }
+    assert_eq!(state(&world).await, before);
+    let folder = std::fs::read_dir(world.root.path().join("9c")).unwrap();
+    assert_eq!(folder.count(), 0);
+
+    // The new chat knows from where it comes, and has the name of the first one without asking for it.
+    let second_chat = world.chat();
+    world.agent.delete(first_chat).unwrap();
+    world.restart();
+    let list = world.list().await;
+    assert_eq!((list.len(), list[0].name.as_str()), (1, "Ein Name"));
+    assert_eq!(world.script.namings.lock().unwrap().len(), 1);
+    let shown = world.shown(second_chat).await;
+    assert_eq!(shown, second);
+    let Item::Teacher {
+        origin: Some(origin),
+        ..
+    } = &shown.items[0]
+    else {
+        panic!("{shown:?}");
+    };
+    assert_eq!(origin.chat, "Ein Name");
+    assert_eq!(origin.class, "8b");
+    assert_eq!(origin.summary, format!("{SUMMARY} Geändert."));
+
+    // It can go on to a third class, with the summary that it began with.
+    world.then(vec![say("Noch eine Zusammenfassung.")]);
+    let (origin, files, _) = ready(world.hand_over(&[]).await.unwrap());
+    assert_eq!((origin.class.as_str(), files.len()), ("9c", 0));
+    let request = world.requests().pop().unwrap().to_string();
+    assert!(request.contains("Einstieg mit einem Globus. Geändert."));
+    // Without any file the model gets the summary all the same.
+    world.then(vec![say("Gern.")]);
+    let third = world.begin_from(first_class, origin, &files).await;
+    assert_eq!(third.pause, None);
+    let request = world.requests().pop().unwrap().to_string();
+    assert!(request.contains("Noch eine Zusammenfassung."), "{request}");
+}
+
+#[tokio::test]
+async fn files_that_cannot_be_handed_over_are_named_and_nothing_waits() {
+    let world = World::new(vec![say("Gern.")]).await;
+    let other = new_class(&world.agent, world.root.path().join("9c")).await;
+    std::fs::create_dir_all(world.path("alt")).unwrap();
+    std::fs::write(world.path("blatt.docx"), "kein Word").unwrap();
+    std::fs::write(world.path("gut.txt"), "gut").unwrap();
+    std::fs::write(world.path("alt/gut.txt"), "").unwrap();
+    std::fs::write(world.root.path().join("9c/fremd.txt"), "fremd").unwrap();
+    let large = std::fs::File::create(world.path("gross.bin")).unwrap();
+    large.set_len(50 * 1024 * 1024 + 1).unwrap();
+    world.finish("Los.").await;
+    let asked = world.requests().len();
+
+    // Two of them have the same name.
+    let handed = world
+        .hand_over(&[
+            "8b/gut.txt",
+            "8b/alt/gut.txt",
+            "8b/blatt.docx",
+            "8b/gross.bin",
+        ])
+        .await;
+    let Ok(HandedOver::Refused(refused)) = handed else {
+        panic!("{handed:?}");
+    };
+    let refused: Vec<_> = refused
+        .iter()
+        .map(|one| (one.name.as_str(), one.reason))
+        .collect();
+    let expected = [
+        ("8b/alt/gut.txt", Refusal::Empty),
+        ("8b/blatt.docx", Refusal::Damaged),
+        ("8b/gross.bin", Refusal::TooLarge),
+    ];
+    assert_eq!(refused, expected);
+    for number in 1..12 {
+        std::fs::write(world.path(&format!("{number}.txt")), "x").unwrap();
+    }
+    let eleven: Vec<String> = (1..12).map(|number| format!("8b/{number}.txt")).collect();
+    let eleven: Vec<&str> = eleven.iter().map(String::as_str).collect();
+    let handed = world.hand_over(&eleven).await;
+    let Ok(HandedOver::Refused(refused)) = handed else {
+        panic!("{handed:?}");
+    };
+    assert_eq!(refused.len(), 1);
+    assert_eq!(refused[0].reason, Refusal::TooMany);
+
+    let gone = world.hand_over(&["8b/gut.txt", "8b/weg.txt"]).await;
+    assert_eq!(gone, Err(Problem::Missing(vec!["8b/weg.txt".into()])));
+    let foreign = world.hand_over(&["9c/fremd.txt"]).await;
+    let not_allowed = Problem::NotAllowed(vec!["9c/fremd.txt".into()]);
+    assert_eq!(foreign, Err(not_allowed));
+
+    // Nobody was asked, and no file waits: fourteen of them had been taken.
+    assert_eq!(world.requests().len(), asked);
+    for id in 1..=14 {
+        let files = [id];
+        let begun = world.agent.begin(
+            Some(other),
+            world.choice,
+            "Los.",
+            vec![],
+            &files,
+            Background::default(),
+        );
+        assert_eq!(begun.await.err(), Some(Problem::Unknown), "{id}");
+    }
+    let (chat, work) = world.begin(None, "Ohne Klasse.").await;
+    work.await.unwrap();
+    let without = world.agent.hand_over(chat, &[]).await;
+    assert_eq!(without, Err(Problem::Unknown));
+}
+
+/// The files and the way into the other class do not depend on the summary.
+#[tokio::test]
+async fn without_a_summary_the_teacher_learns_why_and_goes_on() {
+    let world = World::new(vec![say("Gern.")]).await;
+    let other = new_class(&world.agent, world.root.path().join("9c")).await;
+    std::fs::write(world.path("gut.txt"), "gut").unwrap();
+    world.finish("Los.").await;
+    for (reply, expected) in [
+        (quota(), AiProblem::LimitReached),
+        (say(" \n"), AiProblem::Failed),
+    ] {
+        world.then(vec![reply]);
+        let handed = world.hand_over(&["8b/gut.txt"]).await.unwrap();
+        let (origin, files, problem) = ready(handed);
+        assert_eq!(problem, Some(expected));
+        assert_eq!(origin.summary, "");
+        world.then(vec![say("Worum ging es?")]);
+        let chat = world.begin_from(other, origin, &files).await;
+        assert_eq!(chat.pause, None);
+        let request = world.requests().pop().unwrap().to_string();
+        assert!(request.contains("There is no summary of it"), "{request}");
+        assert!(request.contains("Angehängt/gut.txt"), "{request}");
+        assert_eq!(world.state(world.chat()).await, ChatState::Asks);
+        world.agent.delete(world.chat()).unwrap();
+        let first = world.list().await[0].id;
+        *world.chat.lock().unwrap() = Some(first);
+    }
 }

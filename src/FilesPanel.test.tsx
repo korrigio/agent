@@ -107,7 +107,7 @@ beforeEach(() => {
   calls = [];
   files = [PLAN, `${ROOT}/Globus/1.10 Zeitzonen.pptx`, `${ROOT}/Globus/1.9 Längengrade.pptx`];
   settings = SETTINGS;
-  items = [{ kind: "teacher", text: "Plane eine Stunde.", places: [], files: [] }];
+  items = [{ kind: "teacher", origin: null, text: "Plane eine Stunde.", places: [], files: [] }];
   chats = [4, 5].map((id) => ({
     id,
     class: 7,
@@ -377,7 +377,7 @@ test("the files of the chat come first", async () => {
   );
   expect(names()[0]).toBe("7.docxNeu");
   // Another chat has its own.
-  items = [{ kind: "teacher", text: "Etwas anderes.", places: [], files: [] }];
+  items = [{ kind: "teacher", origin: null, text: "Etwas anderes.", places: [], files: [] }];
   await click(/^Chat 5/);
   await screen.findByText("Etwas anderes.");
   expect(screen.queryByRole("region", { name: "In diesem Chat" })).toBeNull();
@@ -800,7 +800,7 @@ test("a newer version does not show the frame of an older one", async () => {
 
 test("a message shows its places, and a click goes to the page", async () => {
   const places = [markOf(40, [0, 0, 100, 100]), markOf(2, [0, 0, 100, 100])];
-  items = [{ kind: "teacher", text: "Plane eine Stunde.", places, files: [] }];
+  items = [{ kind: "teacher", origin: null, text: "Plane eine Stunde.", places, files: [] }];
   const scrolled = vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(
     function (this: HTMLElement) {
       return Number(this.dataset.page ?? 0) * 500;

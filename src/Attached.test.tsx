@@ -47,7 +47,7 @@ beforeEach(() => {
   noticed = ["chatGpt"];
   chatClass = 7;
   model = "astra";
-  items = [{ kind: "teacher", text: "Hallo.", places: [], files: [] }];
+  items = [{ kind: "teacher", origin: null, text: "Hallo.", places: [], files: [] }];
   Element.prototype.scrollIntoView = () => Promise.resolve();
   mockIPC(async (command, input) => {
     const given = input as Record<string, unknown>;
@@ -354,7 +354,7 @@ test("a message shows its files, and what was read from them has no link", async
     { path: "Angehängt/Blatt.docx", preview: null },
   ];
   items = [
-    { kind: "teacher", text: "Hallo.", places: [], files },
+    { kind: "teacher", origin: null, text: "Hallo.", places: [], files },
     { kind: "opened", files: ["8b/Plan.docx"], added: ["Angehängt/Blatt.docx"] },
     { kind: "opened", files: [], added: ["Angehängt/Blatt.docx"] },
   ];
@@ -373,7 +373,7 @@ test("a message shows its files, and what was read from them has no link", async
 test("names what was read in a chat whose class is gone", async () => {
   chatClass = null;
   items = [
-    { kind: "teacher", text: "Hallo.", places: [], files: [] },
+    { kind: "teacher", origin: null, text: "Hallo.", places: [], files: [] },
     { kind: "opened", files: ["8b/Plan.docx"], added: ["Angehängt/Blatt.docx"] },
   ];
   await start();

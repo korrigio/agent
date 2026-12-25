@@ -4,6 +4,7 @@ import {
   BookOpen,
   Brain,
   CalendarCheck,
+  CopyPlus,
   Eraser,
   Eye,
   FileCheck,
@@ -25,7 +26,7 @@ import ReactMarkdown, { type Components, type ExtraProps } from "react-markdown"
 import remarkGfm from "remark-gfm";
 import { NAMES } from "./Accounts.tsx";
 import { FilesOfMessage } from "./Attached.tsx";
-import type { Item_Serialize as Item, Source } from "./bindings.ts";
+import type { ChatOrigin, Item_Serialize as Item, Source } from "./bindings.ts";
 import { EventStep } from "./EventStep.tsx";
 import { FileIcon } from "./FileIcon.tsx";
 import { nameOf } from "./Files.tsx";
@@ -92,6 +93,7 @@ export function Items({ items, onOpenFile, onOpenLink }: {
     if (said.kind === "teacher") {
       return (
         <div className="teacher" data-item={place} key={index}>
+          {said.origin && <Origin of={said.origin} />}
           <p>{said.text}</p>
           <FilesOfMessage files={said.files} />
           <MarksOfMessage places={said.places} onOpen={onOpenFile} />
@@ -113,6 +115,24 @@ export function Items({ items, onOpenFile, onOpenLink }: {
       </section>
     );
   });
+}
+
+/** The chat of another class from which this one comes, and what the teacher has sent along about it. */
+function Origin({ of: { chat, class: className, summary } }: { of: ChatOrigin }) {
+  return (
+    <div className="origin">
+      <p>
+        <CopyPlus />
+        <span>Aus dem Chat „{chat}“ der Klasse „{className}“</span>
+      </p>
+      {summary && (
+        <details>
+          <summary>Ziel und Konzept</summary>
+          <p>{summary}</p>
+        </details>
+      )}
+    </div>
+  );
 }
 
 type Said = {

@@ -32,6 +32,7 @@ import { ask, explain } from "./problems.ts";
 import { type Point, SettingsPage } from "./SettingsPage.tsx";
 import { useAction, useLatest } from "./useAction.ts";
 import { useBackup } from "./useBackup.ts";
+import { useHandovers } from "./useHandovers.ts";
 import { useHolidays } from "./useHolidays.ts";
 import { useSpeech } from "./useSpeech.ts";
 import { Upcoming } from "./Upcoming.tsx";
@@ -40,6 +41,7 @@ import { Help, Welcome } from "./Welcome.tsx";
 
 const NO_CHATS: ChatEntry[] = [];
 const NO_CLASSES: Class[] = [];
+const NO_ITEMS: Item[] = [];
 const NO_PLACES: MarkedPlace[] = [];
 const SERVICES: Service[] = ["chatGpt", "gemini"];
 /** The panel with the files as long as there are no settings, see `FilesPanel` in `src-tauri/src/settings.rs`. */
@@ -100,12 +102,14 @@ export function App() {
   const [shown, setShown] = useState<{ classId: number; path: string; page?: number } | null>(null);
   /** Marked places that were not sent yet, like `drafts`. */
   const [marks, setMarks] = useState<ReadonlyMap<string, MarkedPlace[]>>(new Map());
-  /** The files of the chat that was opened last. */
-  const [used, setUsed] = useState<{ chat: number; paths: string[] } | null>(null);
-  const onItems = useCallback(
-    (chat: number, items: Item[]) => setUsed({ chat, paths: filesOf(items) }),
-    [],
-  );
+  /** Everything said and done in the chat that was opened last. */
+  const [said, setSaid] = useState<{ chat: number; items: Item[] } | null>(null);
+  const onItems = useCallback((chat: number, items: Item[]) => setSaid({ chat, items }), []);
+  const handovers = useHandovers({
+    drafts,
+    attached,
+    onGone: (place) => setMarks((known) => new Map(known).set(place, [])),
+  });
   const { busy, problem, setProblem, run } = useAction();
 
   const begin = useLatest();
@@ -258,8 +262,11 @@ export function App() {
     if (!files.open) arrange({ open: true });
   };
 
+  const itemsOfChat = said !== null && said.chat === chat ? said.items : NO_ITEMS;
+  /** What the teacher took along into this class for a new chat. */
+  const handover = openId === null ? undefined : handovers.all.get(openId);
   /** The message that the marked places beside this chat go with. */
-  const message = chat === null ? newIn(openId) : `${chat}`;
+  const message = chat === null ? handover?.place ?? newIn(openId) : `${chat}`;
   const places = (filed && marks.get(message)) || NO_PLACES;
   const changePlaces = (changed: (places: MarkedPlace[]) => MarkedPlace[]) =>
     setMarks((known) => new Map(known).set(message, changed(known.get(message) ?? NO_PLACES)));
@@ -295,6 +302,7 @@ export function App() {
           void renew();
           // Its lessons have gone with it.
           void timetable.onChanged();
+          handovers.discard(known.id);
           // The teacher can be somewhere else by now. A chat that got its class while it was open does not name it here.
           setView((now) =>
             now === view || ("classId" in now && now.classId === known.id) ? { kind: "start" } : now
@@ -481,14 +489,22 @@ export function App() {
     if (view.chat === null) {
       return (
         <NewChat
-          key={openId}
+          key={message}
           classId={openId}
+          from={openId === null || !handover ? undefined : {
+            handover,
+            onChange: (summary) => handovers.write(openId, summary),
+            onDiscard: () => handovers.discard(openId),
+          }}
           wanted={wanted}
           {...talking}
           marked={marked}
           prepares={view.prepares}
           onForget={() => go({ kind: "chat", classId: openId, chat: null })}
-          onBegun={(chat) => go({ kind: "chat", classId: openId, chat })}
+          onBegun={(chat) => {
+            if (openId !== null) handovers.onSent(openId);
+            go({ kind: "chat", classId: openId, chat });
+          }}
         />
       );
     }
@@ -499,6 +515,14 @@ export function App() {
         chat={chat}
         entry={entry}
         place={view}
+        handOver={{
+          classes,
+          items: itemsOfChat,
+          onReady: (classId, ready) => {
+            handovers.add(classId, chat, ready);
+            go({ kind: "chat", classId, chat: null });
+          },
+        }}
         {...talking}
         marked={marked}
         onConnect={() => {
@@ -537,7 +561,7 @@ export function App() {
           key={filed.id}
           known={filed}
           chats={chats ?? NO_CHATS}
-          ofChat={used !== null && used.chat === chat ? used.paths : []}
+          ofChat={filesOf(itemsOfChat)}
           shown={shown?.classId === filed.id ? shown : null}
           places={places}
           onMark={(place) => changePlaces((all) => [...all, place])}

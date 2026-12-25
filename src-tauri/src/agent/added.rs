@@ -55,6 +55,11 @@ pub enum Chosen {
         height: usize,
         pixels: Vec<u8>,
     },
+    /// What the app has already.
+    Copy {
+        name: String,
+        bytes: Vec<u8>,
+    },
 }
 
 /// A file that waits for its message.
@@ -165,6 +170,7 @@ impl Agent {
                     portable(&name.to_string_lossy())
                 }
                 Chosen::Pixels { .. } => "Eingefügtes Bild.png".into(),
+                Chosen::Copy { name, .. } => name.clone(),
             };
             let prepared = match count < MAX_FILES {
                 true => self.prepared(name.clone(), one).await,
@@ -304,6 +310,7 @@ fn prepare(name: String, chosen: Chosen) -> Result<Prepared, Refusal> {
             }
             read_chosen(&path, MAX_FILE_BYTES)?
         }
+        Chosen::Copy { bytes, .. } => bytes,
     };
     if bytes.is_empty() {
         return Err(Refusal::Empty);

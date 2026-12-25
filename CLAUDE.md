@@ -128,6 +128,10 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
   their paths to itself: the window only gets numbers, names and previews. They wait in the memory until the message is sent. Then
   they are in the working folder below `Angehängt/` with the mark `added`, and no program of the agent changes them. Pictures are
   made upright and smaller in `src-tauri/src/photo.rs`.
+- The only way on which something of one class reaches another one is `src-tauri/src/agent/handover.rs`, after the teacher's own click
+  (`src/HandOver.tsx`): the files that they chose, as added files, and a summary that they see and can change. The request for the summary has only what was
+  said in the chat, never notes, dates, results of tools or contents of files. The model gets it in the `note` of the first message, so it does not count as words of the
+  teacher. Until it is sent it waits in `src/useHandovers.ts`; whatever goes unsent gives its files back with `forget`.
 - Speaking instead of typing is in `src-tauri/src/speech/`. The recording is only in the memory and never in a file, a log
   or a core dump (`keep_out_of_dumps` in `speech/writer.rs`).
   The app starts itself a second time to write it down (`speech/writer.rs`), while the teacher still speaks, and waits for the

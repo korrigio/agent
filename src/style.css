@@ -1288,6 +1288,53 @@ button.more {
   overflow-wrap: anywhere;
 }
 
+/* What the teacher took along from another class. */
+.from-chat {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  width: 100%;
+  max-width: 44rem;
+  margin: 0 auto;
+}
+
+.from-chat .for-lesson > span {
+  flex: 1;
+}
+
+.from-chat textarea {
+  margin-top: 0.25rem;
+  resize: vertical;
+}
+
+.origin {
+  margin-bottom: 0.5rem;
+  font-size: 0.875rem;
+  color: var(--ink-soft);
+  white-space: normal;
+}
+
+.origin > p {
+  display: flex;
+  gap: 0.375rem;
+  align-items: start;
+}
+
+.origin .lucide {
+  flex: none;
+  margin-top: 0.1875rem;
+}
+
+.origin summary {
+  width: fit-content;
+  cursor: pointer;
+}
+
+.origin details > p {
+  margin-top: 0.25rem;
+  white-space: pre-wrap;
+}
+
 /* The next lessons and exams like a page of a teacher's calendar: the time on the left, and what is there for it. */
 .upcoming {
   display: flex;
@@ -2766,29 +2813,46 @@ progress {
   background: var(--shadow);
 }
 
-.lessons-of-chat {
+/* Things with a tick in a dialog: what a chat prepares, and what goes along into another class. */
+:is(.lessons-of-chat, .hand-over, .hand-over fieldset) {
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
 }
 
-.lessons-of-chat ul {
+.hand-over fieldset {
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+
+:is(.lessons-of-chat, .hand-over) ul {
   max-height: 50vh;
   overflow-y: auto;
 }
 
-.lessons-of-chat li > label {
+.hand-over ul {
+  max-height: 40vh;
+}
+
+:is(.lessons-of-chat, .hand-over) li > label {
   display: flex;
   gap: 0.625rem;
   align-items: start;
   padding: 0.25rem;
 }
 
-.lessons-of-chat input {
+:is(.lessons-of-chat, .hand-over) :is(input, li .lucide) {
+  flex: none;
   margin-top: 0.375rem;
 }
 
-.lessons-of-chat label small {
+.hand-over li span {
+  overflow-wrap: anywhere;
+}
+
+:is(.lessons-of-chat, .hand-over) label small {
   display: block;
   color: var(--ink-soft);
 }

@@ -1,14 +1,16 @@
 import type { ChatEntry_Serialize as ChatEntry, Item_Serialize as Item } from "./bindings.ts";
 import { ChatActions } from "./ChatActions.tsx";
 import { Conversation, type Talking } from "./Conversation.tsx";
+import { HandOver, type HandOverProps } from "./HandOver.tsx";
 import type { OpenFile } from "./Items.tsx";
 import { LessonsOfChat } from "./LessonsOfChat.tsx";
 
 /** The open chat below its name. */
-export function Chat({ chat, entry, onDeleted, ...conversation }: {
+export function Chat({ chat, entry, handOver, onDeleted, ...conversation }: {
   chat: number;
   /** Nothing until the list of the chats has it. */
   entry?: ChatEntry;
+  handOver: HandOverProps;
   onDeleted: () => void;
   place: { item?: number | null };
   onItems: (chat: number, items: Item[]) => void;
@@ -20,7 +22,12 @@ export function Chat({ chat, entry, onDeleted, ...conversation }: {
         <header className="chat-head">
           <ChatActions
             chat={entry}
-            more={entry.class !== null && <LessonsOfChat chat={chat} />}
+            more={entry.class !== null && (
+              <>
+                <LessonsOfChat chat={chat} />
+                <HandOver chat={entry} {...handOver} />
+              </>
+            )}
             onDeleted={onDeleted}
           >
             <h2>{entry.name}</h2>
