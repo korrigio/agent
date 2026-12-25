@@ -908,7 +908,7 @@ it and `drain-findings.sh` works through it.
 
 ### 2026-12-25 — Divide the settings with a menu instead of one long list
 
-* **ID:** f-20261225-03 · **Status:** open · **Area:** app · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261225-03 · **Status:** handled · **Area:** app · **Root:** - · **Entry:** lens · **Blocked:** none
 
 * **Defect:** the settings are one long page with seven sections below each other. The first two fill the window, so the teacher does not see that memory, wording, messages and speech exist without scrolling. The headings have no icons, so nothing helps to find a section. The scrollbar lies on the edge of the boxes.
 * **Felix, 2026-12-25 (build 2b2a6a9):** "I think the settings menu could be clearer because it's still a long list and I'm missing some icons there. Also a short menu, maybe on the right side a menu and then I go into the different points, something like this. Because like this is the list to scroll is just too long and missing could be more clear I think."
@@ -918,6 +918,11 @@ it and `drain-findings.sh` works through it.
 * **Already built elsewhere (looked up 2026-12-25):** Korrigio, `~/Projekte/correction-app/frontend/web/src/components/settings/`: `settingsTabConfig.ts` (one list with names and icons, so that none is missing), `SettingsTabs.tsx`, `SettingsSectionHeader.tsx` (heading with an icon). ChessRiddle Studio, `~/Projekte/chessfable/src/components/settings/`: `SettingsPage.tsx` from line 1207 and `SettingsLayout.tsx` (menu beside the content that moves above it in a small window). Both need Tailwind or Mantine, so they are references for the behaviour and the choice of icons.
 * **Found by:** Felix in the second real test, 2026-12-25. The start page and the settings page come from f-20261224-02 (handled).
 * **Impact class:** behaviour
+* **Done (2026-12-25, c8cb271):** a menu with an icon for each of the seven points stands on the right of the settings, in a window up to 1040 pixels wide above them, and only the open point is shown, under a heading with the same icon. The memory is a point of its own without a button before it; the way from a class to its memory stayed. Whoever comes from a chat without an AI lands on "KI-Zugänge", otherwise the last point is open until the app is closed. "Modell und Gründlichkeit" says without an AI that one has to be connected first. The panel with the files never stands beside the settings, so the width of the window alone decides where the menu is. The points are hidden and not removed, so a sign-in, a line that is being written or a problem stays, also while the notice about a new account stands in their place. `docs/CONCEPT.md` says this too.
+* **Also repaired:** a problem while storing one setting no longer removes that of another one; settings that cannot be read say so in each point instead of leaving it out; on every page there is room between the boxes and the scrollbar.
+* **Taken from elsewhere:** one list for names and icons, as in Korrigio's `settingsTabConfig.ts`, and the menu that moves above the content, as in ChessRiddle Studio; no code. The headings are the names in the menu, so "Meldungen des Computers" is now "Meldungen" and "Sprechen statt tippen" is "Sprechen".
+* **Proof:** tests in `src/App.test.tsx`, `src/Accounts.test.tsx` and `src/Speak.test.tsx`; each deliberate fault turned one red. Seen in Chrome with a simulated app: every point in light and dark, 1100x740, 1041x700 and 720x480, with and without an AI, and the menu with the keyboard alone.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"74a72d9ad11f9d6589140153800cf5fd7eaad80d86fd382966c1c086ee5c9e5f","header_sha256":"3a6e6c3821bfb8c48813ee2ca9291db60583f7ec82ea92671ff22c581bda94e0","header_status":"handled","input_sha256":"f1b871a7a2f0b9923b4f9290ca7f38478affa2aa13624e1b0211694ecede2add","kind":"mutation-receipt","operation":"0b41bc825266f9dd1d54edfaab7594c62b1d4e212b6b8136724ce1e7b36ef6f2","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-03"],"target":"f-20261225-03","v":1} -->
 
 ---
 
