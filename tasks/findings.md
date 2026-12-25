@@ -886,7 +886,7 @@ it and `drain-findings.sh` works through it.
 
 ### 2026-12-25 — The choice of the class looks foreign, and "Reihe" is unclear
 
-* **ID:** f-20261225-02 · **Status:** open · **Area:** app · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261225-02 · **Status:** handled · **Area:** app · **Root:** - · **Entry:** lens · **Blocked:** none
 
 * **Defect:** the choice of the class under the message field is a plain `<select>`. The system draws its open list: square, without the app's colours, font size and distances, directly beside the choice of the model, which has the app's own menu. The mouse stays an arrow over it, because `src/style.css` sets `cursor: pointer` for buttons and the options of the model, but not for `select`. This does not depend on the number of classes. A long class name is cut off without a sign. In the text above, "eine ganze Reihe" does not say what is meant.
 * **Felix, 2026-12-25 (build 2b2a6a9):** "This dropdown looks very bad. And it doesn't have cursor pointer. The one right to it has cursor pointer, but this one not. Maybe because there is only one class available, but still, I would change this. And above it says in the text, eine ganze Reihe. This is unclear. I would rather call it eine Unterrichtssequenz."
@@ -896,6 +896,11 @@ it and `drain-findings.sh` works through it.
 * **Already built elsewhere (looked up 2026-12-25):** `src/ModelMenu.tsx` in this app is the nearest. Korrigio's `components/ui/select.tsx` (`~/Projekte/correction-app/frontend/web/src`) shows the wanted behaviour, but needs `radix-ui` and Tailwind, which this app does not have.
 * **Found by:** Felix in the second real test, 2026-12-25. The start page and the settings page come from f-20261224-02 (handled).
 * **Impact class:** behaviour
+* **Done (2026-12-25, 9ba35f0):** both choices of a class use the app's own menu (`src/ClassMenu.tsx`) with the look of the choice of the model: the same button with its arrow, the icon for a class, the chosen line marked, "Ohne Klasse" apart from the classes, and the pointer everywhere. A long name ends with "…" in the button and is whole in the list; twenty classes scroll inside it. Placing, opening and closing is `src/useMenu.ts`, which the choice of the model uses too. Arrows, Home, End, first letters, Enter, the space bar and Escape work, and a screen reader is told "Klasse" and the chosen one. In a small window the button now stands on the left, so that its list has room. The start page, the memory and the agent say "Unterrichtssequenz"; names in the code and what is stored stayed as they are.
+* **Also repaired:** a class that was removed while it was chosen for a chat stayed chosen there without being shown.
+* **Taken from elsewhere:** the behaviour of Korrigio's `select.tsx`, without its code, because it needs `radix-ui` and Tailwind.
+* **Proof:** `src/ClassMenu.test.tsx` and the changed tests of the window; each deliberate fault turned one red. Seen in Chrome with a simulated app: one and twenty classes, a long name, light and dark, 1100x740 and 720x480.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"bc7d46290360ce793a32e74ca14d6f861bdc0c144b02b194d68666574e15d243","header_sha256":"02618aa83d10635e4a742bc01e0f671c720706c77f430f3cea720bd47fbe7496","header_status":"handled","input_sha256":"c422cf6c26dd1bab4d44c48b63b0b9555717f5c572fabac8bb4da6b4b922d1fc","kind":"mutation-receipt","operation":"e8ff661596a2db23e8376abf48bdccc97a5e4eb033ac77deac54fb15c5d7d844","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-02"],"target":"f-20261225-02","v":1} -->
 
 ---
 
