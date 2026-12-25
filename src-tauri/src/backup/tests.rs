@@ -675,7 +675,7 @@ fn refuses_a_database_that_the_app_has_not_written() {
         (CALENDAR, "CREATE VIEW v AS SELECT 1".into()),
         (CALENDAR, "DROP TABLE changes".into()),
     ];
-    let newer = [(HISTORY, 4), (CHATS, 8), (CALENDAR, 4)]
+    let newer = [(HISTORY, 4), (CHATS, 8), (CALENDAR, 5)]
         .map(|(store, format)| (store, format!("PRAGMA user_version = {format}")));
     let damaged = damaged.into_iter().map(|it| (it, BackupProblem::Damaged));
     let all = damaged.chain(newer.into_iter().map(|it| (it, BackupProblem::Newer)));

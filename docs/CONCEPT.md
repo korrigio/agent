@@ -160,7 +160,9 @@ The calendar belongs to the app and needs no account. Without internet it shows 
 
 - **Dates:** exams and other dates, each for one class or for none. The teacher enters them in the calendar or says them in the chat;
   then the chat says in one line what was entered, changed or deleted, and it can be undone as long as nobody has changed the same date since. Holidays and days off of
-  the teacher's state are loaded from OpenHolidays, an open data project, and kept.
+  the teacher's state are loaded from OpenHolidays, an open data project, and kept. A date can also mean "Kein Unterricht", for example the free days
+  that each school chooses, or a trip: on its days, or during its times, the lessons entered by hand drop out like in the holidays, those of its class
+  or, without a class, those of all classes.
 - **Timetable:** the lessons of a normal week, entered once by hand, also with alternating weeks. They count for one school year. Holidays take lessons
   out by themselves, and the teacher can cancel or move a single one. Or a calendar link or a calendar file,
   which many timetable programs can give. WebUntis offers teachers such a personal link in their profile. The app

@@ -15,7 +15,11 @@ const MAX_TITLE = 100;
 const MAX_NOTE = 500;
 const MAX_DAYS = 366;
 
-const KINDS: Record<EventKind, string> = { exam: "Prüfung", other: "Anderer Termin" };
+const KINDS: Record<EventKind, string> = {
+  exam: "Prüfung",
+  other: "Anderer Termin",
+  noLessons: "Kein Unterricht",
+};
 
 /** What the teacher has to correct, or nothing. */
 function wrongWith({ title, first, last, begins, ends }: EventDetails): string | null {
@@ -98,6 +102,14 @@ export function EventForm({ details, classes, problem, busy, onSave, onDelete, o
           canBeNone
           onChoose={(chosen) => change({ class: chosen })}
         />
+        {draft.kind === "noLessons" && (
+          <small>
+            In dieser Zeit fallen die Stunden{" "}
+            {draft.class === null ? "aller Klassen" : "der Klasse"}{" "}
+            aus, die du selbst eingetragen hast. Stunden aus einem Stundenplan-Programm bleiben, wie
+            sie dort stehen.
+          </small>
+        )}
         {draft.class === null && <small>Einen Termin ohne Klasse sieht der Agent nicht.</small>}
         <div className="fields">
           <label>

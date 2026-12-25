@@ -97,11 +97,14 @@ const called = (command: string) =>
   calls.filter(([name]) => name === command).map(([, input]) => input);
 
 /** The page as the app shows it, with the state that the teacher has chosen. */
-function Page({ state = null, onChoose = () => Promise.resolve(null), only = classes }: {
-  state?: FederalState | null;
-  onChoose?: (state: FederalState | null) => Promise<string | null>;
-  only?: typeof classes;
-}) {
+function Page(
+  { state = null, onChoose = () => Promise.resolve(null), only = classes, span = "month" }: {
+    state?: FederalState | null;
+    onChoose?: (state: FederalState | null) => Promise<string | null>;
+    only?: typeof classes;
+    span?: "month" | "week";
+  },
+) {
   const loading = useHolidays(state, true);
   return (
     <CalendarPage
@@ -109,7 +112,7 @@ function Page({ state = null, onChoose = () => Promise.resolve(null), only = cla
       chats={null}
       holidays={{ state, isUnreadable: false, onChoose, loading }}
       timetable={NO_TIMETABLE}
-      span="month"
+      span={span}
       onSpan={() => {}}
       onSettings={() => {}}
     />
@@ -420,4 +423,44 @@ test("a late answer about the state before shows nothing", async () => {
   await act(() => Promise.resolve(late.forEach((answer) => answer(only("Hamburger Tag")))));
   expect(screen.queryAllByText("Hamburger Tag")).toEqual([]);
   expect(screen.getAllByText("Berliner Tag").length).toBeGreaterThan(0);
+});
+
+test("a date without lessons says what it does, and the week is read again", async () => {
+  answers = { read_week: { lessons: [], letter: null, weekly: [] } };
+  render(<Page span="week" />);
+  await waitFor(() => expect(called("read_week").length).toBeGreaterThan(0));
+  fireEvent.click(screen.getAllByRole("button", { name: "Neuer Termin" })[0]);
+  const form = screen.getByRole("dialog");
+  expect(form.textContent).not.toContain("fallen die Stunden");
+  fireEvent.click(within(form).getByRole("radio", { name: "Kein Unterricht" }));
+  expect(form.textContent).toContain("fallen die Stunden aller Klassen aus");
+  type("Titel", "Wandertag");
+  const before = called("read_week").length;
+  overview.events = [
+    event(1, "Wandertag", { kind: "noLessons", class: null, first: "2027-01-14" }),
+  ];
+  fireEvent.click(button("Speichern"));
+  await waitFor(() => expect(called("read_week").length).toBeGreaterThan(before));
+  expect(stored()).toMatchObject({ details: { kind: "noLessons", class: null } });
+
+  // Moved to another day it takes out other lessons.
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  fireEvent.click(await screen.findByRole("button", { name: /^Ändern: Wandertag/ }));
+  const reads = called("read_week").length;
+  type("Tag", "2027-01-19");
+  overview.events = [
+    event(2, "Wandertag", { kind: "noLessons", class: null, first: "2027-01-19" }),
+  ];
+  fireEvent.click(button("Speichern"));
+  await waitFor(() => expect(called("read_week").length).toBeGreaterThan(reads));
+  expect(stored()).toMatchObject({ replaces: 1, details: { first: "2027-01-19" } });
+});
+
+test("a date without lessons of one class is among the next dates", async () => {
+  overview.events = [event(1, "Wandertag", { kind: "noLessons" })];
+  await show();
+  const next = within(screen.getByRole("region", { name: "Nächste Termine" }));
+  fireEvent.click(await next.findByRole("button", { name: /^Wandertag/ }));
+  const form = screen.getByRole("dialog", { name: "Termin ändern" });
+  expect(form.textContent).toContain("fallen die Stunden der Klasse aus");
 });

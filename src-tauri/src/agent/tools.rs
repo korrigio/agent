@@ -278,7 +278,12 @@ pub fn tools() -> Vec<Tool> {
             "Enters a date of this class in the teacher's calendar, for example an exam or a trip, or changes one. The teacher \
              sees it and can undo it with one click.",
             json!({
-                "kind": { "type": "string", "enum": ["exam", "other"] },
+                "kind": {
+                    "type": "string",
+                    "enum": ["exam", "other", "noLessons"],
+                    "description": "noLessons: this class has no lessons on these days, or between these times, for example on a \
+                                    trip. The app then takes out the lessons that the teacher entered by hand, and counts without them.",
+                },
                 "title": text("What it is, in a few German words, for example \"Schulaufgabe Globus\". At most 100 characters."),
                 "first": text("The day, like 2027-01-18, or the first one of several."),
                 "last": text("Only for several days: the last one."),

@@ -688,7 +688,9 @@ export type EventDetails_Serialize = {
 	note: string,
 };
 
-export type EventKind = "exam" | "other";
+export type EventKind = "exam" | "other" |
+/**  The lessons by hand do not take place meanwhile: those of its class, or without one those of all classes. */
+"noLessons";
 
 /**  The next lesson of a kind, by which the teacher recognises it. */
 export type Example = {

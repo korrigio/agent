@@ -7008,6 +7008,47 @@ async fn counts_the_lessons_over_holidays_and_alternating_weeks() {
     assert!(is_right, "{expected} in {dates}");
 }
 
+#[tokio::test]
+async fn a_trip_that_the_teacher_mentions_takes_lessons_out_of_the_number() {
+    let world = World::new(vec![]).await;
+    let day = |after: i64| Day::parse(&in_days(after)).unwrap();
+    let lesson = WeeklyDetails {
+        class: world.class,
+        weekday: u8::try_from(day(5).monday().days_until(day(5)) + 1).unwrap(),
+        number: None,
+        begins: "08:00".into(),
+        ends: "08:45".into(),
+        room: String::new(),
+        weeks: Weeks::Every,
+    };
+    world.agent.write_weekly(None, lesson).await.unwrap();
+    let globus = exam(Some(world.class), "Globus", &in_days(15));
+    world.enter_as_teacher(globus).await;
+    let said = "Da sind wir im Museum.";
+    world.then(vec![
+        call("read_calendar", json!({})),
+        enter("Museum", &in_days(5), said, json!({ "kind": "noLessons" })),
+        call("read_calendar", json!({})),
+        say("Eingetragen."),
+    ]);
+    world.finish(said).await;
+    // Near the end of a school year there are fewer.
+    let (_, end) = day(0).timetable_year();
+    let held = |days: &[i64]| days.iter().filter(|after| day(**after) <= end).count();
+    let results = world.results();
+    let number = |result: &str| {
+        let line = result.lines().find(|line| line.contains("and the exam"));
+        let count = line.unwrap().rsplit(' ').next().unwrap();
+        count.parse::<usize>().unwrap()
+    };
+    assert_eq!(number(&results[0]), held(&[5, 12]), "{results:#?}");
+    // The model learns this kind from the description of the tool.
+    let request = world.requests()[0].to_string();
+    assert!(request.contains(r#"["exam","other","noLessons"]"#));
+    assert!(results[1].contains("no lessons \"Museum\""), "{results:#?}");
+    assert_eq!(number(&results[2]), held(&[12]), "{results:#?}");
+}
+
 /// Few and short: not what is over, not everything that comes, and what goes on today.
 #[tokio::test]
 async fn every_request_says_what_comes_next() {

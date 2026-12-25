@@ -46,7 +46,11 @@ const MAX_NOTE: usize = 500;
 const MAX_DAYS: i64 = 366;
 
 /// What `open` makes.
-pub(crate) const FORMAT: i32 = 3;
+pub(crate) const FORMAT: i32 = 4;
+
+/// The tables are the same as in format 3. A version of the app that knows only that one would count the lessons on days without
+/// lessons.
+const NO_LESSONS: &str = "PRAGMA user_version = 4;";
 
 /// `before` and `after` are whole dates with their numbers.
 const TABLES: &str = "
@@ -103,6 +107,8 @@ COMMIT;
 pub enum EventKind {
     Exam,
     Other,
+    /// The lessons by hand do not take place meanwhile: those of its class, or without one those of all classes.
+    NoLessons,
 }
 
 /// What the teacher or the agent says about a date.
@@ -207,6 +213,17 @@ impl EventDetails {
             ends,
             ..self
         })
+    }
+
+    /// Whether something of this class overlaps with it, also only in part. Without a beginning it counts from the start of its first
+    /// day, and without an end to the end of its last one.
+    fn overlaps(&self, class: u32, day: &str, begins: &str, ends: &str) -> bool {
+        let first = (
+            self.first.as_str(),
+            self.begins.as_deref().unwrap_or("00:00"),
+        );
+        let last = (self.last.as_str(), self.ends.as_deref().unwrap_or("24:00"));
+        self.class.is_none_or(|own| own == class) && (day, ends) > first && (day, begins) < last
     }
 
     /// Whether both stand for the same thing. Only their notes or kinds can be different.
@@ -488,22 +505,21 @@ fn open(file: &Path, classes: &[Class]) -> Result<Connection, Problem> {
     let mut database = Connection::open(file)?;
     database.pragma_update(None, "synchronous", "FULL")?;
     let format: i32 = database.pragma_query_value(None, "user_version", |row| row.get(0))?;
-    match format {
-        0 => {
-            database.execute_batch(TABLES)?;
-            database.execute_batch(LESSONS)?;
-            database.execute_batch(prepared::TABLES)?;
-        }
-        1 => {
-            database.execute_batch(LESSONS)?;
-            database.execute_batch(prepared::TABLES)?;
-        }
-        2 => database.execute_batch(prepared::TABLES)?,
-        FORMAT => {}
-        _ => {
-            eprintln!("the calendar has the unknown format {format}");
-            return Err(Problem::CalendarUnavailable);
-        }
+    if !(0..=FORMAT).contains(&format) {
+        eprintln!("the calendar has the unknown format {format}");
+        return Err(Problem::CalendarUnavailable);
+    }
+    if format < 1 {
+        database.execute_batch(TABLES)?;
+    }
+    if format < 2 {
+        database.execute_batch(LESSONS)?;
+    }
+    if format < 3 {
+        database.execute_batch(prepared::TABLES)?;
+    }
+    if format < 4 {
+        database.execute_batch(NO_LESSONS)?;
     }
     let change = database.transaction()?;
     let query = "SELECT class FROM events WHERE class IS NOT NULL UNION SELECT class FROM changes
@@ -539,6 +555,7 @@ fn read_event(row: &Row) -> rusqlite::Result<CalendarEvent> {
             class: row.get(1)?,
             kind: match kind.as_str() {
                 "exam" => EventKind::Exam,
+                "noLessons" => EventKind::NoLessons,
                 _ => EventKind::Other,
             },
             title: row.get(3)?,
@@ -584,6 +601,7 @@ fn insert(store: &Connection, details: &EventDetails) -> Result<u32, Problem> {
     let kind = match kind {
         EventKind::Exam => "exam",
         EventKind::Other => "other",
+        EventKind::NoLessons => "noLessons",
     };
     let query = "INSERT INTO events (class, kind, title, first, last, begins, ends, note)
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id";

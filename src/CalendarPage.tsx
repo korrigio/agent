@@ -1,4 +1,12 @@
-import { CalendarDays, ChevronLeft, ChevronRight, GraduationCap, Plus } from "lucide-react";
+import {
+  CalendarDays,
+  CalendarOff,
+  ChevronLeft,
+  ChevronRight,
+  GraduationCap,
+  type LucideIcon,
+  Plus,
+} from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 import {
   type CalendarEvent_Serialize as CalendarEvent,
@@ -6,6 +14,7 @@ import {
   type Class_Serialize as Class,
   commands,
   type EventDetails_Serialize as EventDetails,
+  type EventKind,
   type Holiday_Serialize as Holiday,
   type Overview_Serialize as Overview,
 } from "./bindings.ts";
@@ -34,7 +43,11 @@ import { Week } from "./Week.tsx";
 /** So many of the next dates stand beside the month. */
 const NEXT = 10;
 
-const ICONS = { exam: GraduationCap, other: CalendarDays };
+const ICONS: Record<EventKind, LucideIcon> = {
+  exam: GraduationCap,
+  other: CalendarDays,
+  noLessons: CalendarOff,
+};
 
 /** What the form is about: a date that is there, or a new one. */
 type Draft = { replaces: number | null; details: EventDetails };
@@ -75,15 +88,17 @@ export function CalendarPage({ classes, chats, holidays, timetable, span, onSpan
     setOverview(result.data);
   }, [state, begin]);
   const news = useMemo(() => ({ chats, renewed }), [chats, renewed]);
-  /** Holidays take lessons out, so they are news for them too. */
+  const events = overview?.events ?? [];
+  /** The dates without lessons as a text, which stays the same as long as nothing about them has changed. */
+  const noLessons = JSON.stringify(events.filter(({ details }) => details.kind === "noLessons"));
+  /** Holidays and dates without lessons take lessons out, so they are news for them too. */
   const newsForWeek = useMemo(
-    () => ({ renewed, timetable: timetable.renewed }),
-    [renewed, timetable.renewed],
+    () => ({ renewed, timetable: timetable.renewed, noLessons }),
+    [renewed, timetable.renewed, noLessons],
   );
   const change = useChanges(action, renew, news);
 
   const now = today();
-  const events = overview?.events ?? [];
   const known = overview?.holidays ?? null;
   const next = events.filter(({ details }) => details.last >= now).slice(0, NEXT);
 

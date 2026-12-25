@@ -392,6 +392,7 @@ fn describe(event: &CalendarEvent) -> String {
     let kind = match details.kind {
         EventKind::Exam => "exam",
         EventKind::Other => "other date",
+        EventKind::NoLessons => "no lessons",
     };
     let when = when(
         &details.first,

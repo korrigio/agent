@@ -1,14 +1,15 @@
 //! The lessons: those of a normal week that the teacher has entered by hand, with what is different for a single one, and
 //! together with them the ones from their timetable program, see `import.rs`.
 //!
-//! A lesson by hand is stored once with its weekday. Its days are calculated each time, so that new holidays count at once.
+//! A lesson by hand is stored once with its weekday. Its days are calculated each time, so that new holidays and dates without lessons
+//! count at once.
 
 use rusqlite::{Connection, Row, params};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use super::holidays::{FederalState, Holidays};
-use super::{Calendar, Day, holidays, import, prepared, time};
+use super::{Calendar, Day, EventDetails, EventKind, events, holidays, import, prepared, time};
 use crate::files::Problem;
 use crate::one_line;
 
@@ -359,23 +360,47 @@ impl Calendar {
     }
 }
 
-/// All lessons from the first day to the last one, those by hand without the holidays, in the order of their times.
+/// When lessons by hand do not take place.
+struct Free {
+    holidays: Option<Holidays>,
+    /// Those of the kind `NoLessons`.
+    dates: Vec<EventDetails>,
+}
+
+impl Free {
+    fn takes_out(&self, lesson: &Lesson, class: u32) -> bool {
+        let Lesson {
+            day, begins, ends, ..
+        } = lesson;
+        (self.holidays.as_ref()).is_some_and(|holidays| holidays.is_free(day))
+            || (self.dates.iter()).any(|date| date.overlaps(class, day, begins, ends))
+    }
+}
+
+/// All lessons from the first day to the last one, those by hand without the holidays and the times without lessons, in the order
+/// of their times.
 pub(super) fn lessons(
     store: &Connection,
     state: Option<FederalState>,
     first: Day,
     last: Day,
 ) -> Result<Vec<Lesson>, Problem> {
-    let free = match state {
-        Some(state) => holidays::stored(store, state)?,
-        None => None,
+    let dates = events(store)?.into_iter().map(|event| event.details);
+    let free = Free {
+        holidays: match state {
+            Some(state) => holidays::stored(store, state)?,
+            None => None,
+        },
+        dates: dates
+            .filter(|date| date.kind == EventKind::NoLessons)
+            .collect(),
     };
     let (letters, singles) = (letters(store)?, singles(store)?);
     let (from, to) = (first.to_string(), last.to_string());
     let rows = weekly(store)?;
     let rows = rows.iter();
     let mut all: Vec<Lesson> = rows
-        .flat_map(|row| row.lessons(&letters, &singles, free.as_ref()))
+        .flat_map(|row| row.lessons(&letters, &singles, &free))
         .filter(|lesson| lesson.day >= from && lesson.day <= to)
         .collect();
     all.extend(import::lessons(store, &from, &to)?);
@@ -391,7 +416,7 @@ pub(super) fn lessons(
 }
 
 impl YearLesson {
-    /// All days of the school year on which it would be, without looking at holidays.
+    /// All days of the school year on which it would be, without looking at holidays and dates without lessons.
     fn days(&self, letters: &[(Day, Letter)]) -> impl Iterator<Item = Day> {
         let details = &self.lesson.details;
         let begin = self.first.monday().plus(i64::from(details.weekday) - 1);
@@ -405,12 +430,7 @@ impl YearLesson {
         })
     }
 
-    fn lessons(
-        &self,
-        letters: &[(Day, Letter)],
-        singles: &[Single],
-        free: Option<&Holidays>,
-    ) -> Vec<Lesson> {
+    fn lessons(&self, letters: &[(Day, Letter)], singles: &[Single], free: &Free) -> Vec<Lesson> {
         let WeeklyLesson { id, details } = &self.lesson;
         let single = |day: &str| {
             let single = singles
@@ -449,7 +469,7 @@ impl YearLesson {
                     state: LessonState::Moved,
                     ..lesson
                 }),
-                _ if free.is_some_and(|free| free.is_free(&lesson.day)) => None,
+                _ if free.takes_out(&lesson, details.class) => None,
                 Some(LessonChange::Cancelled) => Some(Lesson {
                     state: LessonState::Cancelled,
                     ..lesson

@@ -88,7 +88,7 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
   gives a date a new number, so an old number is refused and nobody overwrites what they have not seen. A chat sees and changes only
   the dates of its class (`src-tauri/src/agent/events.rs`), with words of the teacher, and its change can be taken back as long as the
   date is as the agent left it. Days are texts like 2027-01-18 and times what the clock says: never calculate with a time zone there.
-- Lessons by hand are in `src-tauri/src/calendar/timetable.rs`: stored once with their weekday, and their days are calculated each time without the holidays. Those of the
+- Lessons by hand are in `src-tauri/src/calendar/timetable.rs`: stored once with their weekday, and their days are calculated each time without the holidays and the dates of the kind `NoLessons`. Those of the
   timetable program are in `import.rs`: each single lesson is stored with a number that stays the same as long as it is the same lesson (`compare`). What is missing in an answer is
   cancelled only when the answer is complete and covers its day.
 - What belongs to a lesson or an exam is in `src-tauri/src/calendar/prepared.rs`: the chats that prepare it, "Fertig" and the teacher's sentence about how it went. What is stored about a

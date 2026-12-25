@@ -413,7 +413,168 @@ fn a_calendar_without_lessons_gets_a_place_for_them() {
         add(&calendar, &monday());
     }
     let store = Connection::open(&file).unwrap();
+    assert_eq!(format_of(&store), 4);
     let query = "SELECT count(*) FROM weekly";
     let count: u32 = store.query_row(query, [], |row| row.get(0)).unwrap();
     assert_eq!(count, 2);
+}
+
+fn format_of(store: &Connection) -> i32 {
+    let read = store.pragma_query_value(None, "user_version", |row| row.get(0));
+    read.unwrap()
+}
+
+/// An older version of the app does not know days without lessons and must not open the store any more.
+#[test]
+fn a_calendar_of_format_3_gets_the_next_format_and_goes_on() {
+    let (data, calendar) = calendar();
+    add(&calendar, &monday());
+    drop(calendar);
+    let store = Connection::open(data.path().join("calendar.db")).unwrap();
+    assert_eq!(format_of(&store), 4);
+    store.pragma_update(None, "user_version", 3).unwrap();
+    let calendar = Calendar::new(data.path().into(), Arc::new(Memory::default()));
+    calendar.open(&classes(&[1, 2])).unwrap();
+    assert_eq!(format_of(&store), 4);
+    assert_eq!(shown(&calendar, "2027-01-11", "2027-01-11").len(), 1);
+}
+
+/// A date without lessons.
+fn without(
+    class: Option<u32>,
+    days: (&str, &str),
+    times: (Option<&str>, Option<&str>),
+) -> EventDetails {
+    EventDetails {
+        class,
+        kind: EventKind::NoLessons,
+        title: "Wandertag".into(),
+        first: days.0.into(),
+        last: days.1.into(),
+        begins: times.0.map(str::to_owned),
+        ends: times.1.map(str::to_owned),
+        note: String::new(),
+    }
+}
+
+#[test]
+fn dates_without_lessons_take_lessons_out() {
+    let (_data, calendar) = calendar();
+    // On Monday, 2027-01-11: class 1 at 8:00 and 10:00, class 2 at 9:00. On Tuesday class 1 at 8:00.
+    let at = |class, weekday, begins: &str| WeeklyDetails {
+        class,
+        weekday,
+        begins: format!("{begins}:00"),
+        ends: format!("{begins}:45"),
+        ..monday()
+    };
+    for lesson in [
+        at(1, 1, "08"),
+        at(1, 1, "10"),
+        at(2, 1, "09"),
+        at(1, 2, "08"),
+    ] {
+        add(&calendar, &lesson);
+    }
+    let (mon, tue) = ("2027-01-11", "2027-01-12");
+    let all = ["11 08", "11 09", "11 10", "12 08"];
+    for (date, expected) in [
+        (
+            without(Some(1), (mon, mon), (None, None)),
+            &["11 09", "12 08"][..],
+        ),
+        (without(None, (mon, mon), (None, None)), &["12 08"]),
+        (without(None, (mon, tue), (None, None)), &[]),
+        (
+            without(Some(2), (mon, tue), (None, None)),
+            &["11 08", "11 10", "12 08"],
+        ),
+        // A part of a day. A lesson that is only cut drops out, and one that ends just then does not.
+        (
+            without(None, (mon, mon), (Some("09:30"), Some("10:00"))),
+            &["11 08", "11 10", "12 08"],
+        ),
+        (
+            without(None, (mon, mon), (Some("08:45"), Some("10:01"))),
+            &["11 08", "12 08"],
+        ),
+        (
+            without(None, (mon, mon), (Some("09:00"), None)),
+            &["11 08", "12 08"],
+        ),
+        // From Monday at 9:45 to Tuesday at 8:00, and to 8:01.
+        (
+            without(None, (mon, tue), (Some("09:45"), Some("08:00"))),
+            &["11 08", "11 09", "12 08"],
+        ),
+        (
+            without(None, (mon, tue), (Some("09:45"), Some("08:01"))),
+            &["11 08", "11 09"],
+        ),
+        (
+            without(None, ("2027-01-13", "2027-01-20"), (None, None)),
+            &all,
+        ),
+        (
+            EventDetails {
+                kind: EventKind::Other,
+                ..without(None, (mon, tue), (None, None))
+            },
+            &all,
+        ),
+    ] {
+        let case = format!("{date:?}");
+        calendar.write(None, date).unwrap();
+        let shown = shown(&calendar, mon, "2027-01-17");
+        let shown: Vec<_> = shown.iter().map(|one| &one[8..13]).collect();
+        assert_eq!(shown, expected, "{case}");
+        let id = calendar.overview(None).unwrap().events[0].id;
+        calendar.delete(id).unwrap();
+    }
+    assert_eq!(shown(&calendar, mon, tue).len(), 4, "they come back");
+}
+
+#[test]
+fn a_lesson_that_was_moved_stays_on_a_day_without_lessons() {
+    let (_data, calendar) = calendar();
+    let id = add(&calendar, &monday());
+    calendar
+        .write(
+            None,
+            without(None, ("2027-01-11", "2027-01-15"), (None, None)),
+        )
+        .unwrap();
+    assert_eq!(shown(&calendar, "2027-01-11", "2027-01-17"), [""; 0]);
+    calendar
+        .change_lesson(id, "2027-01-11", moved("2027-01-14"))
+        .unwrap();
+    assert_eq!(
+        shown(&calendar, "2027-01-11", "2027-01-17"),
+        ["2027-01-14 10:00 Moved"]
+    );
+}
+
+#[test]
+fn only_lessons_by_hand_drop_out() {
+    let (_data, calendar) = calendar();
+    let id = add(&calendar, &monday());
+    calendar
+        .change_lesson(id, "2027-01-11", Some(LessonChange::Cancelled))
+        .unwrap();
+    let put = calendar.with(|store| {
+        store.execute_batch(
+            "INSERT INTO kinds (name, used, class) VALUES ('Geo 8b', 'class', 1);
+             INSERT INTO lessons (kind, key, day, begins, ends, room, cancelled) VALUES
+                 ('Geo 8b', '', '2027-01-11', '09:00', '09:45', 'R 1', 0);",
+        )?;
+        Ok(())
+    });
+    put.unwrap();
+    let (first, last) = ("2027-01-11", "2027-01-11");
+    let before = ["2027-01-11 08:00 Cancelled", "2027-01-11 09:00 Held"];
+    assert_eq!(shown(&calendar, first, last), before);
+    // The one that was cancelled goes as in the holidays, and what the program says stays.
+    let date = without(Some(1), (first, last), (None, None));
+    calendar.write(None, date).unwrap();
+    assert_eq!(shown(&calendar, first, last), before[1..]);
 }
