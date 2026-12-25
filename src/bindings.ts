@@ -114,6 +114,25 @@ export const commands = {
 	canUndoEvent: (change: number, options?: InvokeOptions) => typedError<boolean, Problem>(__TAURI_INVOKE("can_undo_event", { change }, options)),
 	/** Takes back a change of the agent in the calendar. Returns false if somebody has changed the same date since. */
 	undoEvent: (change: number, options?: InvokeOptions) => typedError<boolean, Problem>(__TAURI_INVOKE("undo_event", { change }, options)),
+	/** The lessons from Monday to Sunday in the week of this day, without those in the holidays of this state. */
+	readWeek: (state: FederalState | null, day: string, options?: InvokeOptions) => typedError<Week_Serialize, Problem>(__TAURI_INVOKE("read_week", { state, day }, options)),
+	/** Stores a lesson of the normal week, in place of another one or as a new one. */
+	writeWeekly: (replaces: number | null, details: WeeklyDetails_Deserialize, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("write_weekly", { replaces, details }, options)),
+	deleteWeekly: (lesson: number, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("delete_weekly", { lesson }, options)),
+	/** Cancels or moves the lesson of the normal week that would be on this day. Without a change it takes place as always. */
+	changeLesson: (lesson: number, day: string, change: LessonChange | null, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("change_lesson", { lesson, day, change }, options)),
+	/** Says whether the week of this day is week A or B. */
+	setWeekLetter: (day: string, letter: Letter, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("set_week_letter", { day, letter }, options)),
+	/** The timetable program of the school, without the link itself. Nothing if there is none. */
+	timetableSource: (options?: InvokeOptions) => typedError<TimetableSource_Serialize | null, Problem>(__TAURI_INVOKE("timetable_source", undefined, options)),
+	connectTimetable: (link: string, options?: InvokeOptions) => typedError<null, TimetableProblem>(__TAURI_INVOKE("connect_timetable", { link }, options)),
+	/** Reads a calendar file that the teacher chooses. Returns false when they cancel. */
+	importTimetable: (options?: InvokeOptions) => typedError<boolean, TimetableProblem>(__TAURI_INVOKE("import_timetable", undefined, options)),
+	/** Reads the link again if it is time for that, or in any case if the teacher wants it. */
+	renewTimetable: (isWanted: boolean, options?: InvokeOptions) => typedError<null, TimetableProblem>(__TAURI_INVOKE("renew_timetable", { isWanted }, options)),
+	removeTimetable: (options?: InvokeOptions) => typedError<null, TimetableProblem>(__TAURI_INVOKE("remove_timetable", undefined, options)),
+	/** Stores to which classes the entries of the timetable program belong. */
+	assignKinds: (choices: KindChoice[], options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("assign_kinds", { choices }, options)),
 	/** How large a backup would be. */
 	backupSize: (options?: InvokeOptions) => typedError<BackupSize, BackupProblem_Serialize>(__TAURI_INVOKE("backup_size", undefined, options)),
 	/**
@@ -544,6 +563,31 @@ export type Effort = "fast" | "balanced" | "thorough";
 /**  One line in the history of a document. */
 export type Entry = Entry_Serialize | Entry_Deserialize;
 
+/**  Entries that the timetable program calls the same. */
+export type EntryKind = EntryKind_Serialize | EntryKind_Deserialize;
+
+/**  Entries that the timetable program calls the same. */
+export type EntryKind_Deserialize = {
+	name: string,
+	goesTo: GoesTo,
+	/**  The class to which it seems to belong, as long as the teacher has not decided. */
+	suggested?: number | null,
+	/**  So many lessons from today on. */
+	coming: number,
+	next?: Example | null,
+};
+
+/**  Entries that the timetable program calls the same. */
+export type EntryKind_Serialize = {
+	name: string,
+	goesTo: GoesTo,
+	/**  The class to which it seems to belong, as long as the teacher has not decided. */
+	suggested: number | null,
+	/**  So many lessons from today on. */
+	coming: number,
+	next: Example | null,
+};
+
 /**  One line in the history of a document. */
 export type Entry_Deserialize = {
 	id: number,
@@ -619,6 +663,14 @@ export type EventDetails_Serialize = {
 };
 
 export type EventKind = "exam" | "other";
+
+/**  The next lesson of a kind, by which the teacher recognises it. */
+export type Example = {
+	day: string,
+	begins: string,
+	ends: string,
+	room: string,
+};
 
 /**  The states of Germany with their official signs. */
 export type FederalState = "BB" | "BE" | "BW" | "BY" | "HB" | "HE" | "HH" | "MV" | "NI" | "NW" | "RP" | "SH" | "SL" | "SN" | "ST" | "TH";
@@ -747,6 +799,13 @@ export type Found_Serialize = {
 	/**  Folders of the class that cannot be reached, for example because the drive is not connected. */
 	missing: string[],
 };
+
+/**  What the teacher has decided about a kind of entries. */
+export type GoesTo =
+/**  Nothing yet. They are shown without a class. */
+{ kind: "open" } | { kind: "class"; class: number } |
+/**  They are not shown. */
+{ kind: "nowhere" };
 
 export type Holiday = Holiday_Serialize | Holiday_Deserialize;
 
@@ -893,12 +952,60 @@ free: boolean }) & { added?: never; after?: never; before?: never; change?: neve
 	kind: "changed",
 } & Choice;
 
+export type KindChoice = {
+	name: string,
+	goesTo: GoesTo,
+};
+
 /**  The newest answer of the agent that can be undone. */
 export type LastChange = {
 	answer: number,
 	description: string,
 	at: number,
 };
+
+/**  One lesson on one day. */
+export type Lesson = Lesson_Serialize | Lesson_Deserialize;
+
+/**  What is different for one lesson. */
+export type LessonChange = { kind: "cancelled" } | { kind: "moved"; day: string; begins: string; ends: string; room: string };
+
+export type LessonState = "held" |
+/**  The teacher has moved it to where it is now. */
+"moved" | "cancelled";
+
+/**  One lesson on one day. */
+export type Lesson_Deserialize = {
+	origin: Origin,
+	/**  Nothing if the teacher has not said yet to which class it belongs. */
+	class?: number | null,
+	/**  How the timetable program calls it. */
+	title?: string | null,
+	number?: number | null,
+	day: string,
+	begins: string,
+	ends: string,
+	room: string,
+	state: LessonState,
+};
+
+/**  One lesson on one day. */
+export type Lesson_Serialize = {
+	origin: Origin,
+	/**  Nothing if the teacher has not said yet to which class it belongs. */
+	class: number | null,
+	/**  How the timetable program calls it. */
+	title: string | null,
+	number: number | null,
+	day: string,
+	begins: string,
+	ends: string,
+	room: string,
+	state: LessonState,
+};
+
+/**  Which of the two alternating weeks it is. */
+export type Letter = "a" | "b";
 
 export type LinkedFolder = LinkedFolder_Serialize | LinkedFolder_Deserialize;
 
@@ -1008,6 +1115,13 @@ export type Note = {
 	/**  Then the agent does not change it. */
 	byTeacher: boolean,
 };
+
+/**  Where a lesson comes from. */
+export type Origin =
+/**  The lesson of the normal week, and the day on which it would be. */
+{ kind: "weekly"; id: number; day: string } |
+/**  The timetable program of the school. The number stays the same as long as it is the same lesson. */
+{ kind: "program"; id: number };
 
 /**  Everything that the calendar shows. */
 export type Overview = Overview_Serialize | Overview_Deserialize;
@@ -1244,6 +1358,8 @@ export type Source = {
 	url: string,
 };
 
+export type SourceKind = "link" | "file";
+
 /**  What writes down the words of the teacher. */
 export type SpeechModel = {
 	isReady: boolean,
@@ -1272,6 +1388,50 @@ export type SuggestedNote_Serialize = {
 	replaces: ReplacedNote[],
 	/**  What the agent said about a similar line that the teacher deleted. It is checked again when this one is stored. */
 	isNew: boolean,
+};
+
+/**  Why the timetable was not read. The lessons from before stay. */
+export type TimetableProblem =
+/**  It does not begin with https:// or webcal://. */
+"notALink" | "tooLong" | "offline" |
+/**  The program does not know the link any more, or it leads to where it must not lead. */
+"refused" |
+/**  The program has a problem that should pass. */
+"unusable" | "notACalendar" | "tooLarge" |
+/**  This computer does not know the link, for example after a backup was restored here. */
+"noLink" | "keyStore" |
+/**  The file cannot be opened. */
+"file" |
+/**  The calendar itself cannot be used. */
+"calendar";
+
+/**  Where the lessons come from, without the link itself. */
+export type TimetableSource = TimetableSource_Serialize | TimetableSource_Deserialize;
+
+/**  Where the lessons come from, without the link itself. */
+export type TimetableSource_Deserialize = {
+	kind: SourceKind,
+	/**  The name of the computer behind the link, or of the file. */
+	name: string,
+	/**  When it was read, in seconds since 1970. */
+	read: number,
+	/**  So many entries are no lessons and were left out, because they go over whole days or into the next day. */
+	others: number,
+	/**  Those with a lesson from today on, and those for which the teacher has decided something. */
+	kinds: EntryKind_Deserialize[],
+};
+
+/**  Where the lessons come from, without the link itself. */
+export type TimetableSource_Serialize = {
+	kind: SourceKind,
+	/**  The name of the computer behind the link, or of the file. */
+	name: string,
+	/**  When it was read, in seconds since 1970. */
+	read: number,
+	/**  So many entries are no lessons and were left out, because they go over whole days or into the next day. */
+	others: number,
+	/**  Those with a lesson from today on, and those for which the teacher has decided something. */
+	kinds: EntryKind_Serialize[],
 };
 
 /**  Why something cannot be shown. Its own program may still open it. */
@@ -1305,6 +1465,75 @@ export type WaitingFile_Serialize = {
 	/**  The address with a small picture in it. Only for a picture. */
 	preview: string | null,
 };
+
+/**  Everything about the lessons of a week. */
+export type Week = Week_Serialize | Week_Deserialize;
+
+/**  Everything about the lessons of a week. */
+export type Week_Deserialize = {
+	/**  In the order of their times. */
+	lessons: Lesson_Deserialize[],
+	/**  Nothing if the weeks do not alternate. */
+	letter?: Letter | null,
+	/**  The normal week, for the forms. */
+	weekly: WeeklyLesson_Deserialize[],
+};
+
+/**  Everything about the lessons of a week. */
+export type Week_Serialize = {
+	/**  In the order of their times. */
+	lessons: Lesson_Serialize[],
+	/**  Nothing if the weeks do not alternate. */
+	letter: Letter | null,
+	/**  The normal week, for the forms. */
+	weekly: WeeklyLesson_Serialize[],
+};
+
+/**  What the teacher enters about a lesson of the normal week. */
+export type WeeklyDetails = WeeklyDetails_Serialize | WeeklyDetails_Deserialize;
+
+/**  What the teacher enters about a lesson of the normal week. */
+export type WeeklyDetails_Deserialize = {
+	class: number,
+	/**  From 1 for Monday to 7. */
+	weekday: number,
+	/**  Which lesson of the day it is, if the teacher says it. */
+	number?: number | null,
+	begins: string,
+	ends: string,
+	/**  Can be empty. */
+	room: string,
+	weeks: Weeks,
+};
+
+/**  What the teacher enters about a lesson of the normal week. */
+export type WeeklyDetails_Serialize = {
+	class: number,
+	/**  From 1 for Monday to 7. */
+	weekday: number,
+	/**  Which lesson of the day it is, if the teacher says it. */
+	number: number | null,
+	begins: string,
+	ends: string,
+	/**  Can be empty. */
+	room: string,
+	weeks: Weeks,
+};
+
+export type WeeklyLesson = WeeklyLesson_Serialize | WeeklyLesson_Deserialize;
+
+export type WeeklyLesson_Deserialize = {
+	id: number,
+	details: WeeklyDetails_Deserialize,
+};
+
+export type WeeklyLesson_Serialize = {
+	id: number,
+	details: WeeklyDetails_Serialize,
+};
+
+/**  In which weeks a lesson takes place. */
+export type Weeks = "every" | "a" | "b";
 
 /**  How the agent names groups of people. Without a choice it writes "die Schüler" (Felix, 2026-12-24). */
 export type Wording =

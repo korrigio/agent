@@ -10,31 +10,27 @@ import {
   type Overview_Serialize as Overview,
 } from "./bindings.ts";
 import {
-  beginOn,
   inFull,
   inWords,
+  isOn,
   monthOf,
   nameOfMonth,
   plusMonths,
   today,
+  WEEKDAYS,
   weeksOf,
   whenOf,
 } from "./days.ts";
+import { EventButton } from "./EventButton.tsx";
 import { EventForm } from "./EventForm.tsx";
-import { Holidays, type HolidaysProps } from "./Holidays.tsx";
+import { Holidays, type HolidaysProps, nameOfHoliday } from "./Holidays.tsx";
 import { IconButton } from "./IconButton.tsx";
 import { ask, explain } from "./problems.ts";
-import { useAction, useChanges } from "./useAction.ts";
+import { isUndecided, TimetableFailed } from "./Timetable.tsx";
+import { useAction, useChanges, useLatest } from "./useAction.ts";
+import type { Timetable } from "./useTimetable.ts";
+import { Week } from "./Week.tsx";
 
-const WEEKDAYS = [
-  "Montag",
-  "Dienstag",
-  "Mittwoch",
-  "Donnerstag",
-  "Freitag",
-  "Samstag",
-  "Sonntag",
-];
 /** So many of the next dates stand beside the month. */
 const NEXT = 10;
 
@@ -43,17 +39,21 @@ const ICONS = { exam: GraduationCap, other: CalendarDays };
 /** What the form is about: a date that is there, or a new one. */
 type Draft = { replaces: number | null; details: EventDetails };
 
-const isOn = (day: string, { first, last }: { first: string; last: string }) =>
-  first <= day && day <= last;
+/** How much of the calendar is shown. */
+export type Span = "month" | "week";
+const SPANS: Record<Span, string> = { month: "Monat", week: "Woche" };
 
-const nameOfHoliday = ({ name, only }: Holiday) => only === null ? name : `${name} (${only})`;
-
-/** A month with all dates and holidays, and the dates that come next. */
-export function CalendarPage({ classes, chats, holidays }: {
+/** A month with all dates and holidays, and the dates that come next, or a week with the lessons too. */
+export function CalendarPage({ classes, chats, holidays, timetable, span, onSpan, onSettings }: {
   classes: Class[];
   /** A new list can mean that the agent has entered something. */
   chats: ChatEntry[] | null;
   holidays: HolidaysProps;
+  timetable: Timetable;
+  span: Span;
+  onSpan: (span: Span) => void;
+  /** Goes to the calendar in the settings. */
+  onSettings: () => void;
 }) {
   const [overview, setOverview] = useState<Overview | null>(null);
   /** Why the dates may be out of date. */
@@ -65,13 +65,21 @@ export function CalendarPage({ classes, chats, holidays }: {
 
   const { state, loading } = holidays;
   const { renewed } = loading;
+  const begin = useLatest();
   const renew = useCallback(async () => {
+    const isLast = begin();
     const result = await ask(commands.readCalendar(state), explain);
+    if (!isLast()) return;
     if ("message" in result) return setListProblem(result.message);
     setListProblem(null);
     setOverview(result.data);
-  }, [state]);
+  }, [state, begin]);
   const news = useMemo(() => ({ chats, renewed }), [chats, renewed]);
+  /** Holidays take lessons out, so they are news for them too. */
+  const newsForWeek = useMemo(
+    () => ({ renewed, timetable: timetable.renewed }),
+    [renewed, timetable.renewed],
+  );
   const change = useChanges(action, renew, news);
 
   const now = today();
@@ -102,24 +110,61 @@ export function CalendarPage({ classes, chats, holidays }: {
   const edit = ({ id, details }: CalendarEvent) => open({ replaces: id, details });
   const close = () => open(null);
 
-  const message = listProblem ?? (draft ? null : problem);
+  const message = listProblem ?? timetable.sourceProblem ?? (draft ? null : problem);
   const hasState = state !== null;
   /** Until the teacher has chosen a state it stands above the month, and then out of the way. */
   const choice = <Holidays {...holidays} loaded={known?.loaded} />;
   /** The holidays were only loaded for some years. */
   const isUnknown = known !== null &&
     (month < monthOf(known.first) || month > monthOf(known.last));
+  const undecided = timetable.source?.kinds.filter(isUndecided).length ?? 0;
   return (
     <div className="calendar">
       <h1>Kalender</h1>
       <p>
-        Der Agent kennt die Ferien und die Termine der Klasse, zu der ein Chat gehört. Mit deinen
-        Nachrichten gehen sie an OpenAI oder Google. Sagst du ihm im Chat einen Termin, trägt er ihn
-        hier ein.
+        Der Agent kennt die Ferien und die Termine und Stunden der Klasse, zu der ein Chat gehört.
+        Mit deinen Nachrichten gehen sie an OpenAI oder Google. Sagst du ihm im Chat einen Termin,
+        trägt er ihn hier ein.
       </p>
       {message && <p role="alert">{message}</p>}
+      <TimetableFailed timetable={timetable} onSettings={onSettings} />
+      {undecided > 0 && (
+        <div role="status" className="to-assign">
+          <p>
+            {undecided === 1
+              ? "Eine Art von Stunden aus deinem Stundenplan hat noch keine Klasse."
+              : `${undecided} Arten von Stunden aus deinem Stundenplan haben noch keine Klasse.`}
+          </p>
+          <button type="button" onClick={onSettings}>Klassen zuordnen</button>
+        </div>
+      )}
       {!hasState && choice}
-      <div className="month-and-next">
+      <div className="spans" role="group" aria-label="Ansicht">
+        {(Object.keys(SPANS) as Span[]).map((one) => (
+          <button
+            type="button"
+            key={one}
+            aria-pressed={one === span}
+            onClick={() => onSpan(one)}
+          >
+            {SPANS[one]}
+          </button>
+        ))}
+      </div>
+      {span === "week" && (
+        <Week
+          classes={classes}
+          state={state}
+          events={events}
+          free={known?.days ?? []}
+          news={newsForWeek}
+          hasProgram={timetable.source !== null}
+          onEvent={edit}
+          onEnter={enter}
+          onSettings={onSettings}
+        />
+      )}
+      <div className="month-and-next" hidden={span === "week"}>
         <section aria-labelledby="month">
           <div className="month-head">
             <h2 id="month" aria-live="polite">{nameOfMonth(month)}</h2>
@@ -254,24 +299,15 @@ function Day({ day, isMonday, isOutside, isToday, free, events, nameOfClass, onE
           {nameOfHoliday(one)}
         </small>
       ))}
-      {events.map((event) => {
-        const { title, kind, class: of } = event.details;
-        const about = `${title}, ${nameOfClass(of)}, ${whenOf(event.details)}`;
-        const begin = beginOn(day, event.details);
-        return (
-          <button
-            type="button"
-            key={event.id}
-            className={`event ${kind}`}
-            aria-label={`Ändern: ${about}`}
-            title={about}
-            onClick={() => onEdit(event)}
-          >
-            {begin && <span>{begin}</span>}
-            {title}
-          </button>
-        );
-      })}
+      {events.map((event) => (
+        <EventButton
+          key={event.id}
+          event={event}
+          day={day}
+          className={nameOfClass(event.details.class)}
+          onEdit={onEdit}
+        />
+      ))}
     </td>
   );
 }

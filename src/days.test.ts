@@ -1,10 +1,14 @@
 import { expect, test } from "vitest";
 import {
   beginOn,
+  daysFrom,
   inFull,
   isDay,
+  mondayOf,
   monthOf,
   nameOfMonth,
+  nameOfWeek,
+  numberOfWeek,
   plusDays,
   plusMonths,
   today,
@@ -62,6 +66,26 @@ test("goes over the turn of the year and knows leap years", () => {
   // Late in the evening it is already the next day in UTC in some countries, but not for the teacher.
   expect(today(new Date(2026, 11, 31, 23, 59))).toBe("2026-12-31");
   expect(today(new Date(2027, 0, 1, 0, 1))).toBe("2027-01-01");
+});
+
+test("a week goes from Monday to Sunday and has its number and its name", () => {
+  for (const day of ["2027-01-11", "2027-01-13", "2027-01-17"]) {
+    expect(mondayOf(day)).toBe("2027-01-11");
+  }
+  expect(daysFrom("2026-12-28").at(-1)).toBe("2027-01-03");
+  // The first week is that with the first Thursday, and some years have 53.
+  for (
+    const [monday, number] of [
+      ["2026-12-21", 52],
+      ["2026-12-28", 53],
+      ["2027-01-04", 1],
+      ["2027-03-29", 13],
+      ["2024-12-30", 1],
+      ["2025-12-29", 1],
+    ] as const
+  ) expect(numberOfWeek(monday), monday).toBe(number);
+  expect(nameOfWeek("2027-01-11")).toBe("11. bis 17. Januar 2027");
+  expect(nameOfWeek("2026-12-28")).toBe("28. Dez. bis 3. Januar 2027");
 });
 
 test("accepts only days that exist", () => {

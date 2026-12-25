@@ -52,7 +52,7 @@ pub(super) struct Found {
 pub(super) struct Answer {
     /// In the order of their times, and only one of a kind at the same time.
     pub lessons: Vec<Found>,
-    /// So many entries last whole days or longer than a day and are no lessons.
+    /// So many entries go over whole days or into the next day and are no lessons.
     pub others: u32,
     /// An entry could not be read, so nobody knows whether something that is missing here takes place.
     pub is_incomplete: bool,

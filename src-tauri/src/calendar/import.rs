@@ -89,7 +89,7 @@ pub struct TimetableSource {
     pub name: String,
     /// When it was read, in seconds since 1970.
     pub read: u32,
-    /// So many entries are no lessons and were left out, because they last whole days.
+    /// So many entries are no lessons and were left out, because they go over whole days or into the next day.
     pub others: u32,
     /// Those with a lesson from today on, and those for which the teacher has decided something.
     pub kinds: Vec<EntryKind>,

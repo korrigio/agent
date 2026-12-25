@@ -88,13 +88,20 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
   gives a date a new number, so an old number is refused and nobody overwrites what they have not seen. A chat sees and changes only
   the dates of its class (`src-tauri/src/agent/events.rs`), with words of the teacher, and its change can be taken back as long as the
   date is as the agent left it. Days are texts like 2027-01-18 and times what the clock says: never calculate with a time zone there.
+- Lessons by hand are in `src-tauri/src/calendar/timetable.rs`: stored once with their weekday, and their days are calculated each time without the holidays. Those of the
+  timetable program are in `import.rs`: each single lesson is stored with a number that stays the same as long as it is the same lesson (`compare`). What is missing in an answer is
+  cancelled only when the answer is complete and covers its day.
+- The link to the timetable is loaded only by `src-tauri/src/calendar/link.rs`, which logs only fixed words, checks every redirect and never leads from the internet into the teacher's
+  own network. It is nowhere else than in the key store: not in a store, an error or the window. `ics.rs` reads the file; of the package `calcard` only the
+  parser and the days of one single rule are right for our files. Of the texts in it only the title, names of classes and the room are kept, and only the room reaches the agent.
+- What the agent gets about lessons is in `src-tauri/src/agent/lessons.rs`. The app counts, never the model, and says when the number is not complete.
 - The holidays come from OpenHolidays, which learns only the state. What is read from a public service goes through
   `src-tauri/src/web.rs`; an answer that is wrong in one place replaces nothing.
 - What the agent only shows at first and does after the teacher agreed goes through `src-tauri/src/agent/proposal.rs`: the
   agreement is in words that the teacher wrote after it.
 - Tidying (`src-tauri/src/agent/tidy.rs`) is a plan that the teacher sees and that waits in the file service.
-- Secrets of the AI accounts are only in the system's key store (`src-tauri/src/ai/key_store.rs`). What a service
-  says is logged only through `ai/http.rs`, which removes the secrets of the request.
+- Secrets, those of the AI accounts and the link to the timetable, are only in the system's key store (`src-tauri/src/key_store.rs`), whose errors are logged only by
+  their kind. What an AI service says is logged only through `ai/http.rs`, which removes the secrets of the request.
 - `workspace/runtime-lock.json` pins every file of the Python runtime with its hash, `converter/lock.json` every
   download for the converter.
 - Every program that works on a document runs through `pages::run` in `src-tauri/src/pages/limited.rs`, which ends it when
@@ -128,6 +135,7 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
   another system are only text there.
 - What the agent changed is compared page by page by what the pages look like (`src-tauri/src/pages/compare.rs`). The window
   undoes a change from there only when it is the last one in the class.
+- What lies over a page to be filled in is a `Dialog` (`src/Dialog.tsx`).
 - A list to choose from is a `ListMenu` (`src/ListMenu.tsx`), which `ClassMenu` uses as well. In the window everything about days is in
   `src/days.ts`.
 - The bar on the left is the same on every page (`src/Bar.tsx`); `src/App.tsx` decides which page stands beside it. A chat

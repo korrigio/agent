@@ -10,6 +10,19 @@ import type { CalendarEvent_Serialize as CalendarEvent } from "./bindings.ts";
 
 const DAY = 24 * 60 * 60 * 1000;
 
+/** The first and the last day that the app accepts, see `src-tauri/src/calendar/day.rs`. */
+export const YEARS = { min: "2000-01-01", max: "2099-12-31" };
+
+export const WEEKDAYS = [
+  "Montag",
+  "Dienstag",
+  "Mittwoch",
+  "Donnerstag",
+  "Freitag",
+  "Samstag",
+  "Sonntag",
+];
+
 const dateOf = (day: string) => new Date(`${day}T00:00:00Z`);
 const dayOf = (date: Date) => date.toISOString().slice(0, 10);
 
@@ -37,14 +50,29 @@ export function plusMonths(month: string, months: number): string {
   return monthOf(dayOf(new Date(Date.UTC(year, number - 1 + months, 1))));
 }
 
+// Sunday is 0 there.
+export const mondayOf = (day: string) => plusDays(day, 1 - (dateOf(day).getUTCDay() || 7));
+
+/** Whether something that goes on for some days is there on this one. */
+export const isOn = (day: string, { first, last }: { first: string; last: string }) =>
+  first <= day && day <= last;
+
+/** The days from a Monday to its Sunday. */
+export const daysFrom = (monday: string) =>
+  Array.from({ length: 7 }, (_, days) => plusDays(monday, days));
+
+/** The number of a week as calendars count it: the first one is that with the first Thursday of the year. */
+export function numberOfWeek(monday: string): number {
+  const thursday = dateOf(plusDays(monday, 3));
+  return Math.floor((thursday.getTime() - Date.UTC(thursday.getUTCFullYear(), 0, 1)) / DAY / 7) + 1;
+}
+
 /** All weeks with a day in this month, each from Monday to Sunday. */
 export function weeksOf(month: string): string[][] {
-  const first = `${month}-01`;
-  // Sunday is 0 there.
-  let day = plusDays(first, -((dateOf(first).getUTCDay() + 6) % 7));
+  let day = mondayOf(`${month}-01`);
   const weeks: string[][] = [];
   while (monthOf(day) <= month) {
-    weeks.push(Array.from({ length: 7 }, (_, days) => plusDays(day, days)));
+    weeks.push(daysFrom(day));
     day = plusDays(day, 7);
   }
   return weeks;
@@ -60,13 +88,24 @@ export const inFull = form({ weekday: "long", day: "numeric", month: "long", yea
 /** 18. Januar 2027 */
 export const inWords = form({ day: "numeric", month: "long", year: "numeric" });
 /** Mo., 18. Jan. 2027 */
-const inShort = form({ weekday: "short", day: "numeric", month: "short", year: "numeric" });
+export const inShort = form({ weekday: "short", day: "numeric", month: "short", year: "numeric" });
+/** 11. Jan. */
+export const dayAndMonth = form({ day: "numeric", month: "short" });
 const monthInWords = form({ month: "long", year: "numeric" });
 /** Januar 2027 */
 export const nameOfMonth = (month: string) => monthInWords(`${month}-01`);
 
+/** 11. bis 17. Januar 2027, or with both months */
+export function nameOfWeek(monday: string): string {
+  const sunday = plusDays(monday, 6);
+  const isOneMonth = monthOf(monday) === monthOf(sunday);
+  return `${isOneMonth ? `${Number(monday.slice(8))}.` : dayAndMonth(monday)} bis ${
+    inWords(sunday)
+  }`;
+}
+
 /** 8:00 */
-const clock = (time: string) => time.replace(/^0/, "");
+export const clock = (time: string) => time.replace(/^0/, "");
 
 /** When a date is, in one line: "Mo., 18. Jan. 2027, 8:00 bis 8:45 Uhr". */
 export function whenOf({ first, last, begins, ends }: CalendarEvent["details"]): string {

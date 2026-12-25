@@ -18,7 +18,10 @@ use crate::ai::{self, Account, Accounts, Ai, Choice};
 use crate::backup::{
     self, BackupProblem, BackupSize, Backups, FoundBackup, RestoreEnd, SavedBackup,
 };
-use crate::calendar::{Day, EventDetails, FederalState, HolidaysProblem, Overview};
+use crate::calendar::{
+    Day, EventDetails, FederalState, HolidaysProblem, KindChoice, LessonChange, Letter, Overview,
+    TimetableProblem, TimetableSource, Week, WeeklyDetails,
+};
 use crate::files::{Class, Entry, FileService, Listing, MissingFolder, Problem, find_missing};
 use crate::intake::{self, Drag, Drops, FileSource};
 use crate::messages::Clicks;
@@ -549,6 +552,99 @@ pub async fn can_undo_event(agent: TheAgent<'_>, change: u32) -> Result<bool, Pr
 #[tauri::command]
 pub async fn undo_event(agent: TheAgent<'_>, change: u32) -> Result<bool, Problem> {
     agent.undo_event(change).await
+}
+
+/// The lessons from Monday to Sunday in the week of this day, without those in the holidays of this state.
+#[tauri::command]
+pub async fn read_week(
+    agent: TheAgent<'_>,
+    state: Option<FederalState>,
+    day: String,
+) -> Result<Week, Problem> {
+    agent.week(state, &day).await
+}
+
+/// Stores a lesson of the normal week, in place of another one or as a new one.
+#[tauri::command]
+pub async fn write_weekly(
+    agent: TheAgent<'_>,
+    replaces: Option<u32>,
+    details: WeeklyDetails,
+) -> Result<(), Problem> {
+    agent.write_weekly(replaces, details).await
+}
+
+#[tauri::command]
+pub async fn delete_weekly(agent: TheAgent<'_>, lesson: u32) -> Result<(), Problem> {
+    agent.delete_weekly(lesson).await
+}
+
+/// Cancels or moves the lesson of the normal week that would be on this day. Without a change it takes place as always.
+#[tauri::command]
+pub async fn change_lesson(
+    agent: TheAgent<'_>,
+    lesson: u32,
+    day: String,
+    change: Option<LessonChange>,
+) -> Result<(), Problem> {
+    agent.change_lesson(lesson, &day, change).await
+}
+
+/// Says whether the week of this day is week A or B.
+#[tauri::command]
+pub async fn set_week_letter(
+    agent: TheAgent<'_>,
+    day: String,
+    letter: Letter,
+) -> Result<(), Problem> {
+    agent.set_letter(&day, letter).await
+}
+
+/// The timetable program of the school, without the link itself. Nothing if there is none.
+#[tauri::command]
+pub async fn timetable_source(agent: TheAgent<'_>) -> Result<Option<TimetableSource>, Problem> {
+    agent.timetable_source().await
+}
+
+#[tauri::command]
+pub async fn connect_timetable(agent: TheAgent<'_>, link: String) -> Result<(), TimetableProblem> {
+    agent.connect_timetable(&link).await
+}
+
+/// Reads a calendar file that the teacher chooses. Returns false when they cancel.
+#[tauri::command]
+pub async fn import_timetable(
+    window: tauri::Window,
+    agent: TheAgent<'_>,
+) -> Result<bool, TimetableProblem> {
+    let choose = |dialog: Dialog| {
+        let dialog = dialog.set_title("Kalender-Datei auswählen");
+        dialog
+            .add_filter("Kalender", &["ics", "ical"])
+            .blocking_pick_file()
+    };
+    let chosen = ask(window, choose).await;
+    let Some(file) = chosen.map_err(|_| TimetableProblem::File)? else {
+        return Ok(false);
+    };
+    agent.import_timetable(file).await.map(|()| true)
+}
+
+/// Reads the link again if it is time for that, or in any case if the teacher wants it.
+#[tauri::command]
+pub async fn renew_timetable(agent: TheAgent<'_>, is_wanted: bool) -> Result<(), TimetableProblem> {
+    agent.renew_timetable(is_wanted).await
+}
+
+#[tauri::command]
+pub async fn remove_timetable(agent: TheAgent<'_>) -> Result<(), TimetableProblem> {
+    agent.remove_timetable().await
+}
+
+/// Stores to which classes the entries of the timetable program belong.
+#[tauri::command]
+pub async fn assign_kinds(agent: TheAgent<'_>, choices: Vec<KindChoice>) -> Result<(), Problem> {
+    agent.assign_kinds(&choices).await
 }
 
 /// What writes down the words of the teacher.

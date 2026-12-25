@@ -332,8 +332,8 @@ export function Notice({ service, free, onRead, onCancel }: {
       </h2>
       <p>
         Was der Agent für eine Aufgabe braucht, geht an {COMPANIES[service]}: {free
-          ? "deine Nachrichten, die Inhalte der Dateien, die er dafür öffnet, und die Termine der Klasse aus deinem Kalender."
-          : "deine Nachrichten, die Inhalte der Dateien, die er dafür öffnet, die Termine der Klasse aus deinem Kalender und seine Suchanfragen im Internet."}
+          ? "deine Nachrichten, die Inhalte der Dateien, die er dafür öffnet, und die Termine und Stunden der Klasse aus deinem Kalender."
+          : "deine Nachrichten, die Inhalte der Dateien, die er dafür öffnet, die Termine und Stunden der Klasse aus deinem Kalender und seine Suchanfragen im Internet."}
       </p>
       {free
         ? (

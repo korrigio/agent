@@ -15,13 +15,19 @@ import { type ReactNode, useId, useState } from "react";
 import { Accounts, type AccountsProps, NoAccountsYet } from "./Accounts.tsx";
 import { BackupPoint } from "./Backup.tsx";
 import { BarLink } from "./Bar.tsx";
-import type { Settings_Serialize as Settings, Wording } from "./bindings.ts";
+import type {
+  Class_Serialize as Class,
+  Settings_Serialize as Settings,
+  Wording,
+} from "./bindings.ts";
 import { Holidays, type HolidaysProps } from "./Holidays.tsx";
 import { ModelChoice, Option } from "./ModelMenu.tsx";
 import { type Access, startingChoice } from "./models.ts";
 import { SpeechModel } from "./Speak.tsx";
+import { TimetablePoint } from "./Timetable.tsx";
 import type { Backup } from "./useBackup.ts";
 import type { Speech } from "./useSpeech.ts";
+import type { Timetable } from "./useTimetable.ts";
 
 /** One part of the settings. Only one of them is shown at a time. */
 export type Point =
@@ -69,6 +75,9 @@ export function SettingsPage(
     speech,
     notes,
     holidays,
+    timetable,
+    classes,
+    onNewClass,
     backup,
     busy,
     onOpenLicences,
@@ -93,6 +102,11 @@ export function SettingsPage(
     /** Everything that the agent remembers. */
     notes: ReactNode;
     holidays: HolidaysProps;
+    timetable: Timetable;
+    /** For the lessons of the timetable. */
+    classes: Class[];
+    /** Lets the teacher make a class without leaving this page. */
+    onNewClass: () => Promise<{ data: number | null } | { message: string }>;
     backup: Backup;
     busy: boolean;
     onOpenLicences: () => void;
@@ -222,7 +236,14 @@ export function SettingsPage(
           )
           : unreadable,
       )}
-      {section("calendar", <Holidays {...holidays} />)}
+      {section(
+        "calendar",
+        <>
+          <h3>Ferien und Feiertage</h3>
+          <Holidays {...holidays} />
+          <TimetablePoint timetable={timetable} classes={classes} onNewClass={onNewClass} />
+        </>,
+      )}
       {section(
         "backup",
         <BackupPoint backup={backup} isShown={!hidden && point === "backup"} />,

@@ -120,6 +120,10 @@ type Command =
   | "read_notes"
   | "read_calendar"
   | "renew_holidays"
+  | "read_week"
+  | "timetable_source"
+  | "renew_timetable"
+  | "assign_kinds"
   | "search_chats";
 
 let calls: [string, unknown][];
@@ -194,6 +198,10 @@ beforeEach(() => {
     read_notes: () => [{ place: { kind: "teacher" }, notes: [] }],
     read_calendar: () => ({ events: [], holidays: null }),
     renew_holidays: () => null,
+    read_week: () => ({ lessons: [], letter: null, weekly: [] }),
+    timetable_source: () => null,
+    renew_timetable: () => null,
+    assign_kinds: () => null,
     search_chats: () => [],
   };
   mockIPC((command, input) => {
@@ -354,7 +362,7 @@ test("the first start explains the app and leads to the first class", async () =
     const fact of [
       /Andere Ordner kann er nicht öffnen/,
       /400 Tage/,
-      /die Termine der Klasse .* an OpenAI .* an Google/,
+      /die Termine und Stunden der Klasse .* an OpenAI .* an Google/,
     ]
   ) {
     expect(page()).toMatch(fact);
@@ -1028,16 +1036,59 @@ test("removes a class only after a question", async () => {
   await start();
   await click("Klasse bearbeiten");
   await click("Klasse entfernen …");
-  expect(alert()).toMatch(/ihre Termine werden aus dem Kalender gelöscht/);
+  expect(alert()).toMatch(/ihre Termine und Stunden verschwinden aus dem Kalender/);
   expect(alert()).toMatch(/Deine Dateien bleiben, wo sie sind/);
   await click("Behalten");
   expect(called("remove_class")).toEqual([]);
   await click("Klasse entfernen …");
   answers.list_classes = () => [maths];
+  const looked = called("timetable_source").length;
   await click("Klasse entfernen");
   expect(called("remove_class")).toEqual([["remove_class", { class: 7 }]]);
+  // Its lessons have gone too.
+  await vi.waitFor(() => expect(called("timetable_source").length).toBeGreaterThan(looked));
   await screen.findByRole("heading", START);
   await vi.waitFor(() => expect(names()).toEqual(["10c Mathe"]));
+});
+
+/** A timetable whose only kind of lessons has no class yet. */
+const timetable = {
+  kind: "link",
+  name: "untis.test",
+  read: AT,
+  others: 0,
+  kinds: [{
+    name: "Bio 9a",
+    goesTo: { kind: "open" },
+    suggested: null,
+    coming: 1,
+    next: { day: "2027-01-18", begins: "08:00", ends: "08:45", room: "" },
+  }],
+};
+
+test("the link of the timetable is read at the start, whatever page is open", async () => {
+  answers.timetable_source = () => timetable;
+  render(<App />);
+  await vi.waitFor(() => expect(called("renew_timetable").length).toBe(1));
+  expect(heading()).not.toBe("Kalender");
+  // The kinds without a class lead from the calendar to where they get one.
+  await click("Kalender");
+  await click("Klassen zuordnen");
+  expect(heading()).toBe("Einstellungen");
+  expect(await screen.findByText("Verbunden mit untis.test")).toBeTruthy();
+
+  // Making a class for them does not lead away from there.
+  const made: Class = { ...geography, id: 12, name: "9a Biologie" };
+  answers.create_class = () => made;
+  answers.list_classes = () => [geography, maths, made];
+  fireEvent.click(screen.getByRole("combobox", { name: /^Bio 9a:/ }));
+  fireEvent.click(screen.getByRole("option", { name: "Neue Klasse anlegen …" }));
+  await screen.findByRole("combobox", { name: "Bio 9a: 9a Biologie" });
+  expect(heading()).toBe("Einstellungen");
+  await click("Zuordnung speichern");
+  expect(called("assign_kinds").map(([, input]) => input)).toEqual([
+    { choices: [{ name: "Bio 9a", goesTo: { kind: "class", class: 12 } }] },
+  ]);
 });
 
 test("a class can be removed from a chat that got it while it was open", async () => {
@@ -1802,7 +1853,11 @@ test("saves a backup with or without older versions and says where it is", async
   await openPoint("Sicherung");
   await screen.findByText("Die Datei wird höchstens 240 MB groß.");
   expect(screen.getByText(/enthält alle deine Chats/)).toBeTruthy();
-  expect(screen.getByText(/KI-Zugänge und die Spracherkennung richtest du .* neu ein/))
+  expect(
+    screen.getByText(
+      /KI-Zugänge, den Link zu deinem Stundenplan und die Spracherkennung richtest du .* neu ein/,
+    ),
+  )
     .toBeTruthy();
   fireEvent.click(button("Sicherung speichern"));
   expect(called("save_backup")[0][1]).toMatchObject({ withVersions: true });

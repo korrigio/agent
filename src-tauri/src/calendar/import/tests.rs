@@ -561,7 +561,7 @@ async fn reads_again_only_when_it_is_time_or_the_teacher_wants_it() {
     assert_eq!(desk.calendar.renew_timetable(true).await, Ok(()));
     assert_eq!(desk.asked(), 0, "there is no link");
     desk.connect("kalender").await.unwrap();
-    let renew = async |now| desk.calendar.renew_timetable(now).await;
+    let renew = async |is_wanted| desk.calendar.renew_timetable(is_wanted).await;
     assert_eq!((renew(false).await, desk.asked()), (Ok(()), 1));
     desk.answers(503, "");
     let broken = Err(TimetableProblem::Unusable);

@@ -1,20 +1,19 @@
 import { Check, Trash2 } from "lucide-react";
-import { type FormEvent, useId, useLayoutEffect, useRef, useState } from "react";
+import { type FormEvent, useId, useState } from "react";
 import type {
   Class_Serialize as Class,
   EventDetails_Serialize as EventDetails,
   EventKind,
 } from "./bindings.ts";
 import { ClassMenu } from "./ClassMenu.tsx";
-import { isDay, plusDays } from "./days.ts";
+import { isDay, plusDays, YEARS } from "./days.ts";
+import { Dialog, Wrong } from "./Dialog.tsx";
 import { Option } from "./ModelMenu.tsx";
 
 /** The app refuses longer ones, and dates of more days, see `src-tauri/src/calendar/mod.rs`. */
 const MAX_TITLE = 100;
 const MAX_NOTE = 500;
 const MAX_DAYS = 366;
-/** The years that the app accepts, see `src-tauri/src/calendar/day.rs`. */
-const YEARS = { min: "2000-01-01", max: "2099-12-31" };
 
 const KINDS: Record<EventKind, string> = { exam: "Prüfung", other: "Anderer Termin" };
 
@@ -31,11 +30,6 @@ function wrongWith({ title, first, last, begins, ends }: EventDetails): string |
   }
   return null;
 }
-
-/** In a small window it would stand below the edge. */
-const bringIntoView = (element: Element | null) => {
-  element?.scrollIntoView({ block: "nearest" });
-};
 
 /** A date that the teacher enters or changes, over the page of the calendar. */
 export function EventForm({ details, classes, problem, busy, onSave, onDelete, onClose }: {
@@ -55,16 +49,7 @@ export function EventForm({ details, classes, problem, busy, onSave, onDelete, o
   const [last, setLast] = useState(details.last === details.first ? "" : details.last);
   const [wrong, setWrong] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const box = useRef<HTMLDialogElement>(null);
-  const heading = useId();
   const kinds = useId();
-
-  // Closing it also gives the keyboard back to where it was before.
-  useLayoutEffect(() => {
-    const dialog = box.current;
-    dialog?.showModal();
-    return () => dialog?.close();
-  }, []);
 
   const change = (changed: Partial<EventDetails>) => {
     setWrong(null);
@@ -79,18 +64,8 @@ export function EventForm({ details, classes, problem, busy, onSave, onDelete, o
   };
   const message = wrong ?? problem;
   return (
-    <dialog
-      ref={box}
-      className="event-form"
-      aria-labelledby={heading}
-      onCancel={(event) => {
-        // It goes away together with what belongs to it.
-        event.preventDefault();
-        onClose();
-      }}
-    >
+    <Dialog title={onDelete ? "Termin ändern" : "Neuer Termin"} onClose={onClose}>
       <form onSubmit={save}>
-        <h2 id={heading}>{onDelete ? "Termin ändern" : "Neuer Termin"}</h2>
         <label>
           Titel
           <input
@@ -173,7 +148,7 @@ export function EventForm({ details, classes, problem, busy, onSave, onDelete, o
             onChange={(event) => change({ note: event.target.value })}
           />
         </label>
-        {message && <p role="alert" key={message} ref={bringIntoView}>{message}</p>}
+        <Wrong message={message} />
         {deleting && onDelete
           ? (
             <div role="alert">
@@ -200,6 +175,6 @@ export function EventForm({ details, classes, problem, busy, onSave, onDelete, o
             </div>
           )}
       </form>
-    </dialog>
+    </Dialog>
   );
 }

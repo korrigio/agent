@@ -4,7 +4,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import { Connect, NoAccountsYet, Notice, useAccounts } from "./Accounts.tsx";
 import { type AllAttached, forget } from "./Attached.tsx";
 import { Bar, type View } from "./Bar.tsx";
-import { CalendarPage } from "./CalendarPage.tsx";
+import { CalendarPage, type Span } from "./CalendarPage.tsx";
 import {
   type ChatEntry_Serialize as ChatEntry,
   type Choice,
@@ -34,9 +34,11 @@ import { useAction } from "./useAction.ts";
 import { useBackup } from "./useBackup.ts";
 import { useHolidays } from "./useHolidays.ts";
 import { useSpeech } from "./useSpeech.ts";
+import { useTimetable } from "./useTimetable.ts";
 import { Help, Welcome } from "./Welcome.tsx";
 
 const NO_CHATS: ChatEntry[] = [];
+const NO_CLASSES: Class[] = [];
 const NO_PLACES: MarkedPlace[] = [];
 const SERVICES: Service[] = ["chatGpt", "gemini"];
 /** The panel with the files as long as there are no settings, see `FilesPanel` in `src-tauri/src/settings.rs`. */
@@ -163,6 +165,8 @@ export function App() {
     return done;
   }, []);
 
+  const timetable = useTimetable();
+  const [span, setSpan] = useState<Span>("month");
   const loading = useHolidays(settings?.state ?? null, view.kind === "calendar");
 
   const connected = SERVICES.filter((service) => accounts?.[service].state === "connected");
@@ -198,14 +202,20 @@ export function App() {
   const openChat = (chat: ChatEntry, item: number | null = null) =>
     go({ kind: "chat", classId: chat.class, chat: chat.id, item });
 
+  /** Lets the teacher make a class with its folder. The page stays the same. */
+  const createClass = async () => {
+    const result = await ask(commands.createClass(), explain);
+    if ("message" in result) return result;
+    const created = result.data;
+    if (created) setListed((known) => [...known ?? [], created]);
+    return { data: created?.id ?? null };
+  };
   const create = () =>
     run(async () => {
-      const result = await ask(commands.createClass(), explain);
+      const result = await createClass();
       if ("message" in result) return result.message;
-      const created = result.data;
-      if (created) {
-        setListed((known) => [...known ?? [], created]);
-        go({ kind: "chat", classId: created.id, chat: null, isNew: true });
+      if (result.data !== null) {
+        go({ kind: "chat", classId: result.data, chat: null, isNew: true });
       }
       return null;
     });
@@ -267,6 +277,8 @@ export function App() {
         onChanged={renew}
         onRemoved={() => {
           void renew();
+          // Its lessons have gone with it.
+          void timetable.onChanged();
           // The teacher can be somewhere else by now. A chat that got its class while it was open does not name it here.
           setView((now) =>
             now === view || ("classId" in now && now.classId === known.id) ? { kind: "start" } : now
@@ -354,6 +366,9 @@ export function App() {
             speech={speech}
             notes={notesOf(null)}
             holidays={holidays}
+            timetable={timetable}
+            classes={classes ?? NO_CLASSES}
+            onNewClass={createClass}
             backup={backup}
             busy={busy}
             onOpenLicences={openLicences}
@@ -370,7 +385,20 @@ export function App() {
       case "notes":
         return notesOf(view.classId);
       case "calendar":
-        return <CalendarPage classes={classes} chats={chats} holidays={holidays} />;
+        return (
+          <CalendarPage
+            classes={classes}
+            chats={chats}
+            holidays={holidays}
+            timetable={timetable}
+            span={span}
+            onSpan={setSpan}
+            onSettings={() => {
+              setSettingsPoint("calendar");
+              go({ kind: "settings" });
+            }}
+          />
+        );
     }
     if (!accountsProps) return <NoAccountsYet problem={accountsProblem} />;
     // Until everything is known, the start page would only appear for a moment.

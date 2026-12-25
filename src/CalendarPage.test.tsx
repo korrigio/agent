@@ -13,6 +13,18 @@ import type {
 import { CalendarPage } from "./CalendarPage.tsx";
 import { EventStep } from "./EventStep.tsx";
 import { useHolidays } from "./useHolidays.ts";
+import type { Timetable } from "./useTimetable.ts";
+
+const NO_TIMETABLE: Timetable = {
+  source: null,
+  isKnown: true,
+  sourceProblem: null,
+  problem: null,
+  isReading: false,
+  renewed: 0,
+  onRead: () => {},
+  onChanged: () => Promise.resolve(),
+};
 
 const classes = [
   { id: 7, name: "8b Geografie", folders: [] },
@@ -46,6 +58,8 @@ let refusals: Record<string, Problem | HolidaysProblem>;
 let answers: Record<string, unknown>;
 /** What loading the holidays of Hesse ends with. */
 let slow: Promise<unknown>;
+/** The answers about the calendar, if the test lets them go. */
+let waiting: ((value: Overview) => void)[] | null;
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date(2027, 0, 13, 12) });
@@ -53,9 +67,11 @@ beforeEach(() => {
   refusals = {};
   answers = {};
   slow = Promise.resolve(null);
+  waiting = null;
   overview = { events: [], holidays: null };
   mockIPC((command, input) => {
     calls.push([command, input]);
+    if (command === "read_calendar" && waiting) return new Promise((go) => waiting?.push(go));
     if (command in refusals) return Promise.reject(refusals[command]);
     if (command === "renew_holidays" && (input as { state: string }).state === "HE") return slow;
     return command === "read_calendar" ? structuredClone(overview) : answers[command] ?? null;
@@ -98,6 +114,10 @@ function Page({ state = null, onChoose = () => Promise.resolve(null), only = cla
       classes={only}
       chats={null}
       holidays={{ state, isUnreadable: false, onChoose, loading }}
+      timetable={NO_TIMETABLE}
+      span="month"
+      onSpan={() => {}}
+      onSettings={() => {}}
     />
   );
 }
@@ -387,4 +407,23 @@ test("a broken calendar is not a change by somebody else", async () => {
   await screen.findByText(/Der Kalender lässt sich gerade nicht öffnen/);
   expect(screen.queryByText(/inzwischen anders/)).toBeNull();
   expect(screen.getByRole("button", { name: UNDO })).toBeTruthy();
+});
+
+test("a late answer about the state before shows nothing", async () => {
+  const only = (name: string) => ({
+    events: [],
+    holidays: withHolidays(holiday(name, "2027-01-20", "2027-01-20")),
+  });
+  const { rerender } = await show({ state: "BY" });
+  const late: typeof waiting = [];
+  waiting = late;
+  rerender(<Page state="HH" />);
+  await waitFor(() => expect(late.length).toBeGreaterThan(0));
+  waiting = null;
+  overview = only("Berliner Tag");
+  rerender(<Page state="BE" />);
+  expect((await screen.findAllByText("Berliner Tag")).length).toBeGreaterThan(0);
+  await act(() => Promise.resolve(late.forEach((answer) => answer(only("Hamburger Tag")))));
+  expect(screen.queryAllByText("Hamburger Tag")).toEqual([]);
+  expect(screen.getAllByText("Berliner Tag").length).toBeGreaterThan(0);
 });

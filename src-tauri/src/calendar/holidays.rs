@@ -164,7 +164,7 @@ impl Entry {
             .filter(|(code, _)| has(code))
             .map(|(_, name)| *name)
             .collect();
-        let places = german(&self.comment);
+        let places = first_text(&self.comment);
         match schools[..] {
             [only] => Some(only.into()),
             _ => places,
@@ -175,7 +175,7 @@ impl Entry {
     fn holiday(&self, is_school: bool) -> Option<Holiday> {
         let (first, last) = (Day::parse(&self.start_date)?, Day::parse(&self.end_date)?);
         (first <= last).then_some(Holiday {
-            name: german(&self.name)?,
+            name: first_text(&self.name)?,
             only: self.only(),
             first: first.to_string(),
             last: last.to_string(),
@@ -185,7 +185,7 @@ impl Entry {
 }
 
 /// The first text. It comes from outside and is shown to the teacher and the model.
-fn german(texts: &[Text]) -> Option<String> {
+fn first_text(texts: &[Text]) -> Option<String> {
     let text = short(&texts.first()?.text, MAX_NAME);
     (!text.is_empty()).then_some(text)
 }

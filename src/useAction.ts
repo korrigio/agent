@@ -4,6 +4,18 @@ import { ask, explain } from "./problems.ts";
 
 type Change = Promise<{ status: "ok"; data: null } | { status: "error"; error: Problem }>;
 
+/**
+ * For questions whose answers can overtake each other, for example when the teacher goes on to another week. Each question gets a
+ * function that says whether it is still the last one.
+ */
+export function useLatest() {
+  const last = useRef(0);
+  return useCallback(() => {
+    const own = ++last.current;
+    return () => own === last.current;
+  }, []);
+}
+
 /** Runs what the teacher clicked, one thing at a time. An action returns why it had no effect, or nothing. */
 export function useAction() {
   const [busy, setBusy] = useState(false);
@@ -30,16 +42,27 @@ export function useChanges(
   renew: () => Promise<void>,
   news: unknown,
 ) {
+  const latest = useRef(renew);
+  /** There was something to read again while a change was being made. */
+  const missed = useRef(false);
   useEffect(() => {
+    latest.current = renew;
     const renewUnlessWorking = () => {
-      if (!working.current) void renew();
+      if (working.current) missed.current = true;
+      else void renew();
     };
     renewUnlessWorking();
     globalThis.addEventListener("focus", renewUnlessWorking);
     return () => globalThis.removeEventListener("focus", renewUnlessWorking);
   }, [renew, working, news]);
 
-  return changeAnd(run, renew);
+  // The teacher can go on, for example to another week, while something is being changed.
+  return changeAnd(run, async () => {
+    do {
+      missed.current = false;
+      await latest.current();
+    } while (missed.current);
+  });
 }
 
 /** Changes something and shows what it is like then. `onDone` only follows when it worked. */

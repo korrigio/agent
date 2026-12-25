@@ -133,9 +133,9 @@ impl Agent {
         self.calendar.import_timetable(file).await
     }
 
-    pub async fn renew_timetable(&self, now: bool) -> Result<(), TimetableProblem> {
+    pub async fn renew_timetable(&self, is_wanted: bool) -> Result<(), TimetableProblem> {
         self.enter_calendar().await?;
-        self.calendar.renew_timetable(now).await
+        self.calendar.renew_timetable(is_wanted).await
     }
 
     pub async fn remove_timetable(&self) -> Result<(), TimetableProblem> {

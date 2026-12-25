@@ -2,7 +2,7 @@
 
 Status: 25 December 2026. The closed workspace, the app's window with the overview of the classes, the file service with
 history and undo, the connections to ChatGPT and Gemini, the page images, the agent with its tools, many chats at the same
-time, the visible memory, the calendar with dates and holidays, and the backup with its way to another computer exist, and the agent can tidy the folders of a class and
+time, the visible memory, the calendar with dates, holidays and the timetable, and the backup with its way to another computer exist, and the agent can tidy the folders of a class and
 interview the teacher to fill the memory. On 24 December Felix began the first test with real accounts: ChatGPT and Gemini's free
 plan both read his material and suggested ideas for a lesson. A file made with a real account has not been judged yet. The sections
 "The window" and "Wording" and what is marked with "(planned)" were decided on that day. `tasks/findings.md` says which of it is
@@ -152,21 +152,26 @@ agent does not change the wording of existing texts because of this.
 ## Calendar and timetable
 
 The calendar belongs to the app and needs no account. Without internet it shows what it loaded last. It stands in the bar on the left as "Kalender".
-Dates, holidays and what the agent does with them are built; the timetable and the next lessons are planned (`tasks/findings.md`).
+Dates, holidays, the timetable and what the agent does with them are built; the next lessons on the start page are planned (`tasks/findings.md`).
 
 - **Dates:** exams and other dates, each for one class or for none. The teacher enters them in the calendar or says them in the chat;
   then the chat says in one line what was entered, changed or deleted, and it can be undone as long as nobody has changed the same date since. Holidays and days off of
   the teacher's state are loaded from OpenHolidays, an open data project, and kept.
-- **Timetable:** the lessons of a normal week, entered once by hand, also with alternating weeks. Or a calendar link or a calendar file,
+- **Timetable:** the lessons of a normal week, entered once by hand, also with alternating weeks. They count for one school year. Holidays take lessons
+  out by themselves, and the teacher can cancel or move a single one. Or a calendar link or a calendar file,
   which many timetable programs can give. WebUntis offers teachers such a personal link in their profile. The app
-  reads it again by itself, so that changes arrive. The teacher says once which entries belong to which class.
+  reads the link when it starts and every four hours, so that changes arrive; a file is read once. The app suggests which entries belong to which class, and the teacher
+  confirms or corrects that once. Entries without a class, such as a conference, can be hidden. The calendar shows the lessons in a week, like a timetable.
+- **When the link changes:** a lesson that is marked as cancelled is shown as cancelled, and a moved one at its new time. One that disappears counts as cancelled when the
+  link still covers its day and nothing else has taken its place. If the link cannot be read, the last state stays, and the calendar says how old it is and why.
 - **What the agent knows:** the holidays, and the dates and lessons of the class of its chat: when the next lesson is, what is cancelled and
-  how many lessons are left before an exam. It does not get dates of other classes and dates without a class.
+  how many lessons are left before an exam. The app counts them, and it says when the number is not complete. The agent does not get dates and lessons of other classes or without a class, and of what
+  the timetable program writes it only gets the rooms.
 - **The next lessons** stand on the start page, with what is prepared and what is missing. A click begins the preparation. After a
   lesson the teacher can say in one sentence how it went, and the agent uses that when the topic comes again.
 
-The link to a timetable is like a password: whoever has it can read the timetable. The app keeps it like the access to the AI and never shows it to the
-agent.
+The link to a timetable is like a password: whoever has it can read the timetable. The app keeps it like the access to the AI, never shows it to the
+agent and does not take it into a backup.
 
 ## Context and memory
 
@@ -245,11 +250,11 @@ the teacher edits it afterwards, taking the change back keeps their work.
 ## Backup and a new computer
 
 Everything that the app has learned is on one computer. The settings therefore have the point "Sicherung": one click saves the
-classes, chats, memory, dates, settings and the older versions of the files into one file where the teacher wants it. Before that the
+classes, chats, memory, dates, lessons, settings and the older versions of the files into one file where the teacher wants it. Before that the
 app says how large it will be, and the teacher can leave out the older versions. Chats go on meanwhile. The file is read again
 after writing, and only then it gets its name.
 
-- **Not in it:** the access to the AI and the speech recognition, which are set up again on a new computer, and the teacher's lesson
+- **Not in it:** the access to the AI, the link to the timetable and the speech recognition, which are set up again on a new computer, and the teacher's lesson
   files, which they save themselves. The file contains all chats and has no password, so it belongs in a safe place. The app does
   not save it into a folder of a class, where the agent and colleagues could read it.
 - **Bringing it back** is offered on the first start and in the settings. The app checks the file and shows from when it is, what
@@ -277,7 +282,7 @@ There are no automatic backups, no cloud and no synchronising of two computers.
 - Web search where the connected AI service supports it, without a second account. Otherwise the app
   says that web search is not available.
 - Visible, editable memory
-- A calendar with exam dates, other dates and holidays; the timetable (planned)
+- A calendar with exam dates, other dates, holidays and the timetable, by hand or from a calendar link
 - One current file per document, with a history of its versions (see "Files and versions")
 - Undo for every change to a file
 - AI accounts: sign-in with ChatGPT, or Google Gemini with an API key. Paid accounts are the main case.
@@ -361,6 +366,7 @@ is not used. If no tool works for a file, the app says that the layout was not c
 | [ChessRiddle Studio](https://github.com/felixabeck/chessriddle-studio) | AI sign-in and connections, document reading, recording for the voice input, patterns for memory and calendar | GPL-3.0 |
 | [Hermes Agent](https://github.com/NousResearch/hermes-agent) | the `microsoft-office` scripts and instructions, and the agent loop as a model | MIT |
 | [ONLYOFFICE](https://github.com/ONLYOFFICE) | converter for page images and old formats, as a separate program | AGPL-3.0 |
+| [calcard](https://github.com/stalwartlabs/calcard) | reads calendar files | Apache-2.0 or MIT |
 | [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) with [Parakeet](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) | recognises speech; the model is loaded by the teacher | Apache-2.0, CC-BY-4.0 |
 | New | agent loop, closed workspace, classes and context, interface, teaching instructions and templates | GPL-3.0 |
 
@@ -398,7 +404,7 @@ the teacher describes the mistakes in the chat.
 
 - What does the calendar link of WebUntis contain? Untis
   [describes it](https://webhelp.untis.com/HTML/WebHelp/uk/untis/wu_ical_kalender_abonnement.htm) for teachers and pupils, but not whether it has cancelled
-  lessons, exams and rooms, and how far it reaches. A real link shows this. If something important is missing, there are two other ways: the programme of Untis for
+  lessons, exams and rooms, and how far it reaches. The app reads ordinary calendar files and assumes nothing about WebUntis. A real link shows whether that is enough. If something important is missing, there are two other ways: the programme of Untis for
   partners, which starts with an enquiry, and the way of [BetterUntis](https://github.com/SapuSeven/BetterUntis) (GPL-3.0). BetterUntis uses the
   internal interface of Untis' own app; its developer expects it to go on working, but nothing was found in which Untis promises that.
 - Do publishers allow the use of their books with AI, or offer a licence for it? If so, the

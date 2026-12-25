@@ -1,5 +1,10 @@
 import { CalendarOff, MapPin, RotateCw } from "lucide-react";
-import { commands, type FederalState, type HolidaysProblem } from "./bindings.ts";
+import {
+  commands,
+  type FederalState,
+  type Holiday_Serialize as Holiday,
+  type HolidaysProblem,
+} from "./bindings.ts";
 import { inWords } from "./days.ts";
 import { type Choosable, ListMenu } from "./ListMenu.tsx";
 import { ask, explain, explainAi } from "./problems.ts";
@@ -47,6 +52,9 @@ const OPTIONS: Choosable<FederalState | null>[] = [
     icon: MapPin,
   })),
 ];
+
+export const nameOfHoliday = ({ name, only }: Holiday) =>
+  only === null ? name : `${name} (${only})`;
 
 export type HolidaysProps = {
   /** Nothing until the teacher has chosen one. */

@@ -77,8 +77,8 @@ export function EditClass({ name, folders, naming, busy, ...actions }: {
             ? (
               <div role="alert">
                 <p>
-                  Die Klasse verschwindet aus der App, ihre Termine werden aus dem Kalender
-                  gelöscht, und der Agent vergisst, was er sich zu ihr gemerkt hat. Ihre Chats
+                  Die Klasse verschwindet aus der App, ihre Termine und Stunden verschwinden aus dem
+                  Kalender, und der Agent vergisst, was er sich zu ihr gemerkt hat. Ihre Chats
                   findest du dann unter „Ohne Klasse“. Deine Dateien bleiben, wo sie sind.
                 </p>
                 <div className="actions">
