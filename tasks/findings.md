@@ -1067,7 +1067,7 @@ it and `drain-findings.sh` works through it.
 
 ### 2026-12-25 — The teacher's own templates for worksheets and slides
 
-* **ID:** f-20261225-09 · **Status:** open · **Area:** agent · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20261225-09 · **Status:** handled · **Area:** agent · **Root:** - · **Entry:** build · **Blocked:** none
 
 * **Defect:** many teachers have one look for all their sheets: header with name, class and date, logo of the school, font, numbering of the tasks. The table of the memory in `docs/CONCEPT.md` names "templates" for the teacher, but the app has no place for them. The memory only holds short lines of text, and a file in one class cannot be used in another. So every new document looks as the model decides, and the teacher corrects the same things each time.
 * **Where:** `src-tauri/src/agent/` (what a request contains, opening files), `src/SettingsPage.tsx`, `src/Notes.tsx`, `workspace/office/word.md` and `powerpoint.md`; `docx_template.py` and `pptx_from_template.py` there already fill templates.
@@ -1078,6 +1078,16 @@ it and `drain-findings.sh` works through it.
 * **Open question:** how does the agent tell what belongs to the look and what is old content when a template is simply a finished worksheet, and does the teacher see a first page as a check when they add it?
 * **Found by:** the planning session, 2026-12-25, after Felix asked for additions that do not wait for his test. The idea is not his own wish.
 * **Impact class:** behaviour
+
+**Handled 2026-12-25** in a9acfe7 and 78c4e48, drain session a8970a1d-dc54-4060-92af-bb6cc2b047e6.
+
+- **Built:** all seven points of the goal. The settings have "Vorlagen" with the first page, a name and a sentence for each template; Word and PowerPoint files, also .dotx, .potx and .ppsx, up to 20 MB each and 15 in all. The app keeps a copy. Every chat knows them, also one without a class. The agent has the tool `use_template`, and the chat says which one was used. The talk about the teacher mentions them once.
+- **Open question:** decided in d-20261225-08. Nothing old comes along unless the agent keeps it on purpose, and saving names what is left. The teacher sees the first page.
+- **Found on the way and repaired:** `docx_validate` called every document with a picture in its header broken; a copied slide lost its background; reading a document added empty headers; replacing a text did not reach text boxes, form fields and groups.
+- **Tests:** a worksheet with a header table and a logo, old tasks, two sections, text boxes, a comment, a footnote, a tracked change and a lock; a presentation with a background picture, notes, a chart in a group and a hidden slide. No old word and no old picture is left in any part of the new files. In the class, in another class and without one; deleted; the same names; broken, with a password, too large, another kind, a 16th; a full working folder; a workspace that does not start; a backup and one with wrong rows. About 40 single faults were put into the code, and each turned a test red except the second look at the number of templates, which only matters for two at the same moment. The pages of a template and its new document were compared by eye. Screenshots with made-up answers in Chrome, light and dark, 1200, 800 and 600 pixels.
+- **Reuse:** the way of the added files and the first page of the panel in this app, and the Office scripts of Hermes. Nothing that fits in ChessRiddle Studio or Korrigio.
+- **Not proven:** whether a real model keeps to it and the documents look good, noted in f-20261223-06. Word and PowerPoint themselves, and clicking through the built app, were not tried.
+<!-- ledger-meta {"command":"close","effect_lines":8,"effect_sha256":"04b7ae2eda38b948ab31c4512c2dff2089d9f4a910e96d0f675295282d6064fa","header_sha256":"806f142e12ffcf1decc42d8e2533393aaf3d06b82abcc34e3facd79e4ffe77d2","header_status":"handled","input_sha256":"864115a52457fea87e9f74e37d93e9693bfa4a3dfa58e213ddcfe948b3cae93a","kind":"mutation-receipt","operation":"0ff270f085f9ff40f6771c657be515249fb6075cf4b57dffe60c7f37915117ec","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-09"],"target":"f-20261225-09","v":1} -->
 
 ### 2026-12-25 — Exams with points, solutions and two groups
 
