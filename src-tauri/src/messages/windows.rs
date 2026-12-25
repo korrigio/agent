@@ -1,7 +1,7 @@
 //! Messages of Windows. It shows them only for an app that is installed, because it knows the app by its entry in the start
 //! menu, to which the installer gives the app's identifier.
 
-use tauri::WebviewWindow;
+use tauri::{Manager, WebviewWindow};
 use tauri_winrt_notification::Toast;
 
 use super::{Text, come_to_front};

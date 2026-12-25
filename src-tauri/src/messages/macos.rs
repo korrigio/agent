@@ -3,7 +3,7 @@
 use std::sync::OnceLock;
 
 use mac_notification_sys::{Notification, NotificationResponse, set_application};
-use tauri::WebviewWindow;
+use tauri::{Manager, WebviewWindow};
 
 use super::{Text, come_to_front};
 
