@@ -1117,7 +1117,7 @@ it and `drain-findings.sh` works through it.
 
 ### 2026-12-25 — Use a lesson again in another class
 
-* **ID:** f-20261225-11 · **Status:** open · **Area:** agent · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20261225-11 · **Status:** handled · **Area:** agent · **Root:** - · **Entry:** build · **Blocked:** none
 
 * **Defect:** many teachers have the same subject in two classes of a year, and the same lesson again a year later. A chat reaches only the folders of its own class and loads nothing from others, which is right. But there is no way to hand over a lesson on purpose. The teacher has to copy files by hand in the file manager and explain the idea again.
 * **Where:** `src-tauri/src/agent/` (`store.rs`, `added.rs`, `mod.rs`), `src-tauri/src/files/`, `src/ChatActions.tsx`, `src/FilesPanel.tsx`.
@@ -1128,6 +1128,17 @@ it and `drain-findings.sh` works through it.
 * **Open question:** who writes the summary? A request to the AI costs time and quota and needs a connected account; the words of the teacher and the last answer cost nothing but may be long or miss the concept.
 * **Found by:** the planning session, 2026-12-25, after Felix asked for additions that do not wait for his test. The idea is not his own wish.
 * **Impact class:** behaviour
+
+**Handled 2026-12-25** in 0c398ed, decision d-20261225-09, drain session 4bf3ad49-cae9-49f5-8c64-bb8528272b93.
+
+- **Built:** all six points of the goal. New are `src-tauri/src/agent/handover.rs`, `src/HandOver.tsx` and `src/useHandovers.ts`; the choice is an icon in the head of the open chat, not in `ChatActions.tsx` or the panel with the files.
+- **Open question:** the AI writes the summary, from what was said in the chat only. Without an answer the teacher learns why and can write it.
+- **Also decided:** a file goes along as it is in the folder at the moment of the click, with what the teacher changed since; unsaved work of the agent stays. The new chat gets the name of the first one, without asking a model. What was taken along waits in the other class until it is sent or discarded, and a message that was begun there before stays. While the agent works in a chat it cannot be taken along. That nothing is saved before the teacher has said what should happen is an instruction to the model, not a lock.
+- **Tests:** only the chosen files and the summary reach the new chat, and nothing of notes, dates, remarks, other files and unsaved work; the first chat, its files, both memories and the calendar stay the same; no files, a file that is gone or was changed, too many, too large, broken, two with the same name, another class; no answer and an empty one; cancelled before and during the request; restart and a deleted first chat. 29 single faults each turned a test red.
+- **Seen:** the choice and the new chat in Chrome with made-up answers, light and dark, 1100x740 and 720x480. The built app was not clicked through.
+- **Looked up:** ChessRiddle Studio has nothing that hands material over between chats. Hermes branches a chat with all its messages, which is what must not happen here. Used from this app: the way of the added files and the small request for a name.
+- **Not proven:** whether a real model leaves out everything of the first class and adapts well, noted in f-20261223-06.
+<!-- ledger-meta {"command":"close","effect_lines":9,"effect_sha256":"31733ba3321cca6032b9314cddaecaedb43b78877ff84b44f4a1163df5c92cab","header_sha256":"6391b6672861d9eb38ae745a404a180a33f0e51b9ad2c6f40d97a7260f96fcd4","header_status":"handled","input_sha256":"8c57623f214d225379f7eaa1a36a080f6fa66d4345594e193f75c16505a526ec","kind":"mutation-receipt","operation":"1ef44f8d720675b3978b7190361907235d47d369871c3cc70fc2b4a3e69e4389","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-11"],"target":"f-20261225-11","v":1} -->
 
 ### 2026-12-25 — Back up the app's data and move to a new computer
 
