@@ -1175,3 +1175,22 @@ it and `drain-findings.sh` works through it.
 * **Open question:** how does a user of a published app get a corrected address when a state changes its site, before there are automatic updates?
 * **Found by:** Felix, 2026-12-25 (all states instead of Bavaria); the sources by the planning session of the same day.
 * **Impact class:** behaviour
+
+---
+
+## 2026-12-25 — filed through the inbox spool
+
+### 2026-12-25 — Days without lessons that the holidays of the state do not have
+
+* **ID:** f-20261225-16 · **Status:** open · **Area:** app · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Filed from:** 15593661-4470-4984-9c67-7216b322d3c4
+
+* **Defect:** each school has a few free days of its own ("bewegliche Ferientage", pedagogical days, sports days), and a class has trips. OpenHolidays does not have them. In a timetable that the teacher entered by hand all lessons of such a day take place, so the teacher has to cancel each of them, and until then the number of lessons before an exam that the agent gets is too high.
+* **Failure scenario:** the teacher enters a pedagogical day in the calendar as "Anderer Termin" without a class. The week still shows five lessons on it, and the agent counts them and names one as the next lesson.
+* **Depends on:** the timetable, f-20261225-06.
+* **Where:** `EventKind` in `src-tauri/src/calendar/mod.rs`, the lessons by hand in `src-tauri/src/calendar/timetable.rs`, `src/EventForm.tsx`, `enter_date` in `src-tauri/src/agent/tools.rs`.
+* **Goal:** a date can be of a third kind, "Kein Unterricht". On its days, or during its times if it has some, the lessons by hand of the same class do not take place, or those of all classes if it has no class. The agent can enter it for its own class when the teacher says it, for example for a trip.
+* **Proof:** tests for a day, several days and a part of a day, with and without a class, and for the number before an exam. A screenshot of the week.
+* **Spotted outside diff:** left out of f-20261225-06 by the review of its plan, because it goes beyond that entry.
+* **Found by:** Claude Code (Opus 5.6) while planning f-20261225-06, 2026-12-25. The idea is not Felix's own wish.
+* **Impact class:** behaviour
