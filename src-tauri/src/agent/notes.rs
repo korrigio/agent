@@ -17,7 +17,9 @@ use super::store::{Chat, Store, short_name};
 use super::tools::Done;
 use super::{Agent, Item, Pause};
 use crate::ai::Message;
+use crate::calendar::Day;
 use crate::files::Problem;
+use crate::one_line;
 
 /// Characters of one line. The window knows it too, see `MAX_TEXT` in `src/Notes.tsx`.
 const MAX_TEXT: usize = 200;
@@ -253,10 +255,9 @@ impl Store {
         Ok(names.collect::<Result<_, _>>()?)
     }
 
-    /// Today where the teacher is, for example 2026-12-24.
-    pub fn today(&self) -> Result<String, Problem> {
-        let query = "SELECT date('now', 'localtime')";
-        Ok((self.database).query_row(query, [], |row| row.get(0))?)
+    /// Today where the teacher is.
+    pub fn today(&self) -> Result<Day, Problem> {
+        Day::today(&self.database)
     }
 
     /// Does what the agent wants to remember or forget in a chat of this class, or nothing at all. Doing it twice is
@@ -654,10 +655,6 @@ fn store_subject(database: &Connection, class: u32, name: &str) -> Result<(), Pr
     Ok(())
 }
 
-fn one_line(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
 fn same_name(one: &str, other: &str) -> bool {
     one.to_lowercase() == other.to_lowercase()
 }
@@ -684,7 +681,7 @@ fn is_similar(one: &str, other: &str) -> bool {
 }
 
 /// Whether the teacher wrote these words in this order.
-fn has_said(messages: &[Message], passage: &str) -> bool {
+pub fn has_said(messages: &[Message], passage: &str) -> bool {
     messages.iter().any(|message| match message {
         Message::Teacher(said) => has_words(&said.text, passage),
         _ => false,

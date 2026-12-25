@@ -3,6 +3,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import { Connect, NoAccountsYet, Notice, useAccounts } from "./Accounts.tsx";
 import { type AllAttached, forget } from "./Attached.tsx";
 import { Bar, type View } from "./Bar.tsx";
+import { CalendarPage } from "./CalendarPage.tsx";
 import {
   type ChatEntry_Serialize as ChatEntry,
   type Choice,
@@ -26,6 +27,7 @@ import { FilesButton, filesOf, FilesPanel } from "./FilesPanel.tsx";
 import { ask, explain } from "./problems.ts";
 import { type Point, SettingsPage } from "./SettingsPage.tsx";
 import { useAction } from "./useAction.ts";
+import { useHolidays } from "./useHolidays.ts";
 import { useSpeech } from "./useSpeech.ts";
 import { Help, Welcome } from "./Welcome.tsx";
 
@@ -133,6 +135,8 @@ export function App() {
     changes.current = done;
     return done;
   }, []);
+
+  const loading = useHolidays(settings?.state ?? null, view.kind === "calendar");
 
   const connected = SERVICES.filter((service) => accounts?.[service].state === "connected");
   /** Whoever has a chat knows the app, also when it is older than the introduction. */
@@ -288,6 +292,13 @@ export function App() {
     />
   );
 
+  const holidays = {
+    state: settings?.state ?? null,
+    isUnreadable: settings === null && settingsProblem !== null,
+    onChoose: (state: Settings["state"]) => change(() => ({ state })),
+    loading,
+  };
+
   const page = (): ReactNode => {
     if (!classes) return listProblem && <p role="alert">{listProblem}</p>;
     const noticeOfService = notice && (
@@ -316,6 +327,7 @@ export function App() {
             onChange={(changed) => change(() => changed)}
             speech={speech}
             notes={notesOf(null)}
+            holidays={holidays}
             busy={busy}
             onOpenLicences={openLicences}
           />
@@ -328,6 +340,8 @@ export function App() {
         return <Help />;
       case "notes":
         return notesOf(view.classId);
+      case "calendar":
+        return <CalendarPage classes={classes} chats={chats} holidays={holidays} />;
     }
     if (!accountsProps) return <NoAccountsYet problem={accountsProblem} />;
     // Until everything is known, the start page would only appear for a moment.

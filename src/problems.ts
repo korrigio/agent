@@ -68,6 +68,14 @@ export function explain(problem: Problem): string {
     case "chatFull":
       return "Dieser Chat hat keinen Platz mehr dafür. Nimm Dateien aus der Nachricht oder beginne " +
         "einen neuen Chat.";
+    case "calendarUnavailable":
+      return "Der Kalender lässt sich gerade nicht öffnen. Starte die App noch einmal. Alles andere " +
+        "funktioniert ohne ihn.";
+    case "eventChanged":
+      return "Dieser Termin wurde inzwischen geändert oder gelöscht. Es wurde nichts überschrieben. " +
+        "Sieh im Kalender nach.";
+    case "eventInvalid":
+      return "So geht der Termin nicht. Prüfe den Titel, die Tage und die Uhrzeiten.";
     case "noClipboard":
       return "Die Zwischenablage lässt sich gerade nicht lesen. Speichere das Bild als Datei und " +
         "füge es mit der Büroklammer hinzu.";

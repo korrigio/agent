@@ -2,17 +2,15 @@
 //! Commons: an address or a licence that the model names could be wrong, or could carry the teacher's files to a
 //! stranger.
 
-use std::time::Duration;
-
-use reqwest::Client;
 use serde::Deserialize;
 use serde_json::Value;
 
 use crate::ai::{Picture, PictureFormat};
+use crate::one_line;
+use crate::web::{Unanswered, Web};
 
 const API: &str = "https://commons.wikimedia.org/w/api.php";
 const FILES: &str = "https://upload.wikimedia.org/";
-const PATIENCE: Duration = Duration::from_secs(30);
 const MAX_ANSWER: usize = 2 * 1024 * 1024;
 const MAX_PICTURE: usize = 20 * 1024 * 1024;
 const RESULTS: usize = 6;
@@ -23,7 +21,7 @@ const PREVIEW_WIDTH: u32 = 330;
 const WIDTH: u32 = 1920;
 
 pub struct Commons {
-    client: Option<Client>,
+    web: Web,
     api: String,
     /// How the address of every picture begins.
     files: String,
@@ -104,21 +102,8 @@ impl Default for Commons {
 impl Commons {
     /// `files` is how the address of every picture has to begin.
     pub fn at(api: &str, files: &str) -> Self {
-        // Commons asks programs to say who they are.
-        const NAME: &str = concat!(
-            "KorrigioAgent/",
-            env!("CARGO_PKG_VERSION"),
-            " (https://github.com/korrigio/agent)"
-        );
-        let client = Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .user_agent(NAME)
-            .timeout(PATIENCE)
-            .build()
-            .inspect_err(|error| eprintln!("no connection to Commons is possible: {error:?}"))
-            .ok();
         Self {
-            client,
+            web: Web::default(),
             api: api.into(),
             files: files.into(),
         }
@@ -233,23 +218,12 @@ impl Commons {
     }
 
     async fn get(&self, address: &str, limit: usize) -> Result<Vec<u8>, Refusal> {
-        let client = self.client.as_ref().ok_or("no connection is possible")?;
-        let lost = |error: reqwest::Error| {
-            eprintln!("Commons cannot be reached: {error:?}");
-            String::from("Wikimedia Commons cannot be reached")
-        };
-        let mut response = client.get(address).send().await.map_err(lost)?;
-        if !response.status().is_success() {
-            return Err(format!("Wikimedia Commons answered {}", response.status()));
-        }
-        let mut bytes = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(lost)? {
-            if bytes.len() + chunk.len() > limit {
-                return Err("the answer of Wikimedia Commons is too large".into());
-            }
-            bytes.extend_from_slice(&chunk);
-        }
-        Ok(bytes)
+        let answer = self.web.get(address, limit).await;
+        answer.map_err(|problem| match problem {
+            Unanswered::Unreachable => "Wikimedia Commons cannot be reached".into(),
+            Unanswered::Refused(status) => format!("Wikimedia Commons answered {status}"),
+            Unanswered::TooLarge => "the answer of Wikimedia Commons is too large".into(),
+        })
     }
 }
 
@@ -281,7 +255,7 @@ fn without_tags(html: &str) -> String {
     ] {
         text = text.replace(code, char);
     }
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
+    one_line(&text)
 }
 
 #[cfg(test)]

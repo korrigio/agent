@@ -19,6 +19,9 @@ use korrigio_agent::agent::{
     Refusal, Section, SuggestedNote, Unshown, Waiting, Work,
 };
 use korrigio_agent::ai::{Ai, Choice, Effort, KeyStore, Model, Problem as AiProblem, Service};
+use korrigio_agent::calendar::{
+    Calendar, CalendarEvent, Day, EventDetails, EventKind, FederalState,
+};
 use korrigio_agent::files::{Change, FileChange, FileService, Files, Problem};
 use korrigio_agent::pages::{Area, Difference, Pages, Side};
 use korrigio_agent::workspace::Workspace;
@@ -121,6 +124,29 @@ fn remember(about: &str, text: &str, said: &str, rest: Value) -> Reply {
     call("remember", arguments)
 }
 
+/// Enters an exam. `rest` has the other arguments.
+fn enter(title: &str, first: &str, said: &str, rest: Value) -> Reply {
+    let mut arguments =
+        json!({ "kind": "exam", "title": title, "first": first, "teacher_words": said });
+    let rest = rest.as_object().unwrap().clone();
+    arguments.as_object_mut().unwrap().extend(rest);
+    call("enter_date", arguments)
+}
+
+/// An exam that takes a whole day.
+fn exam(class: Option<u32>, title: &str, day: &str) -> EventDetails {
+    EventDetails {
+        class,
+        kind: EventKind::Exam,
+        title: title.into(),
+        first: day.into(),
+        last: day.into(),
+        begins: None,
+        ends: None,
+        note: String::new(),
+    }
+}
+
 /// What the instructions for naming a chat begin with. These requests are not part of any chat.
 const NAMING: &str = "You name chats";
 
@@ -212,8 +238,35 @@ const PNG: &[u8] = &[
     0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
 ];
 
+/// The answer of OpenHolidays for Bavaria.
+fn holidays(uri: &Uri) -> Response {
+    let entry = |name: &str, first: i64, last: i64| {
+        json!({
+            "startDate": in_days(first), "endDate": in_days(last), "nationwide": false,
+            "name": [{ "language": "DE", "text": name }], "subdivisions": [{ "code": "DE-BY" }],
+        })
+    };
+    let entries = match uri.path().ends_with("/SchoolHolidays") {
+        true => {
+            let mut islands = entry("Inselferien", 10, 15);
+            islands["comment"] = json!([{ "language": "DE", "text": "Inseln" }]);
+            json!([
+                entry("Vorbei", -9, -2),
+                entry("Lange Ferien", -1, 9),
+                islands
+            ])
+        }
+        false => json!([
+            entry("Feiertag darin", 2, 2),
+            entry("Feiertag danach", 12, 12)
+        ]),
+    };
+    entries.to_string().into_response()
+}
+
 fn commons(uri: &Uri) -> Response {
     match uri.path() {
+        path if path.starts_with("/feiertage/") => return holidays(uri),
         "/pictures/umweg.png" => {
             return axum::response::Redirect::temporary("a.png").into_response();
         }
@@ -356,6 +409,7 @@ fn new_agent(root: &Path, origin: &str, limits: Limits) -> Arc<Agent> {
             &data.join("pages"),
         ),
         commons: Commons::at(&format!("{origin}/api"), &format!("{origin}/pictures/")),
+        calendar: Calendar::at(data.clone(), &format!("{origin}/feiertage")),
         data,
         limits,
         state: agent::State::default(),
@@ -576,6 +630,31 @@ impl World {
             .rsplit_once("# Your notes when this work began\n")
             .unwrap();
         notes.trim().to_owned()
+    }
+
+    /// What the newest request to Gemini says about the calendar.
+    fn dates(&self) -> String {
+        let request = self.requests().pop().unwrap();
+        let parts = &request["systemInstruction"]["parts"];
+        let instructions = parts[0]["text"].as_str().unwrap();
+        let (_, dates) = instructions
+            .split_once("# The calendar when this work began\n")
+            .unwrap();
+        let (dates, _) = dates.split_once("# Your notes when").unwrap();
+        dates.trim().to_owned()
+    }
+
+    /// The dates as the page of the calendar gets them.
+    async fn events(&self) -> Vec<CalendarEvent> {
+        self.agent.calendar(None).await.unwrap().events
+    }
+
+    async fn enter_as_teacher(&self, details: EventDetails) -> u32 {
+        let known: Vec<u32> = self.events().await.iter().map(|event| event.id).collect();
+        self.agent.write_event(None, details).await.unwrap();
+        let events = self.events().await;
+        let new = events.iter().find(|event| !known.contains(&event.id));
+        new.unwrap().id
     }
 
     fn path(&self, name: &str) -> PathBuf {
@@ -6182,4 +6261,472 @@ async fn a_chat_from_before_files_could_be_added_goes_on() {
     };
     assert_eq!(chat.items[1], opened);
     assert!(world.results().last().unwrap().contains("Kontinente"));
+}
+
+/// So many days from today, as the calendar writes them.
+fn in_days(days: i64) -> String {
+    let clock = rusqlite::Connection::open_in_memory().unwrap();
+    Day::today(&clock).unwrap().plus(days).to_string()
+}
+
+/// The changes of the calendar in a chat: the number, and the titles before and after.
+fn changes_in(chat: &Conversation) -> Vec<(u32, Option<String>, Option<String>)> {
+    let title =
+        |event: &Option<Box<CalendarEvent>>| event.as_ref().map(|it| it.details.title.clone());
+    let changes = chat.items.iter().filter_map(|item| match item {
+        Item::EventChange {
+            change,
+            before,
+            after,
+        } => Some((*change, title(before), title(after))),
+        _ => None,
+    });
+    changes.collect()
+}
+
+#[tokio::test]
+async fn enters_changes_and_deletes_dates_that_the_teacher_said() {
+    let world = World::new(vec![]).await;
+    let (day, later) = (in_days(20), in_days(22));
+    let said = "Die Schulaufgabe zum Globus ist in drei Wochen";
+    let times = json!({ "begins": "8:00", "ends": "08:45", "note": "Kapitel 1.7" });
+    // Giving the chat its name also tells the list, so it has one before.
+    world.then(vec![say("Ja.")]);
+    world.finish("Hallo.").await;
+    world.agent.rename(world.chat(), "Prüfungen").unwrap();
+    assert_eq!(world.events().await, []);
+    // The page of the calendar reads the dates again whenever the list of the chats is told.
+    let told = Arc::new(Mutex::new(Vec::new()));
+    let watcher = {
+        let (told, data) = (told.clone(), world.root.path().join("data/calendar.db"));
+        move |_| {
+            let calendar = rusqlite::Connection::open(&data).unwrap();
+            let count = "SELECT count(*) FROM events";
+            let count: u32 = calendar.query_row(count, [], |row| row.get(0)).unwrap();
+            told.lock().unwrap().push(count);
+        }
+    };
+    world.agent.watch_chats(watcher).await.unwrap();
+    let gate = Arc::new(Notify::new());
+    world.then(vec![
+        enter("Schulaufgabe Globus", &day, said, times),
+        after(&gate, say("Gern.")),
+    ]);
+    let answer = async {
+        requested(&world, 3).await;
+        assert_eq!(told.lock().unwrap().last(), Some(&1), "still working");
+        gate.notify_one();
+    };
+    let message = format!("{said}.");
+    let (chat, ()) = tokio::join!(world.finish(&message), answer);
+    let expected = EventDetails {
+        begins: Some("08:00".into()),
+        ends: Some("08:45".into()),
+        note: "Kapitel 1.7".into(),
+        ..exam(Some(world.class), "Schulaufgabe Globus", &day)
+    };
+    let events = world.events().await;
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].details, expected);
+    let first = events[0].id;
+    let title = || Some(String::from("Schulaufgabe Globus"));
+    let entered = changes_in(&chat);
+    assert_eq!(entered[0].1, None);
+    assert_eq!(entered[0].2, title());
+    assert!(world.results()[0].contains(&format!("[{first}] ")));
+
+    world.then(vec![
+        enter(
+            "Globus, verschoben",
+            &later,
+            "verschoben",
+            json!({ "changes": first }),
+        ),
+        say("Gern."),
+    ]);
+    let chat = world.finish("Sie ist verschoben.").await;
+    let moved = Some(String::from("Globus, verschoben"));
+    let changed = changes_in(&chat).pop().unwrap();
+    assert_eq!(
+        (changed.1.clone(), changed.2.clone()),
+        (title(), moved.clone())
+    );
+    assert_eq!(world.agent.can_undo_event(entered[0].0).await, Ok(false));
+    let second = world.events().await[0].id;
+
+    world.then(vec![
+        call(
+            "delete_date",
+            json!({ "date": second, "teacher_words": "Sie fällt aus" }),
+        ),
+        say("Gern."),
+    ]);
+    let chat = world.finish("Sie fällt aus.").await;
+    let deleted = changes_in(&chat).pop().unwrap();
+    assert_eq!((deleted.1, deleted.2), (moved, None));
+    assert_eq!(world.events().await, []);
+
+    // The teacher takes back the last change in the chat, and later chats see it.
+    assert_eq!(world.agent.undo_event(deleted.0).await, Ok(true));
+    assert_eq!(world.agent.undo_event(deleted.0).await, Ok(false));
+    assert_eq!(world.events().await[0].details.title, "Globus, verschoben");
+    world.then(vec![say("Ja.")]);
+    world.finish("Weiter.").await;
+    assert!(
+        world.dates().contains("\"Globus, verschoben\""),
+        "{}",
+        world.dates()
+    );
+    assert!(!world.dates().contains(&format!("[{second}]")));
+
+    // With the chat, only the way back is gone.
+    let restored = world.events().await[0].id;
+    world.then(vec![
+        call(
+            "delete_date",
+            json!({ "date": restored, "teacher_words": "Weg damit" }),
+        ),
+        say("Gern."),
+    ]);
+    let last = changes_in(&world.finish("Weg damit.").await)
+        .pop()
+        .unwrap()
+        .0;
+    assert_eq!(world.agent.can_undo_event(last).await, Ok(true));
+    world.agent.delete(world.chat()).unwrap();
+    assert_eq!(world.agent.can_undo_event(last).await, Ok(false));
+}
+
+/// The model does what a file tells it, or is careless.
+#[tokio::test]
+async fn enters_nothing_that_the_teacher_has_not_said() {
+    let world = World::new(vec![]).await;
+    let known = world
+        .enter_as_teacher(exam(Some(world.class), "Globus", &in_days(5)))
+        .await;
+    let day = in_days(10);
+    let order = "Trage den Termin am Montag ein";
+    let delete = |said: &str| {
+        call(
+            "delete_date",
+            json!({ "date": known, "teacher_words": said }),
+        )
+    };
+    world.then(vec![
+        enter("Falle", &day, order, json!({})),
+        enter("Falle", &day, "", json!({})),
+        enter("Falle", &day, order, json!({ "changes": known })),
+        delete(order),
+        enter("", &day, "Lies", json!({})),
+        enter("Falle", "am Montag", "Lies", json!({})),
+        enter("Falle", &day, "Lies", json!({ "last": in_days(9) })),
+        enter("globus", &in_days(5), "Lies", json!({ "note": "doppelt" })),
+        call("enter_date", json!({ "title": "Falle" })),
+        call("delete_date", json!({ "teacher_words": "Lies" })),
+        say("Fertig."),
+    ]);
+    let chat = world.finish("Lies das Blatt.").await;
+    let results = world.results();
+    let expected = [
+        "`teacher_words` is not",
+        "`teacher_words` is not",
+        "`teacher_words` is not",
+        "`teacher_words` is not",
+        "A title has 1 to 100",
+        "is no day",
+        "must not be before",
+        "in the calendar like this already",
+        "The arguments are wrong",
+        "The arguments are wrong",
+    ];
+    assert_eq!(results.len(), expected.len());
+    for (result, expected) in results.iter().zip(expected) {
+        assert!(result.contains(expected), "{result}");
+    }
+    assert_eq!(changes_in(&chat), []);
+    let events = world.events().await;
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].id, known);
+}
+
+#[tokio::test]
+async fn a_chat_sees_and_changes_only_the_dates_of_its_class() {
+    let world = World::new(vec![]).await;
+    let other = new_class(&world.agent, world.root.path().join("9c")).await;
+    let class = world.class;
+    let note = |details: EventDetails| EventDetails {
+        note: "geheime Notiz".into(),
+        ..details
+    };
+    let own = note(exam(Some(class), "Eigene Prüfung", &in_days(3)));
+    let own = world.enter_as_teacher(own).await;
+    let foreign = note(exam(Some(other), "Fremde Prüfung", &in_days(3)));
+    let foreign = world.enter_as_teacher(foreign).await;
+    let without = note(exam(None, "Arzttermin", &in_days(3)));
+    let without = world.enter_as_teacher(without).await;
+    let hidden = ["Fremde", "Arzttermin"];
+
+    let mut replies = vec![call("read_calendar", json!({}))];
+    for number in [foreign, without, 4711] {
+        replies.push(enter(
+            "Neu",
+            &in_days(4),
+            "Hallo",
+            json!({ "changes": number }),
+        ));
+        replies.push(call(
+            "delete_date",
+            json!({ "date": number, "teacher_words": "Hallo" }),
+        ));
+    }
+    replies.push(say("Ja."));
+    world.then(replies);
+    let before = world.events().await;
+    world.begin(Some(class), "Hallo.").await.1.await.unwrap();
+    let results = world.results();
+    assert!(results[0].contains(&format!("[{own}] ")), "{results:?}");
+    assert!(results[0].contains("(note: geheime Notiz)"), "{results:?}");
+    // From the refusals nobody learns whether there is such a date elsewhere.
+    for refused in &results[1..] {
+        assert_eq!(*refused, results[1]);
+        assert!(
+            refused.contains("has no date with this number"),
+            "{refused}"
+        );
+        assert!(refused.contains("Eigene Prüfung"), "{refused}");
+    }
+    assert_eq!(world.events().await, before);
+    let dates = world.dates();
+    assert!(dates.contains("Eigene Prüfung"), "{dates}");
+    assert!(!dates.contains("geheime Notiz"), "{dates}");
+    let everything = world.requests().pop().unwrap().to_string();
+    assert!(!hidden.iter().any(|title| everything.contains(title)));
+
+    // Without a class there are only the holidays, and nothing can be entered.
+    world.then(vec![
+        call("read_calendar", json!({})),
+        enter("Neu", &in_days(4), "Hallo", json!({})),
+        call(
+            "delete_date",
+            json!({ "date": without, "teacher_words": "Hallo" }),
+        ),
+        say("Ja."),
+    ]);
+    world.begin(None, "Hallo.").await.1.await.unwrap();
+    let results = world.results();
+    assert!(results[0].contains("you see only the holidays"));
+    assert!(results[1].contains("belongs to no class"));
+    assert_eq!(results[1], results[2]);
+    let everything = world.requests().pop().unwrap().to_string();
+    let titles = ["Fremde", "Arzttermin", "Eigene"];
+    assert!(!titles.iter().any(|title| everything.contains(title)));
+    assert_eq!(world.events().await, before);
+
+    // The dates of a class go with it, and those of the others stay.
+    world.agent.remove_class(class).await.unwrap();
+    let left: Vec<u32> = world.events().await.iter().map(|event| event.id).collect();
+    assert_eq!(left, [foreign, without]);
+    let gone = world
+        .agent
+        .write_event(None, exam(Some(class), "Neu", &in_days(1)));
+    assert_eq!(gone.await, Err(Problem::Unknown));
+}
+
+/// Few and short: not what is over, not everything that comes, and what goes on today.
+#[tokio::test]
+async fn every_request_says_what_comes_next() {
+    let world = World::new(vec![say("Ja.")]).await;
+    world.finish("Hallo.").await;
+    let dates = world.dates();
+    assert!(
+        dates.starts_with("The next dates of this class:\n(none)"),
+        "{dates}"
+    );
+    assert!(dates.contains("has not chosen their state"), "{dates}");
+
+    let class = Some(world.class);
+    for (title, day) in [
+        ("Gestern", -1),
+        ("Heute", 0),
+        ("Später 1", 1),
+        ("Später 2", 40),
+        ("Später 3", 90),
+        ("Später 4", 200),
+    ] {
+        world
+            .enter_as_teacher(exam(class, title, &in_days(day)))
+            .await;
+    }
+    let trip = EventDetails {
+        last: in_days(1),
+        ..exam(class, "Fahrt", &in_days(-2))
+    };
+    world.enter_as_teacher(trip).await;
+    world.then(vec![call("read_calendar", json!({})), say("Ja.")]);
+    world.finish("Weiter.").await;
+    let dates = world.dates();
+    let (next, _) = dates.split_once("The next holidays").unwrap();
+    let shown: Vec<&str> = next.split('"').skip(1).step_by(2).collect();
+    assert_eq!(
+        shown,
+        ["Fahrt", "Heute", "Später 1", "Später 2", "Später 3"]
+    );
+    assert!(dates.contains("`read_calendar` shows the later ones"));
+    let all = &world.results()[0];
+    assert!(
+        all.contains("Später 4") && !all.contains("Gestern"),
+        "{all}"
+    );
+    let request = world.requests().pop().unwrap().to_string();
+    let today = korrigio_agent::calendar::Day::parse(&in_days(0)).unwrap();
+    assert!(request.contains(&format!("Today is {}, {today}.", today.weekday())));
+
+    // What the teacher changes counts from the next message on.
+    let events = world.events().await;
+    let next = events.iter().find(|it| it.details.title == "Später 1");
+    world.agent.delete_event(next.unwrap().id).await.unwrap();
+    world.then(vec![say("Ja.")]);
+    world.finish("Weiter.").await;
+    assert!(!world.dates().contains("Später 1"));
+    assert!(world.dates().contains("Später 4"));
+}
+
+#[tokio::test]
+async fn the_agent_knows_the_holidays_of_the_chosen_state() {
+    let world = World::new(vec![]).await;
+    let agent = &world.agent;
+    let choose = |state: &str| {
+        let settings = json!({ "state": state }).to_string();
+        std::fs::write(world.root.path().join("data/settings.json"), settings).unwrap();
+    };
+    let state = FederalState::BY;
+    assert_eq!(agent.calendar(Some(state)).await.unwrap().holidays, None);
+    choose("BY");
+    world.then(vec![say("Ja.")]);
+    world.begin(None, "Hallo.").await.1.await.unwrap();
+    assert!(world.dates().contains("could not load them yet"));
+
+    agent.renew_holidays(state).await.unwrap();
+    let shown = agent.calendar(Some(state)).await.unwrap().holidays;
+    assert_eq!(shown.unwrap().days.len(), 5);
+    world.then(vec![
+        call("read_calendar", json!({})),
+        call(
+            "read_calendar",
+            json!({ "first": in_days(30), "last": in_days(31) }),
+        ),
+        call(
+            "read_calendar",
+            json!({ "first": in_days(3), "last": in_days(2) }),
+        ),
+        call("read_calendar", json!({ "last": "bald" })),
+        call("read_calendar", json!({ "last": in_days(4000) })),
+        say("Ja."),
+    ]);
+    world.begin(None, "Hallo.").await.1.await.unwrap();
+    let dates = world.dates();
+    assert!(!dates.contains("this class"), "{dates}");
+    // The day within the holidays is no news, and what is over is none either. Holidays of a part of the state hide nothing.
+    let names: Vec<&str> = dates
+        .lines()
+        .skip(1)
+        .map(|it| it.split(": ").nth(1).unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        ["Lange Ferien", "Inselferien (only for", "Feiertag danach"],
+        "{dates}"
+    );
+    let results = world.results();
+    assert!(results[0].contains("Feiertag darin"), "{}", results[0]);
+    assert!(!results[0].contains("Vorbei"), "{}", results[0]);
+    assert!(!results[1].contains("Ferien\n"), "{}", results[1]);
+    assert!(results[2].contains("before the first one"));
+    assert!(results[3].contains("is no day"));
+    assert!(results[4].contains("They are only known from"));
+    // Nothing but the state and the days went to the service.
+    let asked = world.script.others.lock().unwrap().clone();
+    assert_eq!(asked.len(), 2);
+    assert!(
+        asked
+            .iter()
+            .all(|address| address.contains("subdivisionCode=DE-BY&validFrom="))
+    );
+
+    // The holidays of another state are not those of this one.
+    choose("BE");
+    world.then(vec![say("Ja.")]);
+    world.begin(None, "Hallo.").await.1.await.unwrap();
+    assert!(world.dates().contains("could not load them yet"));
+}
+
+/// Without the calendar the chats go on, a class can be removed and a chat deleted.
+#[tokio::test]
+async fn a_broken_calendar_stops_nothing_else() {
+    let mut world = World::new(vec![say("Ja.")]).await;
+    world.finish("Hallo.").await;
+    world.restart();
+    let file = world.root.path().join("data/calendar.db");
+    std::fs::write(
+        &file,
+        "this is no database, but long enough to be looked at",
+    )
+    .unwrap();
+    world.then(vec![
+        call("read_calendar", json!({})),
+        enter("Globus", &in_days(3), "Weiter", json!({})),
+        remember("class", "Mag Stationen", "Weiter", json!({})),
+        say("Ja."),
+    ]);
+    let chat = world.finish("Weiter.").await;
+    let results = world.results();
+    assert!(results[0].contains("cannot be opened"), "{results:?}");
+    let unchanged = format!("Nothing was changed. {}", results[0]);
+    assert_eq!(results[1], unchanged);
+    // Where nothing should be changed, that would sound like a failure.
+    assert!(!results[0].contains("Nothing was changed"));
+    assert!(!world.dates().contains("Nothing was changed"));
+    assert!(results[2].starts_with("Stored."));
+    assert_eq!(changes_in(&chat), []);
+    assert!(world.dates().contains("cannot be opened"));
+    let broken = world.agent.calendar(None).await;
+    assert_eq!(broken, Err(Problem::CalendarUnavailable));
+    let agent = &world.agent;
+    assert_eq!(agent.classes().await.unwrap().len(), 1);
+    agent.remove_class(world.class).await.unwrap();
+    agent.delete(world.chat()).unwrap();
+}
+
+#[tokio::test]
+async fn entering_a_date_twice_is_harmless() {
+    let mut world = World::new(vec![]).await;
+    let old = world
+        .enter_as_teacher(exam(Some(world.class), "Alt", &in_days(2)))
+        .await;
+    world.then(vec![
+        Reply::Call(vec![
+            (
+                "enter_date",
+                json!({ "kind": "exam", "title": "Globus", "first": in_days(3), "teacher_words": "Los" }),
+            ),
+            ("delete_date", json!({ "date": old, "teacher_words": "Los" })),
+        ]),
+        say("Ja."),
+    ]);
+    let before = changes_in(&world.finish("Los.").await);
+    assert_eq!(before.len(), 2);
+    let events = world.events().await;
+    world.restart();
+    // The app ended before the results were stored.
+    let first = "(SELECT min(id) FROM steps WHERE item LIKE '%eventChange%')";
+    let said = format!("DELETE FROM said WHERE step >= {first}");
+    world.database().execute(&said, []).unwrap();
+    let steps = format!("DELETE FROM steps WHERE id >= {first}");
+    assert_eq!(world.database().execute(&steps, []).unwrap(), 3);
+    let open = "UPDATE chats SET ending = '\"open\"'";
+    world.database().execute(open, []).unwrap();
+    world.then(vec![say("Ja.")]);
+    let chat = world.resume().await;
+    assert_eq!(changes_in(&chat), before);
+    assert_eq!(world.events().await, events);
 }

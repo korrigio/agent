@@ -540,6 +540,7 @@ fn agent(data: &Path) -> Arc<Agent> {
         workspace: Workspace::new(nothing, nothing, nothing),
         pages: Pages::new(nothing, nothing, None, data),
         commons: Commons::default(),
+        calendar: crate::calendar::Calendar::new(data.into()),
         data: data.into(),
         limits: agent::Limits::default(),
         state: agent::State::default(),

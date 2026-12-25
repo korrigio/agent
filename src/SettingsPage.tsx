@@ -1,6 +1,7 @@
 import {
   Bell,
   Brain,
+  CalendarDays,
   KeyRound,
   type LucideIcon,
   Mic,
@@ -13,13 +14,22 @@ import { type ReactNode, useId, useState } from "react";
 import { Accounts, type AccountsProps, NoAccountsYet } from "./Accounts.tsx";
 import { BarLink } from "./Bar.tsx";
 import type { Settings_Serialize as Settings, Wording } from "./bindings.ts";
+import { Holidays, type HolidaysProps } from "./Holidays.tsx";
 import { ModelChoice, Option } from "./ModelMenu.tsx";
 import { type Access, startingChoice } from "./models.ts";
 import { SpeechModel } from "./Speak.tsx";
 import type { Speech } from "./useSpeech.ts";
 
 /** One part of the settings. Only one of them is shown at a time. */
-export type Point = "ai" | "model" | "notes" | "wording" | "speech" | "messages" | "licences";
+export type Point =
+  | "ai"
+  | "model"
+  | "notes"
+  | "wording"
+  | "speech"
+  | "messages"
+  | "calendar"
+  | "licences";
 
 /** In the order of the menu. */
 const POINTS: Record<Point, { name: string; icon: LucideIcon }> = {
@@ -29,6 +39,7 @@ const POINTS: Record<Point, { name: string; icon: LucideIcon }> = {
   wording: { name: "Schreibweise", icon: Type },
   speech: { name: "Sprechen", icon: Mic },
   messages: { name: "Meldungen", icon: Bell },
+  calendar: { name: "Kalender", icon: CalendarDays },
   licences: { name: "Lizenzen", icon: Scale },
 };
 
@@ -52,6 +63,7 @@ export function SettingsPage(
     onChange,
     speech,
     notes,
+    holidays,
     busy,
     onOpenLicences,
   }: {
@@ -74,6 +86,7 @@ export function SettingsPage(
     speech: Speech;
     /** Everything that the agent remembers. */
     notes: ReactNode;
+    holidays: HolidaysProps;
     busy: boolean;
     onOpenLicences: () => void;
   },
@@ -202,6 +215,7 @@ export function SettingsPage(
           )
           : unreadable,
       )}
+      {section("calendar", <Holidays {...holidays} />)}
       {section(
         "licences",
         <>

@@ -3,6 +3,7 @@ import {
   BookmarkCheck,
   BookOpen,
   Brain,
+  CalendarCheck,
   Eraser,
   Eye,
   FileCheck,
@@ -24,6 +25,7 @@ import remarkGfm from "remark-gfm";
 import { NAMES } from "./Accounts.tsx";
 import { FilesOfMessage } from "./Attached.tsx";
 import type { Item_Serialize as Item, Source } from "./bindings.ts";
+import { EventStep } from "./EventStep.tsx";
 import { FileIcon } from "./FileIcon.tsx";
 import { nameOf } from "./Files.tsx";
 import { Formula } from "./Formula.tsx";
@@ -53,6 +55,7 @@ const STEPS: Record<Step["kind"], LucideIcon> = {
   forgotten: Eraser,
   suggestedNotes: MessageSquareQuote,
   storedNotes: Brain,
+  eventChange: CalendarCheck,
   searchOff: GlobeOff,
   shortened: NotebookPen,
   changed: ArrowLeftRight,
@@ -171,6 +174,8 @@ function StepText({ step, onOpenFile }: { step: Step; onOpenFile: OpenFile }) {
       return <SuggestedNotes notes={step.notes} />;
     case "storedNotes":
       return "Gemerkt, wie du es bestätigt hast.";
+    case "eventChange":
+      return <EventStep {...step} />;
     case "searchOff":
       if (step.free) return "Kostenloser Zugang: ohne Suche im Internet";
       return "Die Suche im Internet ist mit deinem KI-Zugang nicht verfügbar. Der Agent " +

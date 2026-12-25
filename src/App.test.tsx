@@ -75,6 +75,7 @@ const SETTINGS: Settings = {
   wording: "short",
   files: { open: true, width: 440 },
   silent: false,
+  state: null,
 };
 const FIRST_START: Settings = { ...SETTINGS, introduced: false, noticed: [] };
 
@@ -107,6 +108,8 @@ type Command =
   | "delete_chat"
   | "assign_chat"
   | "read_notes"
+  | "read_calendar"
+  | "renew_holidays"
   | "search_chats";
 
 let calls: [string, unknown][];
@@ -171,6 +174,8 @@ beforeEach(() => {
     delete_chat: () => null,
     assign_chat: () => null,
     read_notes: () => [{ place: { kind: "teacher" }, notes: [] }],
+    read_calendar: () => ({ events: [], holidays: null }),
+    renew_holidays: () => null,
     search_chats: () => [],
   };
   mockIPC((command, input) => {
@@ -327,7 +332,13 @@ test("the first start explains the app and leads to the first class", async () =
   render(<App />);
   await screen.findByRole("heading", WELCOME);
   const page = () => screen.getByRole("main").textContent;
-  for (const fact of [/Andere Ordner kann er nicht öffnen/, /400 Tage/, /an OpenAI .* an Google/]) {
+  for (
+    const fact of [
+      /Andere Ordner kann er nicht öffnen/,
+      /400 Tage/,
+      /die Termine der Klasse .* an OpenAI .* an Google/,
+    ]
+  ) {
     expect(page()).toMatch(fact);
   }
   // First the AI: the folder has no button yet.
@@ -580,6 +591,7 @@ test("a menu divides the settings, and only the open point is shown", async () =
     "Schreibweise": /^So nennt der Agent Gruppen/,
     "Sprechen": /Zum Sprechen lädt die App einmal 672 MB/,
     "Meldungen": /^Wenn du gerade etwas anderes machst/,
+    "Kalender": /^Wähle dein Bundesland/,
     "Lizenzen": /ist freie Software/,
   };
   const points = settingsMenu().getAllByRole("button");
@@ -588,7 +600,8 @@ test("a menu divides the settings, and only the open point is shown", async () =
   // Buttons of the system, which work with the keyboard by themselves.
   expect(points.every((one) => one instanceof HTMLButtonElement && one.tabIndex === 0)).toBe(true);
   for (const [name, text] of Object.entries(contents)) {
-    await click(name);
+    // The bar has a page with the name "Kalender" as well.
+    fireEvent.click(settingsMenu().getByRole("button", { name }));
     expect(openPoints()).toEqual([name]);
     const page = within(screen.getByRole("main"));
     const [shown, ...others] = page.getAllByRole("heading", { level: 2 });
@@ -603,6 +616,43 @@ test("a menu divides the settings, and only the open point is shown", async () =
   await click("Startseite");
   await click("Einstellungen");
   expect(openPoints()).toEqual(["Lizenzen"]);
+});
+
+test("the calendar stands below the start page and needs no AI", async () => {
+  accounts = { chatGpt: NONE, gemini: NONE };
+  render(<App />);
+  await click("Kalender");
+  await screen.findByRole("heading", { name: "Kalender", level: 1 });
+  const links = within(screen.getByRole("navigation", { name: "Startseite und Kalender" }));
+  expect(links.getAllByRole("button").map((one) => [one.textContent, one.ariaCurrent]))
+    .toEqual([["Startseite", null], ["Kalender", "page"]]);
+  expect(called("renew_holidays").length).toBe(0);
+  // The agent enters something in another chat.
+  const before = called("read_calendar").length;
+  chats = [chat(1)];
+  act(() => tellChats());
+  await vi.waitFor(() => expect(called("read_calendar").length).toBeGreaterThan(before));
+});
+
+test("the holidays of the chosen state are renewed at the start and with every choice", async () => {
+  answers.read_settings = () => ({ ...SETTINGS, state: "BY" });
+  render(<App />);
+  await vi.waitFor(() => expect(called("renew_holidays").length).toBe(1));
+  await click("Einstellungen");
+  fireEvent.click(settingsMenu().getByRole("button", { name: "Kalender" }));
+  fireEvent.click(screen.getByRole("combobox", { name: "Bundesland: Bayern" }));
+  fireEvent.click(screen.getByRole("option", { name: "Hessen" }));
+  await vi.waitFor(() => expect(called("renew_holidays").length).toBe(2));
+  const renewed = () => called("renew_holidays").map(([, input]) => input);
+  expect(renewed()).toEqual([{ state: "BY" }, { state: "HE" }]);
+  expect(called("write_settings")).toEqual([
+    ["write_settings", { settings: { ...SETTINGS, state: "HE" } }],
+  ]);
+  // The calendar can be opened weeks after the start.
+  await click("Startseite");
+  fireEvent.click(screen.getByRole("button", { name: "Kalender" }));
+  await vi.waitFor(() => expect(renewed().length).toBe(3));
+  expect(called("read_calendar").at(-1)).toEqual(["read_calendar", { state: "HE" }]);
 });
 
 test("without an AI, the settings say that the model comes after it", async () => {
@@ -959,6 +1009,7 @@ test("removes a class only after a question", async () => {
   await start();
   await click("Klasse bearbeiten");
   await click("Klasse entfernen …");
+  expect(alert()).toMatch(/ihre Termine werden aus dem Kalender gelöscht/);
   expect(alert()).toMatch(/Deine Dateien bleiben, wo sie sind/);
   await click("Behalten");
   expect(called("remove_class")).toEqual([]);

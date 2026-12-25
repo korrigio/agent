@@ -59,7 +59,7 @@ test("shows everything that the chats of a class know", async () => {
   ]);
   expect(section("Über dich").getByRole("listitem").textContent).toMatch(/Bayern von dir/);
   expect(section("Fach Geografie").getByRole("listitem").textContent).not.toMatch(/von dir/);
-  expect(section("8b Geografie").getByText(/wann Prüfungen sind/)).toBeTruthy();
+  expect(section("8b Geografie").getByText(/Prüfungstermine gehören in den Kalender/)).toBeTruthy();
 });
 
 test("shows everything there is, with the class of each series", async () => {

@@ -2,6 +2,7 @@
 
 pub mod agent;
 pub mod ai;
+pub mod calendar;
 mod child;
 pub mod files;
 mod frames;
@@ -11,6 +12,7 @@ pub mod pages;
 mod photo;
 mod settings;
 pub mod speech;
+mod web;
 mod window;
 pub mod workspace;
 
@@ -26,6 +28,7 @@ use tauri_specta::{Builder, ErrorHandlingMode, collect_commands};
 
 use agent::{Agent, Commons};
 use ai::{Ai, SystemKeyStore};
+use calendar::Calendar;
 use files::FileService;
 use intake::Drops;
 use messages::Clicks;
@@ -81,6 +84,7 @@ fn set_up(app: &mut App) -> Result<(), Box<dyn Error>> {
         workspace: supplied_workspace(app.package_info())?,
         pages: supplied_pages(app.package_info(), find_libre_office(), &data.join("pages"))?,
         commons: Commons::default(),
+        calendar: Calendar::new(data.clone()),
         data,
         limits: agent::Limits::default(),
         state: agent::State::default(),
@@ -159,6 +163,12 @@ fn commands() -> Builder<tauri::Wry> {
             window::write_note,
             window::delete_note,
             window::set_subject,
+            window::read_calendar,
+            window::write_event,
+            window::delete_event,
+            window::renew_holidays,
+            window::can_undo_event,
+            window::undo_event,
             window::speech_model,
             window::load_speech_model,
             window::stop_loading_speech_model,
@@ -178,6 +188,11 @@ fn supplied_workspace(package: &PackageInfo) -> Result<Workspace, Box<dyn Error>
         &external_bin_dir()?.join(program),
         &resource_dir(package, &Env::default())?.join("workspace"),
     ))
+}
+
+/// The text without line breaks and needless spaces.
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// The supplied converter lies in the resources, and the app itself draws the pages. `folder` is only for them.

@@ -255,6 +255,44 @@ pub fn tools() -> Vec<Tool> {
             &["teacher_words"],
         ),
         tool(
+            "read_calendar",
+            "Shows all dates of this class with their numbers and notes, and the holidays and days off of the teacher's state.",
+            json!({
+                "first": text("First day, like 2027-01-18. Today if left out."),
+                "last": text("Last day. A year after the first one if left out."),
+            }),
+            &[],
+        ),
+        tool(
+            "enter_date",
+            "Enters a date of this class in the teacher's calendar, for example an exam or a trip, or changes one. The teacher \
+             sees it and can undo it with one click.",
+            json!({
+                "kind": { "type": "string", "enum": ["exam", "other"] },
+                "title": text("What it is, in a few German words, for example \"Schulaufgabe Globus\". At most 100 characters."),
+                "first": text("The day, like 2027-01-18, or the first one of several."),
+                "last": text("Only for several days: the last one."),
+                "begins": text("When it begins on the first day, like 08:00, if the teacher said it."),
+                "ends": text("When it ends on the last day, if the teacher said it."),
+                "note": text("Only what else the teacher said about it, for example the topics of an exam. At most 500 characters."),
+                "changes": {
+                    "type": "integer",
+                    "description": "The number of the date that this one replaces. Give all values, also those that stay the same.",
+                },
+                "teacher_words": text("The words of the teacher in this chat that show it, copied exactly from their message."),
+            }),
+            &["kind", "title", "first", "teacher_words"],
+        ),
+        tool(
+            "delete_date",
+            "Deletes a date of this class from the teacher's calendar. They can undo it with one click.",
+            json!({
+                "date": { "type": "integer", "description": "The number of the date." },
+                "teacher_words": text("The words of the teacher in this chat that show it, copied exactly from their message."),
+            }),
+            &["date", "teacher_words"],
+        ),
+        tool(
             "find_copies",
             "Compares the content of all files of this class and shows which are exactly the same.",
             json!({}),
@@ -386,6 +424,9 @@ impl Agent {
             "remember" => with!(arguments => async { self.remember(chat, &arguments) }),
             "suggest_notes" => with!(arguments => async { self.suggest_notes(chat, &arguments) }),
             "store_notes" => with!(arguments => async { self.store_notes(chat, &arguments) }),
+            "read_calendar" => with!(arguments => self.read_calendar(chat, arguments)),
+            "enter_date" => with!(arguments => self.enter_date(chat, &call.id, arguments)),
+            "delete_date" => with!(arguments => self.delete_date(chat, &call.id, arguments)),
             name => Ok(Done::only(format!("There is no tool \"{name}\"."))),
         }
     }

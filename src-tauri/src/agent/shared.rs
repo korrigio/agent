@@ -258,10 +258,11 @@ impl Agent {
                     | Item::Remembered { .. }
                     | Item::Forgotten { .. }
                     | Item::StoredNotes
+                    | Item::EventChange { .. }
             );
             shared.tell(chat.id, Progress::Item(item));
             if is_seen_elsewhere {
-                // The files of the class and the memory are shown beside other chats too.
+                // The files of the class, the memory and the calendar are shown beside other chats too.
                 shared.tell_list();
             }
         }
@@ -403,9 +404,16 @@ impl Agent {
     /// Deletes a chat and what the agent kept for it. The teacher's folders stay as they are.
     pub fn delete(&self, chat: u32) -> Result<(), Problem> {
         let mut shared = self.shared();
-        shared.idle_store(chat)?.delete(chat)?;
+        let store = shared.idle_store(chat)?;
+        let key = store.head(chat)?.key.to_string();
+        store.delete(chat)?;
         shared.pauses.remove(&chat);
         shared.tell_list();
+        drop(shared);
+        if let Err(problem) = self.calendar.forget_chat(&key) {
+            // Nobody can reach what stays there.
+            eprintln!("the changes of chat {chat} in the calendar stay: {problem:?}");
+        }
         Ok(())
     }
 

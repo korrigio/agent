@@ -270,6 +270,13 @@ def speech_parts():
     return inside_parts(lock["model"]["name"], required=True)
 
 
+def holiday_parts():
+    """The holidays that the app loads for the teacher's state."""
+    name = "OpenHolidays"
+    note = "Die App lädt diese Daten für dein Bundesland. Sie stammen aus der Datenbank von OpenHolidays."
+    return [part(name, "ODbL-1.0", "https://github.com/openpotato/openholidaysapi.data", standard_texts("ODbL-1.0"), note)]
+
+
 def inside_parts(name, required=False):
     """What inside.json says about the parts compiled into a package."""
 
@@ -335,6 +342,7 @@ def collect():
             ],
             "Umwandlung von Office-Dateien in PDF": converter_parts(),
             "Spracherkennung, die die App erst lädt, wenn du sprechen möchtest": speech_parts(),
+            "Ferien und Feiertage im Kalender": holiday_parts(),
         }
     # An update must not keep a list that was made for another version.
     if unused := sorted(INSIDE.keys() - USED):

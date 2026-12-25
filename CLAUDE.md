@@ -84,6 +84,12 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
   in the history, except what the systems make again by themselves in an emptied folder (`disk::remove_left`). A file that
   only moves is not stored, so an entry in the history does not mean that its content is there (`Entry::restorable`). Every change of a file passes `disk::point()`, where the tests end the app and let the teacher
   interfere.
+- Dates and holidays are in `src-tauri/src/calendar/` with a store of their own, `calendar.db`: without it the chats go on. Every change
+  gives a date a new number, so an old number is refused and nobody overwrites what they have not seen. A chat sees and changes only
+  the dates of its class (`src-tauri/src/agent/events.rs`), with words of the teacher, and its change can be taken back as long as the
+  date is as the agent left it. Days are texts like 2027-01-18 and times what the clock says: never calculate with a time zone there.
+- The holidays come from OpenHolidays, which learns only the state. What is read from a public service goes through
+  `src-tauri/src/web.rs`; an answer that is wrong in one place replaces nothing.
 - What the agent only shows at first and does after the teacher agreed goes through `src-tauri/src/agent/proposal.rs`: the
   agreement is in words that the teacher wrote after it.
 - Tidying (`src-tauri/src/agent/tidy.rs`) is a plan that the teacher sees and that waits in the file service.
@@ -116,6 +122,8 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
   and the hash in `speech/lock.json`. The text only goes into the message field, never to the agent by itself (`src/useSpeech.ts`).
 - What the agent changed is compared page by page by what the pages look like (`src-tauri/src/pages/compare.rs`). The window
   undoes a change from there only when it is the last one in the class.
+- A list to choose from is a `ListMenu` (`src/ListMenu.tsx`), which `ClassMenu` uses as well. In the window everything about days is in
+  `src/days.ts`.
 - The bar on the left is the same on every page (`src/Bar.tsx`); `src/App.tsx` decides which page stands beside it. A chat
   and a new one use the same message field (`src/MessageField.tsx`).
 - Colours are only the variables at the top of `src/style.css`, which come from Korrigio's website; icons are from Lucide. A button that is

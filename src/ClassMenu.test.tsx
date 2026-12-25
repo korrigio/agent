@@ -190,8 +190,10 @@ test("Escape, a click outside and another field close the list and choose nothin
     expect(active()).toBe("11");
   };
   open();
-  press("Escape");
+  // Otherwise a dialog around it would close as well.
+  expect(press("Escape")).toBe(false);
   expect(options()).toEqual([]);
+  expect(press("Escape")).toBe(true);
   expect(document.activeElement).toBe(button());
   open();
   fireEvent.pointerDown(document.body);

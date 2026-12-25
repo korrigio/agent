@@ -44,7 +44,7 @@ Deno.test("every part has a licence text", () => {
   }
 });
 
-Deno.test("the licences name every wheel, Pyodide, Deno and what recognises speech", () => {
+Deno.test("the licences name every wheel, Pyodide, Deno, what recognises speech and the holidays", () => {
   const wheels = lock.files.filter(({ file }) => file.endsWith(".whl"));
   check(wheels.length > 0, "no wheel is pinned");
   const sources = wheels.map(({ url }) => `  Quelle: ${url}`);
@@ -52,6 +52,7 @@ Deno.test("the licences name every wheel, Pyodide, Deno and what recognises spee
     `Pyodide ${lock.pyodide}`,
     `Deno ${project.devDependencies.deno}`,
     speech.model.name,
+    "OpenHolidays",
   ];
   const lines = new Set(notices.split("\n"));
   for (const line of [...names, ...sources]) check(lines.has(line), `missing: ${line}`);

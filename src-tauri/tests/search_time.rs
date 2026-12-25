@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use korrigio_agent::agent::{self, Agent, Commons, Limits};
 use korrigio_agent::ai::{Ai, SystemKeyStore};
+use korrigio_agent::calendar::Calendar;
 use korrigio_agent::files::FileService;
 use korrigio_agent::pages::Pages;
 use korrigio_agent::workspace::Workspace;
@@ -22,6 +23,7 @@ fn new_agent(data: &Path) -> Arc<Agent> {
         workspace: Workspace::new(unused, unused, unused),
         pages: Pages::new(unused, unused, None, &data.join("pages")),
         commons: Commons::default(),
+        calendar: Calendar::new(data.into()),
         data: data.into(),
         limits: Limits::default(),
         state: agent::State::default(),

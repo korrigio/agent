@@ -93,6 +93,12 @@ pub enum Problem {
     NotesFull,
     /// The working folder of this chat has no room for what the teacher adds.
     ChatFull,
+    /// The dates cannot be read or stored. The chats work without them.
+    CalendarUnavailable,
+    /// This date was changed or deleted since the window has read it.
+    EventChanged,
+    /// A date with these days and times cannot exist, or its texts are too long.
+    EventInvalid,
     /// The clipboard of the system cannot be read.
     NoClipboard,
     AlreadyRunning,

@@ -1,0 +1,390 @@
+import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type {
+  CalendarEvent_Serialize as CalendarEvent,
+  EventDetails_Serialize as EventDetails,
+  FederalState,
+  Holiday_Serialize as Holiday,
+  HolidaysProblem,
+  Overview_Serialize as Overview,
+  Problem,
+} from "./bindings.ts";
+import { CalendarPage } from "./CalendarPage.tsx";
+import { EventStep } from "./EventStep.tsx";
+import { useHolidays } from "./useHolidays.ts";
+
+const classes = [
+  { id: 7, name: "8b Geografie", folders: [] },
+  { id: 2, name: "10c Mathe", folders: [] },
+];
+const event = (id: number, title: string, rest: Partial<EventDetails> = {}): CalendarEvent => ({
+  id,
+  details: {
+    class: 7,
+    kind: "exam",
+    title,
+    first: "2027-01-18",
+    last: rest.first ?? "2027-01-18",
+    begins: null,
+    ends: null,
+    note: "",
+    ...rest,
+  },
+});
+const holiday = (name: string, first: string, last: string, only: string | null = null) => ({
+  name,
+  only,
+  first,
+  last,
+  isSchool: true,
+});
+
+let calls: [string, unknown][];
+let overview: Overview;
+let refusals: Record<string, Problem | HolidaysProblem>;
+let answers: Record<string, unknown>;
+/** What loading the holidays of Hesse ends with. */
+let slow: Promise<unknown>;
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2027, 0, 13, 12) });
+  calls = [];
+  refusals = {};
+  answers = {};
+  slow = Promise.resolve(null);
+  overview = { events: [], holidays: null };
+  mockIPC((command, input) => {
+    calls.push([command, input]);
+    if (command in refusals) return Promise.reject(refusals[command]);
+    if (command === "renew_holidays" && (input as { state: string }).state === "HE") return slow;
+    return command === "read_calendar" ? structuredClone(overview) : answers[command] ?? null;
+  });
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  // jsdom can neither scroll nor open a dialog.
+  Element.prototype.scrollIntoView = () => Promise.resolve();
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+  };
+});
+afterEach(() => {
+  cleanup();
+  clearMocks();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+const withHolidays = (...days: Holiday[]) => ({
+  loaded: "2027-01-02",
+  first: "2025-08-01",
+  last: "2028-07-31",
+  days,
+});
+const called = (command: string) =>
+  calls.filter(([name]) => name === command).map(([, input]) => input);
+
+/** The page as the app shows it, with the state that the teacher has chosen. */
+function Page({ state = null, onChoose = () => Promise.resolve(null), only = classes }: {
+  state?: FederalState | null;
+  onChoose?: (state: FederalState | null) => Promise<string | null>;
+  only?: typeof classes;
+}) {
+  const loading = useHolidays(state, true);
+  return (
+    <CalendarPage
+      classes={only}
+      chats={null}
+      holidays={{ state, isUnreadable: false, onChoose, loading }}
+    />
+  );
+}
+
+async function show(props: Parameters<typeof Page>[0] = {}) {
+  const shown = render(<Page {...props} />);
+  await waitFor(() => expect(called("read_calendar").length).toBeGreaterThan(0));
+  await screen.findByRole("heading", { name: "Nächste Termine" });
+  return shown;
+}
+const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>("button", { name });
+/** The field of a day in the month. */
+const day = (name: string) =>
+  button(new RegExp(`^\\S+, ${name}.*: Termin eintragen$`)).closest("td")!;
+const field = (label: string) => screen.getByLabelText<HTMLInputElement>(label);
+const type = (label: string, value: string) =>
+  fireEvent.change(field(label), { target: { value } });
+/** What the form was sent with last. */
+const stored = () => called("write_event").at(-1);
+
+test("shows an empty month and goes to others", async () => {
+  await show();
+  expect(screen.getByRole("heading", { level: 2, name: "Januar 2027" })).toBeTruthy();
+  expect(day("13. Januar 2027").ariaCurrent).toBe("date");
+  expect(screen.getAllByRole("columnheader").map((one) => one.textContent))
+    .toEqual(["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]);
+  await screen.findByText(/Noch nichts eingetragen/);
+  fireEvent.click(button("Monat davor"));
+  expect(screen.getByRole("heading", { name: "Dezember 2026" })).toBeTruthy();
+  expect(document.querySelectorAll("td[aria-current]").length).toBe(0);
+  fireEvent.click(button("Heute"));
+  fireEvent.click(button("Monat danach"));
+  expect(screen.getByRole("heading", { name: "Februar 2027" })).toBeTruthy();
+});
+
+test("shows a date on each of its days, and what comes next beside the month", async () => {
+  overview.events = [
+    event(1, "Vorbei", { first: "2027-01-12" }),
+    event(2, "Fahrt", { kind: "other", first: "2027-01-12", last: "2027-01-14", begins: "08:00" }),
+    event(3, "Schulaufgabe", { first: "2027-01-18", class: 2 }),
+    event(4, "Konferenz", { first: "2027-03-01", class: null }),
+  ];
+  await show();
+  await screen.findAllByText("Fahrt");
+  const on = (name: string) =>
+    within(day(name)).getAllByRole("button").slice(1).map((one) => one.textContent);
+  expect(on("11. Januar 2027")).toEqual([]);
+  expect(on("12. Januar 2027")).toEqual(["Vorbei", "8:00Fahrt"]);
+  expect(on("14. Januar 2027")).toEqual(["Fahrt"]);
+  expect(on("15. Januar 2027")).toEqual([]);
+  expect(button("Ändern: Schulaufgabe, 10c Mathe, Mo., 18. Jan. 2027").className).toContain("exam");
+  const next = within(screen.getByRole("region", { name: "Nächste Termine" }));
+  // What still goes on belongs to it, and what is over does not.
+  expect(next.getAllByRole("listitem").map((one) => one.querySelector("strong")?.textContent))
+    .toEqual(["Fahrt", "Schulaufgabe", "Konferenz"]);
+  expect(next.getAllByRole("listitem")[2].textContent).toContain("Ohne Klasse");
+});
+
+test("enters a date with a click on its day", async () => {
+  await show();
+  fireEvent.click(day("20. Januar 2027").querySelector("button")!);
+  const form = screen.getByRole("dialog", { name: "Neuer Termin" });
+  expect(field("Tag").value).toBe("2027-01-20");
+  expect(within(form).getByText(/ohne Klasse sieht der Agent nicht/)).toBeTruthy();
+  type("Titel", "Schulaufgabe Globus");
+  fireEvent.click(screen.getByRole("combobox", { name: "Klasse: Ohne Klasse" }));
+  fireEvent.click(screen.getByRole("option", { name: "8b Geografie" }));
+  expect(within(form).queryByText(/ohne Klasse sieht der Agent nicht/)).toBeNull();
+  type("Beginn, wenn du magst", "08:00");
+  type("Ende, wenn du magst", "08:45");
+  type("Notiz", "Kapitel 1.7");
+  overview.events = [event(1, "Schulaufgabe Globus", { first: "2027-01-20" })];
+  fireEvent.click(button("Speichern"));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  const { details } = event(0, "Schulaufgabe Globus", {
+    first: "2027-01-20",
+    begins: "08:00",
+    ends: "08:45",
+    note: "Kapitel 1.7",
+  });
+  expect(stored()).toEqual({ replaces: null, details });
+  expect(within(day("20. Januar 2027")).getByText("Schulaufgabe Globus")).toBeTruthy();
+});
+
+test("the only class is chosen already", async () => {
+  await show({ only: classes.slice(0, 1) });
+  fireEvent.click(button("Neuer Termin"));
+  expect(field("Tag").value).toBe("2027-01-13");
+  expect(screen.getByRole("combobox", { name: "Klasse: 8b Geografie" })).toBeTruthy();
+});
+
+test("says what is wrong with a date and stores nothing", async () => {
+  await show();
+  fireEvent.click(button("Neuer Termin"));
+  const save = () => fireEvent.submit(button("Speichern").closest("form")!);
+  const wrong = () => screen.queryByRole("alert")?.textContent;
+  save();
+  expect(wrong()).toMatch(/einen Titel/);
+  type("Titel", "Fahrt");
+  expect(wrong()).toBeUndefined();
+  const last = "Bis, bei mehreren Tagen";
+  const [begins, ends] = ["Beginn, wenn du magst", "Ende, wenn du magst"];
+  for (
+    const [label, value, right, message] of [
+      ["Tag", "", "2027-01-18", /Wähle den Tag/],
+      [last, "2027-01-17", "", /liegt vor dem ersten/],
+      [last, "2028-01-19", "", /höchstens ein Jahr/],
+      [ends, "09:00", "", /wann der Termin beginnt/],
+    ] as const
+  ) {
+    type(label, value);
+    save();
+    expect(wrong()).toMatch(message);
+    type(label, right);
+  }
+  type(begins, "09:00");
+  type(ends, "09:00");
+  save();
+  expect(wrong()).toMatch(/nach dem Beginn/);
+  expect(stored()).toBeUndefined();
+  // Over several days the end belongs to the last one.
+  type(last, "2027-01-20");
+  save();
+  await waitFor(() =>
+    expect(stored()).toMatchObject({
+      details: { first: "2027-01-18", last: "2027-01-20", begins: "09:00", ends: "09:00" },
+    })
+  );
+});
+
+test("changes and deletes a date, and keeps the text when the app refuses", async () => {
+  overview.events = [event(5, "Globus", { note: "Kapitel 1.7" })];
+  await show();
+  fireEvent.click((await screen.findAllByRole("button", { name: /Ändern: Globus/ }))[0]);
+  expect(field("Notiz").value).toBe("Kapitel 1.7");
+  expect(field("Bis, bei mehreren Tagen").value).toBe("");
+  type("Titel", "Globus 2");
+  refusals.write_event = { kind: "eventChanged" };
+  fireEvent.click(button("Speichern"));
+  await screen.findByText(/inzwischen geändert oder gelöscht/);
+  expect(field("Titel").value).toBe("Globus 2");
+  expect(stored()).toMatchObject({ replaces: 5, details: { title: "Globus 2" } });
+  fireEvent.click(button("Abbrechen"));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByText(/inzwischen geändert oder gelöscht/)).toBeNull();
+
+  fireEvent.click(screen.getAllByRole("button", { name: /Ändern: Globus/ })[0]);
+  fireEvent.click(button("Löschen …"));
+  fireEvent.click(button("Behalten"));
+  expect(called("delete_event")).toEqual([]);
+  fireEvent.click(button("Löschen …"));
+  overview.events = [];
+  fireEvent.click(button("Termin löschen"));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(called("delete_event")).toEqual([{ event: 5 }]);
+  expect(screen.queryByText("Globus")).toBeNull();
+});
+
+test("shows the holidays of the chosen state and where they come from", async () => {
+  overview.holidays = withHolidays(
+    holiday("Weihnachtsferien", "2026-12-24", "2027-01-08"),
+    holiday("Winterferien", "2027-01-14", "2027-01-19", "berufliche Schulen"),
+  );
+  await show({ state: "MV" });
+  await screen.findAllByText("Weihnachtsferien");
+  expect(called("renew_holidays").length).toBe(1);
+  const isFree = (name: string) => day(name).classList.contains("free");
+  expect([isFree("8. Januar 2027"), isFree("9. Januar 2027")]).toEqual([true, false]);
+  // The name stands where they begin and on each Monday, and screen readers hear it on every day.
+  expect(screen.getAllByText("Winterferien (berufliche Schulen)").length).toBe(2);
+  expect(button(/^Freitag, 15\. Januar 2027, Winterferien \(berufliche Schulen\):/)).toBeTruthy();
+  expect(screen.getByText(/Lizenz/).textContent)
+    .toContain("OpenHolidays, Lizenz ODbL 1.0, Stand 2. Januar 2027");
+  fireEvent.click(button("OpenHolidays"));
+  expect(called("open_page")).toEqual([{ page: "openHolidays" }]);
+  expect(screen.queryByText(/sind nur vom/)).toBeNull();
+  // They are not known for ever, which must not look like a month without holidays.
+  for (let month = 0; month < 19; month++) fireEvent.click(button("Monat danach"));
+  expect(screen.getByRole("heading", { name: "August 2028" })).toBeTruthy();
+  expect(screen.getByText(/nur vom 1\. August 2025 bis zum 31\. Juli 2028 bekannt/)).toBeTruthy();
+});
+
+test("the teacher chooses their state in the calendar", async () => {
+  const onChoose = vi.fn(() => Promise.resolve(null as string | null));
+  const { rerender } = await show({ onChoose });
+  expect(called("renew_holidays")).toEqual([]);
+  expect(screen.getByText(/Wähle dein Bundesland/)).toBeTruthy();
+  const choose = (name: string) => {
+    fireEvent.click(screen.getByRole("combobox", { name: /^Bundesland:/ }));
+    fireEvent.click(screen.getByRole("option", { name }));
+  };
+  onChoose.mockResolvedValueOnce("Das hat nicht geklappt.");
+  choose("Bayern");
+  await screen.findByText("Das hat nicht geklappt.");
+  choose("Bayern");
+  await waitFor(() => expect(screen.queryByText("Das hat nicht geklappt.")).toBeNull());
+  expect(onChoose.mock.calls).toEqual([["BY"], ["BY"]]);
+  overview.holidays = withHolidays(holiday("Frei", "2027-01-20", "2027-01-20"));
+  rerender(<Page state="BY" onChoose={onChoose} />);
+  await screen.findByText("Frei");
+  choose("Keine Ferien");
+  expect(onChoose).toHaveBeenLastCalledWith(null);
+});
+
+test("says why there are no holidays and tries it again", async () => {
+  refusals.renew_holidays = "offline";
+  overview.events = [event(1, "Globus")];
+  await show({ state: "BY" });
+  await screen.findByText(/Dafür braucht die App das Internet\.$/);
+  expect(screen.getAllByText("Globus").length).toBe(2);
+  overview.holidays = withHolidays(holiday("Alt", "2027-01-20", "2027-01-20"));
+  refusals.renew_holidays = "noData";
+  fireEvent.click(button("Noch einmal versuchen"));
+  await screen.findByText(/gerade keine Ferien\. Du siehst den Stand vom 2\. Januar 2027\./);
+  expect(await screen.findByText("Alt")).toBeTruthy();
+  delete refusals.renew_holidays;
+  fireEvent.click(button("Noch einmal versuchen"));
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  expect(called("renew_holidays").length).toBe(3);
+});
+
+test("a late answer for the state before says nothing about the new one", async () => {
+  let refuse = (_: HolidaysProblem) => {};
+  slow = new Promise((_, reject) => refuse = reject);
+  const { rerender } = await show({ state: "HE" });
+  rerender(<Page state="BY" />);
+  await waitFor(() => expect(called("renew_holidays").length).toBe(2));
+  await act(async () => {
+    refuse("offline");
+    await slow.catch(() => {});
+  });
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("a calendar that cannot be opened says so", async () => {
+  refusals.read_calendar = { kind: "calendarUnavailable" };
+  await show();
+  await screen.findByText(/Der Kalender lässt sich gerade nicht öffnen/);
+  expect(screen.queryByText(/Noch nichts eingetragen/)).toBeNull();
+});
+
+const globe = event(3, "Globus");
+const moved = event(4, "Globus", { first: "2027-01-20" });
+const step = (before: CalendarEvent | null, after: CalendarEvent | null) =>
+  render(<EventStep kind="eventChange" change={9} before={before} after={after} />).container;
+const UNDO = "Rückgängig machen";
+
+test("the chat says what the agent has changed in the calendar", () => {
+  expect(step(null, globe).textContent)
+    .toContain("In den Kalender eingetragen: „Globus“, Mo., 18. Jan. 2027");
+  expect(step(globe, moved).textContent).toContain(
+    "Im Kalender geändert: „Globus“, Mi., 20. Jan. 2027 (vorher: „Globus“, Mo., 18. Jan. 2027)",
+  );
+  expect(step(globe, null).textContent)
+    .toContain("Aus dem Kalender gelöscht: „Globus“, Mo., 18. Jan. 2027");
+});
+
+test("a change of the agent is taken back once", async () => {
+  answers = { can_undo_event: true, undo_event: true };
+  step(null, globe);
+  fireEvent.click(await screen.findByRole("button", { name: UNDO }));
+  await screen.findByText("Rückgängig gemacht.");
+  expect(called("undo_event")).toEqual([{ change: 9 }]);
+  expect(screen.queryByRole("button")).toBeNull();
+});
+
+test("what somebody has changed since is not taken back", async () => {
+  answers = { can_undo_event: false };
+  step(null, globe);
+  await screen.findByText("Im Kalender steht das inzwischen anders.");
+  expect(screen.queryByRole("button")).toBeNull();
+  cleanup();
+  // The teacher or another chat was faster than the click.
+  answers = { can_undo_event: true, undo_event: false };
+  step(null, globe);
+  fireEvent.click(await screen.findByRole("button", { name: UNDO }));
+  await screen.findByText("Im Kalender steht das inzwischen anders.");
+});
+
+test("a broken calendar is not a change by somebody else", async () => {
+  refusals = {
+    can_undo_event: { kind: "calendarUnavailable" },
+    undo_event: { kind: "calendarUnavailable" },
+  };
+  step(null, globe);
+  fireEvent.click(await screen.findByRole("button", { name: UNDO }));
+  await screen.findByText(/Der Kalender lässt sich gerade nicht öffnen/);
+  expect(screen.queryByText(/inzwischen anders/)).toBeNull();
+  expect(screen.getByRole("button", { name: UNDO })).toBeTruthy();
+});

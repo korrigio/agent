@@ -1,0 +1,277 @@
+import { CalendarDays, ChevronLeft, ChevronRight, GraduationCap, Plus } from "lucide-react";
+import { useCallback, useMemo, useState } from "react";
+import {
+  type CalendarEvent_Serialize as CalendarEvent,
+  type ChatEntry_Serialize as ChatEntry,
+  type Class_Serialize as Class,
+  commands,
+  type EventDetails_Serialize as EventDetails,
+  type Holiday_Serialize as Holiday,
+  type Overview_Serialize as Overview,
+} from "./bindings.ts";
+import {
+  beginOn,
+  inFull,
+  inWords,
+  monthOf,
+  nameOfMonth,
+  plusMonths,
+  today,
+  weeksOf,
+  whenOf,
+} from "./days.ts";
+import { EventForm } from "./EventForm.tsx";
+import { Holidays, type HolidaysProps } from "./Holidays.tsx";
+import { IconButton } from "./IconButton.tsx";
+import { ask, explain } from "./problems.ts";
+import { useAction, useChanges } from "./useAction.ts";
+
+const WEEKDAYS = [
+  "Montag",
+  "Dienstag",
+  "Mittwoch",
+  "Donnerstag",
+  "Freitag",
+  "Samstag",
+  "Sonntag",
+];
+/** So many of the next dates stand beside the month. */
+const NEXT = 10;
+
+const ICONS = { exam: GraduationCap, other: CalendarDays };
+
+/** What the form is about: a date that is there, or a new one. */
+type Draft = { replaces: number | null; details: EventDetails };
+
+const isOn = (day: string, { first, last }: { first: string; last: string }) =>
+  first <= day && day <= last;
+
+const nameOfHoliday = ({ name, only }: Holiday) => only === null ? name : `${name} (${only})`;
+
+/** A month with all dates and holidays, and the dates that come next. */
+export function CalendarPage({ classes, chats, holidays }: {
+  classes: Class[];
+  /** A new list can mean that the agent has entered something. */
+  chats: ChatEntry[] | null;
+  holidays: HolidaysProps;
+}) {
+  const [overview, setOverview] = useState<Overview | null>(null);
+  /** Why the dates may be out of date. */
+  const [listProblem, setListProblem] = useState<string | null>(null);
+  const [month, setMonth] = useState(() => monthOf(today()));
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const action = useAction();
+  const { busy, problem, setProblem } = action;
+
+  const { state, loading } = holidays;
+  const { renewed } = loading;
+  const renew = useCallback(async () => {
+    const result = await ask(commands.readCalendar(state), explain);
+    if ("message" in result) return setListProblem(result.message);
+    setListProblem(null);
+    setOverview(result.data);
+  }, [state]);
+  const news = useMemo(() => ({ chats, renewed }), [chats, renewed]);
+  const change = useChanges(action, renew, news);
+
+  const now = today();
+  const events = overview?.events ?? [];
+  const known = overview?.holidays ?? null;
+  const next = events.filter(({ details }) => details.last >= now).slice(0, NEXT);
+
+  const nameOfClass = (id: number | null) =>
+    classes.find((one) => one.id === id)?.name ?? "Ohne Klasse";
+  const open = (draft: Draft | null) => {
+    setProblem(null);
+    setDraft(draft);
+  };
+  const enter = (day: string) =>
+    open({
+      replaces: null,
+      details: {
+        class: classes.length === 1 ? classes[0].id : null,
+        kind: "exam",
+        title: "",
+        first: day,
+        last: day,
+        begins: null,
+        ends: null,
+        note: "",
+      },
+    });
+  const edit = ({ id, details }: CalendarEvent) => open({ replaces: id, details });
+  const close = () => open(null);
+
+  const message = listProblem ?? (draft ? null : problem);
+  const hasState = state !== null;
+  /** Until the teacher has chosen a state it stands above the month, and then out of the way. */
+  const choice = <Holidays {...holidays} loaded={known?.loaded} />;
+  /** The holidays were only loaded for some years. */
+  const isUnknown = known !== null &&
+    (month < monthOf(known.first) || month > monthOf(known.last));
+  return (
+    <div className="calendar">
+      <h1>Kalender</h1>
+      <p>
+        Der Agent kennt die Ferien und die Termine der Klasse, zu der ein Chat gehört. Mit deinen
+        Nachrichten gehen sie an OpenAI oder Google. Sagst du ihm im Chat einen Termin, trägt er ihn
+        hier ein.
+      </p>
+      {message && <p role="alert">{message}</p>}
+      {!hasState && choice}
+      <div className="month-and-next">
+        <section aria-labelledby="month">
+          <div className="month-head">
+            <h2 id="month" aria-live="polite">{nameOfMonth(month)}</h2>
+            <IconButton
+              icon={ChevronLeft}
+              name="Monat davor"
+              onClick={() => setMonth(plusMonths(month, -1))}
+            />
+            <IconButton
+              icon={ChevronRight}
+              name="Monat danach"
+              onClick={() => setMonth(plusMonths(month, 1))}
+            />
+            <button type="button" onClick={() => setMonth(monthOf(now))}>Heute</button>
+            <button type="button" className="primary" onClick={() => enter(now)}>
+              <Plus />Neuer Termin
+            </button>
+          </div>
+          <table aria-labelledby="month">
+            <thead>
+              <tr>
+                {WEEKDAYS.map((name) => (
+                  <th key={name} scope="col" abbr={name}>{name.slice(0, 2)}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {weeksOf(month).map((week) => (
+                <tr key={week[0]}>
+                  {week.map((day, weekday) => (
+                    <Day
+                      key={day}
+                      day={day}
+                      isMonday={weekday === 0}
+                      isOutside={monthOf(day) !== month}
+                      isToday={day === now}
+                      free={known?.days.filter((one) => isOn(day, one)) ?? []}
+                      events={events.filter(({ details }) => isOn(day, details))}
+                      nameOfClass={nameOfClass}
+                      onEnter={enter}
+                      onEdit={edit}
+                    />
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {isUnknown && (
+            <p className="hint">
+              Ferien und Feiertage sind nur vom {inWords(known.first)} bis zum {inWords(known.last)}
+              {" "}
+              bekannt.
+            </p>
+          )}
+        </section>
+        <section aria-labelledby="next" className="next">
+          <h2 id="next">Nächste Termine</h2>
+          {overview && next.length === 0 && (
+            <p className="hint">
+              Noch nichts eingetragen. Klicke im Kalender auf einen Tag.
+            </p>
+          )}
+          <ul>
+            {next.map((event) => {
+              const { kind, title, class: of } = event.details;
+              const Icon = ICONS[kind];
+              return (
+                <li key={event.id}>
+                  <button type="button" className="plain" onClick={() => edit(event)}>
+                    <Icon />
+                    <span>
+                      <strong>{title}</strong>
+                      <small>{whenOf(event.details)}</small>
+                      <small>{nameOfClass(of)}</small>
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      </div>
+      {hasState && choice}
+      {draft && (
+        <EventForm
+          details={draft.details}
+          classes={classes}
+          problem={problem}
+          busy={busy}
+          onSave={(details) =>
+            change(() => commands.writeEvent(draft.replaces, details), () => setDraft(null))}
+          onDelete={draft.replaces === null
+            ? null
+            : () => change(() => commands.deleteEvent(draft.replaces!), () => setDraft(null))}
+          onClose={close}
+        />
+      )}
+    </div>
+  );
+}
+
+/** One day of the month. A click beside the dates enters a new one. */
+function Day({ day, isMonday, isOutside, isToday, free, events, nameOfClass, onEnter, onEdit }: {
+  day: string;
+  isMonday: boolean;
+  /** It belongs to the month before or after. */
+  isOutside: boolean;
+  isToday: boolean;
+  /** The holidays on this day. */
+  free: Holiday[];
+  events: CalendarEvent[];
+  nameOfClass: (id: number | null) => string;
+  onEnter: (day: string) => void;
+  onEdit: (event: CalendarEvent) => void;
+}) {
+  // In every week once is enough to read. The others say it to screen readers.
+  const named = free.filter(({ first }) => first === day || isMonday);
+  const names = free.map((one) => `, ${nameOfHoliday(one)}`).join("");
+  const state = [isOutside && "outside", free.length > 0 && "free"].filter(Boolean).join(" ");
+  return (
+    <td className={state || undefined} aria-current={isToday ? "date" : undefined}>
+      <button
+        type="button"
+        className="plain day"
+        aria-label={`${inFull(day)}${names}: Termin eintragen`}
+        onClick={() => onEnter(day)}
+      >
+        <span>{Number(day.slice(8))}</span>
+      </button>
+      {named.map((one) => (
+        <small key={`${one.name} ${one.only}`} title={nameOfHoliday(one)} aria-hidden>
+          {nameOfHoliday(one)}
+        </small>
+      ))}
+      {events.map((event) => {
+        const { title, kind, class: of } = event.details;
+        const about = `${title}, ${nameOfClass(of)}, ${whenOf(event.details)}`;
+        const begin = beginOn(day, event.details);
+        return (
+          <button
+            type="button"
+            key={event.id}
+            className={`event ${kind}`}
+            aria-label={`Ändern: ${about}`}
+            title={about}
+            onClick={() => onEdit(event)}
+          >
+            {begin && <span>{begin}</span>}
+            {title}
+          </button>
+        );
+      })}
+    </td>
+  );
+}

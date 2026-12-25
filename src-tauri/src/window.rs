@@ -14,6 +14,7 @@ use crate::agent::{
     Progress, Section,
 };
 use crate::ai::{self, Account, Accounts, Ai, Choice};
+use crate::calendar::{EventDetails, FederalState, HolidaysProblem, Overview};
 use crate::files::{Class, Entry, FileService, Listing, Problem};
 use crate::intake::{self, Drag, Drops, FileSource};
 use crate::messages::Clicks;
@@ -77,7 +78,7 @@ pub async fn rename_class(files: Service<'_>, class: u32, name: String) -> Resul
         .await
 }
 
-/// Forgets the class and what the agent remembers about it. Its files stay where they are, and its chats go on without a
+/// Forgets the class, its dates and what the agent remembers about it. Its files stay where they are, and its chats go on without a
 /// class.
 #[tauri::command]
 pub async fn remove_class(agent: TheAgent<'_>, class: u32) -> Result<(), Problem> {
@@ -282,6 +283,8 @@ pub enum Page {
     ChatGptUsage,
     GeminiUsage,
     GeminiKeys,
+    /// Where the holidays come from.
+    OpenHolidays,
 }
 
 #[tauri::command]
@@ -290,6 +293,7 @@ pub async fn open_page(page: Page) -> Result<(), ai::Problem> {
         Page::ChatGptUsage => "https://chatgpt.com/settings/usage",
         Page::GeminiUsage => "https://aistudio.google.com/usage",
         Page::GeminiKeys => "https://aistudio.google.com/apikey",
+        Page::OpenHolidays => "https://www.openholidaysapi.org",
     })
 }
 
@@ -464,6 +468,51 @@ pub async fn delete_note(agent: TheAgent<'_>, note: u32) -> Result<(), Problem> 
 #[tauri::command]
 pub async fn set_subject(agent: TheAgent<'_>, class: u32, name: String) -> Result<(), Problem> {
     agent.set_subject(class, &name).await
+}
+
+/// All dates, and the holidays of this state.
+#[tauri::command]
+pub async fn read_calendar(
+    agent: TheAgent<'_>,
+    state: Option<FederalState>,
+) -> Result<Overview, Problem> {
+    agent.calendar(state).await
+}
+
+/// Stores a date of the teacher, in place of another one or as a new one.
+#[tauri::command]
+pub async fn write_event(
+    agent: TheAgent<'_>,
+    replaces: Option<u32>,
+    details: EventDetails,
+) -> Result<(), Problem> {
+    agent.write_event(replaces, details).await
+}
+
+#[tauri::command]
+pub async fn delete_event(agent: TheAgent<'_>, event: u32) -> Result<(), Problem> {
+    agent.delete_event(event).await
+}
+
+/// Loads the holidays of the state if there are none yet or if they are old.
+#[tauri::command]
+pub async fn renew_holidays(
+    agent: TheAgent<'_>,
+    state: FederalState,
+) -> Result<(), HolidaysProblem> {
+    agent.renew_holidays(state).await
+}
+
+/// Whether a change of the agent in the calendar can still be taken back.
+#[tauri::command]
+pub async fn can_undo_event(agent: TheAgent<'_>, change: u32) -> Result<bool, Problem> {
+    agent.can_undo_event(change).await
+}
+
+/// Takes back a change of the agent in the calendar. Returns false if somebody has changed the same date since.
+#[tauri::command]
+pub async fn undo_event(agent: TheAgent<'_>, change: u32) -> Result<bool, Problem> {
+    agent.undo_event(change).await
 }
 
 /// What writes down the words of the teacher.

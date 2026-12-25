@@ -8,6 +8,7 @@
 
 mod added;
 mod commons;
+mod events;
 mod name;
 mod news;
 mod notes;
@@ -33,6 +34,7 @@ use specta::Type;
 use tokio_util::sync::CancellationToken;
 
 use crate::ai::{self, Ai, Choice, Message, Request, Round, Source, ToolResult};
+use crate::calendar::{Calendar, CalendarEvent};
 use crate::files::{Class, FileService, Files, Opened, Problem, Version, version_of};
 use crate::pages::Pages;
 use crate::settings::{Settings, SettingsFile, Wording};
@@ -67,7 +69,7 @@ and texts in several parts.";
 const SEARCH_OFF: &str = "Web search is not available with the teacher's account. Go on without it, and say so \
 where it matters. Do not guess what you would have looked up.";
 const WITHOUT_CLASS: &str = "It belongs to no class yet, so there is no folder of the teacher: you can neither list \
-nor open their files nor save. Everything else works: talking, planning, the web, pictures, Python, your working \
+nor open their files nor save nor enter dates in their calendar. Everything else works: talking, planning, the web, pictures, Python, your working \
 folder and the files that the teacher adds to the chat. When a task needs a file of the teacher, or when they want to have a file, tell them to choose the class on the \
 left beside this chat. Do not ask for a class otherwise.";
 /// For the chat and for documents. What the teacher has chosen comes before it.
@@ -185,6 +187,13 @@ pub enum Item {
     },
     /// The last suggestion is in the memory now.
     StoredNotes,
+    /// The agent has changed the calendar: a date without `before` is new, and one without `after` is gone.
+    EventChange {
+        /// With this number it can be taken back.
+        change: u32,
+        before: Option<Box<CalendarEvent>>,
+        after: Option<Box<CalendarEvent>>,
+    },
     /// The service does not search the web in this chat.
     SearchOff {
         /// Because Google's free plan has no search. A chat from before the app kept this does not say it.
@@ -303,6 +312,7 @@ pub struct Agent {
     pub workspace: Workspace,
     pub pages: Pages,
     pub commons: Commons,
+    pub calendar: Calendar,
     /// The app's own folder.
     pub data: PathBuf,
     pub limits: Limits,
@@ -318,11 +328,15 @@ impl Agent {
             // The classes and their files can be used all the same. The list of the chats says it again.
             eprintln!("the chats cannot be opened: {problem:?}");
         }
+        if let Err(problem) = self.calendar.open(&classes) {
+            // Everything else works without it. Its page says it again.
+            eprintln!("the calendar cannot be opened: {problem:?}");
+        }
         Ok(classes)
     }
 
-    /// Forgets a class and what the agent remembers about it. Its files stay where they are, and its chats go on without
-    /// a class.
+    /// Forgets a class, its dates and what the agent remembers about it. Its files stay where they are, and its chats go on
+    /// without a class.
     pub async fn remove_class(&self, class: u32) -> Result<(), Problem> {
         self.check_idle(class)?;
         self.files
@@ -331,6 +345,9 @@ impl Agent {
         if let Err(problem) = self.forget_class(class) {
             // The next start does it.
             eprintln!("the chats of the removed class {class} still belong to it: {problem:?}");
+        }
+        if let Err(problem) = self.calendar.forget_class(class) {
+            eprintln!("the dates of the removed class {class} are still there: {problem:?}");
         }
         Ok(())
     }
@@ -654,10 +671,12 @@ impl Agent {
             None => WITHOUT_CLASS.into(),
         };
         let (today, notes) = self.store(|store| Ok((store.today()?, store.notes(chat.class)?)))?;
+        let today = events::with_weekday(&today.to_string());
         let notes = notes::describe(&notes);
         let wording = self.wording();
+        let events = self.next_events(chat.class).await?;
         Ok(format!(
-            "{INSTRUCTIONS}\n# This chat\n\nToday is {today}. {about}\n\n# Groups of people\n\n{wording}\n\n# Your notes when this work began\n\n{notes}"
+            "{INSTRUCTIONS}\n# This chat\n\nToday is {today}. {about}\n\n# Groups of people\n\n{wording}\n\n# The calendar when this work began\n\n{events}\n\n# Your notes when this work began\n\n{notes}"
         ))
     }
 

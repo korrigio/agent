@@ -1,12 +1,12 @@
 # Product concept
 
-Status: 24 December 2026. The closed workspace, the app's window with the overview of the classes, the file service with
+Status: 25 December 2026. The closed workspace, the app's window with the overview of the classes, the file service with
 history and undo, the connections to ChatGPT and Gemini, the page images, the agent with its tools, many chats at the same
-time and the visible memory exist, and the agent can tidy the folders of a class and interview the teacher to fill the
-memory. On this day Felix began the first test with real accounts: ChatGPT and Gemini's free plan both read his material and
-suggested ideas for a lesson. A file made with a real account has not been judged yet. The sections "The window" and
-"Wording" and what is marked with "(planned)" are decided on this day. `tasks/findings.md` says which of it is built. Items
-under "Still to settle" are open.
+time, the visible memory and the calendar with dates and holidays exist, and the agent can tidy the folders of a class and
+interview the teacher to fill the memory. On 24 December Felix began the first test with real accounts: ChatGPT and Gemini's free
+plan both read his material and suggested ideas for a lesson. A file made with a real account has not been judged yet. The sections
+"The window" and "Wording" and what is marked with "(planned)" were decided on that day. `tasks/findings.md` says which of it is
+built. Items under "Still to settle" are open.
 
 ## Problem
 
@@ -151,10 +151,11 @@ agent does not change the wording of existing texts because of this.
 
 ## Calendar and timetable
 
-The calendar belongs to the app, needs no account. Without internet it shows what it loaded last. It stands in the bar on the left as "Kalender".
+The calendar belongs to the app and needs no account. Without internet it shows what it loaded last. It stands in the bar on the left as "Kalender".
+Dates, holidays and what the agent does with them are built; the timetable and the next lessons are planned (`tasks/findings.md`).
 
 - **Dates:** exams and other dates, each for one class or for none. The teacher enters them in the calendar or says them in the chat;
-  then the chat says in one line what was entered, and it can be undone. Holidays and days off of
+  then the chat says in one line what was entered, changed or deleted, and it can be undone as long as nobody has changed the same date since. Holidays and days off of
   the teacher's state are loaded from OpenHolidays, an open data project, and kept.
 - **Timetable:** the lessons of a normal week, entered once by hand, also with alternating weeks. Or a calendar link or a calendar file,
   which many timetable programs can give. WebUntis offers teachers such a personal link in their profile. The app
@@ -255,7 +256,7 @@ the teacher edits it afterwards, taking the change back keeps their work.
 - Web search where the connected AI service supports it, without a second account. Otherwise the app
   says that web search is not available.
 - Visible, editable memory
-- Exam dates, a calendar and the timetable (planned)
+- A calendar with exam dates, other dates and holidays; the timetable (planned)
 - One current file per document, with a history of its versions (see "Files and versions")
 - Undo for every change to a file
 - AI accounts: sign-in with ChatGPT, or Google Gemini with an API key. Paid accounts are the main case.

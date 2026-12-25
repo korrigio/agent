@@ -12,6 +12,7 @@ use unicode_normalization::UnicodeNormalization;
 
 use super::history::{History, Transition, path, text};
 use super::{Files, Problem, names};
+use crate::one_line;
 
 /// Longer is no name for a class.
 const MAX_NAME: usize = 100;
@@ -161,7 +162,7 @@ impl Files {
     /// Without a name it keeps the old one.
     pub fn rename_class(&mut self, id: u32, name: &str) -> Result<(), Problem> {
         let id = self.class(id)?.id;
-        let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+        let name = one_line(name);
         let name: String = name.chars().take(MAX_NAME).collect();
         if !name.is_empty() {
             let query = "UPDATE classes SET name = ? WHERE id = ?";

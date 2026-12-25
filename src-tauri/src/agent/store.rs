@@ -16,6 +16,7 @@ use super::tools::EARLIER;
 use super::{Item, MarkedPlace, SEARCH_OFF, SentFile, notes, search, tidy};
 use crate::ai::{Choice, Message, Service, ToolCall};
 use crate::files::{Class, Problem, Version, now, version_of, write_whole};
+use crate::one_line;
 
 /// Format 1. The current one is made from it step by step, also for a new database.
 const TABLES: &str = "
@@ -719,7 +720,7 @@ fn to_format_6(database: &mut Connection) -> Result<(), Problem> {
 
 /// A text as a name: one line, not too long, cut between words.
 pub fn short_name(text: &str) -> String {
-    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let line = one_line(text);
     if line.chars().count() <= MAX_NAME {
         return line;
     }

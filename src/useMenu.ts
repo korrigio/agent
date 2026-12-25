@@ -38,6 +38,8 @@ export function useMenu() {
     };
     const closeByKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
+      // A dialog around it stays open.
+      event.preventDefault();
       close();
       button.current?.focus();
     };

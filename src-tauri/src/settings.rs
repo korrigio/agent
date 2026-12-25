@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::ai::{Choice, Service};
+use crate::calendar::FederalState;
 use crate::files::{Problem, write_whole};
 
 /// Every field needs a default, so that the file of an older version still counts.
@@ -25,6 +26,8 @@ pub struct Settings {
     pub files: FilesPanel,
     /// The computer does not say when a chat has ended.
     pub silent: bool,
+    /// Whose holidays the calendar shows. Without it there are none.
+    pub state: Option<FederalState>,
 }
 
 /// The panel with the files beside a chat, as the teacher left it.
@@ -108,6 +111,7 @@ mod tests {
                 width: 700,
             },
             silent: true,
+            state: Some(FederalState::BY),
             ..introduced.clone()
         };
         for settings in [&introduced, &all] {

@@ -1,4 +1,5 @@
 import {
+  CalendarDays,
   CircleQuestionMark,
   FolderPlus,
   House,
@@ -30,6 +31,7 @@ export type View =
   }
   /** What the agent remembers for one class. The settings have everything. */
   | { kind: "notes"; classId: number }
+  | { kind: "calendar" }
   | { kind: "settings" }
   | { kind: "help" };
 
@@ -67,7 +69,10 @@ export function Bar({ view, classes, chats, open, problem, chatsProblem, busy, .
   return (
     <aside className="bar">
       <Brand />
-      <nav aria-label="Startseite">{link(House, "Startseite", { kind: "start" })}</nav>
+      <nav aria-label="Startseite und Kalender">
+        {link(House, "Startseite", { kind: "start" })}
+        {link(CalendarDays, "Kalender", { kind: "calendar" })}
+      </nav>
       <SearchField
         label="Chats durchsuchen"
         placeholder="Chats durchsuchen"

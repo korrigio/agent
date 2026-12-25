@@ -2794,6 +2794,7 @@ dependencies = [
  "tauri-winrt-notification",
  "tempfile",
  "thiserror 2.0.23",
+ "time",
  "tokio",
  "tokio-util",
  "unicode-normalization",
