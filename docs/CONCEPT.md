@@ -130,13 +130,13 @@ keyboard reaches it.
 
 **The first start** explains in a few sentences what the app does, and leads through three steps: connect an AI, choose a
 folder, and, if the teacher likes, a talk with the agent to get to know each other. It says why a folder is needed, that the agent
-cannot open any other folder, that every change can be undone, and that messages, what the agent reads and its web searches go to OpenAI or
-Google. What an AI agent is and how it differs from a chat with an AI is explained there too, in a few sentences and with a picture; on
+cannot open any other folder, that every change can be undone, and that messages, what the agent reads, the dates and lessons of the class and its web searches go
+to OpenAI or Google. What an AI agent is and how it differs from a chat with an AI is explained there too, in a few sentences and with a picture; on
 the first start this is closed until the teacher wants to know it. The explanation stays available as "So funktioniert's". **Every later start** begins with a message field, a choice of the class and the latest
 chats, those that wait for the teacher first.
 
 **Settings** has everything in one place, divided into points: AI accounts, model and thoroughness, memory, wording, speaking, messages of
-the computer, and licences. A menu with an icon for each point stands on the right, in a small window above, and only the open point is shown.
+the computer, the calendar, and licences. A menu with an icon for each point stands on the right, in a small window above, and only the open point is shown.
 What goes on in a point, such as signing in, continues while the teacher looks at another one.
 
 A message of the computer says when the agent has finished, has a question or was stopped, for example by a limit, while the teacher does something else.
@@ -149,6 +149,24 @@ The agent writes "die Schüler", in the chat and in every document. The teacher 
 Schüler" or to a form with a gender sign, or simply say it in the chat. The app does not raise the topic by itself. The
 agent does not change the wording of existing texts because of this.
 
+## Calendar and timetable
+
+The calendar belongs to the app, needs no account. Without internet it shows what it loaded last. It stands in the bar on the left as "Kalender".
+
+- **Dates:** exams and other dates, each for one class or for none. The teacher enters them in the calendar or says them in the chat;
+  then the chat says in one line what was entered, and it can be undone. Holidays and days off of
+  the teacher's state are loaded from OpenHolidays, an open data project, and kept.
+- **Timetable:** the lessons of a normal week, entered once by hand, also with alternating weeks. Or a calendar link or a calendar file,
+  which many timetable programs can give. WebUntis offers teachers such a personal link in their profile. The app
+  reads it again by itself, so that changes arrive. The teacher says once which entries belong to which class.
+- **What the agent knows:** the holidays, and the dates and lessons of the class of its chat: when the next lesson is, what is cancelled and
+  how many lessons are left before an exam. It does not get dates of other classes and dates without a class.
+- **The next lessons** stand on the start page, with what is prepared and what is missing. A click begins the preparation. After a
+  lesson the teacher can say in one sentence how it went, and the agent uses that when the topic comes again.
+
+The link to a timetable is like a password: whoever has it can read the timetable. The app keeps it like the access to the AI and never shows it to the
+agent.
+
 ## Context and memory
 
 The context is the core of the product. A chat loads the levels above it and nothing from other
@@ -158,7 +176,7 @@ classes.
 | --- | --- |
 | Teacher | school type, style, templates |
 | Subject | curriculum, schoolbook |
-| Class and subject, for example "8b Geography" | short description, folder, exam dates, what has been covered |
+| Class and subject, for example "8b Geography" | short description, folder, what has been covered; dates of exams are in the calendar |
 | Teaching sequence (optional) | topic, goals, the lessons so far |
 | Chat | whatever the teacher wants to prepare or discuss: a lesson, a series, an exam, a worksheet, an idea |
 
@@ -237,7 +255,7 @@ the teacher edits it afterwards, taking the change back keeps their work.
 - Web search where the connected AI service supports it, without a second account. Otherwise the app
   says that web search is not available.
 - Visible, editable memory
-- Exam dates and a calendar (planned)
+- Exam dates, a calendar and the timetable (planned)
 - One current file per document, with a history of its versions (see "Files and versions")
 - Undo for every change to a file
 - AI accounts: sign-in with ChatGPT, or Google Gemini with an API key. Paid accounts are the main case.
@@ -342,10 +360,7 @@ that comes from there.
    Windows, macOS and Linux first, because everything else depends on it.
 2. **Classes, chats and visible memory.**
 3. **Simple setup and installation.** From the download to the first chat without help.
-4. **Exam dates and calendar.** Also the teacher's timetable, first from ordinary calendar links and files and, if there is
-   a lasting way, from WebUntis. The agent then knows when the next lesson is, what is cancelled and how many lessons are left before an
-   exam. The start page shows the next lessons with what is prepared and what is missing. After a lesson the teacher can say
-   in one sentence how it went, and the agent uses that when the topic comes again.
+4. **Calendar and timetable**, see above. They do not depend on step 3 and are built before it (Felix, 2026-12-25).
 5. **Link to Korrigio.**
 
 Development happens on Linux. Automated tests run on all three systems. Every release is also tried
@@ -359,9 +374,11 @@ the teacher describes the mistakes in the chat.
 
 ## Still to settle
 
-- How can the app read a teacher's timetable from WebUntis? Untis describes a programme for partners that starts with an enquiry.
-  [BetterUntis](https://github.com/SapuSeven/BetterUntis) (GPL-3.0) shows another way, but its pages do not say that Untis supports it. Whether Untis
-  offers teachers a calendar link is not known yet. This is settled before step 4.
+- What does the calendar link of WebUntis contain? Untis
+  [describes it](https://webhelp.untis.com/HTML/WebHelp/uk/untis/wu_ical_kalender_abonnement.htm) for teachers and pupils, but not whether it has cancelled
+  lessons, exams and rooms, and how far it reaches. A real link shows this. If something important is missing, there are two other ways: the programme of Untis for
+  partners, which starts with an enquiry, and the way of [BetterUntis](https://github.com/SapuSeven/BetterUntis) (GPL-3.0). BetterUntis uses the
+  internal interface of Untis' own app; its developer expects it to go on working, but nothing was found in which Untis promises that.
 - Do publishers allow the use of their books with AI, or offer a licence for it? If so, the
   teacher can add the book under those terms.
 - Does web search work reliably with ChatGPT and with Gemini with billing? This is tried with the real services.
