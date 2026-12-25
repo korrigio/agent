@@ -8,6 +8,7 @@ src-tauri/gen/
 target/
 node_modules/
 dist/
+__pycache__/
 tasks/plans/
 .env*
 !.env.example
