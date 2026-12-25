@@ -1,5 +1,5 @@
 #!/usr/bin/env -S uv run --script
-# agent-kit-sha256: 2d5530dcb3f8a872226cc55f07fdf77be882e4b9099175f391be6944c039dc54
+# agent-kit-sha256: e3fc59b10a6378f18abb233789ac3225f4e9faffac2ebab3ed6ce4431de44234
 # /// script
 # requires-python = ">=3.14"
 # ///
@@ -120,7 +120,7 @@ def _parse_supervisor_contract_level(value: str | None) -> int | None:
     return level or SUPERVISOR_CONTRACT_BASELINE
 
 
-# Consume before the import-time git probe so children and hooks stay undeclared.
+# Consume at import, before any child runs, so children and hooks stay undeclared.
 _SUPERVISOR_CONTRACT_LEVEL = _parse_supervisor_contract_level(
     os.environ.pop(SUPERVISOR_CONTRACT_ENV, None)
 )
@@ -237,6 +237,16 @@ def _claude_home() -> Path:
     return Path(os.environ.get("CLAUDE_CONFIG_DIR") or (Path.home() / ".claude"))
 
 
+# Keyed by the RESOLVED PATH, not the basename. Two checkouts of one repo — a
+# worktree, a /tmp clone — used to share one `drain-lock-<repo>` name, so a
+# drain in either made a filer in the other believe its entry would be merged by
+# a drain that reads a different ledger: the entry then waits in a spool with no
+# consumer, silently. Liveness checking does not help, because the pid IS alive.
+# The basename stays in the name so `rm ~/.claude/drain-lock-<repo>-*` still
+# works and the file is still recognisable by eye.
+# `drain-findings.sh` computes the same suffix and the two MUST agree —
+# `test_drain_lock_name_matches_the_drain_script` proves it rather than trusting
+# two implementations of one hash.
 def _lock_for_root(root: Path) -> Path:
     """Consumer-lock path matching drain-lock-name.sh and RepoPaths.consumer_lock.
 
@@ -255,39 +265,39 @@ def _require_git_toplevel() -> Path:
     return root
 
 
-_IMPORT_ROOT, _IMPORT_GIT_ERR = _probe_git_toplevel()
-# Import-time paths exist so tests that inspect the module constants, and
-# argparse defaults that production CLI calls omit, still resolve. Verbs
-# re-derive from the cwd's git toplevel at execution; they never use __file__.
-REPO_ROOT: Path | None = _IMPORT_ROOT
-LEDGER = (
-    REPO_ROOT / "tasks" / "findings.md"
-    if REPO_ROOT is not None
-    else Path("tasks") / "findings.md"
-)
-DECISIONS = (
-    REPO_ROOT / "tasks" / "decisions.md"
-    if REPO_ROOT is not None
-    else Path("tasks") / "decisions.md"
-)
-# Git-ignored spool for findings filed through `file`. Separate atomically
-# published files prevent two filing sessions from overwriting each other while
-# the entry waits for its merge.
-INBOX = (
-    REPO_ROOT / "tasks" / "findings-inbox"
-    if REPO_ROOT is not None
-    else Path("tasks") / "findings-inbox"
-)
-LEGACY_INBOX = (
-    REPO_ROOT / "tasks" / "findings-inbox.md"
-    if REPO_ROOT is not None
-    else Path("tasks") / "findings-inbox.md"
-)
-CLAIM = (
-    REPO_ROOT / "tasks" / "findings-inbox.claim"
-    if REPO_ROOT is not None
-    else Path("tasks") / "findings-inbox.claim"
-)
+@dataclass(frozen=True)
+class Workspace:
+    """One checkout and the paths a command uses there unless its caller names others."""
+
+    root: Path
+
+    @property
+    def ledger(self) -> Path:
+        return self.root / "tasks" / "findings.md"
+
+    @property
+    def decisions(self) -> Path:
+        return self.root / "tasks" / "decisions.md"
+
+    @property
+    def inbox(self) -> Path:
+        """Git-ignored spool for findings filed through `file`.
+
+        Separate atomically published files prevent two filing sessions from overwriting
+        each other while the entry waits for its merge.
+        """
+        return self.root / "tasks" / "findings-inbox"
+
+    @property
+    def answers(self) -> Path:
+        """Felix's answers to parked decisions.
+
+        A separate spool because the two do opposite things: the inbox appends whole new
+        entries, an answer *edits* an existing one. Same unique-name plus
+        exclusive-publish discipline (`ln` in `/decide`, `os.link` here), same "drain
+        applies it between clusters" timing, so an answer given mid-run re-enters that run.
+        """
+        return self.root / "tasks" / "findings-answers"
 
 
 def _bounded_drain_breadcrumb_failure(context: str, cause: object = "") -> str:
@@ -355,32 +365,6 @@ def append_drain_breadcrumb(label: str, detail: str) -> None:
             else:
                 sys.stderr.write(result.stderr)
 
-
-# Keyed by the RESOLVED PATH, not the basename. Two checkouts of one repo — a
-# worktree, a /tmp clone — used to share one `drain-lock-<repo>` name, so a
-# drain in either made a filer in the other believe its entry would be merged by
-# a drain that reads a different ledger: the entry then waits in a spool with no
-# consumer, silently. Liveness checking does not help, because the pid IS alive.
-# The basename stays in the name so `rm ~/.claude/drain-lock-<repo>-*` still
-# works and the file is still recognisable by eye.
-# `drain-findings.sh` computes the same suffix and the two MUST agree —
-# `test_drain_lock_name_matches_the_drain_script` proves it rather than trusting
-# two implementations of one hash.
-DEFAULT_DRAIN_LOCK = (
-    _lock_for_root(REPO_ROOT)
-    if REPO_ROOT is not None
-    else _claude_home() / "drain-lock-unknown"
-)
-# Felix's answers to parked decisions. A separate spool from INBOX because the two
-# do opposite things: the inbox appends whole new entries, an answer *edits* an
-# existing one. Same unique-name plus exclusive-publish discipline (`ln` in
-# `/decide`, `os.link` here), same "drain applies it between clusters" timing,
-# so an answer given mid-run re-enters that run.
-ANSWERS = (
-    REPO_ROOT / "tasks" / "findings-answers"
-    if REPO_ROOT is not None
-    else Path("tasks") / "findings-answers"
-)
 
 # A deliberate local copy of leaf_terminal.entry_state (decision d-20261004-01's
 # predicate), because this file imports no supervisor module and must stay a
@@ -455,20 +439,6 @@ def _errno_name(exc: OSError) -> str:
         if exc.errno is not None
         else "unknown errno"
     )
-
-
-def _bind_repo_root(root: Path) -> None:
-    """Point module-level ledger paths at a git toplevel. Verb-time only."""
-    global REPO_ROOT, LEDGER, DECISIONS, INBOX, LEGACY_INBOX, CLAIM, ANSWERS
-    global DEFAULT_DRAIN_LOCK
-    REPO_ROOT = root
-    LEDGER = root / "tasks" / "findings.md"
-    DECISIONS = root / "tasks" / "decisions.md"
-    INBOX = root / "tasks" / "findings-inbox"
-    LEGACY_INBOX = root / "tasks" / "findings-inbox.md"
-    CLAIM = root / "tasks" / "findings-inbox.claim"
-    ANSWERS = root / "tasks" / "findings-answers"
-    DEFAULT_DRAIN_LOCK = _lock_for_root(root)
 
 
 # ==== src/findings/grammar.py: Constants and patterns of the ledger, decision, answer and claim formats.
@@ -1246,7 +1216,7 @@ SOURCE_SUFFIXES = frozenset(
 )
 
 
-def scan_paths(body: list[str], body_fenced: list[bool]) -> set[str]:
+def scan_paths(body: list[str], body_fenced: list[bool], root: Path) -> set[str]:
     """Every path-shaped token anywhere in a ledger entry's body.
 
     Deliberately not restricted to the ``**Where:**`` bullet: a file named only
@@ -1276,9 +1246,9 @@ def scan_paths(body: list[str], body_fenced: list[bool]) -> set[str]:
             if "/" not in token or FENCED_URL_RE.match(token):
                 continue
             candidate = Path(token)
-            if candidate.is_absolute() and REPO_ROOT is not None:
+            if candidate.is_absolute():
                 try:
-                    token = candidate.resolve().relative_to(REPO_ROOT).as_posix()
+                    token = candidate.resolve().relative_to(root).as_posix()
                 except ValueError:
                     continue
             fenced_out.add(token)
@@ -1414,9 +1384,9 @@ class Finding:
         """
         return ("root", self.root) if self.root != "-" else ("finding", self.id)
 
-    def paths(self) -> set[str]:
-        """Every path-shaped token anywhere in the body."""
-        return scan_paths(self.body, self.body_fenced)
+    def paths(self, root: Path) -> set[str]:
+        """Every path-shaped token anywhere in the body, below ``root`` as a relative path."""
+        return scan_paths(self.body, self.body_fenced, root)
 
     def impact_class(self, tooling_areas: Collection[str] = ()) -> tuple[str, bool]:
         """Return the effective impact class and whether its last bullet is explicit."""
@@ -1458,9 +1428,9 @@ class Decision:
     body: list[str] = field(default_factory=list)
     body_fenced: list[bool] = field(default_factory=list)
 
-    def paths(self) -> set[str]:
-        """Every path-shaped token anywhere in the decision's body."""
-        return scan_paths(self.body, self.body_fenced)
+    def paths(self, root: Path) -> set[str]:
+        """Every path-shaped token anywhere in the decision's body, like `Finding.paths`."""
+        return scan_paths(self.body, self.body_fenced, root)
 
 
 @dataclass(frozen=True)
@@ -1674,6 +1644,41 @@ def _unfenced_text(text: str) -> str:
         for line, fence_state in zip(lines, _fence_mask(lines), strict=True)
         if fence_state is FenceState.OUTSIDE
     )
+
+
+# ==== src/findings/context.py: The state of one running command.
+
+@dataclass
+class CommandContext:
+    """What one command knows about its invocation and holds until it ends.
+
+    `main` builds it and every function that depends on it takes it as its first argument.
+    A default context is an in-process call that owes no ledger commit: it finalises
+    claims at once and reads the ledgers without the rollback guard.
+    """
+
+    workspace: Workspace
+    # Which paths the caller named instead of taking the workspace's own.
+    explicit_ledger: bool = False
+    explicit_decisions: bool = False
+    explicit_inbox: bool = False
+    # The kind of each ledger whose reads must not be behind HEAD. Only a command that
+    # persists something has any.
+    guarded_ledgers: Mapping[Path, str] = field(default_factory=dict)
+    # The commit the command owes once it has replaced its ledger.
+    intent: LedgerCommitIntent | None = None
+    # Ledger locks whose release waits for that commit.
+    deferred_locks: set[str] = field(default_factory=set)
+    # The registry of the clone-wide id fence, while this command is inside that fence.
+    id_reservations: Path | None = None
+    # `main` releases the shared consumer lock. Otherwise the merge that took it does.
+    keep_consumer_lock: bool = False
+    consumer_lock_fd: int | None = None
+
+    @property
+    def explicit_allocation_paths(self) -> bool:
+        """Explicit ledgers keep their own write protocol, outside the clone-wide id fence."""
+        return self.explicit_ledger or self.explicit_decisions
 
 
 # ==== src/findings/gitio.py: Git reads for ledger commands, and paths relative to the repository.
@@ -2292,7 +2297,6 @@ def _checked_header_value(header_field: str, value: str) -> str:
 LEDGER_ROLLBACK_PREFIX = "ledger rollback refused:"
 LEDGER_KEPT_CHANGING_CAUSE = "the committed ledger kept changing during the read"
 LEDGER_READ_ATTEMPTS = 3
-_GUARDED_LEDGER_PATHS: dict[Path, str] = {}
 _LEDGER_ROLLBACK_CACHE: dict[tuple[str, str, str], tuple[list[str], int]] = {}
 _LEDGER_BLOB_CACHE: dict[str, bytes] = {}
 
@@ -2410,18 +2414,18 @@ def _head_ledger_blob(root: Path, relative: str) -> str | None:
     return _head_file_blob(root, result.stdout.strip(), relative)
 
 
-def _read_working_ledger(path: Path, *, binary: bool) -> bytes | str:
+def _read_working_ledger(ctx: CommandContext, path: Path, *, binary: bool) -> bytes | str:
     """Read a working ledger against a stable HEAD blob for persisting CLI calls."""
     def read() -> bytes | str:
         return path.read_bytes() if binary else path.read_text(encoding="utf-8")
 
-    if not _GUARDED_LEDGER_PATHS:
+    if not ctx.guarded_ledgers:
         return read()
     resolved = _resolved_repo_path(path)
-    kind = _GUARDED_LEDGER_PATHS.get(resolved)
+    kind = ctx.guarded_ledgers.get(resolved)
     if kind is None:
         return read()
-    root = cast(Path, REPO_ROOT).resolve()
+    root = ctx.workspace.root.resolve()
     if not resolved.is_relative_to(root):
         return read()
     relative = _repo_relative(resolved, root)
@@ -2454,38 +2458,31 @@ def _read_working_ledger(path: Path, *, binary: bool) -> bytes | str:
     )
 
 
-def _read_ledger_bytes(path: Path) -> bytes:
-    return cast(bytes, _read_working_ledger(path, binary=True))
+def _read_ledger_bytes(ctx: CommandContext, path: Path) -> bytes:
+    return cast(bytes, _read_working_ledger(ctx, path, binary=True))
 
 
-def _read_ledger_text(path: Path) -> str:
-    return cast(str, _read_working_ledger(path, binary=False))
+def _read_ledger_text(ctx: CommandContext, path: Path) -> str:
+    return cast(str, _read_working_ledger(ctx, path, binary=False))
 
 
-def _ledger_path_exists(path: Path) -> bool:
+def _ledger_path_exists(ctx: CommandContext, path: Path) -> bool:
     if path.exists():
         return True
-    if _GUARDED_LEDGER_PATHS and _resolved_repo_path(path) in _GUARDED_LEDGER_PATHS:
+    if ctx.guarded_ledgers and _resolved_repo_path(path) in ctx.guarded_ledgers:
         with suppress(FileNotFoundError):
-            _read_ledger_text(path)
+            _read_ledger_text(ctx, path)
     return False
 
 
-_ACTIVE_LEDGER_COMMIT: LedgerCommitIntent | None = None
-
-
-def _note_ledger_replacement(path: Path, text: str) -> None:
+def _note_ledger_replacement(ctx: CommandContext, path: Path, text: str) -> None:
     """Signal replacement immediately, before durability or cleanup can fail."""
-    intent = _ACTIVE_LEDGER_COMMIT
+    intent = ctx.intent
     if intent is not None and path == intent.ledger:
         intent.replaced = True
         intent.written_bytes = text.encode("utf-8")
-        root = REPO_ROOT
-        if root is None:
-            intent.head_at_write = None
-            return
         try:
-            intent.head_at_write = _resolve_head(root.resolve())
+            intent.head_at_write = _resolve_head(ctx.workspace.root.resolve())
         except (LedgerError, OSError, UnicodeError, RuntimeError):
             # An unborn repository has no commit to compare. The commit helper
             # will report its inability to commit later; recording no baseline
@@ -2494,6 +2491,7 @@ def _note_ledger_replacement(path: Path, text: str) -> None:
 
 
 def _register_ledger_commit(
+    ctx: CommandContext,
     subject: str,
     identifiers: Collection[str],
     postcondition: Callable[..., bool],
@@ -2502,7 +2500,7 @@ def _register_ledger_commit(
 
     `LedgerCommitIntent.postcondition` says what the check is called with.
     """
-    intent = _ACTIVE_LEDGER_COMMIT
+    intent = ctx.intent
     if intent is None:
         return
     intent.subject = subject
@@ -2537,13 +2535,14 @@ class LedgerSnapshot(LedgerText):
         return _scan_ledger_metadata(self)
 
 
-def _read_snapshot(path: Path) -> LedgerSnapshot:
-    return LedgerSnapshot(path, _read_ledger_text(path))
+def _read_snapshot(ctx: CommandContext, path: Path) -> LedgerSnapshot:
+    return LedgerSnapshot(path, _read_ledger_text(ctx, path))
 
 
-def _read_optional_snapshot(path: Path) -> LedgerSnapshot:
+def _read_optional_snapshot(ctx: CommandContext, path: Path) -> LedgerSnapshot:
     """Read a decisions ledger. An absent one is the same as an empty one."""
-    return LedgerSnapshot(path, _read_ledger_text(path) if _ledger_path_exists(path) else "")
+    text = _read_ledger_text(ctx, path) if _ledger_path_exists(ctx, path) else ""
+    return LedgerSnapshot(path, text)
 
 
 def load_vocabulary_from_project_manifest(manifest: Path) -> frozenset[str]:
@@ -2785,11 +2784,19 @@ def _body_line_kind(line: str, fence_state: FenceState) -> bool | None:
     return None
 
 
+def _path_snapshot(path: Path) -> LedgerSnapshot:
+    """Read a ledger for an in-process caller, which runs no command and has no context."""
+    return LedgerSnapshot(path, path.read_text(encoding="utf-8"))
+
+
 def parse(
-    path: Path = LEDGER, *, text: str | None = None
+    path: Path, *, text: str | None = None
 ) -> tuple[list[Finding], list[str], frozenset[str]]:
-    """Parse the ledger at ``path``, or ``text`` in its place."""
-    return (_read_snapshot(path) if text is None else LedgerSnapshot(path, text)).parsed
+    """Parse the ledger at ``path``, or ``text`` in its place.
+
+    Without ``text`` this is for in-process callers. A command reads through its context.
+    """
+    return (_path_snapshot(path) if text is None else LedgerSnapshot(path, text)).parsed
 
 
 def _parse_findings(
@@ -3077,19 +3084,23 @@ def _park_brief_issues(where: str, joined: str, slug: str = HUMAN_DECISION) -> l
     return issues
 
 
+def _path_decisions(path: Path) -> LedgerSnapshot:
+    return _path_snapshot(path) if path.exists() else LedgerSnapshot(path, "")
+
+
 # Consumer tests call `load_decisions`, `malformed_decision_headings` and
 # `malformed_superseded_trailers` with a path. In here, share one snapshot instead.
 def load_decisions(path: Path) -> list[Decision]:
     """Parse the sibling decisions ledger. Absent or empty is fine."""
-    return _read_optional_snapshot(path).decisions
+    return _path_decisions(path).decisions
 
 
 def malformed_decision_headings(path: Path) -> list[str]:
-    return _decision_heading_issues(_read_optional_snapshot(path))
+    return _decision_heading_issues(_path_decisions(path))
 
 
 def malformed_superseded_trailers(path: Path) -> list[str]:
-    return _superseded_trailer_issues(_read_optional_snapshot(path))
+    return _superseded_trailer_issues(_path_decisions(path))
 
 
 def _parse_decisions(ledger: LedgerSnapshot) -> list[Decision]:
@@ -3363,7 +3374,13 @@ def _fsync_directory(directory: Path) -> None:
             )
 
 
-def _atomic_write(path: Path, text: str, *, durable_directory: bool = False) -> None:
+def _atomic_write(
+    path: Path,
+    text: str,
+    *,
+    durable_directory: bool = False,
+    on_replace: Callable[[], None] | None = None,
+) -> None:
     """Replace ``path`` atomically and apply the requested durability policy.
 
     The temp-file fsync is always fatal: no write is committed until it succeeds.
@@ -3371,6 +3388,8 @@ def _atomic_write(path: Path, text: str, *, durable_directory: bool = False) -> 
     surviving receipt or intent would otherwise make a false promise. Ordinary
     ledger mutations warn after ``os.replace`` because their retry is a blind
     append and the mutation is already visible.
+
+    ``on_replace`` runs right after the replacement, before durability or cleanup can fail.
     """
     tmp = path.with_name(f"{path.name}.tmp-{_unique_suffix()}")
     committed = False
@@ -3380,7 +3399,8 @@ def _atomic_write(path: Path, text: str, *, durable_directory: bool = False) -> 
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(tmp, path)
-        _note_ledger_replacement(path, text)
+        if on_replace is not None:
+            on_replace()
         committed = True
         try:
             _fsync_directory(path.parent)
@@ -3868,38 +3888,27 @@ DRAIN_LOCK_RELEASED_MARKER = "released"
 DRAIN_LOCK_FENCE_MARKER_PREFIX = "with-drain-locks "
 
 
-def drain_lock_path(ledger: Path | None = None) -> Path:
+def drain_lock_path(ctx: CommandContext, ledger: Path) -> Path:
     """Return the configured drain lock path.
 
-    A supplied ledger keys the checkout containing the directory of the path
-    given. This function makes the path absolute for the probe but does not
-    resolve symlinks. The CLI passes a canonical explicit ledger, so a symlinked
-    tasks/findings.md belongs to the checkout holding the real file. Level 1
-    skips the ledger probe, and failed probes fall back to cwd and then the
-    import-time paths.
+    An explicit ledger keys the checkout containing the directory of the path given.
+    The probe makes that path absolute but does not resolve symlinks. The CLI passes a
+    canonical explicit ledger, so a symlinked tasks/findings.md belongs to the checkout
+    holding the real file. Level 1 skips the ledger probe, and a failed probe falls back
+    to the workspace.
     """
     configured = os.environ.get(DRAIN_LOCK_ENV)
     if configured:
         return Path(configured)
-    if ledger is not None and _impact_queue_enabled():
+    if ctx.explicit_ledger and _impact_queue_enabled():
         # Level 1 preserves the supervisor's existing filing contract.
         root, _err = _probe_git_toplevel(cwd=Path(os.path.abspath(ledger)).parent)
         if root is not None:
             return _lock_for_root(root)
-    root, _err = _probe_git_toplevel()
-    if root is not None:
-        return _lock_for_root(root)
-    if REPO_ROOT is not None:
-        return _lock_for_root(REPO_ROOT)
-    return DEFAULT_DRAIN_LOCK
+    return _lock_for_root(ctx.workspace.root)
 
 
-def _drain_lock_ledger(args: argparse.Namespace) -> Path | None:
-    """Use ledger ownership only for an explicitly selected ledger."""
-    return args.ledger if getattr(args, "_explicit_ledger", False) else None
-
-
-def cmd_drain_status(args: argparse.Namespace) -> int:
+def cmd_drain_status(ctx: CommandContext, args: argparse.Namespace) -> int:
     """Report whether a drain or maintenance fence holds the ledger's consumer lock.
 
     `file` and `/decide` agree that the consumer lock's kernel flock is the
@@ -3909,7 +3918,7 @@ def cmd_drain_status(args: argparse.Namespace) -> int:
     open with exit 1 and an explicit warning. A lock proven held whose marker
     cannot be read reports an unidentified holder and returns 0.
     """
-    lock = drain_lock_path(_drain_lock_ledger(args))
+    lock = drain_lock_path(ctx, args.ledger)
     held, reason, unreadable = _drain_lock_state(lock)
     if held:
         try:
@@ -3968,31 +3977,6 @@ def ledger_lock_path(ledger: Path) -> Path:
 # `acquire_ledger_lock`. Callers that need the fd (the drain's ledger-only
 # rebase) go through `held_ledger_lock_fd`, not this dict.
 _HELD_LEDGER_LOCKS: dict[str, int] = {}
-_DEFERRED_LEDGER_LOCKS: set[str] = set()
-
-
-def _unlock_ledger_lock(lock: Path) -> None:
-    """Close a held ledger lock and clear any deferred-release marker."""
-    key = str(lock)
-    _DEFERRED_LEDGER_LOCKS.discard(key)
-    fd = _HELD_LEDGER_LOCKS.pop(key, None)
-    if fd is None:
-        return
-    with suppress(OSError):
-        fcntl.flock(fd, fcntl.LOCK_UN)
-    with suppress(OSError):
-        os.close(fd)
-
-
-def _release_deferred_ledger_lock(intent: LedgerCommitIntent) -> None:
-    """Release ledger ownership, then its allocation fence, after self-commit."""
-    lock = ledger_lock_path(intent.ledger)
-    try:
-        if str(lock) in _DEFERRED_LEDGER_LOCKS:
-            _unlock_ledger_lock(lock)
-    finally:
-        if intent.allocation_lock is not None:
-            release_ledger_lock(intent.allocation_lock, defer=False)
 
 
 def acquire_ledger_lock(
@@ -4022,11 +4006,6 @@ def acquire_ledger_lock(
     ``lsof`` on the lock file; that answer is authoritative where a self-reported
     PID was not.
     """
-    key = str(lock)
-    if key in _DEFERRED_LEDGER_LOCKS:
-        if key not in _HELD_LEDGER_LOCKS:
-            raise LedgerError(f"deferred ledger lock {lock} is no longer held")
-        return True, 0.0
     if wait_window_seconds is None:
         wait_window_seconds = LEDGER_LOCK_WAIT_SECONDS
     started = time.monotonic()
@@ -4114,7 +4093,7 @@ def held_ledger_lock_fd(lock: Path) -> int | None:
     return _HELD_LEDGER_LOCKS.get(str(lock))
 
 
-def release_ledger_lock(lock: Path, *, defer: bool = True) -> None:
+def release_ledger_lock(lock: Path) -> None:
     """Release the ledger-wide writer lock if this process holds it.
 
     **The lock file is deliberately left on disk.** Removing it is the classic
@@ -4124,25 +4103,59 @@ def release_ledger_lock(lock: Path, *, defer: bool = True) -> None:
     logical lock. Keeping the file makes the inode stable and the exclusion
     total. It costs one empty file beside the ledger, which `.gitignore` covers
     so it cannot dirty the tree a drain checks.
-
-    During ``main()`` a command's intent-ledger release is deferred until its
-    exact-byte self-commit attempt finishes. Calls outside ``main()`` retain
-    their ordinary immediate-release behavior.
     """
-    key = str(lock)
-    if key not in _HELD_LEDGER_LOCKS:
-        _DEFERRED_LEDGER_LOCKS.discard(key)
+    fd = _HELD_LEDGER_LOCKS.pop(str(lock), None)
+    if fd is None:
         return
-    if defer and key in _DEFERRED_LEDGER_LOCKS:
-        return
-    intent = _ACTIVE_LEDGER_COMMIT
-    if defer and intent is not None and lock == ledger_lock_path(intent.ledger):
-        _DEFERRED_LEDGER_LOCKS.add(key)
-        return
-    _unlock_ledger_lock(lock)
+    with suppress(OSError):
+        fcntl.flock(fd, fcntl.LOCK_UN)
+    with suppress(OSError):
+        os.close(fd)
+
+
+def _acquire_command_lock(
+    ctx: CommandContext, lock: Path, wait_window_seconds: float | None = None
+) -> tuple[bool, float]:
+    """Take a ledger lock, or go on under the one this command kept for its commit."""
+    if str(lock) not in ctx.deferred_locks:
+        return acquire_ledger_lock(lock, wait_window_seconds=wait_window_seconds)
+    if held_ledger_lock_fd(lock) is None:
+        raise LedgerError(f"deferred ledger lock {lock} is no longer held")
+    return True, 0.0
+
+
+def _release_command_lock(ctx: CommandContext, lock: Path) -> None:
+    """Release a ledger lock, unless the commit this command owes still needs it.
+
+    The lock of the intent's ledger stays held until `main` has attempted that commit.
+    """
+    if held_ledger_lock_fd(lock) is None:
+        ctx.deferred_locks.discard(str(lock))
+    elif ctx.intent is not None and lock == ledger_lock_path(ctx.intent.ledger):
+        ctx.deferred_locks.add(str(lock))
+    elif str(lock) not in ctx.deferred_locks:
+        release_ledger_lock(lock)
+
+
+def _release_command_lock_now(ctx: CommandContext, lock: Path) -> None:
+    """Release a ledger lock now, deferred or not."""
+    ctx.deferred_locks.discard(str(lock))
+    release_ledger_lock(lock)
+
+
+def _release_commit_locks(ctx: CommandContext, intent: LedgerCommitIntent) -> None:
+    """Release ledger ownership, then its allocation fence, after self-commit."""
+    lock = ledger_lock_path(intent.ledger)
+    try:
+        if str(lock) in ctx.deferred_locks:
+            _release_command_lock_now(ctx, lock)
+    finally:
+        if intent.allocation_lock is not None:
+            _release_command_lock_now(ctx, intent.allocation_lock)
 
 
 def _write_if_unchanged(
+    ctx: CommandContext,
     path: Path,
     expected: str,
     candidate: str,
@@ -4156,7 +4169,7 @@ def _write_if_unchanged(
     file: a replacement would register a commit attempt for a write that changed
     nothing.
     """
-    current = _read_ledger_text(path)
+    current = _read_ledger_text(ctx, path)
     if current != expected:
         raise LedgerError(
             f"ledger {path} changed after it was read; refusing to overwrite it"
@@ -4164,7 +4177,10 @@ def _write_if_unchanged(
     if candidate == expected:
         return
     _id_allocation_test_point("write")
-    _atomic_write(path, candidate, durable_directory=durable_directory)
+    _atomic_write(
+        path, candidate, durable_directory=durable_directory,
+        on_replace=lambda: _note_ledger_replacement(ctx, path, candidate),
+    )
 
 
 def _drain_lock_marker_reason(contents: bytes) -> str | None:
@@ -4237,7 +4253,7 @@ class ConsumerLockFailure:
 
 
 def _try_consumer_lock(
-    ledger: Path | None = None,
+    ctx: CommandContext, ledger: Path
 ) -> tuple[int | None, Path, ConsumerLockFailure | None]:
     """Take the drain's shared consumer lock without waiting.
 
@@ -4246,7 +4262,7 @@ def _try_consumer_lock(
     filesystem failures are reported separately so callers do not mistake a
     broken lock path for a live drain.
     """
-    lock = drain_lock_path(ledger)
+    lock = drain_lock_path(ctx, ledger)
     try:
         fd = os.open(lock, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o644)
     except OSError as exc:
@@ -4266,15 +4282,15 @@ def _try_consumer_lock(
     return fd, lock, None
 
 
-def _release_consumer_lock(args: argparse.Namespace) -> None:
-    fd = getattr(args, "_consumer_lock_fd", None)
+def _release_consumer_lock(ctx: CommandContext) -> None:
+    fd = ctx.consumer_lock_fd
     if fd is None:
         return
     with suppress(OSError):
         fcntl.flock(fd, fcntl.LOCK_UN)
     with suppress(OSError):
         os.close(fd)
-    args._consumer_lock_fd = None
+    ctx.consumer_lock_fd = None
 
 
 # Poll interval for inert test-only barriers.
@@ -4289,9 +4305,10 @@ CLONE_WIDE_ID_ALLOCATION_CAPABILITY = "findings-clone-wide-id-allocation-v2"
 CLONE_WIDE_ID_RESERVATIONS_NAME = "findings-id-reservations"
 CLONE_ID_COLLECTION_MAX_RESTARTS = 3
 
-_ACTIVE_ID_RESERVATIONS: Path | None = None
-_ACTIVE_CLONE_ID_SCOPES: dict[str, tuple[Path, int]] = {}
-_EXPLICIT_ID_ALLOCATION_PATHS = False
+# The checkout each clone-wide id fence held by this process was taken for, by lock path.
+# Like the held ledger locks it belongs to the process, not to one command: the drain
+# holds the fence while it calls `renumber_unpublished`, which enters it again.
+_HELD_ID_FENCES: dict[str, Path] = {}
 CLONE_WIDE_WRITER_PATH = "scripts/findings.py"
 
 
@@ -4401,14 +4418,14 @@ def _allocate_pending(
     return "\n".join(lines), assigned
 
 
-def _clone_id_allocation_root(ledger: Path, *, explicit: bool = False) -> Path | None:
-    """Explicit paths and non-Git ledgers keep their isolated write protocol."""
-    root = REPO_ROOT
-    if explicit or root is None or _canonical_ledger_path(ledger) not in {
-        _canonical_ledger_path(LEDGER), _canonical_ledger_path(DECISIONS),
+def _clone_id_allocation_root(ctx: CommandContext, ledger: Path) -> Path | None:
+    """Explicit paths and ledgers outside the workspace keep their isolated write protocol."""
+    workspace = ctx.workspace
+    if ctx.explicit_allocation_paths or _canonical_ledger_path(ledger) not in {
+        _canonical_ledger_path(workspace.ledger), _canonical_ledger_path(workspace.decisions),
     }:
         return None
-    return root
+    return workspace.root
 
 
 def _clone_id_fence_lock(root: Path) -> Path:
@@ -4422,52 +4439,65 @@ class CloneIdAllocationBusy(LedgerError):
 
 
 @contextmanager
-def _clone_id_allocation_scope(
-    ledger: Path, *, explicit: bool = False, wait_window_seconds: float | None = None,
+def _id_allocation_fence(
+    ctx: CommandContext, ledger: Path, *, wait_window_seconds: float | None = None,
 ) -> Iterator[Path | None]:
     """Fence writes and commits before ledger locks, nesting within one clone."""
-    global _ACTIVE_ID_RESERVATIONS
-    root = _clone_id_allocation_root(ledger, explicit=explicit)
+    root = _clone_id_allocation_root(ctx, ledger)
     if root is None:
         yield None
         return
     lock = _clone_id_fence_lock(root)
     key = str(lock)
-    holder = _ACTIVE_CLONE_ID_SCOPES.get(key)
-    if holder is not None:
-        held_root, depth = holder
-        if key not in _HELD_LEDGER_LOCKS:
+    registry = lock.parent / CLONE_WIDE_ID_RESERVATIONS_NAME
+    outer_registry = ctx.id_reservations
+    held_root = _HELD_ID_FENCES.get(key)
+    if held_root is not None:
+        if held_ledger_lock_fd(lock) is None:
             raise LedgerError(f"clone-wide ledger id fence {lock} is no longer held")
-        _ACTIVE_CLONE_ID_SCOPES[key] = held_root, depth + 1
+        ctx.id_reservations = registry
         try:
             yield held_root
         finally:
-            _ACTIVE_CLONE_ID_SCOPES[key] = held_root, depth
+            ctx.id_reservations = outer_registry
         return
-    acquired, waited = acquire_ledger_lock(lock, wait_window_seconds=wait_window_seconds)
+    acquired, waited = _acquire_command_lock(ctx, lock, wait_window_seconds)
     if not acquired:
         raise CloneIdAllocationBusy(f"clone-wide ledger id lock {lock} busy (waited {waited:.2f}s)")
-    previous_registry = _ACTIVE_ID_RESERVATIONS
-    _ACTIVE_CLONE_ID_SCOPES[key] = root, 1
+    _HELD_ID_FENCES[key] = root
     try:
-        registry = lock.parent / CLONE_WIDE_ID_RESERVATIONS_NAME
         try:
             registry.mkdir(exist_ok=True)
         except OSError as exc:
             raise LedgerError(f"could not open id reservation registry {registry}: {exc}") from exc
-        _ACTIVE_ID_RESERVATIONS = registry
+        ctx.id_reservations = registry
         yield root
     finally:
-        del _ACTIVE_CLONE_ID_SCOPES[key]
-        _ACTIVE_ID_RESERVATIONS = previous_registry
-        intent = _ACTIVE_LEDGER_COMMIT
+        del _HELD_ID_FENCES[key]
+        ctx.id_reservations = outer_registry
+        intent = ctx.intent
         if intent is not None and intent.replaced and os.environ.get(LEDGER_COMMIT_ENV) != "0":
             # A commit hook can temporarily hide the working allocation. Keep
             # the outer fence until main has attempted the exact-byte commit.
             intent.allocation_lock = lock
-            _DEFERRED_LEDGER_LOCKS.add(str(lock))
+            ctx.deferred_locks.add(key)
         else:
-            release_ledger_lock(lock, defer=False)
+            _release_command_lock_now(ctx, lock)
+
+
+@contextmanager
+def _clone_id_allocation_scope(
+    ledger: Path, *, wait_window_seconds: float | None = None,
+) -> Iterator[Path | None]:
+    """Take the fence for an in-process caller, whose working directory names the checkout."""
+    root, _err = _probe_git_toplevel()
+    if root is None:
+        yield None
+        return
+    with _id_allocation_fence(
+        CommandContext(Workspace(root)), ledger, wait_window_seconds=wait_window_seconds
+    ) as held_root:
+        yield held_root
 
 
 def _allocation_blob_ids(root: Path, ref: str, relative: str, kind: str) -> set[str]:
@@ -4734,11 +4764,10 @@ def _read_id_reservation(path: Path) -> tuple[Path, set[str]]:
 
 
 def _set_claim_id_reservation(
-    claim: Path, identifiers: Collection[str], *, retain_previous: bool = False,
-    registry: Path | None = None,
+    registry: Path | None, claim: Path, identifiers: Collection[str],
+    *, retain_previous: bool = False,
 ) -> None:
     """Publish before intent persistence, release only after its durable update."""
-    registry = registry if registry is not None else _ACTIVE_ID_RESERVATIONS
     if registry is None:
         return  # Explicit ledger paths and non-Git writers retain their isolation.
     claim_name = str(claim.resolve())
@@ -4763,13 +4792,6 @@ def _set_claim_id_reservation(
             _fsync_directory(registry)
     except OSError as exc:
         raise LedgerError(f"could not update id reservation {path}: {exc}") from exc
-
-
-def _explicit_allocation_paths(args: argparse.Namespace) -> bool:
-    return bool(
-        getattr(args, "_explicit_ledger", False)
-        or getattr(args, "_explicit_decisions", False)
-    )
 
 
 # ==== src/findings/citations.py: Resolve the decision and finding ids that ledger text cites.
@@ -5292,7 +5314,9 @@ def _follow_up_ancestry(finding: Finding) -> tuple[bool, set[str]]:
     }
 
 
-def _follow_up_escalations(findings: list[Finding]) -> dict[str, tuple[str, list[str]]]:
+def _follow_up_escalations(
+    findings: list[Finding], root: Path
+) -> dict[str, tuple[str, list[str]]]:
     """Find three lineage follow-ups on one full source path, cycle-safe and status-independent."""
     by_id = {finding.id: finding for finding in findings}
     links: dict[str, set[str]] = {fid: set() for fid in by_id}
@@ -5322,7 +5346,7 @@ def _follow_up_escalations(findings: list[Finding]) -> dict[str, tuple[str, list
         visited.update(lineage)
         path_members: dict[str, list[str]] = {}
         for member in sorted(lineage & follow_ups):
-            full_paths[member] = source_file_keys(by_id[member].paths())[0]
+            full_paths[member] = source_file_keys(by_id[member].paths(root))[0]
             for path in sorted(full_paths[member]):
                 path_members.setdefault(path, []).append(member)
         for member in sorted(lineage & follow_ups):
@@ -5335,6 +5359,7 @@ def _follow_up_escalations(findings: list[Finding]) -> dict[str, tuple[str, list
 
 def _impact_cells(
     findings: list[Finding],
+    root: Path,
     *,
     excluded_ids: Collection[str] = (),
     tooling_areas: Collection[str] = (),
@@ -5342,7 +5367,7 @@ def _impact_cells(
     tooling_pin: str | None = None,
 ) -> ImpactCells:
     """Keep one cell per evidenced Root, holding at most one effective build carrier."""
-    escalations = _follow_up_escalations(findings)
+    escalations = _follow_up_escalations(findings, root)
     entries = {
         finding.id: "build" if finding.id in escalations else finding.entry
         for finding in findings
@@ -5618,11 +5643,9 @@ def _json_requested(args: argparse.Namespace) -> bool:
     return bool(getattr(args, "json", False))
 
 
-def _install_merge_driver() -> bool:
+def _install_merge_driver(root: Path) -> bool:
     """Install this clone's merge driver, unless the run may only plan; True if written."""
-    return os.environ.get(PLAN_ONLY_ENV) != "1" and ensure_merge_driver(
-        cast(Path, REPO_ROOT)
-    )
+    return os.environ.get(PLAN_ONLY_ENV) != "1" and ensure_merge_driver(root)
 
 
 def _check_pair(
@@ -5660,13 +5683,13 @@ def _check_pair(
     )
 
 
-def cmd_check(args: argparse.Namespace) -> int:
-    if _install_merge_driver():
+def cmd_check(ctx: CommandContext, args: argparse.Namespace) -> int:
+    if _install_merge_driver(ctx.workspace.root):
         print(f"installed git merge driver {MERGE_DRIVER_NAME}", file=sys.stderr)
-    ledger = _read_snapshot(args.ledger)
+    ledger = _read_snapshot(ctx, args.ledger)
     problems = _check_pair(
         ledger,
-        _read_optional_snapshot(args.decisions),
+        _read_optional_snapshot(ctx, args.decisions),
         args.ledger.parent / BUILD_LEDGER_NAME,
     )
     if problems:
@@ -5761,6 +5784,7 @@ def _stamp_filing_entry(entry: str) -> str:
 
 
 def _read_and_validate_entry(
+    ctx: CommandContext,
     entry_path: Path, ledger: Path
 ) -> tuple[str | None, list[str]]:
     """Read and stamp an external path for `cmd_file_status`, then validate its entry.
@@ -5770,17 +5794,17 @@ def _read_and_validate_entry(
     try:
         entry = entry_path.read_text(encoding="utf-8")
         entry = _stamp_filing_entry(entry)
-        return _validate_entry_text(entry, _read_snapshot(ledger), entry_path)
+        return _validate_entry_text(entry, _read_snapshot(ctx, ledger), entry_path)
     except LedgerReadRefused:
         raise
     except _READ_ERRORS_LEDGER as exc:
         return None, [f"could not read or parse {entry_path}: {exc}"]
 
 
-def _read_snapshot_for_entry(ledger: Path, entry_path: Path) -> LedgerSnapshot:
+def _read_snapshot_for_entry(ctx: CommandContext, ledger: Path, entry_path: Path) -> LedgerSnapshot:
     """Read the ledger an entry is validated against, naming the entry on failure."""
     try:
-        return _read_snapshot(ledger)
+        return _read_snapshot(ctx, ledger)
     except (OSError, UnicodeError) as exc:
         raise LedgerError(f"could not read or parse {entry_path}: {exc}") from exc
 
@@ -5837,10 +5861,10 @@ class HeadSnapshot:
 
 
 def _head_ledger_snapshot(
-    findings: Path, decisions: Path, *, strict_decisions: bool = True
+    root: Path, findings: Path, decisions: Path, *, strict_decisions: bool = True
 ) -> HeadSnapshot:
     """Read and validate the findings and decisions ledgers in HEAD."""
-    root = cast(Path, REPO_ROOT).resolve()
+    root = root.resolve()
     commit = _resolve_head(root)
     relative_findings, relative_decisions = (
         _repo_relative(_resolved_repo_path(path), root) for path in (findings, decisions)
@@ -5877,6 +5901,7 @@ def _head_ledger_snapshot(
         valid, detail = False, f"{head_findings.path} is a Controller-generated export"
     else:
         valid, detail = _validate_pair(
+            root,
             head_findings,
             # Like in the working tree, an absent decisions ledger counts as empty.
             head_decisions or LedgerSnapshot(Path(f"HEAD:{relative_decisions}"), ""),
@@ -5885,9 +5910,9 @@ def _head_ledger_snapshot(
     return HeadSnapshot(head_findings, head_decisions, valid, detail)
 
 
-def _valid_head_findings(findings: Path, decisions: Path) -> LedgerSnapshot:
+def _valid_head_findings(root: Path, findings: Path, decisions: Path) -> LedgerSnapshot:
     """Return the findings ledger in HEAD, or refuse a HEAD that cannot be built on."""
-    snapshot = _head_ledger_snapshot(findings, decisions)
+    snapshot = _head_ledger_snapshot(root, findings, decisions)
     if snapshot.findings is None:
         raise LedgerError(f"{findings} is not in HEAD; commit it first")
     if not snapshot.valid:
@@ -5905,7 +5930,7 @@ _CLEAN_LEDGER_PAIRS: set[tuple[str, str]] = set()
 
 
 def _validate_pair(
-    ledger: LedgerSnapshot, decisions: LedgerSnapshot, build_ledger: Path | None
+    root: Path, ledger: LedgerSnapshot, decisions: LedgerSnapshot, build_ledger: Path | None
 ) -> tuple[bool, str]:
     """Validate a ledger pair as `check` does, and say what is wrong with it.
 
@@ -5921,7 +5946,7 @@ def _validate_pair(
     try:
         # A fresh clone's first ledger write gets the driver its next rebase needs,
         # even when nobody ran `check` there.
-        _install_merge_driver()
+        _install_merge_driver(root)
         problems = _check_pair(ledger, decisions, build_ledger)
     except (LedgerError, OSError, UnicodeError, ValueError) as exc:
         return False, str(exc)
@@ -5932,33 +5957,37 @@ def _validate_pair(
     return True, ""
 
 
-def _validate_ledger_paths(findings: Path, decisions: Path) -> tuple[bool, str]:
+def _validate_ledger_paths(
+    ctx: CommandContext, findings: Path, decisions: Path
+) -> tuple[bool, str]:
     """Validate the findings and decisions ledgers in the working tree."""
     try:
-        ledger = _read_snapshot(findings)
+        ledger = _read_snapshot(ctx, findings)
     except LedgerReadRefused:
         raise
     except (LedgerError, OSError, UnicodeError, ValueError) as exc:
         return False, str(exc)
-    return _validate_candidate_pair(ledger, decisions)
+    return _validate_candidate_pair(ctx, ledger, decisions)
 
 
 def _validate_candidate_pair(
+    ctx: CommandContext,
     candidate: LedgerSnapshot, decisions: Path
 ) -> tuple[bool, str]:
     """Validate a findings ledger against the decisions ledger in the working tree."""
     try:
-        decision_ledger = _read_optional_snapshot(decisions)
+        decision_ledger = _read_optional_snapshot(ctx, decisions)
     except LedgerReadRefused:
         raise
     except (LedgerError, OSError, UnicodeError, ValueError) as exc:
         return False, str(exc)
     return _validate_pair(
-        candidate, decision_ledger, candidate.path.parent / BUILD_LEDGER_NAME
+        ctx.workspace.root, candidate, decision_ledger, candidate.path.parent / BUILD_LEDGER_NAME
     )
 
 
 def _candidate_citation_issues(
+    ctx: CommandContext,
     decisions: Path, *candidates: LedgerSnapshot
 ) -> list[list[str]]:
     """Return each candidate's citation issues, against one reading of the decisions.
@@ -5968,7 +5997,7 @@ def _candidate_citation_issues(
     what reports it.
     """
     try:
-        decision_ledger = _read_optional_snapshot(decisions)
+        decision_ledger = _read_optional_snapshot(ctx, decisions)
     except LedgerReadRefused:
         raise
     except (LedgerError, OSError, UnicodeError, ValueError) as exc:
@@ -5982,9 +6011,9 @@ def _candidate_citation_issues(
     return found
 
 
-def _deferred_preconditions(ledger: Path, decisions: Path) -> None:
+def _deferred_preconditions(ctx: CommandContext, ledger: Path, decisions: Path) -> None:
     """Refuse every non-ordinary deferred claim state before mutation."""
-    root = cast(Path, REPO_ROOT).resolve()
+    root = ctx.workspace.root.resolve()
     findings = _resolved_repo_path(ledger)
     decisions = _resolved_repo_path(decisions)
     try:
@@ -6024,9 +6053,9 @@ def _deferred_preconditions(ledger: Path, decisions: Path) -> None:
     else:
         raise LedgerError(f"fatal tracked-file probe: {_git_failure_detail(tracked)}")
 
-    _valid_head_findings(findings, decisions)
+    _valid_head_findings(ctx.workspace.root, findings, decisions)
 
-    valid, detail = _validate_ledger_paths(findings, decisions)
+    valid, detail = _validate_ledger_paths(ctx, findings, decisions)
     if not valid:
         raise LedgerError(
             f"the working ledgers do not validate: {detail}; repair them first"
@@ -6177,10 +6206,10 @@ def _ledger_snapshot_preserved(before: Path, after: Path, ledger_kind: str) -> b
     if ledger_kind not in {"findings", "decisions"}:
         raise ValueError("ledger_kind must be exactly 'findings' or 'decisions'")
     try:
-        old = _read_snapshot(before)
+        old = _path_snapshot(before)
         if not _ledger_snapshot_valid(old, ledger_kind):
             return False
-        new = _read_snapshot(after)
+        new = _path_snapshot(after)
         if not _ledger_snapshot_valid(new, ledger_kind):
             return False
         if ledger_kind == "findings":
@@ -6496,23 +6525,21 @@ REQUEST_ID_RE = re.compile(
 
 
 @contextmanager
-def _ledger_mutation_scope(path: Path) -> Iterator[str]:
+def _ledger_mutation_scope(ctx: CommandContext, path: Path) -> Iterator[str]:
     """Own one ledger lock and translate its read/write failures consistently."""
     with ExitStack() as scope:
-        if _ACTIVE_LEDGER_COMMIT is not None and os.environ.get(LEDGER_COMMIT_ENV) != "0":
-            scope.enter_context(_clone_id_allocation_scope(
-                path, explicit=_EXPLICIT_ID_ALLOCATION_PATHS,
-            ))
-        with _ledger_mutation_scope_clone_locked(path) as text:
+        if ctx.intent is not None and os.environ.get(LEDGER_COMMIT_ENV) != "0":
+            scope.enter_context(_id_allocation_fence(ctx, path))
+        with _ledger_mutation_scope_clone_locked(ctx, path) as text:
             yield text
 
 
 @contextmanager
-def _ledger_mutation_scope_clone_locked(path: Path) -> Iterator[str]:
+def _ledger_mutation_scope_clone_locked(ctx: CommandContext, path: Path) -> Iterator[str]:
     path = _canonical_ledger_path(path)
     lock = ledger_lock_path(path)
     try:
-        acquired, waited_seconds = acquire_ledger_lock(lock)
+        acquired, waited_seconds = _acquire_command_lock(ctx, lock)
     except OSError as exc:
         raise LedgerError(f"could not acquire ledger lock {lock}: {exc}") from exc
     if not acquired:
@@ -6522,7 +6549,7 @@ def _ledger_mutation_scope_clone_locked(path: Path) -> Iterator[str]:
         )
     try:
         _sweep_scratch(path.parent, lambda target: target == path.name)
-        text = _read_ledger_text(path)
+        text = _read_ledger_text(ctx, path)
         _refuse_controller_export(path, text, "a ledger mutation")
         yield text
     except LedgerError:
@@ -6532,10 +6559,10 @@ def _ledger_mutation_scope_clone_locked(path: Path) -> Iterator[str]:
     except UnicodeError as exc:
         raise LedgerError(f"could not read ledger {path}: {exc}") from exc
     finally:
-        release_ledger_lock(lock)
+        _release_command_lock(ctx, lock)
 
 
-def _write_validated(path: Path, original: str, candidate: str) -> None:
+def _write_validated(ctx: CommandContext, path: Path, original: str, candidate: str) -> None:
     """Replace the ledger read as ``original``, unless the result would be invalid."""
     issues = _validate_text(candidate, path)
     if issues:
@@ -6543,14 +6570,14 @@ def _write_validated(path: Path, original: str, candidate: str) -> None:
             "the mutation would leave the ledger invalid:\n"
             + "\n".join(issues)
         )
-    _write_if_unchanged(path, original, candidate)
+    _write_if_unchanged(ctx, path, original, candidate)
 
 
-def _locked_ledger_mutation(path: Path, build: Callable[[str], str]) -> None:
+def _locked_ledger_mutation(ctx: CommandContext, path: Path, build: Callable[[str], str]) -> None:
     """Run one validated, compare-and-swap mutation under the ledger lock."""
     path = _canonical_ledger_path(path)
-    with _ledger_mutation_scope(path) as original:
-        _write_validated(path, original, build(original))
+    with _ledger_mutation_scope(ctx, path) as original:
+        _write_validated(ctx, path, original, build(original))
 
 
 @dataclass(frozen=True)
@@ -6705,6 +6732,7 @@ def _validated_mutation_metadata(text: str, path: Path) -> list[LedgerMeta]:
 
 
 def _locked_receipted_mutation(
+    ctx: CommandContext,
     path: Path,
     request: MutationRequest,
     build: Callable[
@@ -6715,7 +6743,7 @@ def _locked_receipted_mutation(
 ) -> list[str]:
     """Run or replay one receipt-bearing ledger mutation under its lock."""
     path = _canonical_ledger_path(path)
-    with _ledger_mutation_scope(path) as original:
+    with _ledger_mutation_scope(ctx, path) as original:
         metadata = _validated_mutation_metadata(original, path)
         matching = [
             meta
@@ -6751,7 +6779,7 @@ def _locked_receipted_mutation(
                 "the mutation would leave the ledger invalid:\n" + "\n".join(issues)
             )
         _write_if_unchanged(
-            path, original, candidate, durable_directory=True
+            ctx, path, original, candidate, durable_directory=True
         )
         return results
 
@@ -6857,10 +6885,9 @@ def merge_ledger_blocks(
 
 
 def _carry_published_insertions(
-    base: str, ours: str, theirs: str, path: Path, upstream: str
+    root: Path, base: str, ours: str, theirs: str, path: Path, upstream: str
 ) -> str:
     """Remove only inserted receipt windows witnessed in frozen upstream history."""
-    root = cast(Path, REPO_ROOT)
     if re.fullmatch(r"[0-9a-f]{40,64}", upstream) is None:
         raise LedgerError("carry upstream must be a frozen commit SHA")
 
@@ -6978,7 +7005,7 @@ def _carry_published_insertions(
     return "".join(line for index, line in enumerate(lines) if index not in suppressed)
 
 
-def cmd_merge_driver(args: argparse.Namespace) -> int:
+def cmd_merge_driver(ctx: CommandContext, args: argparse.Namespace) -> int:
     """Git merge driver entry: ``%O %A %B %P``, result written into ``%A``.
 
     A non-zero exit tells git the file conflicts and leaves ``%A`` as written,
@@ -6987,6 +7014,7 @@ def cmd_merge_driver(args: argparse.Namespace) -> int:
     result too, so an invalid union never reports success. Opted-in carry proof
     failures refuse directly, before a textual fallback can hide invalid inputs.
     """
+    root = ctx.workspace.root
     ledger_kind = MERGE_DRIVER_LEDGERS.get(Path(args.path).as_posix())
     reason: str
     controller_export = False
@@ -7018,7 +7046,7 @@ def cmd_merge_driver(args: argparse.Namespace) -> int:
                 if getattr(args, "carry_upstream", None):
                     try:
                         sides[2] = _carry_published_insertions(
-                            *sides, cast(Path, REPO_ROOT) / args.path, args.carry_upstream
+                            root, *sides, root / args.path, args.carry_upstream
                         )
                     except (LedgerError, OSError, UnicodeError) as exc:
                         # A fallback could hide corrupt source proof behind a
@@ -7034,10 +7062,10 @@ def cmd_merge_driver(args: argparse.Namespace) -> int:
                 reason = "the sides contain incompatible overlapping edits"
         if merged is not None:
             try:
-                candidate = LedgerSnapshot(cast(Path, REPO_ROOT) / args.path, merged)
+                candidate = LedgerSnapshot(root / args.path, merged)
                 valid = _ledger_snapshot_valid(candidate, ledger_kind)
                 preserved = valid and _ledger_entry_ids_preserved(
-                    _read_snapshot(args.base), candidate, ledger_kind
+                    _read_snapshot(ctx, args.base), candidate, ledger_kind
                 )
             except LedgerReadRefused:
                 raise
@@ -7056,7 +7084,7 @@ def cmd_merge_driver(args: argparse.Namespace) -> int:
         file=sys.stderr,
     )
     result = _git_for_ledger(
-        cast(Path, REPO_ROOT),
+        root,
         "merge-file",
         "-L", "ours", "-L", "base", "-L", "theirs",
         str(args.ours), str(args.base), str(args.theirs),
@@ -7077,10 +7105,10 @@ def cmd_merge_driver(args: argparse.Namespace) -> int:
     if result.returncode == 0:
         if ledger_kind is not None:
             try:
-                result_ledger = _read_snapshot(args.ours)
+                result_ledger = _read_snapshot(ctx, args.ours)
                 valid = _ledger_snapshot_valid(result_ledger, ledger_kind)
                 preserved = valid and _ledger_entry_ids_preserved(
-                    _read_snapshot(args.base), result_ledger, ledger_kind
+                    _read_snapshot(ctx, args.base), result_ledger, ledger_kind
                 )
             except LedgerReadRefused:
                 raise
@@ -7136,6 +7164,7 @@ ANSWERS_COMMIT_FAILED = "ledger applied, commit failed"
 
 
 def _save_ledger_commit_scratch(
+    root: Path,
     intent: LedgerCommitIntent,
     *,
     path: Path | None = None,
@@ -7147,7 +7176,7 @@ def _save_ledger_commit_scratch(
     content = intent.written_bytes if content is None else content
     try:
         directory = Path(tempfile.gettempdir()).resolve()
-        root = cast(Path, REPO_ROOT).resolve()
+        root = root.resolve()
         if directory == root or root in directory.parents:
             directory = Path("/tmp")
         fd, name = tempfile.mkstemp(
@@ -7176,10 +7205,10 @@ def _discard_scratch(path: Path | None) -> None:
             path.unlink()
 
 
-def _create_temporary_git_index() -> Path:
+def _create_temporary_git_index(root: Path) -> Path:
     """Reserve a private index path without sharing scratch-file allocation."""
     directory = Path(tempfile.gettempdir()).resolve()
-    root = cast(Path, REPO_ROOT).resolve()
+    root = root.resolve()
     if directory == root or root in directory.parents:
         directory = Path("/tmp")
     for _attempt in range(PUBLISH_NAME_ATTEMPTS):
@@ -7205,11 +7234,11 @@ def _create_temporary_git_index() -> Path:
     raise OSError(f"could not reserve a unique temporary index path in {directory}")
 
 
-def _head_postcondition(intent: LedgerCommitIntent) -> tuple[bool, str]:
+def _head_postcondition(root: Path, intent: LedgerCommitIntent) -> tuple[bool, str]:
     """Validate HEAD and prove this command's semantic postcondition there."""
     try:
         snapshot = _head_ledger_snapshot(
-            intent.findings, intent.decisions, strict_decisions=False
+            root, intent.findings, intent.decisions, strict_decisions=False
         )
         if snapshot.findings is None:
             return False, "the findings ledger is not in HEAD"
@@ -7226,11 +7255,11 @@ def _head_postcondition(intent: LedgerCommitIntent) -> tuple[bool, str]:
         return False, f"could not verify HEAD: {exc}"
 
 
-def _finalize_claims_command(intent: LedgerCommitIntent, claim: Path) -> str:
+def _finalize_claims_command(ctx: CommandContext, intent: LedgerCommitIntent, claim: Path) -> str:
     """The command that releases this write's claim once the write is in HEAD."""
     spool = _resolved_repo_path(claim.parent / claim.name.removesuffix(".claim"))
     answers = intent.command == "apply-answers"
-    inbox = _resolved_repo_path(INBOX) if answers else spool
+    inbox = _resolved_repo_path(ctx.workspace.inbox) if answers else spool
     return (
         f"{Path(__file__).resolve()} --ledger {_resolved_repo_path(intent.ledger)} "
         f"--decisions {_resolved_repo_path(intent.decisions)} finalize-claims "
@@ -7239,6 +7268,7 @@ def _finalize_claims_command(intent: LedgerCommitIntent, claim: Path) -> str:
 
 
 def _warn_ledger_commit(
+    ctx: CommandContext,
     intent: LedgerCommitIntent,
     cause: str,
     scratch: Path | None,
@@ -7261,7 +7291,7 @@ def _warn_ledger_commit(
                 f"; the claim at {intent.claim} keeps the batch for the next merge-inbox "
                 "or finalize-claims"
             )
-        recovery += f"; run {_finalize_claims_command(intent, intent.claim)}"
+        recovery += f"; run {_finalize_claims_command(ctx, intent, intent.claim)}"
     if intent.provisional:
         recovery += (
             "; the id(s) "
@@ -7595,7 +7625,9 @@ def _index_blob(root: Path, relative: str, head: str) -> str | None:
     return None
 
 
-def _repair_durable_index(attempt: _CommitAttempt, head: str) -> LedgerCommitResult:
+def _repair_durable_index(
+    ctx: CommandContext, attempt: _CommitAttempt, head: str
+) -> LedgerCommitResult:
     """Report a write HEAD already holds as durable.
 
     For commit-ledger only, first point a stale index entry back at HEAD when
@@ -7621,7 +7653,7 @@ def _repair_durable_index(attempt: _CommitAttempt, head: str) -> LedgerCommitRes
                 f"{detail or f'git exited {head_bytes.returncode} without a diagnostic'}",
                 durable_head=head,
             )
-        if _read_ledger_bytes(_resolved_repo_path(intent.ledger)) != head_bytes.stdout:
+        if _read_ledger_bytes(ctx, _resolved_repo_path(intent.ledger)) != head_bytes.stdout:
             return durable
         mode = _head_file_mode(root, head, relative)
         if _index_blob(root, relative, head) == blob:
@@ -7641,6 +7673,7 @@ def _repair_durable_index(attempt: _CommitAttempt, head: str) -> LedgerCommitRes
 
 
 def _prepare_ledger_commit(
+    ctx: CommandContext,
     attempt: _CommitAttempt, scratch: Path | None, companion_scratch: Path | None
 ) -> LedgerCommitResult | None:
     """Collect the files to commit; an untracked ledger has nothing to preserve."""
@@ -7660,7 +7693,7 @@ def _prepare_ledger_commit(
             durable_head = _resolve_head(root)
         except LedgerError:
             durable_head = ""
-        return _repair_durable_index(attempt, durable_head)
+        return _repair_durable_index(ctx, attempt, durable_head)
     if tracked.returncode != 0:
         raise _CommitStopped(f"fatal tracked-file probe: {_git_failure_detail(tracked)}")
     for companion in attempt.files[1:]:
@@ -7677,7 +7710,9 @@ def _prepare_ledger_commit(
     return None
 
 
-def _validate_ledger_commit(attempt: _CommitAttempt, *, require_worktree_match: bool) -> str:
+def _validate_ledger_commit(
+    ctx: CommandContext, attempt: _CommitAttempt, *, require_worktree_match: bool
+) -> str:
     """Return the parent commit, once the exact bytes may be committed on it."""
     intent, root = attempt.intent, attempt.root
     for file in attempt.files:
@@ -7685,7 +7720,7 @@ def _validate_ledger_commit(attempt: _CommitAttempt, *, require_worktree_match: 
             raise _CommitStopped(f"no exact bytes were recorded for {file.path}")
         if require_worktree_match:
             try:
-                matches = _read_ledger_bytes(_resolved_repo_path(file.path)) == file.content()
+                matches = _read_ledger_bytes(ctx, _resolved_repo_path(file.path)) == file.content()
             except (OSError, UnicodeError) as exc:
                 raise _CommitStopped(
                     f"could not read exact ledger bytes for {file.path}: {exc}"
@@ -7695,7 +7730,7 @@ def _validate_ledger_commit(attempt: _CommitAttempt, *, require_worktree_match: 
                     f"worktree ledger differs from the exact bytes written by {intent.command}"
                 )
     if require_worktree_match:
-        valid, detail = _validate_ledger_paths(intent.findings, intent.decisions)
+        valid, detail = _validate_ledger_paths(ctx, intent.findings, intent.decisions)
         if not valid:
             raise _CommitStopped(f"ledger validation refused the commit: {detail}")
 
@@ -7742,7 +7777,7 @@ def _head_holds_write(attempt: _CommitAttempt, old_head: str) -> bool:
     # durability is checked independently of the dirtiness probe: foreign
     # worktree contents never suppress a saved commit, and an effect already
     # proven in HEAD never receives an empty commit.
-    holds, _detail = _head_postcondition(intent)
+    holds, _detail = _head_postcondition(attempt.root, intent)
     if holds:
         return True
     superseded = _ledger_superseded_error(root, intent, old_head)
@@ -7773,7 +7808,7 @@ def _hooked_ledger_tree(
 ) -> tuple[str, list[tuple[str, str, str]]]:
     """Build the tree with the exact bytes in a private index the hook accepts."""
     try:
-        temp_index = _create_temporary_git_index()
+        temp_index = _create_temporary_git_index(attempt.root)
     except OSError as exc:
         raise _CommitStopped(f"could not create temporary git index: {exc}") from exc
     try:
@@ -7816,7 +7851,9 @@ def _hooked_ledger_tree(
             temp_index.unlink()
 
 
-def _publish_ledger_commit(attempt: _CommitAttempt, old_head: str) -> LedgerCommitResult:
+def _publish_ledger_commit(
+    ctx: CommandContext, attempt: _CommitAttempt, old_head: str
+) -> LedgerCommitResult:
     """Create the commit, move the branch to it and refresh the real index."""
     intent, root = attempt.intent, attempt.root
     tree, modes_blobs = _hooked_ledger_tree(attempt, old_head)
@@ -7847,9 +7884,9 @@ def _publish_ledger_commit(attempt: _CommitAttempt, old_head: str) -> LedgerComm
         root, "update-ref", head_ref.stdout.strip(), new_head, old_head
     )
     if update_ref.returncode != 0:
-        holds, _detail = _head_postcondition(intent)
+        holds, _detail = _head_postcondition(attempt.root, intent)
         if holds:
-            return _repair_durable_index(attempt, _resolve_head(root))
+            return _repair_durable_index(ctx, attempt, _resolve_head(root))
         raise _CommitStopped(f"HEAD moved during commit: {_git_failure_detail(update_ref)}")
     attempt.installed_head = new_head
     refreshed, refresh_detail = _refresh_ledger_index(root, modes_blobs)
@@ -7858,13 +7895,14 @@ def _publish_ledger_commit(attempt: _CommitAttempt, old_head: str) -> LedgerComm
             f"ledger commit is durable but index refresh failed: {refresh_detail}",
             durable_head=new_head,
         )
-    holds, detail = _head_postcondition(intent)
+    holds, detail = _head_postcondition(attempt.root, intent)
     if not holds:
         raise _CommitStopped(detail, durable_head=new_head)
     return LedgerCommitResult(True, durable_head=new_head, phase="after-update-ref")
 
 
 def _attempt_ledger_commit(
+    ctx: CommandContext,
     intent: LedgerCommitIntent,
     *,
     lock_held: bool = False,
@@ -7877,13 +7915,14 @@ def _attempt_ledger_commit(
     for path in (intent.ledger, intent.companion):
         if path is None:
             continue
-        root = _clone_id_allocation_root(path, explicit=_EXPLICIT_ID_ALLOCATION_PATHS)
+        root = _clone_id_allocation_root(ctx, path)
         if root is not None and held_ledger_lock_fd(_clone_id_fence_lock(root)) is None:
             raise LedgerError("ledger commit outside the clone-wide id fence")
     _id_allocation_test_point("commit")
-    scratch = _save_ledger_commit_scratch(intent)
+    scratch = _save_ledger_commit_scratch(ctx.workspace.root, intent)
     companion_scratch = (
         _save_ledger_commit_scratch(
+            ctx.workspace.root,
             intent,
             path=intent.companion,
             content=intent.companion_bytes,
@@ -7892,26 +7931,26 @@ def _attempt_ledger_commit(
         if intent.companion is not None
         else None
     )
-    attempt = _CommitAttempt(intent, cast(Path, REPO_ROOT).resolve())
+    attempt = _CommitAttempt(intent, ctx.workspace.root.resolve())
     lock = ledger_lock_path(_resolved_repo_path(intent.ledger))
     acquired_here = False
     try:
         if not lock_held:
-            acquired_here, waited = acquire_ledger_lock(lock, LEDGER_LOCK_WAIT_SECONDS)
+            acquired_here, waited = _acquire_command_lock(ctx, lock, LEDGER_LOCK_WAIT_SECONDS)
             if not acquired_here:
                 raise _CommitStopped(
                     f"ledger lock {lock}: another ledger writer still holds it after "
                     f"{waited:.2f}s of retries"
                 )
-        result = _prepare_ledger_commit(attempt, scratch, companion_scratch)
+        result = _prepare_ledger_commit(ctx, attempt, scratch, companion_scratch)
         if result is None:
             old_head = _validate_ledger_commit(
-                attempt, require_worktree_match=require_worktree_match
+                ctx, attempt, require_worktree_match=require_worktree_match
             )
             if _head_holds_write(attempt, old_head):
-                result = _repair_durable_index(attempt, old_head)
+                result = _repair_durable_index(ctx, attempt, old_head)
             else:
-                result = _publish_ledger_commit(attempt, old_head)
+                result = _publish_ledger_commit(ctx, attempt, old_head)
     except _CommitStopped as exc:
         cause, durable_head = str(exc), exc.durable_head
     except LedgerReadRefused as exc:
@@ -7924,7 +7963,7 @@ def _attempt_ledger_commit(
         return result
     finally:
         if acquired_here:
-            release_ledger_lock(lock)
+            _release_command_lock(ctx, lock)
     # An unborn repository has no HEAD to preserve yet.  The mutation
     # remains successful and the untracked ledger is intentionally skipped;
     # emitting the normal recovery warning would turn that supported setup
@@ -7932,32 +7971,37 @@ def _attempt_ledger_commit(
     unborn_head = (intent.head_at_write is None
                    and cause.startswith("commit helper failed: could not resolve HEAD:"))
     if warn and not unborn_head:
-        _warn_ledger_commit(intent, cause, scratch, companion_scratch, durable_head=durable_head)
+        _warn_ledger_commit(
+            ctx, intent, cause, scratch, companion_scratch, durable_head=durable_head
+        )
     return LedgerCommitResult(
         False, cause, durable_head, "after-update-ref" if durable_head else "before-update-ref"
     )
 
 
-def _commit_applied_answers(intent: LedgerCommitIntent) -> tuple[LedgerCommitResult, bool]:
+def _commit_applied_answers(
+    ctx: CommandContext, intent: LedgerCommitIntent
+) -> tuple[LedgerCommitResult, bool]:
     """Commit answers applied under the held consumer lock; True means exit status 3.
 
     This mode owns a durability contract, so a failed commit is retried once
     and then reported instead of being left to the next writer.
     """
-    first = _attempt_ledger_commit(intent, warn=False)
+    first = _attempt_ledger_commit(ctx, intent, warn=False)
     if first.durable or not intent.replaced or os.environ.get(LEDGER_COMMIT_ENV) == "0":
         return first, False
     if first.durable_head:
         _warn_ledger_commit(
-            intent, first.cause, _save_ledger_commit_scratch(intent),
+            ctx, intent, first.cause, _save_ledger_commit_scratch(ctx.workspace.root, intent),
             durable_head=first.durable_head,
         )
         return first, True
-    retry = _attempt_ledger_commit(intent, warn=False)
+    retry = _attempt_ledger_commit(ctx, intent, warn=False)
     if retry.durable:
         return retry, False
     _warn_ledger_commit(
-        intent, retry.cause or first.cause, _save_ledger_commit_scratch(intent),
+        ctx,
+        intent, retry.cause or first.cause, _save_ledger_commit_scratch(ctx.workspace.root, intent),
         durable_head=retry.durable_head,
     )
     print(ANSWERS_COMMIT_FAILED, file=sys.stderr)
@@ -7977,27 +8021,25 @@ def _print_commit_metadata(result: LedgerCommitResult | None = None,
         print(f"sha={sha}", file=output)
 
 
-def cmd_commit_ledger(args: argparse.Namespace) -> int:
+def cmd_commit_ledger(ctx: CommandContext, args: argparse.Namespace) -> int:
     """Commit an expected ledger snapshot while holding the writer lock."""
     try:
         with ExitStack() as scope:
             if os.environ.get(LEDGER_COMMIT_ENV) != "0":
-                scope.enter_context(_clone_id_allocation_scope(
-                    args.ledger, explicit=_explicit_allocation_paths(args),
-                ))
-            return _cmd_commit_ledger_clone_locked(args)
+                scope.enter_context(_id_allocation_fence(ctx, args.ledger))
+            return _cmd_commit_ledger_clone_locked(ctx, args)
     except LedgerError as exc:
         _print_commit_metadata(phase="before-update-ref")
         print(f"FAIL {exc}", file=sys.stderr)
         return 1
 
 
-def _cmd_commit_ledger_clone_locked(args: argparse.Namespace) -> int:
+def _cmd_commit_ledger_clone_locked(ctx: CommandContext, args: argparse.Namespace) -> int:
     ledger = _resolved_repo_path(args.ledger)
     expected_path = _resolved_repo_path(args.expected)
     lock = ledger_lock_path(ledger)
     try:
-        acquired, waited = acquire_ledger_lock(lock, LEDGER_LOCK_WAIT_SECONDS)
+        acquired, waited = _acquire_command_lock(ctx, lock, LEDGER_LOCK_WAIT_SECONDS)
         if not acquired:
             _print_commit_metadata(phase="before-update-ref")
             print(
@@ -8007,7 +8049,7 @@ def _cmd_commit_ledger_clone_locked(args: argparse.Namespace) -> int:
             )
             return 1
         try:
-            actual_head = _resolve_head(cast(Path, REPO_ROOT).resolve())
+            actual_head = _resolve_head(ctx.workspace.root.resolve())
             if actual_head != args.expected_head:
                 _print_commit_metadata(phase="before-update-ref")
                 print(
@@ -8016,7 +8058,7 @@ def _cmd_commit_ledger_clone_locked(args: argparse.Namespace) -> int:
                 )
                 return 1
             expected_bytes = expected_path.read_bytes()
-            if _read_ledger_bytes(ledger) != expected_bytes:
+            if _read_ledger_bytes(ctx, ledger) != expected_bytes:
                 _print_commit_metadata(phase="before-update-ref")
                 print(
                     f"FAIL worktree ledger differs from --expected {expected_path}",
@@ -8040,7 +8082,7 @@ def _cmd_commit_ledger_clone_locked(args: argparse.Namespace) -> int:
                 written_bytes=expected_bytes,
             )
             result = _attempt_ledger_commit(
-                intent, lock_held=True, require_worktree_match=True
+                ctx, intent, lock_held=True, require_worktree_match=True
             )
             if not result.durable:
                 _print_commit_metadata(result)
@@ -8049,7 +8091,7 @@ def _cmd_commit_ledger_clone_locked(args: argparse.Namespace) -> int:
             _print_commit_metadata(result)
             return 0
         finally:
-            release_ledger_lock(lock)
+            _release_command_lock(ctx, lock)
     except (LedgerError, OSError, UnicodeError, ValueError) as exc:
         _print_commit_metadata(phase="before-update-ref")
         print(f"FAIL {exc}", file=sys.stderr)
@@ -8171,6 +8213,7 @@ def _manual_repair_answers_claim_ids(spool: Path) -> tuple[str, ...]:
 
 
 def claim_spool(
+    ctx: CommandContext,
     spool: Path,
     claim: Path,
     legacy: Path | None = None,
@@ -8236,7 +8279,7 @@ def claim_spool(
             return None
 
         try:
-            _open_claim_intent(claim)
+            _open_claim_intent(ctx, claim)
         except OSError:
             with suppress(OSError):
                 claim.rmdir()
@@ -8257,7 +8300,7 @@ def claim_spool(
         # claim rather than leaving an empty one: `claim.exists()` means "a batch
         # is sitting outside the queue", and an empty directory asserting that
         # would refuse every later consume until someone deleted it by hand.
-        _remove_claim_intent(claim)
+        _remove_claim_intent(ctx, claim)
         claim.rmdir()
     return claimed
 
@@ -8266,40 +8309,42 @@ def _claim_intent_path(claim: Path) -> Path:
     return claim / MERGE_INTENT_NAME
 
 
-def _open_claim_intent(claim: Path) -> None:
+def _open_claim_intent(ctx: CommandContext, claim: Path) -> None:
     """Record a claim of either kind whose batch nothing has judged yet."""
-    _persist_claim_intent(claim, {"phase": "claimed"}, None)
+    _persist_claim_intent(ctx, claim, {"phase": "claimed"}, None)
 
 
 def _save_claim_intent(
+    ctx: CommandContext,
     claim: Path, intent: InboxClaimIntent | AnswersClaimIntent
 ) -> None:
     """Replace the durable record, and reserve exactly the ids it names."""
-    _persist_claim_intent(claim, intent.payload(), intent.ids)
+    _persist_claim_intent(ctx, claim, intent.payload(), intent.ids)
 
 
 def _persist_claim_intent(
+    ctx: CommandContext,
     claim: Path, payload: Mapping[str, object], ids: Collection[str] | None
 ) -> None:
     """Reserve new ids before the durable intent, release old ones only after it."""
     if ids is not None:
-        _set_claim_id_reservation(claim, ids, retain_previous=True)
+        _set_claim_id_reservation(ctx.id_reservations, claim, ids, retain_previous=True)
     _atomic_write(
         _claim_intent_path(claim), json.dumps(payload, sort_keys=True),
         durable_directory=True,
     )
     if ids is not None:
-        _set_claim_id_reservation(claim, ids)
+        _set_claim_id_reservation(ctx.id_reservations, claim, ids)
 
 
-def _mark_refused_inbox_claim(claim: Path) -> None:
+def _mark_refused_inbox_claim(ctx: CommandContext, claim: Path) -> None:
     """Record a never-written deferred batch without changing its intent fields."""
     try:
         intent = _read_inbox_claim_intent(claim)
         if intent is None or intent.phase != "prepared":
             return
         # The refused merge may have reserved ids this record does not name yet.
-        _persist_claim_intent(claim, replace(intent, refused=True).payload(), None)
+        _persist_claim_intent(ctx, claim, replace(intent, refused=True).payload(), None)
     except (LedgerError, OSError) as exc:
         # Replacement may have succeeded before directory fsync failed.
         print(f"FAIL could not record refusal of {claim}: {exc}", file=sys.stderr)
@@ -8344,7 +8389,9 @@ def _relocate_claim_file_durably(
     _fsync_directory(destination_dir)
 
 
-def _mark_answers_claim_manual_repair(claim: Path, ids: Collection[str]) -> None:
+def _mark_answers_claim_manual_repair(
+    ctx: CommandContext, claim: Path, ids: Collection[str]
+) -> None:
     """Durably type an inconsistent prepared answers claim for later readers."""
     intent = _read_answers_claim_intent(claim)
     if intent is None or intent.phase != "prepared" or intent.files is None:
@@ -8358,26 +8405,25 @@ def _mark_answers_claim_manual_repair(claim: Path, ids: Collection[str]) -> None
             f"cannot mark answers claim {claim} for manual repair: "
             "its intent does not record the inconsistent finding ids"
         )
-    _save_claim_intent(claim, replace(intent, manual_repair=True))
+    _save_claim_intent(ctx, claim, replace(intent, manual_repair=True))
 
 
-def _remove_claim_intent(claim: Path) -> None:
+def _remove_claim_intent(ctx: CommandContext, claim: Path) -> None:
     _claim_intent_path(claim).unlink(missing_ok=True)
     for scratch in claim.glob(f"{MERGE_INTENT_NAME}.tmp-*"):
         scratch.unlink(missing_ok=True)
-    registry = _ACTIVE_ID_RESERVATIONS
-    if registry is None and REPO_ROOT is not None:
+    registry = ctx.id_reservations
+    if registry is None:
         registry = _git_common_directory(
-            REPO_ROOT, "could not locate the shared Git directory for id reservations"
+            ctx.workspace.root, "could not locate the shared Git directory for id reservations"
         ) / CLONE_WIDE_ID_RESERVATIONS_NAME
-    if registry is not None:
-        reservation = registry / f"{_sha256_text(str(claim.resolve()))}.json"
-        try:
-            reservation.stat()
-        except FileNotFoundError:
-            return
-        _fsync_directory(claim)
-        _set_claim_id_reservation(claim, (), registry=registry)
+    reservation = registry / f"{_sha256_text(str(claim.resolve()))}.json"
+    try:
+        reservation.stat()
+    except FileNotFoundError:
+        return
+    _fsync_directory(claim)
+    _set_claim_id_reservation(registry, claim, ())
 
 
 def _relocate_quarantined_files(
@@ -8431,6 +8477,7 @@ def _relocate_quarantined_files(
 
 
 def _quarantine_claim_files(
+    ctx: CommandContext,
     claim: Path, spool: Path, intent: AnswersClaimIntent
 ) -> AnswersClaimIntent:
     """Move quarantined answer files to a durable side directory.
@@ -8449,7 +8496,7 @@ def _quarantine_claim_files(
             },
             unreadable=(),
         )
-        _save_claim_intent(claim, intent)
+        _save_claim_intent(ctx, claim, intent)
     _relocate_quarantined_files(
         claim,
         spool.with_name(f"{spool.name}.refused"),
@@ -8536,6 +8583,7 @@ def _write_quarantined_inbox_receipts(
 
 
 def _recover_inbox_quarantines(
+    ctx: CommandContext,
     claim: Path, inbox: Path, intent: InboxClaimIntent
 ) -> InboxClaimIntent:
     """Finish receipt-recorded inbox quarantines and trim the claim to kept files."""
@@ -8576,7 +8624,7 @@ def _recover_inbox_quarantines(
             intent, {path.name for path in claimed}
         ),
     )
-    _save_claim_intent(claim, kept)
+    _save_claim_intent(ctx, claim, kept)
     return kept
 
 
@@ -8819,6 +8867,7 @@ def _immediate_claim_content_proven(
 
 
 def _complete_claim(
+    ctx: CommandContext,
     claim: Path,
     spool: Path,
     claimed: list[Path],
@@ -8829,7 +8878,7 @@ def _complete_claim(
     """Write terminal receipts and release an agreeing, content-proven claim."""
     if records:
         _write_merged_receipts(spool, records)
-    release_spool(claim, spool, claimed, publish_locked=publish_locked)
+    release_spool(ctx, claim, spool, claimed, publish_locked=publish_locked)
 
 
 def _write_merged_receipts(inbox: Path, records: list[tuple[str, str, str]]) -> None:
@@ -9273,25 +9322,26 @@ def _read_answers_claim_intent(
         return _parse_answers_claim_intent(claim, *read, strict=strict)
 
 
-def _drop_empty_claim(claim: Path) -> None:
-    _remove_claim_intent(claim)
+def _drop_empty_claim(ctx: CommandContext, claim: Path) -> None:
+    _remove_claim_intent(ctx, claim)
     claim.rmdir()
 
 
-def _recover_answers_claim(claim: Path, spool: Path) -> None:
+def _recover_answers_claim(ctx: CommandContext, claim: Path, spool: Path) -> None:
     """Quarantine what a stranded answers claim names, and return the rest."""
     if not _entry_exists(claim, directory=True):
         return
     intent = _read_answers_claim_intent(claim, strict=False)
     if intent is not None:
-        intent = _quarantine_claim_files(claim, spool, intent)
+        intent = _quarantine_claim_files(ctx, claim, spool, intent)
         spool.mkdir(parents=True, exist_ok=True)
         for path in intent.claimed:
             _return_claimed_file(path, spool, None)
-    _drop_empty_claim(claim)
+    _drop_empty_claim(ctx, claim)
 
 
 def _recover_inbox_claim(
+    ctx: CommandContext,
     claim: Path,
     spool: Path,
     ledger: Path,
@@ -9305,13 +9355,13 @@ def _recover_inbox_claim(
 
     intent = _read_inbox_claim_intent(claim, strict=False)
     if intent is None:
-        _drop_empty_claim(claim)
+        _drop_empty_claim(ctx, claim)
         return
-    intent = _recover_inbox_quarantines(claim, spool, intent)
+    intent = _recover_inbox_quarantines(ctx, claim, spool, intent)
     claimed = list(intent.claimed)
     if intent.phase == "prepared" and intent.ids:
         try:
-            ledger_before = _read_snapshot(ledger)
+            ledger_before = _read_snapshot(ctx, ledger)
         except (OSError, UnicodeError) as exc:
             raise LedgerError(
                 f"could not read ledger {ledger} while recovering {claim}: {exc}"
@@ -9322,6 +9372,7 @@ def _recover_inbox_claim(
             )
             if _immediate_claim_content_proven(claim, ledger_before, intent):
                 _complete_claim(
+                    ctx,
                     claim,
                     spool,
                     claimed,
@@ -9341,7 +9392,7 @@ def _recover_inbox_claim(
     if durable_replay:
         try:
             if intent.phase == "prepared":
-                _open_claim_intent(claim)
+                _open_claim_intent(ctx, claim)
             _fsync_directory(claim)
         except OSError as exc:
             raise LedgerError(f"could not durably prepare replay of {claim}: {exc}") from exc
@@ -9350,7 +9401,7 @@ def _recover_inbox_claim(
     spool.mkdir(parents=True, exist_ok=True)
     for path in claimed:
         _return_claimed_file(path, spool, spool.with_suffix(".md"))
-    _drop_empty_claim(claim)
+    _drop_empty_claim(ctx, claim)
 
 
 def _return_claimed_file(path: Path, spool: Path, legacy: Path | None) -> None:
@@ -9370,15 +9421,18 @@ def _return_claimed_file(path: Path, spool: Path, legacy: Path | None) -> None:
     os.rename(path, legacy)
 
 
-def _release_spool_contents(claim: Path, spool: Path, claimed: list[Path]) -> None:
+def _release_spool_contents(
+    ctx: CommandContext, claim: Path, spool: Path, claimed: list[Path]
+) -> None:
     """Remove claimed files and the claim, leaving spool-directory cleanup aside."""
     for path in claimed:
         path.unlink(missing_ok=True)
-    _remove_claim_intent(claim)
+    _remove_claim_intent(ctx, claim)
     claim.rmdir()
 
 
 def release_spool(
+    ctx: CommandContext,
     claim: Path,
     spool: Path,
     claimed: list[Path],
@@ -9394,7 +9448,7 @@ def release_spool(
     """
     # Cleanup follows the ledger commit, so failures are warnings and not retries.
     try:
-        _release_spool_contents(claim, spool, claimed)
+        _release_spool_contents(ctx, claim, spool, claimed)
     except OSError as exc:
         print(
             f"WARN ledger write committed but could not clean up claim {claim}: {exc}",
@@ -9547,9 +9601,9 @@ FINALIZE_OUTCOME_MANUAL_REPAIR = "manual-repair"
 MANUAL_REPAIR_RETURN_CODE = 4
 
 
-def _require_deferred_ledger_tracked(ledger: Path) -> None:
+def _require_deferred_ledger_tracked(root: Path, ledger: Path) -> None:
     """Refuse deferred finalisation if its ledger stopped being commit-backed."""
-    root = cast(Path, REPO_ROOT).resolve()
+    root = root.resolve()
     resolved = _resolved_repo_path(ledger)
     if not resolved.is_relative_to(root):
         raise LedgerError(
@@ -9569,6 +9623,7 @@ def _require_deferred_ledger_tracked(ledger: Path) -> None:
 
 
 def _claim_finalisation_mode(
+    ctx: CommandContext,
     ledger: Path, *, merge_without_intent: bool
 ) -> str:
     """Choose immediate compatibility or deferred durable claim finalisation."""
@@ -9579,7 +9634,7 @@ def _claim_finalisation_mode(
         return "immediate"
     if merge_without_intent:
         return "immediate"
-    root = cast(Path, REPO_ROOT).resolve()
+    root = ctx.workspace.root.resolve()
     resolved = _resolved_repo_path(ledger)
     if not resolved.is_relative_to(root):
         return "immediate"
@@ -9614,6 +9669,7 @@ def _claim_repeated_id(claim: Path, intent: InboxClaimIntent) -> str | None:
 
 
 def _claim_entry_expectations(
+    ctx: CommandContext,
     claim: Path, ledger: Path, intent: InboxClaimIntent
 ) -> dict[str, tuple[Path, FindingExpectation]]:
     """Parse every claimed entry and map it to exactly one intent record."""
@@ -9645,7 +9701,7 @@ def _claim_entry_expectations(
             )
 
     result: dict[str, tuple[Path, FindingExpectation]] = {}
-    ledger_now = _read_snapshot(ledger)
+    ledger_now = _read_snapshot(ctx, ledger)
     for path in intent.claimed:
         if path.name not in records_by_file:
             raise LedgerError(
@@ -9710,6 +9766,7 @@ def _reset_nonfixed_ids(text: str, fixed: Collection[str]) -> str:
 
 
 def _reconcile_prepared_claim(
+    ctx: CommandContext,
     claim: Path,
     spool: Path,
     intent: InboxClaimIntent | AnswersClaimIntent,
@@ -9773,7 +9830,7 @@ def _reconcile_prepared_claim(
     ]
     if present_keys:
         finish_present(present_keys)
-        _save_claim_intent(claim, without(present_keys))
+        _save_claim_intent(ctx, claim, without(present_keys))
         for path, path_state in path_states.items():
             if path_state == {"present"}:
                 path.unlink()
@@ -9787,18 +9844,15 @@ def _reconcile_prepared_claim(
         if _entry_state(path) != _ENTRY_ABSENT and path not in present_paths
     ]
     if not remaining_paths:
-        release_spool(claim, spool, [], publish_locked=True)
+        release_spool(ctx, claim, spool, [], publish_locked=True)
         return Reconciliation([], {}, set(), not claim.exists())
     return Reconciliation(absent, {}, set(), False)
 
 
-def _active_clone_allocation_root(ledger: Path) -> Path | None:
+def _active_clone_allocation_root(ctx: CommandContext, ledger: Path) -> Path | None:
     """Return the clone root only while this process holds its id fence."""
-    root = _clone_id_allocation_root(ledger, explicit=_EXPLICIT_ID_ALLOCATION_PATHS)
-    if root is None:
-        return None
-    holder = _ACTIVE_CLONE_ID_SCOPES.get(str(_clone_id_fence_lock(root)))
-    return holder[0] if holder is not None else None
+    root = _clone_id_allocation_root(ctx, ledger)
+    return None if root is None else _HELD_ID_FENCES.get(str(_clone_id_fence_lock(root)))
 
 
 def _head_partly_holds(
@@ -9826,7 +9880,9 @@ def _head_partly_holds(
     )
 
 
-def _claim_never_committed_under(ledger: Path, expected: FindingExpectation) -> bool:
+def _claim_never_committed_under(
+    root: Path, ledger: Path, expected: FindingExpectation
+) -> bool:
     """Prove from history that no commit held this filing under its provisional id.
 
     A claim can stay ``prepared`` after its commit landed (cleanup failed), and a
@@ -9835,7 +9891,7 @@ def _claim_never_committed_under(ledger: Path, expected: FindingExpectation) -> 
     also catches a replacement that kept the header. An unreadable history
     refuses with git's cause.
     """
-    root = cast(Path, REPO_ROOT).resolve()
+    root = root.resolve()
     relative = _repo_relative(_resolved_repo_path(ledger), root)
     commits: list[str] = []
     # The bare title, not its heading line: the parser normalises heading spaces.
@@ -9866,6 +9922,7 @@ def _claim_never_committed_under(ledger: Path, expected: FindingExpectation) -> 
 
 
 def _renumber_provisional_collisions(
+    ctx: CommandContext,
     claim: Path,
     ledger: Path,
     intent: InboxClaimIntent,
@@ -9889,13 +9946,13 @@ def _renumber_provisional_collisions(
             head is None
             or expected.identifier in (intent.fixed or ())
             or _head_partly_holds(expected, head, head_findings)
-            or not _claim_never_committed_under(ledger, expected)
+            or not _claim_never_committed_under(ctx.workspace.root, ledger, expected)
         ):
             continue
         collided.setdefault(path, set()).add(key)
     if not collided:
         return intent
-    root = _active_clone_allocation_root(ledger)
+    root = _active_clone_allocation_root(ctx, ledger)
     if root is None:
         return intent
 
@@ -9944,7 +10001,7 @@ def _renumber_provisional_collisions(
     # file takes the new id.
     for path, pending_text, _final in rewrites:
         _atomic_write(path, pending_text, durable_directory=True)
-    _save_claim_intent(claim, renumbered)
+    _save_claim_intent(ctx, claim, renumbered)
     for path, _pending, final_text in rewrites:
         _atomic_write(path, final_text, durable_directory=True)
     # Silent on purpose: the drain accepts a replayable finalize-claims only with
@@ -9953,13 +10010,14 @@ def _renumber_provisional_collisions(
 
 
 def _reconcile_inbox_claim(
+    ctx: CommandContext,
     claim: Path, inbox: Path, ledger: Path, decisions: Path
 ) -> Reconciliation:
     """Classify and, once safe, finalise a prepared findings claim."""
     intent = _read_inbox_claim_intent(claim)
     if intent is None:
         return Reconciliation([], {}, set(), False)
-    intent = _recover_inbox_quarantines(claim, inbox, intent)
+    intent = _recover_inbox_quarantines(ctx, claim, inbox, intent)
     if intent.phase != "prepared":
         raise LedgerError(
             f"claim intent {_claim_intent_path(claim)} has phase {intent.phase!r}; "
@@ -9993,24 +10051,24 @@ def _reconcile_inbox_claim(
                 if record["id"] not in fixed:
                     ids.add(record["id"])
         if not intent.claimed:
-            release_spool(claim, inbox, [], publish_locked=True)
+            release_spool(ctx, claim, inbox, [], publish_locked=True)
         return Reconciliation(
             list(intent.claimed), receipt_names, fixed, not claim.exists(),
             refused=True, provisional_ids=provisional_ids,
         )
 
-    entry_expectations = _claim_entry_expectations(claim, ledger, intent)
-    working = _read_snapshot(ledger)
+    entry_expectations = _claim_entry_expectations(ctx, claim, ledger, intent)
+    working = _read_snapshot(ctx, ledger)
     working_text, working_findings = working.text, working.parsed[0]
-    head = _valid_head_findings(ledger, decisions)
+    head = _valid_head_findings(ctx.workspace.root, ledger, decisions)
     head_findings = head.parsed[0]
 
     renumbered = _renumber_provisional_collisions(
-        claim, ledger, intent, entry_expectations, head_findings
+        ctx, claim, ledger, intent, entry_expectations, head_findings
     )
     if renumbered is not intent:
         intent = renumbered
-        entry_expectations = _claim_entry_expectations(claim, ledger, intent)
+        entry_expectations = _claim_entry_expectations(ctx, claim, ledger, intent)
 
     head_by_id = {finding.id: finding for finding in head_findings}
     working_by_id = {finding.id: finding for finding in working_findings}
@@ -10093,6 +10151,7 @@ def _reconcile_inbox_claim(
 
     decisions_hint = f" [{decisions}]" if decisions.exists() else ""
     outcome = _reconcile_prepared_claim(
+        ctx,
         claim,
         inbox,
         intent,
@@ -10121,26 +10180,26 @@ def _reconcile_inbox_claim(
     )
 
 
-def _settle_pending_ledger_dirt(intent: LedgerCommitIntent) -> None:
+def _settle_pending_ledger_dirt(ctx: CommandContext, intent: LedgerCommitIntent) -> None:
     """Commit valid pending ledger dirt before a deferred consumer mutation."""
     # A hook can hide dirty allocations even when it restores them and fails.
     # Fence the whole settlement before taking either per-ledger lock. The
     # caller's later merge acquisition is sequential, after this scope exits.
-    with _clone_id_allocation_scope(
-        intent.findings, explicit=_EXPLICIT_ID_ALLOCATION_PATHS,
-    ):
-        _settle_pending_ledger_dirt_clone_locked(intent)
+    with _id_allocation_fence(ctx, intent.findings):
+        _settle_pending_ledger_dirt_clone_locked(ctx, intent)
 
 
-def _settle_pending_ledger_dirt_clone_locked(intent: LedgerCommitIntent) -> None:
+def _settle_pending_ledger_dirt_clone_locked(
+    ctx: CommandContext, intent: LedgerCommitIntent
+) -> None:
     findings = _canonical_ledger_path(intent.findings)
     decisions = _canonical_ledger_path(intent.decisions)
     locks = (ledger_lock_path(decisions), ledger_lock_path(findings))
     acquired_locks: list[Path] = []
     try:
         for lock in locks:
-            acquired, waited_seconds = acquire_ledger_lock(
-                lock, LEDGER_LOCK_WAIT_SECONDS
+            acquired, waited_seconds = _acquire_command_lock(
+                ctx, lock, LEDGER_LOCK_WAIT_SECONDS
             )
             if not acquired:
                 raise LedgerError(
@@ -10148,7 +10207,7 @@ def _settle_pending_ledger_dirt_clone_locked(intent: LedgerCommitIntent) -> None
                 )
             acquired_locks.append(lock)
 
-        root = cast(Path, REPO_ROOT).resolve()
+        root = ctx.workspace.root.resolve()
         dirty_paths: list[Path] = []
         for path in (findings, decisions):
             if path == decisions and not path.exists():
@@ -10166,14 +10225,14 @@ def _settle_pending_ledger_dirt_clone_locked(intent: LedgerCommitIntent) -> None
         if not dirty_paths:
             return
 
-        valid, detail = _validate_ledger_paths(findings, decisions)
+        valid, detail = _validate_ledger_paths(ctx, findings, decisions)
         if not valid:
             raise LedgerError(
                 f"pending ledger dirt does not validate ({detail}); repair it before merging"
             )
 
-        findings_bytes = _read_ledger_bytes(findings) if findings in dirty_paths else None
-        decisions_bytes = _read_ledger_bytes(decisions) if decisions in dirty_paths else None
+        findings_bytes = _read_ledger_bytes(ctx, findings) if findings in dirty_paths else None
+        decisions_bytes = _read_ledger_bytes(ctx, decisions) if decisions in dirty_paths else None
         if findings_bytes is not None:
             # Judge the exact bytes the commit carries while both ledgers are
             # locked, so a Controller regeneration cannot slip in afterward.
@@ -10198,7 +10257,7 @@ def _settle_pending_ledger_dirt_clone_locked(intent: LedgerCommitIntent) -> None
             companion=companion,
             companion_bytes=decisions_bytes if companion is not None else None,
         )
-        result = _attempt_ledger_commit(settle_intent, lock_held=True)
+        result = _attempt_ledger_commit(ctx, settle_intent, lock_held=True)
         if not result.durable:
             paths = " ".join(str(path) for path in dirty_paths)
             if _ledger_guard_refusal(result.cause):
@@ -10215,7 +10274,7 @@ def _settle_pending_ledger_dirt_clone_locked(intent: LedgerCommitIntent) -> None
             )
     finally:
         for lock in reversed(acquired_locks):
-            release_ledger_lock(lock, defer=False)
+            _release_command_lock_now(ctx, lock)
 
 
 def _answers_legacy_intent_message(
@@ -10243,6 +10302,7 @@ def _answers_legacy_intent_message(
 
 
 def _reconcile_answers_claim(
+    ctx: CommandContext,
     claim: Path,
     answers: Path,
     ledger: Path,
@@ -10255,7 +10315,7 @@ def _reconcile_answers_claim(
         return Reconciliation([], {}, set(), False)
     if intent.files is None:
         raise LedgerError(_answers_legacy_intent_message(claim, answers, ledger, mode))
-    intent = _quarantine_claim_files(claim, answers, intent)
+    intent = _quarantine_claim_files(ctx, claim, answers, intent)
 
     def standing_records() -> dict[str, tuple[Path, dict[str, object]]]:
         return {
@@ -10265,7 +10325,7 @@ def _reconcile_answers_claim(
         }
 
     records = standing_records()
-    working_text = _read_ledger_text(ledger)
+    working_text = _read_ledger_text(ctx, ledger)
     # Every later ``records`` is a subset of these, so one parse per ledger text
     # serves every answer, however the quarantine narrows the batch.
     answered_ids = {
@@ -10305,8 +10365,8 @@ def _reconcile_answers_claim(
             intent,
             quarantined={**intent.quarantined, **dict.fromkeys(stale_names, "stale")},
         )
-        _save_claim_intent(claim, intent)
-        intent = _quarantine_claim_files(claim, answers, intent)
+        _save_claim_intent(ctx, claim, intent)
+        intent = _quarantine_claim_files(ctx, claim, answers, intent)
         records = standing_records()
 
     def missing(path: Path, name: str) -> str:
@@ -10348,7 +10408,7 @@ def _reconcile_answers_claim(
         ):
             for path in intent.claimed:
                 path.unlink(missing_ok=True)
-            release_spool(claim, answers, [], publish_locked=True)
+            release_spool(ctx, claim, answers, [], publish_locked=True)
             return Reconciliation([], {}, set(), not claim.exists())
         return Reconciliation([], {}, set(), False, replay=True)
 
@@ -10393,6 +10453,7 @@ def _reconcile_answers_claim(
 
     def run(head: LedgerSnapshot | None) -> Reconciliation:
         return _reconcile_prepared_claim(
+            ctx,
             claim,
             answers,
             intent,
@@ -10407,7 +10468,7 @@ def _reconcile_answers_claim(
         )
 
     if mode == "deferred":
-        head = _valid_head_findings(ledger, decisions)
+        head = _valid_head_findings(ctx.workspace.root, ledger, decisions)
         quarantine_stale(head.text)
         return run(head)
     return run(None)
@@ -10440,6 +10501,7 @@ def _reconciled_outcome(claim: Path, reconciliation: Reconciliation) -> str:
 
 
 def _finalize_inbox_claim_locked(
+    ctx: CommandContext,
     claim: Path,
     inbox: Path,
     ledger: Path,
@@ -10447,18 +10509,18 @@ def _finalize_inbox_claim_locked(
     mode: str,
 ) -> str:
     if mode == "deferred":
-        _require_deferred_ledger_tracked(ledger)
+        _require_deferred_ledger_tracked(ctx.workspace.root, ledger)
     intent = _read_inbox_claim_intent(claim, strict=mode == "deferred")
     settled = _unreconciled_outcome(claim, intent)
     if settled is not None:
         return settled
     if mode == "deferred":
         return _reconciled_outcome(
-            claim, _reconcile_inbox_claim(claim, inbox, ledger, decisions)
+            claim, _reconcile_inbox_claim(ctx, claim, inbox, ledger, decisions)
         )
 
     try:
-        ledger_now = _read_snapshot(ledger)
+        ledger_now = _read_snapshot(ctx, ledger)
     except (OSError, UnicodeError) as exc:
         raise LedgerError(f"could not read ledger {ledger} while finalising {claim}: {exc}") from exc
     assert intent is not None
@@ -10470,6 +10532,7 @@ def _finalize_inbox_claim_locked(
     if not _immediate_claim_content_proven(claim, ledger_now, intent):
         return FINALIZE_OUTCOME_REPLAY
     _complete_claim(
+        ctx,
         claim,
         inbox,
         list(intent.claimed),
@@ -10482,6 +10545,7 @@ def _finalize_inbox_claim_locked(
 
 
 def _finalize_answers_claim_locked(
+    ctx: CommandContext,
     claim: Path,
     answers: Path,
     ledger: Path,
@@ -10489,42 +10553,43 @@ def _finalize_answers_claim_locked(
     mode: str,
 ) -> str:
     if mode == "deferred":
-        _require_deferred_ledger_tracked(ledger)
+        _require_deferred_ledger_tracked(ctx.workspace.root, ledger)
     intent = _read_answers_claim_intent(claim, strict=mode == "deferred")
     settled = _unreconciled_outcome(claim, intent)
     if settled is not None:
         return settled
     return _reconciled_outcome(
-        claim, _reconcile_answers_claim(claim, answers, ledger, decisions, mode)
+        claim, _reconcile_answers_claim(ctx, claim, answers, ledger, decisions, mode)
     )
 
 
 def _finalize_claim(
+    ctx: CommandContext,
     claim: Path,
     spool: Path,
     ledger: Path,
     decisions: Path,
     mode: str,
-    locked_finalizer: Callable[[Path, Path, Path, Path, str], str],
+    locked_finalizer: Callable[[CommandContext, Path, Path, Path, Path, str], str],
 ) -> str:
     """Finalise one claim while holding the canonical ledger/publish lock order."""
     ledger = _canonical_ledger_path(ledger)
     decisions = _canonical_ledger_path(decisions)
     lock = ledger_lock_path(ledger)
     try:
-        acquired, waited_seconds = acquire_ledger_lock(lock)
+        acquired, waited_seconds = _acquire_command_lock(ctx, lock)
     except (LedgerError, OSError) as exc:
         return f"busy: {exc}"
     if not acquired:
         return f"busy: ledger lock {lock} remained busy after {waited_seconds:.2f}s"
     try:
         with _publish_lock(publish_lock_path(spool)):
-            return locked_finalizer(claim, spool, ledger, decisions, mode)
+            return locked_finalizer(ctx, claim, spool, ledger, decisions, mode)
     finally:
-        release_ledger_lock(lock)
+        _release_command_lock(ctx, lock)
 
 
-def cmd_finalize_claims(args: argparse.Namespace) -> int:
+def cmd_finalize_claims(ctx: CommandContext, args: argparse.Namespace) -> int:
     """Release only claims whose entries are proven in HEAD."""
     inbox_claim = args.inbox.with_name(f"{args.inbox.name}.claim")
     answers_claim = args.answers.with_name(f"{args.answers.name}.claim")
@@ -10532,9 +10597,9 @@ def cmd_finalize_claims(args: argparse.Namespace) -> int:
         args.ledger = _canonical_ledger_path(args.ledger)
         decisions = _args_decisions(args)
         args.decisions = decisions
-        mode = _claim_finalisation_mode(args.ledger, merge_without_intent=False)
+        mode = _claim_finalisation_mode(ctx, args.ledger, merge_without_intent=False)
         if mode == "deferred":
-            _deferred_preconditions(args.ledger, decisions)
+            _deferred_preconditions(ctx, args.ledger, decisions)
     except LedgerReadRefused:
         raise
     except LedgerError as exc:
@@ -10542,14 +10607,12 @@ def cmd_finalize_claims(args: argparse.Namespace) -> int:
         return 1
 
     if mode != "deferred":
-        return _finalize_claims_clone_locked(args, mode, inbox_claim, answers_claim)
+        return _finalize_claims_clone_locked(ctx, args, mode, inbox_claim, answers_claim)
     # A deferred inbox claim may need a fresh id (see
     # _renumber_provisional_collisions); the fence precedes the ledger lock.
     try:
-        with _clone_id_allocation_scope(
-            args.ledger, explicit=_EXPLICIT_ID_ALLOCATION_PATHS,
-        ):
-            return _finalize_claims_clone_locked(args, mode, inbox_claim, answers_claim)
+        with _id_allocation_fence(ctx, args.ledger):
+            return _finalize_claims_clone_locked(ctx, args, mode, inbox_claim, answers_claim)
     except LedgerReadRefused:
         raise
     except LedgerError as exc:
@@ -10558,12 +10621,13 @@ def cmd_finalize_claims(args: argparse.Namespace) -> int:
 
 
 def _finalize_claims_clone_locked(
+    ctx: CommandContext,
     args: argparse.Namespace, mode: str, inbox_claim: Path, answers_claim: Path
 ) -> int:
     decisions = args.decisions
     lock = ledger_lock_path(args.ledger)
     try:
-        acquired, waited_seconds = acquire_ledger_lock(lock)
+        acquired, waited_seconds = _acquire_command_lock(ctx, lock)
     except (LedgerError, OSError) as exc:
         print(f"FAIL {exc}", file=sys.stderr)
         return 1
@@ -10574,7 +10638,7 @@ def _finalize_claims_clone_locked(
     try:
         if mode == "immediate":
             try:
-                original = _read_ledger_text(args.ledger)
+                original = _read_ledger_text(ctx, args.ledger)
                 issues = _validate_text(original, args.ledger)
             except (OSError, UnicodeError) as exc:
                 print(
@@ -10603,12 +10667,12 @@ def _finalize_claims_clone_locked(
             try:
                 with _publish_lock(publish_lock_path(spool)):
                     outcome = finalizer(
-                        claim, spool, args.ledger, decisions, mode
+                        ctx, claim, spool, args.ledger, decisions, mode
                     )
             except KeptAnswersClaimError as exc:
                 try:
                     with _publish_lock(publish_lock_path(args.answers)):
-                        _mark_answers_claim_manual_repair(claim, exc.ids)
+                        _mark_answers_claim_manual_repair(ctx, claim, exc.ids)
                 except LedgerReadRefused:
                     raise
                 except (LedgerError, OSError, UnicodeError) as mark_exc:
@@ -10631,7 +10695,7 @@ def _finalize_claims_clone_locked(
                 continue
             outcomes.append((claim, outcome))
     finally:
-        release_ledger_lock(lock)
+        _release_command_lock(ctx, lock)
 
     return_code = 0
     kept_for_manual_repair = False
@@ -10781,10 +10845,11 @@ def _stage_intake(
 
 
 def _filing_citation_issues(
+    ctx: CommandContext,
     entry: str, ledger: LedgerSnapshot, decisions: Path
 ) -> list[str]:
     candidate = ledger.text.rstrip() + "\n\n" + entry + "\n"
-    return _candidate_citation_issues(decisions, LedgerSnapshot(ledger.path, candidate))[0]
+    return _candidate_citation_issues(ctx, decisions, LedgerSnapshot(ledger.path, candidate))[0]
 
 
 def _published_filing_matches(published: Path, entry: str) -> bool | None:
@@ -11058,7 +11123,7 @@ def _finish_intake_family(
         print(outcome)
 
 
-def _sweep_intake(inbox: Path, ledger: Path, decisions: Path) -> None:
+def _sweep_intake(ctx: CommandContext, inbox: Path, ledger: Path, decisions: Path) -> None:
     """Best-effort intake recovery under both merge locks.
 
     Block the queue only on a ledger guard refusal.
@@ -11109,7 +11174,7 @@ def _sweep_intake(inbox: Path, ledger: Path, decisions: Path) -> None:
             raw = path.read_bytes()
             token = _intake_filing_token(path)
             if snapshot is None:
-                snapshot = _read_snapshot(ledger)
+                snapshot = _read_snapshot(ctx, ledger)
             reason = "interrupted staging"
             entry = None
             temporary = re.fullmatch(r"\.(.+\.md)\.tmp-\d+-\d+-\d+", path.name)
@@ -11134,7 +11199,7 @@ def _sweep_intake(inbox: Path, ledger: Path, decisions: Path) -> None:
                         )
                         continue
                     if not issues and entry is not None:
-                        issues = _filing_citation_issues(entry, snapshot, decisions)
+                        issues = _filing_citation_issues(ctx, entry, snapshot, decisions)
                         if not issues:
                             _publish_filing(inbox, entry, filing_token=token)
                             _finish_intake_family(
@@ -11158,7 +11223,7 @@ def _sweep_intake(inbox: Path, ledger: Path, decisions: Path) -> None:
             if metadata.st_mtime < time.time() - INTAKE_RECOVERY_GRACE_SECONDS:
                 issues = wrap_issues
                 if not issues and wrapped is not None:
-                    issues = _filing_citation_issues(wrapped, snapshot, decisions)
+                    issues = _filing_citation_issues(ctx, wrapped, snapshot, decisions)
                     if not issues:
                         _publish_filing(inbox, wrapped)
                         _finish_intake_family(
@@ -11191,15 +11256,19 @@ def _sweep_intake(inbox: Path, ledger: Path, decisions: Path) -> None:
                 print(f"WARN intake {directory.name}: {exc}", file=sys.stderr)
 
 
-def _print_kept_intake(args: argparse.Namespace, source: Path, token: str | None) -> None:
+def _print_kept_intake(
+    ctx: CommandContext, args: argparse.Namespace, source: Path, token: str | None
+) -> None:
     global_options = []
-    for name in ("ledger", "decisions"):
-        if getattr(args, f"_explicit_{name}", False):
+    for name, explicit in (
+        ("ledger", ctx.explicit_ledger), ("decisions", ctx.explicit_decisions)
+    ):
+        if explicit:
             global_options.extend([f"--{name}", str(getattr(args, name))])
     options = []
     if bool(getattr(args, "spool_only", False)):
         options.append("--spool-only")
-    if getattr(args, "_explicit_inbox", False) or args.inbox != INBOX:
+    if ctx.explicit_inbox or args.inbox != ctx.workspace.inbox:
         options.extend(["--inbox", str(args.inbox)])
     if token is not None:
         options.append("--again")
@@ -11236,8 +11305,8 @@ def _count_pending_inbox(inbox: Path) -> tuple[int, bool, list[Path]]:
     Returns the count, the flag and the files that were read, so the warning
     can name the directories without walking the spool a second time.
     """
-    legacy = LEGACY_INBOX if inbox == INBOX else inbox.with_suffix(".md")
-    claim = CLAIM if inbox == INBOX else inbox.with_name(f"{inbox.name}.claim")
+    legacy = inbox.with_suffix(".md")
+    claim = inbox.with_name(f"{inbox.name}.claim")
     sources = sorted(inbox.glob("*.md"))
     orphan_parts, complete = _enumerate_orphan_parts(inbox)
     sources += orphan_parts
@@ -11302,7 +11371,7 @@ def _warn_pending_inbox(inbox: Path) -> None:
         )
     if not pending:
         return
-    claim = CLAIM if inbox == INBOX else inbox.with_name(f"{inbox.name}.claim")
+    claim = inbox.with_name(f"{inbox.name}.claim")
     # Name the directories that actually hold something; `inbox` alone may not
     # even exist when the pending entries are in the claim or at the legacy path.
     where = ", ".join(dict.fromkeys(str(p.parent) for p in sources))
@@ -11376,6 +11445,7 @@ class _MergeRefused(Exception):
 
 
 def merge_inbox(
+    ctx: CommandContext,
     inbox: Path,
     ledger: Path,
     *,
@@ -11397,14 +11467,14 @@ def merge_inbox(
         # dirt by committing it, and dirt in an export is a regeneration.
         _refuse_controller_export_at(ledger, "merge-inbox")
         mode = _claim_finalisation_mode(
-            ledger, merge_without_intent=_ACTIVE_LEDGER_COMMIT is None
+            ctx, ledger, merge_without_intent=ctx.intent is None
         )
         if mode == "deferred":
             if not preconditions_checked:
-                _deferred_preconditions(ledger, decisions)
-            intent = _ACTIVE_LEDGER_COMMIT
+                _deferred_preconditions(ctx, ledger, decisions)
+            intent = ctx.intent
             if intent is not None and os.environ.get(LEDGER_COMMIT_ENV) != "0":
-                _settle_pending_ledger_dirt(intent)
+                _settle_pending_ledger_dirt(ctx, intent)
     except LedgerReadRefused:
         raise
     except LedgerError as exc:
@@ -11412,11 +11482,9 @@ def merge_inbox(
         return MergeResult(1)
 
     try:
-        with _clone_id_allocation_scope(
-            ledger, explicit=_EXPLICIT_ID_ALLOCATION_PATHS,
-        ) as root:
+        with _id_allocation_fence(ctx, ledger) as root:
             return _merge_inbox_clone_locked(
-                _InboxMerge(inbox, ledger, decisions, mode == "deferred", root)
+                ctx, _InboxMerge(inbox, ledger, decisions, mode == "deferred", root)
             )
     except LedgerReadRefused:
         raise
@@ -11425,11 +11493,11 @@ def merge_inbox(
         return MergeResult(1)
 
 
-def _merge_inbox_clone_locked(merge: _InboxMerge) -> MergeResult:
+def _merge_inbox_clone_locked(ctx: CommandContext, merge: _InboxMerge) -> MergeResult:
     """Take the per-ledger and publication locks inside the allocation fence."""
     lock = ledger_lock_path(merge.ledger)
     try:
-        acquired, waited_seconds = acquire_ledger_lock(lock)
+        acquired, waited_seconds = _acquire_command_lock(ctx, lock)
     except (LedgerError, OSError) as exc:
         print(f"FAIL {exc}", file=sys.stderr)
         return MergeResult(1)
@@ -11442,18 +11510,18 @@ def _merge_inbox_clone_locked(merge: _InboxMerge) -> MergeResult:
         # to, because the Controller regenerates without taking this lock.
         _refuse_controller_export_at(merge.ledger, "merge-inbox")
     except LedgerError as exc:
-        release_ledger_lock(lock)
+        _release_command_lock(ctx, lock)
         print(f"FAIL {exc}", file=sys.stderr)
         return MergeResult(1)
     try:
         with _publish_lock(publish_lock_path(merge.inbox)):
-            _sweep_intake(merge.inbox, merge.ledger, merge.decisions)
+            _sweep_intake(ctx, merge.inbox, merge.ledger, merge.decisions)
             try:
-                return _merge_inbox_publish_locked(merge)
+                return _merge_inbox_publish_locked(ctx, merge)
             except _MergeRefused as exc:
                 print(exc, file=sys.stderr)
                 if merge.deferred:
-                    _mark_refused_inbox_claim(merge.claim)
+                    _mark_refused_inbox_claim(ctx, merge.claim)
                 return MergeResult(1)
             except LedgerReadRefused:
                 raise
@@ -11461,7 +11529,7 @@ def _merge_inbox_clone_locked(merge: _InboxMerge) -> MergeResult:
                 print(f"FAIL {exc}", file=sys.stderr)
                 return MergeResult(1)
     finally:
-        release_ledger_lock(lock)
+        _release_command_lock(ctx, lock)
 
 
 def _refuse_entryless_filings(
@@ -11515,7 +11583,7 @@ def _refuse_entryless_filings(
         )
 
 
-def _merge_inbox_publish_locked(merge: _InboxMerge) -> MergeResult:
+def _merge_inbox_publish_locked(ctx: CommandContext, merge: _InboxMerge) -> MergeResult:
     """Fold anything filed in the inbox into the ledger.
 
     **Each entry is published under a receipt and claimed before it is read.** A
@@ -11545,9 +11613,9 @@ def _merge_inbox_publish_locked(merge: _InboxMerge) -> MergeResult:
     _sweep_scratch(
         merge.inbox, lambda target: _GENERATED_INBOX_PART_RE.fullmatch(target) is not None
     )
-    reconciliation = _settle_leftover_claim(merge)
+    reconciliation = _settle_leftover_claim(ctx, merge)
     receipt_index = _adopt_spooled_parts(merge)
-    claimed = _claim_filings(merge, reconciliation)
+    claimed = _claim_filings(ctx, merge, reconciliation)
     if not claimed:
         return MergeResult(0)
 
@@ -11556,8 +11624,8 @@ def _merge_inbox_publish_locked(merge: _InboxMerge) -> MergeResult:
     # Reported only on success, never before a refusal could keep it claimed.
     legacy_claimed = (merge.claim / merge.legacy.name).exists()
 
-    before, filings = _read_filings(merge, claimed, reconciliation)
-    filings = _allocate_ids(merge, before, filings)
+    before, filings = _read_filings(ctx, merge, claimed, reconciliation)
+    filings = _allocate_ids(ctx, merge, before, filings)
     body = _batch_body(filings)
     if not body:
         # Unreachable while _refuse_entryless_filings holds; never release here.
@@ -11568,11 +11636,11 @@ def _merge_inbox_publish_locked(merge: _InboxMerge) -> MergeResult:
     filings = _allocate_receipts(merge, receipt_index, filings, reconciliation)
     section = f"\n\n---\n\n## {datetime.now().astimezone():%Y-%m-%d} — filed through the inbox spool\n\n"
     intent = _prepared_intent(merge, filings, reconciliation)
-    _persist_allocation(merge, filings, intent)
+    _persist_allocation(ctx, merge, filings, intent)
 
-    filings, candidate = _quarantine_invalid_filings(merge, before, section, filings, intent)
+    filings, candidate = _quarantine_invalid_filings(ctx, merge, before, section, filings, intent)
     if not filings:
-        _drop_empty_claim(merge.claim)
+        _drop_empty_claim(ctx, merge.claim)
         print("merged 0 finding(s) from the inbox")
         return MergeResult(0)
 
@@ -11587,12 +11655,12 @@ def _merge_inbox_publish_locked(merge: _InboxMerge) -> MergeResult:
             f"nothing could be merged. It is preserved at {merge.claim}. A '### ' or a "
             "header line inside a fence is an example, not an entry."
         )
-    _write_merged_ledger(merge, before, candidate, merged_ids)
+    _write_merged_ledger(ctx, merge, before, candidate, merged_ids)
 
     # Name the allocated ids: a drain-owned filing session cannot learn them,
     # so the merge output is the place that mapping is recorded.
     assigned = [identifier for filing in filings for identifier in filing.assigned]
-    _finalise_batch(merge, filings, assigned)
+    _finalise_batch(ctx, merge, filings, assigned)
     if legacy_claimed:
         print(f"NOTE folded legacy findings inbox {merge.legacy}", file=sys.stderr)
     allocation = f": {' '.join(assigned)}" if assigned else ""
@@ -11602,7 +11670,7 @@ def _merge_inbox_publish_locked(merge: _InboxMerge) -> MergeResult:
     )
 
 
-def _settle_leftover_claim(merge: _InboxMerge) -> Reconciliation | None:
+def _settle_leftover_claim(ctx: CommandContext, merge: _InboxMerge) -> Reconciliation | None:
     """Finish, return or reconcile the claim an earlier merge left behind."""
     if merge.deferred:
         existing = _read_inbox_claim_intent(merge.claim)
@@ -11610,10 +11678,10 @@ def _settle_leftover_claim(merge: _InboxMerge) -> Reconciliation | None:
             return None
         if existing.phase == "prepared":
             return _reconcile_inbox_claim(
-                merge.claim, merge.inbox, merge.ledger, merge.decisions
+                ctx, merge.claim, merge.inbox, merge.ledger, merge.decisions
             )
     _recover_inbox_claim(
-        merge.claim, merge.inbox, merge.ledger,
+        ctx, merge.claim, merge.inbox, merge.ledger,
         publish_locked=True, durable_replay=not merge.deferred,
     )
     return None
@@ -11645,6 +11713,7 @@ def _adopt_spooled_parts(merge: _InboxMerge) -> ReceiptIndex:
 
 
 def _claim_filings(
+    ctx: CommandContext,
     merge: _InboxMerge, reconciliation: Reconciliation | None
 ) -> list[Path]:
     """Claim every published filing, after the unwritten ones of a prepared claim."""
@@ -11660,7 +11729,7 @@ def _claim_filings(
     else:
         _refuse_entryless_filings(merge.inbox, merge.legacy)
     claimed = claim_spool(
-        merge.inbox, merge.claim, legacy=merge.legacy,
+        ctx, merge.inbox, merge.claim, legacy=merge.legacy,
         into_existing=reconciliation is not None and merge.claim.exists(),
     )
     if claimed is None:
@@ -11692,6 +11761,7 @@ def _keeping_batch(
 
 
 def _read_filings(
+    ctx: CommandContext,
     merge: _InboxMerge, claimed: list[Path], reconciliation: Reconciliation | None
 ) -> tuple[LedgerSnapshot, list[ClaimedFiling]]:
     """Read the ledger and each claimed file, with provisional ids pending again."""
@@ -11699,7 +11769,7 @@ def _read_filings(
         merge.claim, OSError, UnicodeDecodeError, LedgerError,
         doing=f"could not read {merge.claim} while merging: ",
     ):
-        ledger_text = _read_ledger_text(merge.ledger)
+        ledger_text = _read_ledger_text(ctx, merge.ledger)
         _refuse_controller_export(merge.ledger, ledger_text, "merge-inbox")
         before = LedgerSnapshot(merge.ledger, ledger_text)
         filings: list[ClaimedFiling] = []
@@ -11720,7 +11790,10 @@ def _read_filings(
 
 
 def _allocate_ids(
-    merge: _InboxMerge, before: LedgerSnapshot, filings: list[ClaimedFiling]
+    ctx: CommandContext,
+    merge: _InboxMerge,
+    before: LedgerSnapshot,
+    filings: list[ClaimedFiling],
 ) -> list[ClaimedFiling]:
     """Give every pending entry its id."""
     # Seeded from the whole batch before a single id is handed out, not just
@@ -11743,7 +11816,9 @@ def _allocate_ids(
     allocated: list[ClaimedFiling] = []
     with _keeping_batch(merge.claim, LedgerError):
         if retained:
-            _set_claim_id_reservation(merge.claim, retained, retain_previous=True)
+            _set_claim_id_reservation(
+                ctx.id_reservations, merge.claim, retained, retain_previous=True
+            )
         if retained or pending:
             taken.update(_clone_allocation_ids(
                 merge.allocation_root, merge.ledger, retained=retained,
@@ -11851,6 +11926,7 @@ def _prepared_intent(
 
 
 def _persist_allocation(
+    ctx: CommandContext,
     merge: _InboxMerge, filings: list[ClaimedFiling], intent: InboxClaimIntent
 ) -> None:
     """Record the allocation, then rewrite the claimed files with it.
@@ -11869,7 +11945,7 @@ def _persist_allocation(
         double entry.
     """
     with _keeping_batch(merge.claim, LedgerError, OSError):
-        _save_claim_intent(merge.claim, intent)
+        _save_claim_intent(ctx, merge.claim, intent)
         if any(filing.assigned for filing in filings):
             for filing in filings:
                 _atomic_write(filing.path, filing.text + "\n", durable_directory=True)
@@ -11891,6 +11967,7 @@ def _folded_ledger(
 
 
 def _candidate_issues(
+    ctx: CommandContext,
     merge: _InboxMerge,
     before: LedgerSnapshot,
     candidate: LedgerSnapshot,
@@ -11907,13 +11984,14 @@ def _candidate_issues(
                 found += _impact_admission_issues(finding, filing.path)
                 found += _repeated_field_issues(finding, filing.path)
     if not found and merge.deferred:
-        valid_pair, pair_detail = _validate_candidate_pair(candidate, merge.decisions)
+        valid_pair, pair_detail = _validate_candidate_pair(ctx, candidate, merge.decisions)
         if not valid_pair:
             found.append(f"merged candidate does not validate: {pair_detail}")
     return found
 
 
 def _quarantine_invalid_filings(
+    ctx: CommandContext,
     merge: _InboxMerge,
     before: LedgerSnapshot,
     section: str,
@@ -11926,22 +12004,22 @@ def _quarantine_invalid_filings(
     single filing explains the problem.
     """
     candidate = _folded_ledger(before, section, filings)
-    issues = _candidate_issues(merge, before, candidate, filings)
+    issues = _candidate_issues(ctx, merge, before, candidate, filings)
     if not issues:
         return filings, candidate
 
     quarantined: dict[str, str] = {}
-    if not _candidate_issues(merge, before, before, ()):
+    if not _candidate_issues(ctx, merge, before, before, ()):
         for filing in filings:
             alone = _folded_ledger(before, section, [filing])
-            own_issues = _candidate_issues(merge, before, alone, [filing])
+            own_issues = _candidate_issues(ctx, merge, before, alone, [filing])
             if own_issues:
                 quarantined[filing.path.name] = (
                     own_issues[0].replace("\r", " ").replace("\n", " ")
                 )
     kept = [filing for filing in filings if filing.path.name not in quarantined]
     candidate = _folded_ledger(before, section, kept)
-    if not quarantined or _candidate_issues(merge, before, candidate, kept):
+    if not quarantined or _candidate_issues(ctx, merge, before, candidate, kept):
         raise _MergeRefused("\n".join([
             *(f"FAIL {issue}" for issue in issues),
             "",
@@ -11949,23 +12027,21 @@ def _quarantine_invalid_filings(
             f"unchanged and the batch is preserved at {merge.claim}. Fix it there.",
         ]))
     _write_quarantined_inbox_receipts(merge.inbox, intent.receipts, quarantined)
-    _recover_inbox_quarantines(merge.claim, merge.inbox, intent)
+    _recover_inbox_quarantines(ctx, merge.claim, merge.inbox, intent)
     return kept, candidate
 
 
 def _write_merged_ledger(
+    ctx: CommandContext,
     merge: _InboxMerge,
     before: LedgerSnapshot,
     candidate: LedgerSnapshot,
     merged_ids: list[str],
 ) -> None:
     """Register what the commit must prove, then replace the ledger."""
-    command = (
-        _ACTIVE_LEDGER_COMMIT.command
-        if _ACTIVE_LEDGER_COMMIT is not None
-        else "merge-inbox"
-    )
+    command = ctx.intent.command if ctx.intent is not None else "merge-inbox"
     _register_ledger_commit(
+        ctx,
         f"docs(findings): {command} {' '.join(merged_ids)}",
         merged_ids,
         _finding_entries_postcondition([
@@ -11976,7 +12052,7 @@ def _write_merged_ledger(
     )
     try:
         _write_if_unchanged(
-            merge.ledger, before.text, candidate.text, durable_directory=True
+            ctx, merge.ledger, before.text, candidate.text, durable_directory=True
         )
     except LedgerReadRefused:
         raise
@@ -11990,15 +12066,16 @@ def _write_merged_ledger(
 
 
 def _finalise_batch(
+    ctx: CommandContext,
     merge: _InboxMerge, filings: list[ClaimedFiling], assigned: list[str]
 ) -> None:
     """Release the claim, or leave that to the ledger commit that proves the write."""
     if merge.deferred:
-        active = _ACTIVE_LEDGER_COMMIT
+        active = ctx.intent
         if active is not None:
             active.claim = merge.claim
             active.finalize = lambda: _finalize_claim(
-                merge.claim, merge.inbox, merge.ledger, merge.decisions, "deferred",
+                ctx, merge.claim, merge.inbox, merge.ledger, merge.decisions, "deferred",
                 _finalize_inbox_claim_locked,
             )
             active.provisional = tuple(assigned)
@@ -12012,7 +12089,7 @@ def _finalise_batch(
         for filing in filings for receipt in filing.receipts.values()
     ])
     release_spool(
-        merge.claim, merge.inbox, [filing.path for filing in filings], publish_locked=True
+        ctx, merge.claim, merge.inbox, [filing.path for filing in filings], publish_locked=True
     )
 
 
@@ -12046,16 +12123,16 @@ def inbox_filed_by(inbox: Path, sessions: set[str]) -> list[str]:
     return names
 
 
-def cmd_inbox_filed_by(args: argparse.Namespace) -> int:
+def cmd_inbox_filed_by(ctx: CommandContext, args: argparse.Namespace) -> int:
     names = inbox_filed_by(args.inbox, set(args.session))
     print(json.dumps(names, ensure_ascii=True))
     return 0
 
 
-def cmd_merge_inbox(args: argparse.Namespace) -> int:
+def cmd_merge_inbox(ctx: CommandContext, args: argparse.Namespace) -> int:
     """CLI entry point over the shared inbox merge implementation."""
     return merge_inbox(
-        args.inbox, args.ledger, decisions=_args_decisions(args),
+        ctx, args.inbox, args.ledger, decisions=_args_decisions(args),
     ).returncode
 
 
@@ -12141,10 +12218,8 @@ def _pick_owner_state(pid: int, start: int) -> str:
     return "unprovable"
 
 
-def _pick_claim_directory() -> Path:
-    return _git_common_directory(
-        _require_git_toplevel(), "pick claim storage unavailable"
-    ) / "findings-picks"
+def _pick_claim_directory(root: Path) -> Path:
+    return _git_common_directory(root, "pick claim storage unavailable") / "findings-picks"
 
 
 @contextmanager
@@ -12235,7 +12310,9 @@ def _closing_operations(finding: Finding) -> list[str]:
     return operations
 
 
-def _unpublished_closures(ledger: Path, findings: list[Finding]) -> dict[str, str]:
+def _unpublished_closures(
+    root: Path, ledger: Path, findings: list[Finding]
+) -> dict[str, str]:
     """Map findings open here to the unmerged local branch or upstream that closed them.
 
     A pick claim ends at the closing session's cluster boundary, possibly hours before
@@ -12245,7 +12322,6 @@ def _unpublished_closures(ledger: Path, findings: list[Finding]) -> dict[str, st
     open_here = {finding.id: finding for finding in findings if finding.status == "open"}
     if not open_here or not _unpublished_closure_enabled():
         return {}
-    root = _require_git_toplevel()
     relative = next(path for path, kind in MERGE_DRIVER_LEDGERS.items() if kind == "findings")
     if _canonical_ledger_path(root / relative) != _canonical_ledger_path(ledger):
         return {}
@@ -12508,14 +12584,14 @@ def _summary_json_payload(
     }
 
 
-def cmd_summary(args: argparse.Namespace) -> int:
+def cmd_summary(ctx: CommandContext, args: argparse.Namespace) -> int:
     """One read-only overview of the ledger: text, or ``--json`` for consumers.
 
     Read-only and lock-free, like ``list``. A ledger with validation problems
     still answers with counts and warns on stderr, so one damaged entry does not
     hide the rest of the queue; only an unparseable ledger fails.
     """
-    ledger = _read_snapshot(args.ledger)
+    ledger = _read_snapshot(ctx, args.ledger)
     findings, problems, vocabulary = ledger.parsed
     issues = validate(findings, problems, vocabulary)
     _warn_problems(issues, "summary")
@@ -12526,7 +12602,7 @@ def cmd_summary(args: argparse.Namespace) -> int:
     # The inbox names the checkout whose spools apply: `kit findings` pairs a
     # scratch copy of the upstream ledger with the checkout's own inbox.
     buckets, answered = _answered_summary(
-        buckets, args.inbox.with_name(ANSWERS.name)
+        buckets, args.inbox.with_name(ctx.workspace.answers.name)
     )
     pending, inbox_complete, _sources = _count_pending_inbox(args.inbox)
     counts_line = _summary_counts_line(buckets)
@@ -12626,13 +12702,13 @@ def _list_json_records(
     return result
 
 
-def cmd_list(args: argparse.Namespace) -> int:
+def cmd_list(ctx: CommandContext, args: argparse.Namespace) -> int:
     ledger_bytes: bytes | None = None
     if _json_requested(args):
-        ledger_bytes = _read_ledger_bytes(args.ledger)
+        ledger_bytes = _read_ledger_bytes(ctx, args.ledger)
         ledger = LedgerSnapshot(args.ledger, ledger_bytes.decode("utf-8"))
     else:
-        ledger = _read_snapshot(args.ledger)
+        ledger = _read_snapshot(ctx, args.ledger)
     findings, problems, vocabulary = ledger.parsed
     # Full validation, not just parse problems: an entry with an invented area
     # parses fine, so a structural-only warning would let `related` answer
@@ -12679,6 +12755,7 @@ class RelatedDecisions:
 
 
 def _related_decisions(
+    ctx: CommandContext,
     members: list[Finding], decisions_path: Path, ledger: LedgerSnapshot
 ) -> RelatedDecisions:
     """Find the settled decisions the session must see BEFORE it forms its own view.
@@ -12692,7 +12769,7 @@ def _related_decisions(
     is a lead to check, printed separately and labelled as such -- it is matched by
     filename, and a filename is evidence, not proof.
     """
-    decisions = _read_optional_snapshot(decisions_path)
+    decisions = _read_optional_snapshot(ctx, decisions_path)
     for issue in _superseded_trailer_issues(decisions):
         print(f"WARN {issue}", file=sys.stderr)
     ids = {f.id for f in members}
@@ -12712,7 +12789,7 @@ def _related_decisions(
     member_full: set[str] = set()
     member_bare: set[str] = set()
     for f in members:
-        full, bare = source_file_keys(f.paths())
+        full, bare = source_file_keys(f.paths(ctx.workspace.root))
         member_full |= full
         member_bare |= bare
     member_files = (member_full, member_bare)
@@ -12726,7 +12803,7 @@ def _related_decisions(
             continue
         if not has_files:
             continue
-        shared = shared_source_files(source_file_keys(d.paths()), member_files)
+        shared = shared_source_files(source_file_keys(d.paths(ctx.workspace.root)), member_files)
         if shared:
             touching.append((d, shared))
     return RelatedDecisions(binding, touching)
@@ -12830,6 +12907,7 @@ def _next_json_payload(
 
 
 def _co_located_singletons(
+    root: Path,
     selected_key: tuple[str, str],
     selected_entry: str,
     selected_members: list[Finding],
@@ -12841,7 +12919,7 @@ def _co_located_singletons(
         return None
     selected_full: set[str] = set()
     for finding in selected_members:
-        full, _bare = source_file_keys(finding.paths())
+        full, _bare = source_file_keys(finding.paths(root))
         selected_full.update(full)
     if not selected_full:
         return []
@@ -12854,13 +12932,14 @@ def _co_located_singletons(
         key = key_by_id[finding.id]
         if key[0] != "finding" or key == selected_key:
             continue
-        candidate_full, _candidate_bare = source_file_keys(finding.paths())
+        candidate_full, _candidate_bare = source_file_keys(finding.paths(root))
         if shared_source_files(selected_files, (candidate_full, set())):
             candidates.append(finding.id)
     return sorted(candidates, key=id_order)[:CO_LOCATED_MAX]
 
 
 def _impact_joiners(
+    root: Path,
     selected_key: tuple[str, str],
     members: list[Finding],
     cells: ImpactCells,
@@ -12868,7 +12947,7 @@ def _impact_joiners(
     tooling_areas: Collection[str],
 ) -> list[str]:
     """Attach mechanical single-carrier cells sharing a full source path with the anchor."""
-    anchor_full, _bare = source_file_keys(members[0].paths())
+    anchor_full, _bare = source_file_keys(members[0].paths(root))
     candidates = []
     for key, candidate_members in cells.clusters:
         if key == selected_key or key in excluded or len(candidate_members) != 1:
@@ -12876,7 +12955,7 @@ def _impact_joiners(
         finding = candidate_members[0]
         if cells.entries[finding.id] not in {"inline", "lens"}:
             continue
-        full, _bare = source_file_keys(finding.paths())
+        full, _bare = source_file_keys(finding.paths(root))
         if shared_source_files((anchor_full, set()), (full, set())):
             candidates.append(finding)
     candidates.sort(
@@ -12889,6 +12968,7 @@ def _impact_joiners(
 
 
 def _next_with_pick_claims(
+    ctx: CommandContext,
     args: argparse.Namespace, directory: Path, owner: tuple[int, int] | None,
     *, claim: bool,
 ) -> int:
@@ -12899,7 +12979,7 @@ def _next_with_pick_claims(
     }
     selection: NextSelection | None = None
     try:
-        selection = _select_next(args, pick_claims)
+        selection = _select_next(ctx, args, pick_claims)
     except _NextRefused as exc:
         print(exc, file=sys.stderr)
     for diagnostic in diagnostics:
@@ -12918,25 +12998,25 @@ def _next_with_pick_claims(
     return 0
 
 
-def cmd_next(args: argparse.Namespace) -> int:
+def cmd_next(ctx: CommandContext, args: argparse.Namespace) -> int:
     owner = _pick_owner_identity()
     claim = bool(getattr(args, "claim", False))
     if claim and owner is None:
         print("REFUSING: pick claim owner unresolved; set FINDINGS_CLAIM_OWNER_PID", file=sys.stderr)
         return 1
-    directory = _pick_claim_directory()
+    directory = _pick_claim_directory(ctx.workspace.root)
     if claim:
         with _pick_claim_lock(directory):
-            return _next_with_pick_claims(args, directory, owner, claim=True)
-    return _next_with_pick_claims(args, directory, owner, claim=False)
+            return _next_with_pick_claims(ctx, args, directory, owner, claim=True)
+    return _next_with_pick_claims(ctx, args, directory, owner, claim=False)
 
 
-def cmd_unclaim(args: argparse.Namespace) -> int:
+def cmd_unclaim(ctx: CommandContext, args: argparse.Namespace) -> int:
     for fid in args.ids:
         if ID_RE.fullmatch(fid) is None:
             raise LedgerError(f"invalid pick claim id: {fid}")
     owner = _pick_owner_identity()
-    directory = _pick_claim_directory()
+    directory = _pick_claim_directory(ctx.workspace.root)
     refused = False
     with _pick_claim_lock(directory):
         records, diagnostics = _pick_claim_records(directory, prune=True)
@@ -13016,13 +13096,14 @@ def _render_next(selection: NextSelection, *, as_json: bool) -> None:
 
 
 def _select_next(
+    ctx: CommandContext,
     args: argparse.Namespace, pick_claims: Mapping[str, str]
 ) -> NextSelection:
     """Choose the pinned or the highest-ranked cluster, or raise _NextRefused.
 
     Nothing here writes to stdout. Warnings about the queue go to stderr as they are found.
     """
-    ledger = _read_snapshot(args.ledger)
+    ledger = _read_snapshot(ctx, args.ledger)
     findings, problems, vocabulary = ledger.parsed
     issues = validate(findings, problems, vocabulary)
     issues += _impact_class_issues(findings)
@@ -13039,7 +13120,7 @@ def _select_next(
         raise _NextRefused(f"refusing to pick while {exc}") from exc
     # The caller read the pick claims first: a closure is committed before its claim
     # is released, so this order cannot miss both.
-    closures = _unpublished_closures(args.ledger, findings)
+    closures = _unpublished_closures(ctx.workspace.root, args.ledger, findings)
     held = {
         fid: f"closed on {ref}, not merged here" for fid, ref in closures.items()
     } | dict(pick_claims)
@@ -13051,6 +13132,7 @@ def _select_next(
     if _impact_queue_enabled():
         cells = _impact_cells(
             findings,
+            ctx.workspace.root,
             excluded_ids=set(answers_claim_ids) | set(held),
             tooling_areas=tooling_areas,
             exclude_tooling=exclude_tooling, tooling_pin=tooling_pin,
@@ -13134,7 +13216,9 @@ def _select_next(
     entry = _cluster_entry(members)
     if cells is not None:
         entry = _impact_cell_entry(members, cells)
-        co_located = _impact_joiners(key, members, cells, excluded, tooling_areas)
+        co_located = _impact_joiners(
+            ctx.workspace.root, key, members, cells, excluded, tooling_areas
+        )
         impact, explicit = members[0].impact_class(tooling_areas)
         reason = (
             f"anchor {members[0].id}, impact {impact} "
@@ -13148,7 +13232,7 @@ def _select_next(
             )
     else:
         co_located = _co_located_singletons(
-            key, entry, members, pickable, key_by_id
+            ctx.workspace.root, key, entry, members, pickable, key_by_id
         )
     return NextSelection(
         cluster_key=key,
@@ -13158,13 +13242,13 @@ def _select_next(
         co_located=co_located,
         related=(
             None if _json_requested(args)
-            else _related_decisions(members, args.decisions, ledger)
+            else _related_decisions(ctx, members, args.decisions, ledger)
         ),
     )
 
 
-def cmd_related(args: argparse.Namespace) -> int:
-    findings, problems, vocabulary = parse(args.ledger)
+def cmd_related(ctx: CommandContext, args: argparse.Namespace) -> int:
+    findings, problems, vocabulary = _read_snapshot(ctx, args.ledger).parsed
     _warn_problems(validate(findings, problems, vocabulary), "related")
     _warn_pending_inbox(args.inbox)
     wanted = set(args.file or [])
@@ -13174,7 +13258,7 @@ def cmd_related(args: argparse.Namespace) -> int:
         if args.area and f.area == args.area:
             hits.append(("same area", f))
             continue
-        paths = f.paths()
+        paths = f.paths(ctx.workspace.root)
         shared = paths & wanted or shared_source_files(
             source_file_keys(paths), wanted_files
         )
@@ -13197,14 +13281,14 @@ def cmd_related(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_decisions(args: argparse.Namespace) -> int:
+def cmd_decisions(ctx: CommandContext, args: argparse.Namespace) -> int:
     """Print human-facing blockers.
 
     Optionally restricted to ``args.ids``.
 
     This is a read-only lookup and does not send notifications or change state.
     """
-    findings, problems, vocabulary = parse(args.ledger)
+    findings, problems, vocabulary = _read_snapshot(ctx, args.ledger).parsed
     issues = validate(findings, problems, vocabulary)
     _warn_problems(issues, "decisions")
     if issues:
@@ -13344,8 +13428,8 @@ def _answer_ids_in_path(path: Path) -> set[str]:
     }
 
 
-def _answer_target_finding(ledger: Path, identifier: str) -> Finding:
-    findings, problems, vocabulary = parse(ledger)
+def _answer_target_finding(ctx: CommandContext, ledger: Path, identifier: str) -> Finding:
+    findings, problems, vocabulary = _read_snapshot(ctx, ledger).parsed
     issues = validate(findings, problems, vocabulary)
     if issues:
         raise LedgerError(
@@ -13362,9 +13446,9 @@ def _single_line(text: str) -> str:
     return " ".join(line.strip() for line in text.splitlines() if line.strip())
 
 
-def _cmd_answer(args: argparse.Namespace) -> int:
+def _cmd_answer(ctx: CommandContext, args: argparse.Namespace) -> int:
     """Publish one authenticated answer without touching either ledger."""
-    target = _answer_target_finding(args.ledger, args.id)
+    target = _answer_target_finding(ctx, args.ledger, args.id)
     blocker_class = classify_blocker(target.blocked)
     actor = _single_line(str(getattr(args, "actor", "")))
     reason = _single_line(str(getattr(args, "reason", "")))
@@ -13417,10 +13501,10 @@ def _cmd_answer(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_answer(args: argparse.Namespace) -> int:
+def cmd_answer(ctx: CommandContext, args: argparse.Namespace) -> int:
     """CLI answer wrapper with a typed usage/refusal status."""
     try:
-        return _cmd_answer(args)
+        return _cmd_answer(ctx, args)
     except LedgerReadRefused:
         raise
     except (LedgerError, OSError, UnicodeError) as exc:
@@ -13481,9 +13565,9 @@ class _AppliedAnswers:
     any_misplaced: bool
 
 
-def _refuse_dirty_ledger(ledger: Path) -> None:
+def _refuse_dirty_ledger(root: Path, ledger: Path) -> None:
     """Refuse to fold foreign uncommitted bytes into the answer commit."""
-    root = cast(Path, REPO_ROOT).resolve()
+    root = root.resolve()
     ledger_relative = _repo_relative(_resolved_repo_path(ledger), root)
     dirty_probe = _git_for_ledger(
         root, "diff", "--quiet", "HEAD", "--", ledger_relative
@@ -13501,6 +13585,7 @@ def _refuse_dirty_ledger(ledger: Path) -> None:
 
 
 def _claim_answers(
+    ctx: CommandContext,
     ledger: Path, spool: Path, claim: Path, decisions: Path, mode: str
 ) -> list[Path]:
     """Settle a leftover claim, then claim every published answer."""
@@ -13521,13 +13606,13 @@ def _claim_answers(
                         )
                     )
                 reconciliation = _reconcile_answers_claim(
-                    claim, spool, ledger, decisions, mode
+                    ctx, claim, spool, ledger, decisions, mode
                 )
                 replay = mode != "deferred" and reconciliation.replay
             if replay:
-                _recover_answers_claim(claim, spool)
+                _recover_answers_claim(ctx, claim, spool)
         existing = sorted(claim.glob("*.md")) if claim.exists() else []
-        published = claim_spool(spool, claim, into_existing=claim.exists())
+        published = claim_spool(ctx, spool, claim, into_existing=claim.exists())
     if published is None:
         raise LedgerError(
             f"a previously refused answers batch is still unresolved: {claim}"
@@ -13535,7 +13620,7 @@ def _claim_answers(
     return sorted(existing + published)
 
 
-def _finish_empty_claim(claim: Path, spool: Path, mode: str) -> None:
+def _finish_empty_claim(ctx: CommandContext, claim: Path, spool: Path, mode: str) -> None:
     """Finish a quarantine that crashed between its last move and the cleanup."""
     if not claim.exists():
         return
@@ -13546,7 +13631,7 @@ def _finish_empty_claim(claim: Path, spool: Path, mode: str) -> None:
         and intent.quarantined
         and not list(claim.glob("*.md"))
     ):
-        release_spool(claim, spool, [], publish_locked=False)
+        release_spool(ctx, claim, spool, [], publish_locked=False)
 
 
 def _read_answers(claimed: list[Path]) -> tuple[list[_Answer], dict[str, str]]:
@@ -13675,6 +13760,7 @@ def _set_aside_answers(batch: _AnswerBatch) -> list[str]:
 
 
 def _persist_answers_claim(
+    ctx: CommandContext,
     claim: Path,
     spool: Path,
     claimed: list[Path],
@@ -13705,13 +13791,14 @@ def _persist_answers_claim(
         files=files,
         quarantined=quarantined,
     )
-    _save_claim_intent(claim, intent)
+    _save_claim_intent(ctx, claim, intent)
     if quarantined:
         with _publish_lock(publish_lock_path(spool)):
-            _quarantine_claim_files(claim, spool, intent)
+            _quarantine_claim_files(ctx, claim, spool, intent)
 
 
 def _apply_answer_batch(
+    ctx: CommandContext,
     ledger: Path,
     spool: Path,
     claim: Path,
@@ -13722,14 +13809,14 @@ def _apply_answer_batch(
 ) -> _AppliedAnswers:
     """Claim, judge, persist, write and release one batch under the ledger lock."""
     target = _canonical_ledger_path(ledger)
-    with _ledger_mutation_scope(target) as text:
+    with _ledger_mutation_scope(ctx, target) as text:
         kept_ids = _manual_repair_answers_claim_ids(spool)
         if kept_ids:
             raise ManualRepairAnswersClaimError(kept_ids)
         if require_clean:
             # Under the writer lock and before anything is claimed or settled, so
             # no foreign bytes arrive between this probe and the mutation.
-            _refuse_dirty_ledger(ledger)
+            _refuse_dirty_ledger(ctx.workspace.root, ledger)
         before = LedgerSnapshot(ledger, text)
         issues = _validate_snapshot(before)
         if issues:
@@ -13737,11 +13824,11 @@ def _apply_answer_batch(
                 f"the working ledger does not validate: {'; '.join(issues)}; "
                 f"nothing in {spool} or {claim} was touched — repair it first"
             )
-        claimed = _claim_answers(ledger, spool, claim, decisions, mode)
+        claimed = _claim_answers(ctx, ledger, spool, claim, decisions, mode)
         if not claimed:
-            _finish_empty_claim(claim, spool, mode)
+            _finish_empty_claim(ctx, claim, spool, mode)
             # Writes nothing, but refuses if the ledger changed since it was read.
-            _write_validated(target, text, text)
+            _write_validated(ctx, target, text, text)
             return _AppliedAnswers([], [], False)
         answers, unreadable = _read_answers(claimed)
         batch = _judge_answers(before, spool, answers)
@@ -13751,25 +13838,26 @@ def _apply_answer_batch(
         effects = {item.answer.id: item.effect for item in batch.waiting}
         if effects:
             _register_ledger_commit(
+                ctx,
                 f"docs(findings): apply answers for {' '.join(effects)}",
                 effects,
                 _answers_postcondition(effects),
             )
         if effects or unreadable:
             _persist_answers_claim(
-                claim, spool, claimed, batch.waiting, unreadable,
+                ctx, claim, spool, claimed, batch.waiting, unreadable,
                 strict=mode == "deferred",
             )
-            if mode == "deferred" and _ACTIVE_LEDGER_COMMIT is not None:
-                _ACTIVE_LEDGER_COMMIT.claim = claim
-                _ACTIVE_LEDGER_COMMIT.finalize = lambda: _finalize_claim(
-                    claim, spool, ledger, decisions, "deferred",
+            if mode == "deferred" and ctx.intent is not None:
+                ctx.intent.claim = claim
+                ctx.intent.finalize = lambda: _finalize_claim(
+                    ctx, claim, spool, ledger, decisions, "deferred",
                     _finalize_answers_claim_locked,
                 )
-        _write_validated(target, text, candidate)
+        _write_validated(ctx, target, text, candidate)
         # A deferred claim that holds an effect is released by the commit that proves it.
         if mode != "deferred" or not effects:
-            release_spool(claim, spool, claimed)
+            release_spool(ctx, claim, spool, claimed)
         return _AppliedAnswers(list(effects), skipped, bool(batch.misplaced))
 
 
@@ -13781,7 +13869,7 @@ def _report_kept_claim(ids: Collection[str]) -> int:
     return MANUAL_REPAIR_RETURN_CODE
 
 
-def cmd_apply_answers(args: argparse.Namespace) -> int:
+def cmd_apply_answers(ctx: CommandContext, args: argparse.Namespace) -> int:
     """Fold answers into the ledger through one locked mutation."""
     spool: Path = args.answers
     try:
@@ -13796,9 +13884,7 @@ def cmd_apply_answers(args: argparse.Namespace) -> int:
 
     hold_consumer_lock = bool(getattr(args, "hold_consumer_lock", False))
     if hold_consumer_lock:
-        consumer_fd, consumer_lock, consumer_error = _try_consumer_lock(
-            _drain_lock_ledger(args)
-        )
+        consumer_fd, consumer_lock, consumer_error = _try_consumer_lock(ctx, args.ledger)
         if consumer_error is not None:
             print(f"FAIL {consumer_error.message}", file=sys.stderr)
             return 2
@@ -13809,22 +13895,22 @@ def cmd_apply_answers(args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
             return 75
-        args._consumer_lock_fd = consumer_fd
+        ctx.consumer_lock_fd = consumer_fd
     claim = spool.with_name(f"{spool.name}.claim")
     decisions = _args_decisions(args)
     # Before the deferred preconditions, which commit pending ledger dirt.
     _refuse_controller_export_at(args.ledger, "apply-answers")
     mode = _claim_finalisation_mode(
-        args.ledger, merge_without_intent=_ACTIVE_LEDGER_COMMIT is None
+        ctx, args.ledger, merge_without_intent=ctx.intent is None
     )
     if mode == "deferred":
-        _deferred_preconditions(args.ledger, decisions)
+        _deferred_preconditions(ctx, args.ledger, decisions)
         if (
             not hold_consumer_lock
-            and _ACTIVE_LEDGER_COMMIT is not None
+            and ctx.intent is not None
             and os.environ.get(LEDGER_COMMIT_ENV) != "0"
         ):
-            _settle_pending_ledger_dirt(_ACTIVE_LEDGER_COMMIT)
+            _settle_pending_ledger_dirt(ctx, ctx.intent)
     # Check the leftover claim first. A refused batch normally leaves the spool
     # empty, so testing for an empty or absent spool first would hide the stop
     # signal that says answers are stranded outside the ledger.
@@ -13832,13 +13918,13 @@ def cmd_apply_answers(args: argparse.Namespace) -> int:
         _probe_answers_spool(spool)
     try:
         outcome = _apply_answer_batch(
-            args.ledger, spool, claim, decisions,
+            ctx, args.ledger, spool, claim, decisions,
             mode=mode, require_clean=hold_consumer_lock,
         )
     except KeptAnswersClaimError as exc:
         try:
             with _publish_lock(publish_lock_path(spool)):
-                _mark_answers_claim_manual_repair(claim, exc.ids)
+                _mark_answers_claim_manual_repair(ctx, claim, exc.ids)
         except LedgerReadRefused:
             raise
         except (LedgerError, OSError, UnicodeError) as mark_exc:
@@ -13916,9 +14002,9 @@ def _raise_to_build_refusal(
     return None
 
 
-def cmd_set_header(args: argparse.Namespace) -> int:
+def cmd_set_header(ctx: CommandContext, args: argparse.Namespace) -> int:
     """Update selected fields on one real finding header under the ledger lock."""
-    findings, _problems, _vocabulary = parse(args.ledger)
+    findings, _problems, _vocabulary = _read_snapshot(ctx, args.ledger).parsed
     refusal = _answerable_header_change_refusal(
         findings,
         args.id,
@@ -13950,6 +14036,7 @@ def cmd_set_header(args: argparse.Namespace) -> int:
         if value is not None
     }
     _register_ledger_commit(
+        ctx,
         f"docs(findings): set header for {args.id}",
         [args.id],
         _finding_header_postcondition(args.id, expected_header),
@@ -13994,13 +14081,13 @@ def cmd_set_header(args: argparse.Namespace) -> int:
 
     if note_path is not None:
         return _mutate_finding_note(
-            args, command="set-header", note_path=note_path,
+            ctx, args, command="set-header", note_path=note_path,
             header_mutation=build,
             header_changes={
                 field: value for field, value in changes.items() if value is not None
             },
         )
-    _locked_ledger_mutation(args.ledger, build)
+    _locked_ledger_mutation(ctx, args.ledger, build)
     if args.status in {"handled", "rejected"}:
         append_drain_breadcrumb(f"step 10 finding closed {args.id}", args.status)
     print(f"updated header for {args.id}{_written_ledger_suffix(args.ledger)}")
@@ -14089,6 +14176,7 @@ def _needs_blank_before_block(
 
 
 def _mutate_finding_note(
+    ctx: CommandContext,
     args: argparse.Namespace,
     *,
     command: Literal["annotate", "close", "set-header"],
@@ -14099,7 +14187,7 @@ def _mutate_finding_note(
 ) -> int:
     """Append a validated note, optionally changing the same entry's header."""
     if status is not None:
-        findings, _problems, _vocabulary = parse(args.ledger)
+        findings, _problems, _vocabulary = _read_snapshot(ctx, args.ledger).parsed
         refusal = _answerable_header_change_refusal(
             findings, args.id, blocked=None, status=status
         )
@@ -14216,6 +14304,7 @@ def _mutate_finding_note(
             )
 
         after_issues, before_issues = _candidate_citation_issues(
+            ctx,
             decisions,
             *(
                 LedgerSnapshot(args.ledger, without_placeholder(source))
@@ -14259,6 +14348,7 @@ def _mutate_finding_note(
         else:
             postcondition = receipt_postcondition
         _register_ledger_commit(
+            ctx,
             f"docs(findings): {command} {args.id}",
             [args.id],
             postcondition,
@@ -14275,7 +14365,7 @@ def _mutate_finding_note(
             },
         )
 
-    _locked_receipted_mutation(args.ledger, request, build)
+    _locked_receipted_mutation(ctx, args.ledger, request, build)
     if command == "close":
         append_drain_breadcrumb(f"step 10 finding closed {args.id}", "handled")
         print(
@@ -14297,17 +14387,17 @@ def _mutate_finding_note(
     return 0
 
 
-def cmd_annotate(args: argparse.Namespace) -> int:
+def cmd_annotate(ctx: CommandContext, args: argparse.Namespace) -> int:
     """Insert a file's lines into one finding entry under the ledger lock."""
     return _mutate_finding_note(
-        args, command="annotate", note_path=args.file
+        ctx, args, command="annotate", note_path=args.file
     )
 
 
-def cmd_close(args: argparse.Namespace) -> int:
+def cmd_close(ctx: CommandContext, args: argparse.Namespace) -> int:
     """Mark one finding handled and append its closing note under one receipt."""
     return _mutate_finding_note(
-        args, command="close", note_path=args.note_file, status="handled"
+        ctx, args, command="close", note_path=args.note_file, status="handled"
     )
 
 
@@ -14344,7 +14434,7 @@ def _check_decision_section(section: str | None) -> None:
         )
 
 
-def cmd_record_decision(args: argparse.Namespace) -> int:
+def cmd_record_decision(ctx: CommandContext, args: argparse.Namespace) -> int:
     """Append pending decisions through the decisions ledger's writer lock."""
     _check_decision_section(args.section)
     raw_entry, entry = _read_mutation_input(args.file)
@@ -14400,12 +14490,13 @@ def cmd_record_decision(args: argparse.Namespace) -> int:
         effect = rewritten.strip().splitlines()
         candidate = _append_decision_entry(text, rewritten, args.section)
         _resolved, citation_issues = _citation_resolution(
-            _read_snapshot(args.ledger), LedgerSnapshot(args.decisions, candidate)
+            _read_snapshot(ctx, args.ledger), LedgerSnapshot(args.decisions, candidate)
         )
         if citation_issues:
             raise LedgerError("\nFAIL ".join(citation_issues))
         candidate = candidate.rstrip() + "\n" + RECEIPT_PLACEHOLDER + "\n"
         _register_ledger_commit(
+            ctx,
             f"docs(decisions): record {' '.join(minted)}",
             minted,
             _receipt_postcondition(
@@ -14417,10 +14508,8 @@ def cmd_record_decision(args: argparse.Namespace) -> int:
         )
         return candidate, minted, effect
 
-    with _clone_id_allocation_scope(
-        args.decisions, explicit=_explicit_allocation_paths(args),
-    ) as allocation_root:
-        allocated = _locked_receipted_mutation(args.decisions, request, build)
+    with _id_allocation_fence(ctx, args.decisions) as allocation_root:
+        allocated = _locked_receipted_mutation(ctx, args.decisions, request, build)
     print(
         f"recorded decision(s) as {' '.join(allocated)}"
         f"{_written_ledger_suffix(args.decisions)}"
@@ -14428,7 +14517,7 @@ def cmd_record_decision(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_set_trailer(args: argparse.Namespace) -> int:
+def cmd_set_trailer(ctx: CommandContext, args: argparse.Namespace) -> int:
     """Set supersession references and refresh covering receipts atomically.
 
     An entry that predates the trailer requirement has the bullet ADDED rather
@@ -14446,7 +14535,7 @@ def cmd_set_trailer(args: argparse.Namespace) -> int:
     identities = [ref.removeprefix("local:") for ref in references]
     if len(set(identities)) != len(identities):
         raise LedgerError("--superseded-by contains duplicate references")
-    with _ledger_mutation_scope(args.decisions) as original:
+    with _ledger_mutation_scope(ctx, args.decisions) as original:
         metadata = _validated_mutation_metadata(original, args.decisions)
         lines, headings = _decision_heading_matches(original)
         targets = [index for index, match in headings if match.group("id") == args.id]
@@ -14540,7 +14629,7 @@ def cmd_set_trailer(args: argparse.Namespace) -> int:
         candidate_ledger = LedgerSnapshot(args.decisions, candidate)
         issues = _validate_snapshot(candidate_ledger)
         _resolved, citation_issues = _citation_resolution(
-            _read_snapshot(args.ledger), candidate_ledger
+            _read_snapshot(ctx, args.ledger), candidate_ledger
         )
         issues += citation_issues
         if issues:
@@ -14549,11 +14638,12 @@ def cmd_set_trailer(args: argparse.Namespace) -> int:
             _fsync_directory(args.decisions.parent)
         else:
             _register_ledger_commit(
+                ctx,
                 f"docs(decisions): set trailer for {args.id}",
                 [args.id, *references],
                 _decision_trailer_postcondition(args.id, references),
             )
-            _write_if_unchanged(args.decisions, original, candidate, durable_directory=True)
+            _write_if_unchanged(ctx, args.decisions, original, candidate, durable_directory=True)
     print(
         f"set {args.id} Superseded-by: {written}"
         f"{_written_ledger_suffix(args.decisions)}"
@@ -14724,17 +14814,6 @@ def renumber_receipt_scope(root: Path) -> Iterator[RenumberReceiptReconciliation
             yield transaction
         finally:
             transaction.active = False
-
-
-@contextmanager
-def _renumber_repository_scope(root: Path) -> Iterator[None]:
-    names = ("REPO_ROOT", "LEDGER", "DECISIONS", "INBOX", "LEGACY_INBOX", "CLAIM", "ANSWERS", "DEFAULT_DRAIN_LOCK")
-    saved = {name: globals()[name] for name in names}
-    _bind_repo_root(root)
-    try:
-        yield
-    finally:
-        globals().update(saved)
 
 
 def _renumber_ledger_blobs(root: Path, commit: str) -> dict[str, str | None]:
@@ -14934,12 +15013,14 @@ def _renumber_validate(texts: dict[str, str], root: Path) -> None:
         LedgerSnapshot(root / relative, texts[relative])
         for relative in ("tasks/findings.md", "tasks/decisions.md")
     )
-    valid, detail = _validate_pair(ledger, decisions, ledger.path.parent / BUILD_LEDGER_NAME)
+    valid, detail = _validate_pair(root, ledger, decisions, ledger.path.parent / BUILD_LEDGER_NAME)
     if not valid:
         raise LedgerError("rewritten ledgers do not validate:\n" + detail)
 
 
-def _renumber_tree_has_ids(root: Path, commit: str, mapping: Mapping[str, str], paths: set[str] | None = None) -> str | None:
+def _renumber_tree_has_ids(
+    root: Path, commit: str, mapping: Mapping[str, str], paths: set[str] | None = None
+) -> str | None:
     tree = _allocation_git(root, "ls-tree", "-r", "-z", commit).stdout
     pattern = re.compile(rb"(?<![A-Za-z0-9_-])(?:" + b"|".join(value.encode() for value in mapping) + rb")(?![A-Za-z0-9_-])")
     for record in tree.split("\0"):
@@ -14968,7 +15049,9 @@ def _renumber_object(root: Path, kind: str, content: bytes) -> str:
     return result.stdout.decode("ascii").strip()
 
 
-def _renumber_commit(root: Path, commit: str, parent: str, texts: dict[str, str], mapping: Mapping[str, str]) -> str:
+def _renumber_commit(
+    root: Path, commit: str, parent: str, texts: dict[str, str], mapping: Mapping[str, str]
+) -> str:
     with tempfile.TemporaryDirectory(prefix="findings-renumber-") as scratch:
         environment = {**os.environ, "GIT_INDEX_FILE": str(Path(scratch) / "index")}
         result = _git_for_ledger_env(root, environment, "read-tree", commit)
@@ -15045,15 +15128,17 @@ def renumber_unpublished(
     Raises LedgerError on refusal. No refs move until all candidates validate.
     """
     root = root.resolve()
-    with _renumber_repository_scope(root), ExitStack() as scope:
-        scope.enter_context(_clone_id_allocation_scope(root / "tasks/findings.md"))
+    # `root` need not be the checkout this process works in: the drain passes a private one.
+    ctx = CommandContext(Workspace(root))
+    with ExitStack() as scope:
+        scope.enter_context(_id_allocation_fence(ctx, ctx.workspace.ledger))
         for relative in MERGE_DRIVER_LEDGERS:
             lock = ledger_lock_path(root / relative)
             if held_ledger_lock_fd(lock) is None:
                 acquired, waited = acquire_ledger_lock(lock)
                 if not acquired:
                     raise LedgerError(_ledger_lock_busy_message(lock, waited))
-                scope.callback(release_ledger_lock, lock, defer=False)
+                scope.callback(release_ledger_lock, lock)
         receipts = scope.enter_context(renumber_receipt_scope(root))
         old_tip = _allocation_git(root, "rev-parse", "--verify", "HEAD^{commit}").stdout.strip()
         branch_ref = _renumber_ref(root)
@@ -15129,11 +15214,11 @@ def renumber_unpublished(
         return RenumberUnpublishedResult(old_tip, tip, mapping)
 
 
-def cmd_renumber_unpublished(args: argparse.Namespace) -> int:
+def cmd_renumber_unpublished(ctx: CommandContext, args: argparse.Namespace) -> int:
     try:
-        if args._explicit_ledger or args._explicit_decisions:
+        if ctx.explicit_allocation_paths:
             raise LedgerError("renumber-unpublished requires the default ledger paths")
-        result = renumber_unpublished(cast(Path, REPO_ROOT), args.onto)
+        result = renumber_unpublished(ctx.workspace.root, args.onto)
     except RenumberCheckoutInconsistent as exc:
         print(str(exc), file=sys.stderr)
         return 1
@@ -15147,7 +15232,9 @@ def cmd_renumber_unpublished(args: argparse.Namespace) -> int:
 
 # ==== src/findings/filing.py: The file command and the state of one filing.
 
-def _warn_filing_entry(entry: str, ledger: LedgerSnapshot, decisions: Path) -> None:
+def _warn_filing_entry(
+    ctx: CommandContext, entry: str, ledger: LedgerSnapshot, decisions: Path
+) -> None:
     """Emit advisory filing context, blocking publication only on a ledger guard refusal."""
     try:
         findings, problems, vocabulary = parse(
@@ -15188,7 +15275,7 @@ def _warn_filing_entry(entry: str, ledger: LedgerSnapshot, decisions: Path) -> N
     if finding.entry == "build":
         try:
             with redirect_stdout(sys.stderr):
-                _print_related_decisions(_related_decisions([finding], decisions, ledger))
+                _print_related_decisions(_related_decisions(ctx, [finding], decisions, ledger))
         except LedgerReadRefused:
             raise
         except (LedgerError, OSError, UnicodeError) as exc:
@@ -15198,7 +15285,7 @@ def _warn_filing_entry(entry: str, ledger: LedgerSnapshot, decisions: Path) -> N
             )
 
 
-def cmd_file_status(args: argparse.Namespace) -> int:
+def cmd_file_status(ctx: CommandContext, args: argparse.Namespace) -> int:
     """Read the content-derived filing receipt without taking any lock."""
     try:
         _refuse_controller_export_at(args.ledger, "file --status")
@@ -15216,14 +15303,14 @@ def cmd_file_status(args: argparse.Namespace) -> int:
             if not intake_sourced:
                 text = _stamp_filing_entry(text)
             entry, issues = _validate_entry_text(
-                text, _read_snapshot_for_entry(args.ledger, args.entry), args.entry
+                text, _read_snapshot_for_entry(ctx, args.ledger, args.entry), args.entry
             )
         except LedgerReadRefused:
             raise
         except (LedgerError, OSError, UnicodeError) as exc:
             entry, issues = None, [str(exc)]
     else:
-        entry, issues = _read_and_validate_entry(args.entry, args.ledger)
+        entry, issues = _read_and_validate_entry(ctx, args.entry, args.ledger)
     if issues:
         for issue in issues:
             print(f"FAIL {issue}", file=sys.stderr)
@@ -15295,7 +15382,7 @@ class FileOutcome:
     preconditions_checked: bool = False
 
 
-def _stage_entry(args: argparse.Namespace) -> _StagedEntry | int:
+def _stage_entry(ctx: CommandContext, args: argparse.Namespace) -> _StagedEntry | int:
     """Put the entry into the intake before anything can refuse it, or return an exit status."""
     inbox: Path = args.inbox.resolve()
     intake = intake_directory(inbox)
@@ -15344,7 +15431,7 @@ def _stage_entry(args: argparse.Namespace) -> _StagedEntry | int:
                 print(f"WARN could not remove staging temporary {temporary}: {cleanup_error}", file=sys.stderr)
         if isinstance(exc, PublishLockBusyError):
             if replaces is not None and not replaces.is_symlink() and replaces.is_file():
-                _print_kept_intake(args, replaces, token)
+                _print_kept_intake(ctx, args, replaces, token)
             else:
                 print(f"{replaces} is no longer in the intake; nothing was staged", file=sys.stderr)
             return 2
@@ -15447,6 +15534,7 @@ def _settle_before_publishing(
 
 
 def _publish_entry(
+    ctx: CommandContext,
     args: argparse.Namespace,
     staged: _StagedEntry,
     entry: str,
@@ -15462,7 +15550,7 @@ def _publish_entry(
     if outcome is not None:
         return outcome
     decisions = _args_decisions(args)
-    citation_issues = _filing_citation_issues(entry, ledger, decisions)
+    citation_issues = _filing_citation_issues(ctx, entry, ledger, decisions)
     if citation_issues:
         raise LedgerError(
             f"{staged.display_path} does not validate with {decisions}: "
@@ -15471,14 +15559,14 @@ def _publish_entry(
     preconditions_checked = False
     if not bool(getattr(args, "spool_only", False)):
         drain_held, _reason, _unreadable = _drain_lock_state(
-            drain_lock_path(_drain_lock_ledger(args))
+            drain_lock_path(ctx, args.ledger)
         )
         if not drain_held:
             mode = _claim_finalisation_mode(
-                args.ledger, merge_without_intent=_ACTIVE_LEDGER_COMMIT is None
+                ctx, args.ledger, merge_without_intent=ctx.intent is None
             )
             if mode == "deferred":
-                _deferred_preconditions(args.ledger, decisions)
+                _deferred_preconditions(ctx, args.ledger, decisions)
                 preconditions_checked = True
     with _publish_lock(publish_lock_path(staged.inbox)):
         outcome = _settle_filing(
@@ -15495,12 +15583,13 @@ def _publish_entry(
 
 
 def _merge_published(
+    ctx: CommandContext,
     args: argparse.Namespace, staged: _StagedEntry, published: Path, receipt_path: Path,
     *, preconditions_checked: bool,
 ) -> int:
     """Merge the published entry now, unless a drain owns the ledger and will do it."""
     drain_owns = f"drain owns the ledger and will merge this entry: {published}"
-    lock_fd, lock, failure = _try_consumer_lock(_drain_lock_ledger(args))
+    lock_fd, lock, failure = _try_consumer_lock(ctx, args.ledger)
     if lock_fd is None and failure is None:
         print(drain_owns)
         return 0
@@ -15523,6 +15612,7 @@ def _merge_published(
 
     try:
         result = merge_inbox(
+            ctx,
             staged.inbox,
             args.ledger,
             decisions=_args_decisions(args),
@@ -15530,9 +15620,9 @@ def _merge_published(
         )
     finally:
         if lock_fd is not None:
-            args._consumer_lock_fd = lock_fd
-            if not bool(getattr(args, "_hold_consumer_lock", False)):
-                _release_consumer_lock(args)
+            ctx.consumer_lock_fd = lock_fd
+            if not ctx.keep_consumer_lock:
+                _release_consumer_lock(ctx)
     if result.returncode != 0:
         return result.returncode
 
@@ -15569,14 +15659,14 @@ def _merge_published(
     return 0
 
 
-def cmd_file(args: argparse.Namespace) -> int:
+def cmd_file(ctx: CommandContext, args: argparse.Namespace) -> int:
     """Publish one pending finding, then merge it when no live drain owns the ledger."""
     try:
         _refuse_controller_export_at(args.ledger, "file")
     except LedgerError as exc:
         print(f"FAIL {exc}", file=sys.stderr)
         return 1
-    staged = _stage_entry(args)
+    staged = _stage_entry(ctx, args)
     if isinstance(staged, int):
         return staged
 
@@ -15585,19 +15675,19 @@ def cmd_file(args: argparse.Namespace) -> int:
         # Intake is durable before any lock, as on every other filing path.
         # Settle before validation or the first terminal receipt read, including
         # retries that will return without publishing anything.
-        if REPO_ROOT is not None and _renumber_pending_path(REPO_ROOT).exists():
-            with renumber_receipt_scope(REPO_ROOT):
+        if _renumber_pending_path(ctx.workspace.root).exists():
+            with renumber_receipt_scope(ctx.workspace.root):
                 pass
-        ledger = _read_snapshot_for_entry(args.ledger, staged.display_path)
+        ledger = _read_snapshot_for_entry(ctx, args.ledger, staged.display_path)
         entry, issues = _validate_entry_text(
             _decode_entry_bytes(staged.raw), ledger, staged.display_path
         )
         if issues:
             raise LedgerError("; ".join(issues))
         assert entry is not None
-        _warn_filing_entry(entry, ledger, _args_decisions(args))
+        _warn_filing_entry(ctx, entry, ledger, _args_decisions(args))
         receipt_path = _receipt_path(staged.inbox, entry, filing_token=staged.token)
-        outcome = _publish_entry(args, staged, entry, receipt_path, ledger)
+        outcome = _publish_entry(ctx, args, staged, entry, receipt_path, ledger)
     except LedgerReadRefused:
         raise
     except (LedgerError, OSError, UnicodeError) as exc:
@@ -15606,7 +15696,7 @@ def cmd_file(args: argparse.Namespace) -> int:
     finally:
         # Without an outcome the filing stopped early, and the intake copy is all there is.
         if (outcome is None or outcome.keeps_source) and staged.source.exists():
-            _print_kept_intake(args, staged.source, staged.token)
+            _print_kept_intake(ctx, args, staged.source, staged.token)
 
     if outcome.published is None:
         return outcome.status
@@ -15614,7 +15704,7 @@ def cmd_file(args: argparse.Namespace) -> int:
         print(f"published finding entry: {outcome.published}; entry awaits a merge")
         return 0
     return _merge_published(
-        args, staged, outcome.published, receipt_path,
+        ctx, args, staged, outcome.published, receipt_path,
         preconditions_checked=outcome.preconditions_checked,
     )
 
@@ -15703,7 +15793,7 @@ def _has_git_ancestor(directory: Path) -> bool:
     )
 
 
-def _vendored_writer_refusal(args: argparse.Namespace) -> str | None:
+def _vendored_writer_refusal(ctx: CommandContext, args: argparse.Namespace) -> str | None:
     """A stamped vendored copy confines cwd-derived writes to its own repository.
 
     Explicit ledger paths express caller intent and remain exempt for consumer
@@ -15714,8 +15804,8 @@ def _vendored_writer_refusal(args: argparse.Namespace) -> str | None:
     if not _invocation_persists(args) or args.command == "merge-driver":
         return None
     writes_decisions = args.command in {"record-decision", "set-trailer"}
-    if getattr(args, "_explicit_ledger", False) or (
-        writes_decisions and getattr(args, "_explicit_decisions", False)
+    if ctx.explicit_ledger or (
+        writes_decisions and ctx.explicit_decisions
     ):
         return None
     # Protected level-1 verbs retain their byte-identical supervisor contract.
@@ -15750,7 +15840,7 @@ def _vendored_writer_refusal(args: argparse.Namespace) -> str | None:
     target = args.decisions if writes_decisions else args.ledger
     try:
         cwd_common = _git_common_directory(
-            cast(Path, REPO_ROOT), "git rev-parse --git-common-dir"
+            ctx.workspace.root, "git rev-parse --git-common-dir"
         )
     except LedgerError as exc:
         return (
@@ -15998,18 +16088,23 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    global _ACTIVE_LEDGER_COMMIT, _GUARDED_LEDGER_PATHS
-    global _EXPLICIT_ID_ALLOCATION_PATHS
     parser = build_parser()
     args = parser.parse_args(argv)
     root = _require_git_toplevel()
     if _plan_only_refuses(args):
         return 3
-    _bind_repo_root(root)
-    args._explicit_ledger = args.ledger is not None
-    args._explicit_decisions = args.decisions is not None
+    workspace = Workspace(root)
+    ctx = CommandContext(
+        workspace,
+        explicit_ledger=args.ledger is not None,
+        explicit_decisions=args.decisions is not None,
+        explicit_inbox=getattr(args, "inbox", None) is not None,
+        # A filing keeps the shared consumer lock until the automatic exact-byte commit
+        # attempt finishes in the outer ``finally`` block.
+        keep_consumer_lock=args.command == "file",
+    )
     if args.ledger is None:
-        args.ledger = LEDGER
+        args.ledger = workspace.ledger
     try:
         args.ledger = _canonical_ledger_path(args.ledger)
         if args.decisions is None:
@@ -16024,19 +16119,22 @@ def main(argv: list[str] | None = None) -> int:
     except (LedgerError, OSError, UnicodeDecodeError) as exc:
         print(f"FAIL {exc}", file=sys.stderr)
         return 1
-    refusal = _vendored_writer_refusal(args)
+    refusal = _vendored_writer_refusal(ctx, args)
     if refusal is not None:
         print(refusal, file=sys.stderr)
         return 3
-    args._explicit_inbox = getattr(args, "inbox", None) is not None
-    paired_spools = args._explicit_ledger and _impact_queue_enabled()
+    paired_spools = ctx.explicit_ledger and _impact_queue_enabled()
     if getattr(args, "inbox", None) is None and hasattr(args, "inbox"):
-        args.inbox = args.ledger.parent / INBOX.name if paired_spools else INBOX
+        args.inbox = (
+            args.ledger.parent / workspace.inbox.name if paired_spools else workspace.inbox
+        )
     if getattr(args, "answers", None) is None and hasattr(args, "answers"):
-        args.answers = args.ledger.parent / ANSWERS.name if paired_spools else ANSWERS
+        args.answers = (
+            args.ledger.parent / workspace.answers.name if paired_spools else workspace.answers
+        )
     if args.command == "file" and bool(getattr(args, "status", False)):
         try:
-            return cmd_file_status(args)
+            return cmd_file_status(ctx, args)
         except (LedgerError, OSError, UnicodeDecodeError) as exc:
             print(f"FAIL {exc}", file=sys.stderr)
             return 1
@@ -16058,20 +16156,14 @@ def main(argv: list[str] | None = None) -> int:
             findings=args.ledger,
             decisions=args.decisions,
         )
-        _ACTIVE_LEDGER_COMMIT = intent
-    # Filing and answer consumers keep their shared lock until the automatic
-    # exact-byte commit attempt finishes in the outer ``finally`` block.
+        ctx.intent = intent
     holds_applied_answers = args.command == "apply-answers" and bool(args.hold_consumer_lock)
-    args._hold_consumer_lock = args.command == "file"
     command_result: int = 1
-    previous_explicit_paths = _EXPLICIT_ID_ALLOCATION_PATHS
-    _EXPLICIT_ID_ALLOCATION_PATHS = _explicit_allocation_paths(args)
-    previous_guard = _GUARDED_LEDGER_PATHS
     if _invocation_persists(args):
-        _GUARDED_LEDGER_PATHS = {args.ledger: "findings", args.decisions: "decisions"}
+        ctx.guarded_ledgers = {args.ledger: "findings", args.decisions: "decisions"}
     try:
         try:
-            command_result = args.func(args)
+            command_result = args.func(ctx, args)
         except (LedgerError, OSError, UnicodeDecodeError) as exc:
             print(f"FAIL {exc}", file=sys.stderr)
             command_result = (
@@ -16085,11 +16177,11 @@ def main(argv: list[str] | None = None) -> int:
             if intent is not None:
                 try:
                     if holds_applied_answers:
-                        commit_result, commit_failed = _commit_applied_answers(intent)
+                        commit_result, commit_failed = _commit_applied_answers(ctx, intent)
                         if commit_failed:
                             command_result = 3
                     else:
-                        commit_result = _attempt_ledger_commit(intent)
+                        commit_result = _attempt_ledger_commit(ctx, intent)
                 except Exception as exc:  # noqa: BLE001
                     # This is the final status-transparency boundary: arbitrary
                     # consumer hooks and diagnostics must never replace the command's
@@ -16097,7 +16189,7 @@ def main(argv: list[str] | None = None) -> int:
                     # The one mode that owns a durability contract reports its failure.
                     with suppress(OSError, UnicodeError):
                         _warn_ledger_commit(
-                            intent, f"unexpected commit helper failure: {exc}", None
+                            ctx, intent, f"unexpected commit helper failure: {exc}", None
                         )
                     if (
                         holds_applied_answers
@@ -16110,9 +16202,9 @@ def main(argv: list[str] | None = None) -> int:
         finally:
             try:
                 if intent is not None:
-                    _release_deferred_ledger_lock(intent)
+                    _release_commit_locks(ctx, intent)
             finally:
-                _ACTIVE_LEDGER_COMMIT = None
+                ctx.intent = None
 
         try:
             if (
@@ -16138,7 +16230,7 @@ def main(argv: list[str] | None = None) -> int:
                         f"WARNING the ledger write for {_resolved_repo_path(intent.ledger)} "
                         f"after {intent.command} is durable, but the claim at "
                         f"{_resolved_repo_path(claim)} was not finalised: {finalization}; "
-                        f"run {_finalize_claims_command(intent, claim)}",
+                        f"run {_finalize_claims_command(ctx, intent, claim)}",
                         file=sys.stderr,
                     )
         except LedgerReadRefused as exc:
@@ -16151,6 +16243,7 @@ def main(argv: list[str] | None = None) -> int:
             with suppress(OSError, UnicodeError):
                 if intent is not None:
                     _warn_ledger_commit(
+                        ctx,
                         intent,
                         f"could not report the claim finalisation: {exc}",
                         None,
@@ -16161,11 +16254,7 @@ def main(argv: list[str] | None = None) -> int:
                         ),
                     )
         finally:
-            try:
-                _release_consumer_lock(args)
-            finally:
-                _GUARDED_LEDGER_PATHS = previous_guard
-                _EXPLICIT_ID_ALLOCATION_PATHS = previous_explicit_paths
+            _release_consumer_lock(ctx)
     return command_result
 
 
