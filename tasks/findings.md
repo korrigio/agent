@@ -930,7 +930,7 @@ it and `drain-findings.sh` works through it.
 
 ### 2026-12-25 — Explain what an AI agent is, with a small picture
 
-* **ID:** f-20261225-04 · **Status:** open · **Area:** app · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261225-04 · **Status:** handled · **Area:** app · **Root:** - · **Entry:** lens · **Blocked:** none
 
 * **Defect:** "So funktioniert's" and the first start say that the teacher works "mit einem KI-Agenten", but nowhere what that is. Many teachers know AI only as a chat like ChatGPT, so they do not expect that the agent reads their files, makes documents and checks them.
 * **Felix, 2026-12-25 (build 2b2a6a9):** "where it says how it works, I would add a chapter about what an AI agent is. Because teachers don't know the difference. It should explain in very easy terms, maybe with a graphic, what the difference between AI is and an AI agent. because normally when teachers hear AI they just know, they just think about JetGPT. So in very short words it should explain what the difference between this AI agent and an LLM is. I would put it here in short terms or maybe should we link an explanation video or what do you think about this?"
@@ -941,3 +941,6 @@ it and `drain-findings.sh` works through it.
 * **Already built elsewhere (looked up 2026-12-25):** no explanation of an agent was found in Korrigio's German texts. The list `FACTS` with its icons in `src/Welcome.tsx` is the model for the look.
 * **Found by:** Felix in the second real test, 2026-12-25. Both pages come from f-20261224-02 (handled).
 * **Impact class:** behaviour
+* **Done (2026-12-25, 5974e4e):** "So funktioniert's" has the chapter "Was ist ein KI-Agent?" before the three facts, with the suggested text and a picture of two rows made of the app's own icons and colours (`src/AboutAgents.tsx`). In a small window the steps stand one below the other. A screen reader gets one sentence for the picture. On the first start the same chapter is closed below the first paragraph and opens with a click, Enter or the space bar. No link to a video, as agreed.
+* **Proof:** tests in `src/App.test.tsx`; each deliberate fault turned one red. Seen in Chrome with a simulated app: both pages in light and dark from 1600x900 to 720x480. Least contrast on the picture: text 10.9:1, icons 7.5:1, arrows 5.9:1, ring 3.6:1.
+<!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"018798a5c3a583334e92696a646e6c028af9a86ae78d79c7785a21752eed0b8b","header_sha256":"c5771fc061bb5b4e2963ff42faa5c7479fa66a8209bfe38f88845b21e186d0d3","header_status":"handled","input_sha256":"1e348e3887f5ebce07204de18acd24322aa2817740290103c9b3b8ef9385bf8a","kind":"mutation-receipt","operation":"ecfc1b1f73ed4b8469d0015f0a990247286c70cec585ff472712a1df4092c9de","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-04"],"target":"f-20261225-04","v":1} -->
