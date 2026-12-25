@@ -19,7 +19,7 @@ import { DocumentView } from "./DocumentView.tsx";
 import { FileList, type History, Undo } from "./Files.tsx";
 import { IconButton } from "./IconButton.tsx";
 import { ask, explain } from "./problems.ts";
-import { useAction, useChanges } from "./useAction.ts";
+import { useAction, useChanges, useLatest } from "./useAction.ts";
 
 /** In pixels. The chat keeps its own share of a small window, see `.files-panel` in `style.css`. */
 const NARROWEST = 280;
@@ -79,26 +79,31 @@ export function FilesPanel(
   const { busy, problem } = action;
   const shownHistory = useRef<number | null>(null);
 
+  const beginHistory = useLatest();
   const showHistory = useCallback(async (document: number | null) => {
+    // Another history can be opened, or this one closed or read again, before the answer is there.
+    const isLast = beginHistory();
     shownHistory.current = document;
     if (document === null) {
       setHistoryProblem(null);
       return setHistory(null);
     }
     const result = await ask(commands.showHistory(id, document), explain);
-    // Another history can have been opened or this one closed in the meantime.
-    if (shownHistory.current !== document) return;
+    if (!isLast()) return;
     if ("data" in result) setHistory({ document, entries: result.data });
     setHistoryProblem("message" in result ? result.message : null);
-  }, [id]);
+  }, [id, beginHistory]);
 
+  const begin = useLatest();
   const renew = useCallback(async () => {
+    const isLast = begin();
     const result = await ask(commands.listFiles(id), explain);
+    if (!isLast()) return;
     if ("message" in result) return setListProblem(result.message);
     setListProblem(null);
     setListing(result.data);
     if (shownHistory.current !== null) await showHistory(shownHistory.current);
-  }, [id, showHistory]);
+  }, [id, showHistory, begin]);
 
   // The teacher comes back from Word or the file manager, where files can have changed.
   const change = useChanges(action, renew, chats);

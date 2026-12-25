@@ -13,7 +13,7 @@ import { LineEditor } from "./LineEditor.tsx";
 import { ICONS, keyOf, titleOf } from "./notePlaces.ts";
 import { ask, explain } from "./problems.ts";
 import { Remarks } from "./Remarks.tsx";
-import { useAction, useChanges } from "./useAction.ts";
+import { useAction, useChanges, useLatest } from "./useAction.ts";
 
 /** The app cuts off a longer line and refuses more of them, see `src-tauri/src/agent/notes.rs`. */
 const MAX_TEXT = 200;
@@ -56,12 +56,15 @@ export function Notes({ classId, classNames, chats, talk }: {
   const action = useAction();
   const { busy, problem } = action;
 
+  const begin = useLatest();
   const renew = useCallback(async () => {
+    const isLast = begin();
     const result = await ask(commands.readNotes(classId), explain);
+    if (!isLast()) return;
     if ("message" in result) return setListProblem(result.message);
     setListProblem(null);
     setSections(result.data);
-  }, [classId]);
+  }, [classId, begin]);
 
   const change = useChanges(action, renew, chats);
 

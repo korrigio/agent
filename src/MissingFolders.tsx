@@ -2,7 +2,7 @@ import { FolderSearch, FolderX } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { type Class_Serialize as Class, commands, type MissingFolder } from "./bindings.ts";
 import { ask, explain } from "./problems.ts";
-import { changeAnd, useAction } from "./useAction.ts";
+import { changeAnd, useAction, useLatest } from "./useAction.ts";
 
 /** The classes with a folder that is not where it was, for example on another computer. The teacher chooses it once. */
 export function MissingFolders({ classes, onFound }: {
@@ -13,11 +13,14 @@ export function MissingFolders({ classes, onFound }: {
 }) {
   const [missing, setMissing] = useState<MissingFolder[]>([]);
   const { busy, problem, run } = useAction();
+  const begin = useLatest();
   const look = useCallback(async () => {
+    const isLast = begin();
     const result = await ask(commands.missingFolders(), explain);
+    if (!isLast()) return;
     // If it is not known, the panel with the files of a class still says it.
     setMissing("data" in result ? result.data : []);
-  }, []);
+  }, [begin]);
   useEffect(() => void look(), [classes, look]);
   const change = changeAnd(run, async () => {
     await onFound();

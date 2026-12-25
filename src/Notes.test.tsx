@@ -1,5 +1,5 @@
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Place, Problem, Remark, Section } from "./bindings.ts";
 import { Notes } from "./Notes.tsx";
@@ -14,9 +14,9 @@ const normal: Section[] = [
   { place: globe, notes: [line(3, "Ziel: Orte angeben")] },
 ];
 
-let sections: Section[];
+let sections: Section[] | Promise<Section[]>;
 /** Nothing if the calendar is broken. */
-let remarks: Remark[] | null;
+let remarks: Remark[] | Promise<Remark[]> | null;
 let calls: [string, unknown][];
 let refusal: Problem | null;
 
@@ -196,4 +196,25 @@ test("the settings have no sentences about lessons", async () => {
   remarks = [remark(1, "Gut.")];
   await show(null);
   expect(screen.queryByRole("region", { name: "Wie die Stunden liefen" })).toBeNull();
+});
+
+test("the answer to an earlier question does not come back", async () => {
+  await show();
+  const refused = () => Promise.reject<never>({ kind: "failed" });
+  for (const [round, isRefused] of [false, true].entries()) {
+    let answer = () => {};
+    const asked = new Promise<void>((done) => answer = done);
+    sections = asked.then(() => isRefused ? refused() : normal);
+    remarks = asked.then(() => isRefused ? refused() : [remark(1, "Alt.")]);
+    renew();
+    sections = [{ place: { kind: "teacher" }, notes: [line(1, `Zeile ${round}`)] }];
+    remarks = [remark(2, `Satz ${round}`)];
+    renew();
+    await screen.findByText(`Zeile ${round}`);
+    await vi.waitFor(() => expect(sentences()[0]?.textContent).toMatch(`Satz ${round}`));
+    await act(() => Promise.resolve(answer()));
+    expect(section("Über dich").getByRole("listitem").textContent).toMatch(`Zeile ${round}`);
+    expect(sentences().map((one) => one.textContent)).toEqual([`Sa., 2. Jan. 2027: Satz ${round}`]);
+    expect(screen.queryByRole("alert")).toBeNull();
+  }
 });

@@ -1018,6 +1018,67 @@ test("a new class can keep the name of its folder and be changed later", async (
   screen.getByRole("button", { name: "Klasse entfernen …" });
 });
 
+/** When the teacher comes back twice, the first question gets its answer only after the second one. */
+async function overtake(command: Command, older: () => unknown, newer: () => unknown) {
+  let answer = () => {};
+  answers[command] = () => new Promise((done) => answer = () => done(older()));
+  for (const next of [null, newer]) {
+    if (next) answers[command] = next;
+    const asked = called(command).length;
+    fireEvent.focus(globalThis.window);
+    await vi.waitFor(() => expect(called(command).length).toBeGreaterThan(asked));
+  }
+  await act(() => Promise.resolve(answer()));
+}
+
+test("an answer that comes too late changes nothing", async () => {
+  await start();
+  const refused = fail({ kind: "failed" });
+  const [first] = listing.files;
+  const newer = () => ({ ...listing, files: [{ ...first, folder: "Unterricht 8b" }] });
+  for (const older of [() => listing, refused]) {
+    await overtake("list_files", older, newer);
+    expect(listed()).toEqual(["1.10 Zeitzonen.pptx"]);
+    expect(screen.queryByRole("alert")).toBeNull();
+  }
+  const renamed = () => [{ ...geography, name: "9b Geografie" }];
+  for (const older of [() => [geography, maths], refused]) {
+    await overtake("list_classes", older, renamed);
+    expect(names()).toEqual(["9b Geografie"]);
+    expect(screen.queryByRole("alert")).toBeNull();
+  }
+});
+
+test("a history and missing folders that are read again are the newest ones", async () => {
+  await start();
+  await click(/^Globus/);
+  await click("Verlauf von 1.9 Längengrade.pptx");
+  await screen.findByText(/Abschnitt 1.4 ergänzt/);
+  const newer = () => [entry(4, { description: "Karte getauscht", current: true })];
+  for (const older of [() => entries, fail({ kind: "failed" })]) {
+    await overtake("show_history", older, newer);
+    screen.getByText(/Karte getauscht/);
+    expect(screen.queryByText(/Abschnitt 1.4 ergänzt/)).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  }
+  // It is closed before the answer is there.
+  let answer = () => {};
+  answers.show_history = () => new Promise((done) => answer = () => done(entries));
+  const asked = called("show_history").length;
+  fireEvent.focus(globalThis.window);
+  await vi.waitFor(() => expect(called("show_history").length).toBeGreaterThan(asked));
+  await click("Verlauf von 1.9 Längengrade.pptx");
+  await act(() => Promise.resolve(answer()));
+  expect(document.querySelector(".versions")).toBeNull();
+
+  await click("Startseite");
+  const gone = { class: 7, className: "8b Geografie", name: "8b", location: "/weg" };
+  for (const older of [() => [], fail({ kind: "failed" })]) {
+    await overtake("missing_folders", older, () => [gone]);
+    screen.getByRole("heading", { name: "Ein Ordner fehlt" });
+  }
+});
+
 test("changes the folders of a class", async () => {
   await start();
   await click("Klasse bearbeiten");
@@ -1115,14 +1176,22 @@ test("prepares a lesson in a new chat, which begins with the first message", asy
 });
 
 test("an exam is prepared in the same way", async () => {
-  const { occasion } = lesson;
-  const exam = { ...lesson, occasion: { ...occasion, title: "Globus", begins: null, ends: null } };
-  answers.read_upcoming = () => ({ ...withLesson(lesson)(), lessons: [], exams: [exam] });
+  const parts: Preparation["occasion"]["parts"] = [{ kind: "date", id: 4 }];
+  const occasion = { ...lesson.occasion, parts, title: "Globus", begins: null, ends: null };
+  const exams = [{ ...lesson, occasion }];
+  answers.read_upcoming = () => ({ today: "2027-01-11", lessons: [], exams, over: [] });
   render(<App />);
   fireEvent.click(await screen.findByRole("button", { name: "Noch nichts vorbereitet" }));
   screen.getByText(/Für die Prüfung „Globus“/);
   await click("Nicht für diese Prüfung");
   expect(screen.queryByText(/Für die Prüfung/)).toBeNull();
+  await click("Startseite");
+  fireEvent.click(await screen.findByRole("button", { name: "Noch nichts vorbereitet" }));
+  answers.begin_chat = fail({ kind: "failed" });
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "Los." } });
+  await click("Senden");
+  await screen.findByRole("alert");
+  expect(called("begin_chat")[0][1]).toMatchObject({ class: 7, prepares: parts });
 });
 
 test("the start page learns that the link to the timetable was read", async () => {
@@ -1213,6 +1282,46 @@ test("the link of the timetable is read at the start, whatever page is open", as
   expect(called("assign_kinds").map(([, input]) => input)).toEqual([
     { choices: [{ name: "Bio 9a", goesTo: { kind: "class", class: 12 } }] },
   ]);
+});
+
+test("a new class stays when the list from before arrives after it", async () => {
+  answers.timetable_source = () => timetable;
+  render(<App />);
+  await click("Kalender");
+  await click("Klassen zuordnen");
+  await screen.findByText("Verbunden mit untis.test");
+  const made: Class = { ...geography, id: 12, name: "9a Biologie" };
+  let make = () => {};
+  answers.create_class = () => new Promise((done) => make = () => done(made));
+  fireEvent.click(screen.getByRole("combobox", { name: /^Bio 9a:/ }));
+  fireEvent.click(screen.getByRole("option", { name: "Neue Klasse anlegen …" }));
+  await vi.waitFor(() => expect(called("create_class").length).toBe(1));
+  // The dialog of the system closes, and the window has the focus again.
+  let list = () => {};
+  answers.list_classes = () => new Promise((done) => list = () => done([geography, maths]));
+  const asked = called("list_classes").length;
+  fireEvent.focus(globalThis.window);
+  await vi.waitFor(() => expect(called("list_classes").length).toBe(asked + 1));
+  const old = list;
+  // Everything in it is new, not only the class that was made.
+  const renamed = { ...maths, name: "10c Mathematik" };
+  answers.list_classes = () => [geography, renamed, made];
+  await act(() => Promise.resolve(make()));
+  await screen.findByRole("combobox", { name: "Bio 9a: 9a Biologie" });
+  await act(() => Promise.resolve(old()));
+  expect(names()).toEqual(["8b Geografie", "9a Biologie", "10c Mathematik"]);
+
+  // The list that already has the class can be faster than the class itself.
+  answers.list_classes = () => [geography, maths, { ...made, id: 13, name: "6b Biologie" }];
+  answers.create_class = () =>
+    new Promise((done) => make = () => done({ ...made, id: 13, name: "6b Biologie" }));
+  fireEvent.click(screen.getByRole("combobox", { name: /^Bio 9a:/ }));
+  fireEvent.click(screen.getByRole("option", { name: "Neue Klasse anlegen …" }));
+  fireEvent.focus(globalThis.window);
+  await vi.waitFor(() => expect(names()).toContain("6b Biologie"));
+  await act(() => Promise.resolve(make()));
+  await screen.findByRole("combobox", { name: "Bio 9a: 6b Biologie" });
+  expect(names().filter((name) => name === "6b Biologie").length).toBe(1);
 });
 
 test("a class can be removed from a chat that got it while it was open", async () => {

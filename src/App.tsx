@@ -30,7 +30,7 @@ import { compare, time } from "./Files.tsx";
 import { FilesButton, filesOf, FilesPanel } from "./FilesPanel.tsx";
 import { ask, explain } from "./problems.ts";
 import { type Point, SettingsPage } from "./SettingsPage.tsx";
-import { useAction } from "./useAction.ts";
+import { useAction, useLatest } from "./useAction.ts";
 import { useBackup } from "./useBackup.ts";
 import { useHolidays } from "./useHolidays.ts";
 import { useSpeech } from "./useSpeech.ts";
@@ -108,12 +108,15 @@ export function App() {
   );
   const { busy, problem, setProblem, run } = useAction();
 
+  const begin = useLatest();
   const renew = useCallback(async () => {
+    const isLast = begin();
     const result = await ask(commands.listClasses(), explain);
+    if (!isLast()) return;
     if ("message" in result) return setListProblem(result.message);
     setListProblem(null);
     setListed(result.data);
-  }, []);
+  }, [begin]);
 
   // Also when the teacher comes back, for example after closing another window of the app, and on every other page: a class
   // can have got another name.
@@ -213,7 +216,8 @@ export function App() {
     const result = await ask(commands.createClass(), explain);
     if ("message" in result) return result;
     const created = result.data;
-    if (created) setListed((known) => [...known ?? [], created]);
+    // Read again and not added here, because a list that was asked for before or meanwhile can arrive as well.
+    if (created) await renew();
     return { data: created?.id ?? null };
   };
   const create = () =>
