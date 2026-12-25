@@ -7,5 +7,5 @@ export default defineConfig({
   server: { port: 1430, strictPort: true, watch: { ignored: ["**/src-tauri/**"] } },
   // The rules in src-tauri/tauri.conf.json refuse files inside other files, and Vite would put small fonts there.
   build: { assetsInlineLimit: 0 },
-  test: { environment: "jsdom", include: ["src/**/*.test.tsx"] },
+  test: { environment: "jsdom", include: ["src/**/*.test.{ts,tsx}"] },
 });
