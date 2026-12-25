@@ -47,13 +47,13 @@ export function useChanges(
   const missed = useRef(false);
   useEffect(() => {
     latest.current = renew;
-    const renewUnlessWorking = () => {
+    const renewNowOrLater = () => {
       if (working.current) missed.current = true;
       else void renew();
     };
-    renewUnlessWorking();
-    globalThis.addEventListener("focus", renewUnlessWorking);
-    return () => globalThis.removeEventListener("focus", renewUnlessWorking);
+    renewNowOrLater();
+    globalThis.addEventListener("focus", renewNowOrLater);
+    return () => globalThis.removeEventListener("focus", renewNowOrLater);
   }, [renew, working, news]);
 
   // The teacher can go on, for example to another week, while something is being changed.

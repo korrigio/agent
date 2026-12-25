@@ -622,20 +622,27 @@ test("a calendar that cannot be opened does not look like no timetable", async (
   await screen.findByText(/Der Kalender lässt sich gerade nicht öffnen/);
   expect(screen.queryByLabelText("Kalender-Link")).toBeNull();
   cleanup();
+  vi.mocked(console.error).mockClear();
   render(<Page />);
   await screen.findByText(/Der Kalender lässt sich gerade nicht öffnen/);
-  // What stays wrong is only logged once.
+  // What stays wrong is only logged once. The app asks before and after it reads the link.
+  const unavailable = () =>
+    vi.mocked(console.error).mock.calls.filter(([error]) => error?.kind === "calendarUnavailable");
+  expect(unavailable().length).toBe(1);
   const asked = called("timetable_source").length;
-  vi.mocked(console.error).mockClear();
   await act(() => Promise.resolve(void globalThis.dispatchEvent(new Event("focus"))));
-  await waitFor(() => expect(called("timetable_source").length).toBeGreaterThan(asked + 1));
-  const logged = vi.mocked(console.error).mock.calls.map(([error]) => error);
-  expect(logged.filter((error) => error?.kind === "calendarUnavailable")).toEqual([]);
+  await waitFor(() => expect(called("timetable_source").length).toBe(asked + 2));
+  expect(unavailable().length).toBe(1);
   // When it works again, it says so by itself.
   delete refusals.timetable_source;
   delete refusals.renew_timetable;
   await act(() => Promise.resolve(void globalThis.dispatchEvent(new Event("focus"))));
   await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  // The next time is news again.
+  refusals.timetable_source = { kind: "calendarUnavailable" };
+  await act(() => Promise.resolve(void globalThis.dispatchEvent(new Event("focus"))));
+  await screen.findByRole("alert");
+  expect(unavailable().length).toBe(2);
 });
 
 test("something unexpected is not blamed on the calendar", async () => {
@@ -668,6 +675,7 @@ test("a late answer about the timetable does not bring back the one from before"
   delete waiting.timetable_source;
   await act(() => Promise.resolve(second(LINK)));
   await screen.findByText("Verbunden mit untis.test");
+  // Otherwise the question that would follow brings the right answer again.
   waiting.timetable_source = [];
   await act(() => Promise.resolve(first(null)));
   expect(screen.getByText("Verbunden mit untis.test")).toBeTruthy();
