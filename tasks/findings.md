@@ -855,3 +855,20 @@ it and `drain-findings.sh` works through it.
 * **Handled:** 2026-12-25, commit 664b794. `.gitignore` names `__pycache__/` without a leading slash, so it also covers `notices/` and `workspace/office/`. Proof on the clean commit: the import wrote `scripts/__pycache__/findings.cpython-312.pyc` and `git status --porcelain --untracked-files=all` stayed empty; before the change the same command showed the file as untracked.
 * **Review:** `review-correctness` and `review-root-cause` on the staged diff, both APPROVED, no findings.
 <!-- ledger-meta {"command":"close","effect_lines":2,"effect_sha256":"4b476a7a6174754124ea73dd38e3e1441a54ed06503302c78cfd2cec859afa5f","header_sha256":"8c998c37d5462e144d67fac23c5378f5f0638a18c78b6aec10ae615e571291eb","header_status":"handled","input_sha256":"2f071e50b0a046de2a56166fdf0fad7677cb3a02d6cc0774814af1aad4eebd7e","kind":"mutation-receipt","operation":"66041e5687f3bc10404ccdab6c444af62bab247173387fbc4f4524c6c73c5078","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-14"],"target":"f-20261224-14","v":1} -->
+
+---
+
+## 2026-12-25 — filed through the inbox spool
+
+### 2026-12-25 — The Windows job of Checks reaches its time limit when Rust packages change
+* **ID:** f-20261225-01 · **Status:** open · **Area:** workflow · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** b6be4c1a-5df8-4d5e-879b-e47e28468ba0
+
+* **Defect:** the job `app` in `.github/workflows/checks.yml` has `timeout-minutes: 45`. On Windows it took 44.5 minutes in run 51694113033 (d03566d) and 42.2 in run 51679321684 (f4dc4eb). In both the Rust cache fitted only in part ("full match: false"), so the job compiled more and then saved a new cache.
+* **Failure scenario:** the next change of `Cargo.lock` needs half a minute more on Windows. GitHub ends the job as red although nothing is wrong. The cache is saved in the last step, so it is probably missing afterwards, and the next run is as slow and ends the same way until somebody raises the limit.
+* **Measured (minutes, Windows):** full cache, run 51645763667: 25.3 in all, `cargo test --locked` 17.2, `pnpm tauri build` 4.6. Partial cache, run 51694113033: 44.5 in all, `cargo test --locked` 23.0, `pnpm tauri build` 6.4, saving the cache 8.0.
+* **Goal:** a job in which everything is right ends well before its limit, also with a cache that does not fit. The limit only stops a job that hangs. Simplest change: raise it for `app`. No check is removed.
+* **Not looked at:** why `cargo test --locked` takes 17 minutes on Windows even with the full cache; the whole job takes about 14 on Linux.
+* **Proof:** a green Windows job after the change, with its time beside the new limit.
+* **Found by:** drain session b6be4c1a-5df8-4d5e-879b-e47e28468ba0, 2026-12-25, while waiting for run 51700395197
+* **Impact class:** tooling
