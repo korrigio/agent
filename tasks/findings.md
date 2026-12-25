@@ -861,7 +861,7 @@ it and `drain-findings.sh` works through it.
 ## 2026-12-25 — filed through the inbox spool
 
 ### 2026-12-25 — The Windows job of Checks reaches its time limit when Rust packages change
-* **ID:** f-20261225-01 · **Status:** open · **Area:** workflow · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261225-01 · **Status:** handled · **Area:** workflow · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** b6be4c1a-5df8-4d5e-879b-e47e28468ba0
 
 * **Defect:** the job `app` in `.github/workflows/checks.yml` has `timeout-minutes: 45`. On Windows it took 44.5 minutes in run 51694113033 (d03566d) and 42.2 in run 51679321684 (f4dc4eb). In both the Rust cache fitted only in part ("full match: false"), so the job compiled more and then saved a new cache.
@@ -872,3 +872,10 @@ it and `drain-findings.sh` works through it.
 * **Proof:** a green Windows job after the change, with its time beside the new limit.
 * **Found by:** drain session b6be4c1a-5df8-4d5e-879b-e47e28468ba0, 2026-12-25, while waiting for run 51700395197
 * **Impact class:** tooling
+* **Handled:** 2026-12-25, commit 5ee6f28. `timeout-minutes` of the job `app` is 90 instead of 45, twice the slowest job so far in which everything was right (44.5 minutes on Windows). No check was removed. The job `workspace` keeps its 20 minutes, because it builds no Rust and needs 1 to 3.
+* **Proof:** the Windows job of run 51706713842 (5ee6f28) is green after 23.2 of 90 minutes. Its Rust cache fitted completely, so a job with a cache that fits only in part has not run under the new limit yet; the slowest one so far needed 44.5.
+* **What it costs:** a job that hangs now ends after 90 minutes plus up to 10 that GitHub gives it, instead of 55. Five Windows jobs hung on 2026-12-24 until 13:29 (runs 51484581434, 51500975702, 51550312279, 51572197303, 51585159745), none since 7939ce2 of 16:02 that day; that this commit ended it is likely, not proven.
+* **Not done:** why `cargo test --locked` is slower on Windows than on Linux was not examined. With the new limit nothing fails because of it.
+* **Review:** `review-correctness` and `review-root-cause` on the staged diff, both APPROVED. Two nits of root-cause skipped: the first repeats the two points above, the second asks for the proof on GitHub, which is above.
+* **Repaired on the way:** in the same run the Linux job was red, because a test could not start a script that it had just written ("Text file busy"): a program that another test started held it open. Since 2b2a6a9 a shell writes such scripts (`src-tauri/tests/common/mod.rs`). Probe with six threads that start programs all the time: 5223 of 37945 scripts were busy before, none of 13570 now. Review of the staged diff: correctness, root-cause and minimalism APPROVED; tests asked for a permanent stress test of the helper, skipped, because it would only guard against undoing a helper that says why it is so, and would disturb the tests that measure time. Run 51709434128 (2b2a6a9) is green on Linux, Windows (32.0 minutes) and macOS.
+<!-- ledger-meta {"command":"close","effect_lines":6,"effect_sha256":"ea159c685fb5442403e5ea010408ef3cb9eac8d137f794ea2d12dcee9e712fc4","header_sha256":"3e961ec3fa09ca9a85b5dbd409e0e86460b2333bbe6fc54ee0caeee088b03ff9","header_status":"handled","input_sha256":"4b588a520bf1248ded45375eb8e7d524e930d76453f604aef1e78ff3a9428dd3","kind":"mutation-receipt","operation":"822eceb440213baed2b8cf37c446225e768adaf3eb6003f10dc28a1f1a87d493","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-01"],"target":"f-20261225-01","v":1} -->
