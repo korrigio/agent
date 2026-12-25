@@ -1,5 +1,5 @@
 #!/usr/bin/env -S uv run --script
-# agent-kit-sha256: 541c8eece0be49e142b5b1d4fb3060dc1a9fb67c5993d861f18ca0b5c5fcad0f
+# agent-kit-sha256: f5ea817e66bac784733a079d3fd524987331f81f6ded802a114b9a98209b8759
 # /// script
 # requires-python = ">=3.14"
 # ///
@@ -467,12 +467,17 @@ FOLLOW_UP_ESCALATION_MIN = 3
 ROOT_CLUSTER_MIN_CARRIERS = 2
 CO_LOCATED_MAX = 2
 
-# One grammar for a finding id, so the validator that rejects a malformed one and
-# the allocator that mints a new one cannot drift apart.
+# One grammar for finding and decision ids, so the validators that reject a
+# malformed one and the allocator that mints a new one cannot drift apart. The
+# sequence has two digits up to 99 and grows without a leading zero after that,
+# so a date never runs out of ids and each number has exactly one spelling.
 ID_DATE_LEN = 8
-ID_SEQ_DIGITS = 2
-ID_SEQ_MAX = 10**ID_SEQ_DIGITS - 1
-ID_RE = re.compile(rf"^f-(\d{{{ID_DATE_LEN}}})-\d{{{ID_SEQ_DIGITS}}}$")
+ID_SEQ_MIN_DIGITS = 2
+ID_SEQ_PATTERN = rf"(?:\d{{{ID_SEQ_MIN_DIGITS}}}|[1-9]\d{{{ID_SEQ_MIN_DIGITS},}})"
+ID_BODY_PATTERN = rf"\d{{{ID_DATE_LEN}}}-{ID_SEQ_PATTERN}"
+ID_RE = re.compile(rf"^f-(\d{{{ID_DATE_LEN}}})-{ID_SEQ_PATTERN}$")
+DECISION_ID_RE = re.compile(rf"^d-{ID_BODY_PATTERN}$")
+ENTRY_ID_RE = re.compile(rf"^[fd]-{ID_BODY_PATTERN}$")
 # What a filing session writes into the spool instead of choosing an id. See
 # `assign_pending_ids` for why choosing one itself cannot be made race-free.
 PENDING_ID = "f-PENDING"
@@ -740,7 +745,7 @@ DECIDED_MARKER = "**Decision made:**"
 # also keeps ids in prose or fenced examples from becoming answer targets.
 ANSWER_ID_RE = re.compile(
     rf"^[ \t]*{_BULLET}[ \t]+\*\*ID:\*\*[ \t]+"
-    rf"(?P<id>f-\d{{{ID_DATE_LEN}}}-\d{{{ID_SEQ_DIGITS}}})(?=[ \t]*(?:·|$))",
+    rf"(?P<id>f-{ID_BODY_PATTERN})(?=[ \t]*(?:·|$))",
     re.MULTILINE,
 )
 DECISION_BULLET_RE = re.compile(
@@ -799,7 +804,9 @@ FENCED_LINE_NUMBER_RE = re.compile(r":\d+(?:-\d+)?$")
 FENCED_URL_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://")
 FENCED_TOKEN_LEADING_CHARS = "\"'`([{<*"
 FENCED_TOKEN_TRAILING_CHARS = "\"'`.,;:!?)]}>*"
-DECISION_RE = re.compile(r"^ {0,3}### (?P<id>d-\d{8}-\d{2}) — (?P<question>.+)$")
+DECISION_RE = re.compile(
+    rf"^ {{0,3}}### (?P<id>d-{ID_BODY_PATTERN}) — (?P<question>.+)$"
+)
 # Pending headings are recognized separately until the locked allocator mints an id.
 DECISION_PENDING_RE = re.compile(r"^ {0,3}### (?P<id>d-PENDING) — (?P<question>.+)$")
 # Match the complete would-be owner token before validating it as a slug. Keeping
@@ -809,15 +816,15 @@ QUALIFIER_TOKEN_RE = r"[^\s`\"'“”‘’()\[\]{}<>,;|*–—]+"
 QUALIFIER_LEFT_BOUNDARY_RE = r"(?<![^\s`\"'“”‘’()\[\]{}<>,;|*–—])"
 QUALIFIED_DECISION_RE = re.compile(
     QUALIFIER_LEFT_BOUNDARY_RE + rf"(?:(?P<owner>{QUALIFIER_TOKEN_RE}):)?"
-    r"(?P<id>d-\d{8}-\d{2})(?![A-Za-z0-9_-])"
+    rf"(?P<id>d-{ID_BODY_PATTERN})(?![A-Za-z0-9_-])"
 )
 QUALIFIED_FINDING_RE = re.compile(
     QUALIFIER_LEFT_BOUNDARY_RE + rf"(?:(?P<owner>{QUALIFIER_TOKEN_RE}):)?"
-    r"(?P<id>f-\d{8}-\d{2})(?![A-Za-z0-9_-])"
+    rf"(?P<id>f-{ID_BODY_PATTERN})(?![A-Za-z0-9_-])"
 )
 INLINE_REFERENCE_RE = re.compile(
     r"\s*(?:(?:(?:[a-z0-9]+(?:-[a-z0-9]+)*):)?"
-    r"[df]-\d{8}-\d{2}|-)\s*"
+    rf"[df]-{ID_BODY_PATTERN}|-)\s*"
 )
 # Deliberately looser than the strict form above: it has to CATCH a near-miss
 # so validation can reject it. Requiring a digit after `d-` excludes the format
@@ -836,7 +843,9 @@ DECISION_FIELD_RE = {
     for field in DECISION_CLAUSE_ONE_FIELDS
 }
 GOVERNS_RE = re.compile(r"\*\*Governs:\*\*(?P<ids>.+)")
-DECISION_REFERENCE_PATTERN = r"(?:(?:[a-z0-9]+(?:-[a-z0-9]+)*):)?d-\d{8}-\d{2}"
+DECISION_REFERENCE_PATTERN = (
+    rf"(?:(?:[a-z0-9]+(?:-[a-z0-9]+)*):)?d-{ID_BODY_PATTERN}"
+)
 QUOTED_DECISION_REFERENCE_PATTERN = (
     rf"(?:`{DECISION_REFERENCE_PATTERN}`|{DECISION_REFERENCE_PATTERN})"
 )
@@ -853,7 +862,7 @@ SUPERSEDED_BY_RE = re.compile(
 # inside one bold run, including a marker with the id inside the bold text.
 SUPERSEDED_BY_MARKER_RE = re.compile(
     r"\*\*Superseded-by:\*\*"
-    r"|\*\*(?=[^*\n]*d-\d{8}-\d{2}[^*\n]*\*\*)"
+    rf"|\*\*(?=[^*\n]*d-{ID_BODY_PATTERN}[^*\n]*\*\*)"
     r"[^*\n]*supersed(?:e|ed)?[- ]by\b[^*\n]*\*\*",
     re.IGNORECASE,
 )
@@ -1061,14 +1070,10 @@ def _metadata_schema_issues(meta: LedgerMeta, path: Path) -> list[str]:
         if not isinstance(source, str) or source not in ("findings", "decisions"):
             issues.append(f"{where}: invalid field 'source'")
         entry = data.get("entry")
-        if not isinstance(entry, str) or re.fullmatch(
-            r"[fd]-\d{8}-\d{2}", entry
-        ) is None:
+        if not isinstance(entry, str) or ENTRY_ID_RE.fullmatch(entry) is None:
             issues.append(f"{where}: invalid field 'entry'")
         cited = data.get("cited")
-        if not isinstance(cited, str) or re.fullmatch(
-            r"d-\d{8}-\d{2}", cited
-        ) is None:
+        if not isinstance(cited, str) or DECISION_ID_RE.fullmatch(cited) is None:
             issues.append(f"{where}: invalid field 'cited'")
         line_hash = data.get("line_sha256")
         if not isinstance(line_hash, str) or SHA256_RE.fullmatch(line_hash) is None:
@@ -1095,7 +1100,7 @@ def _metadata_schema_issues(meta: LedgerMeta, path: Path) -> list[str]:
                 or not corrections
                 or not all(
                     isinstance(value, str)
-                    and re.fullmatch(r"d-\d{8}-\d{2}", value)
+                    and DECISION_ID_RE.fullmatch(value)
                     for value in corrections
                 )
             ):
@@ -3734,9 +3739,11 @@ def _ranked_clusters(
 
     clusters = list(grouped.items())
 
-    def sort_key(item: tuple[tuple[str, str], list[Finding]]) -> tuple[int, str]:
+    def sort_key(
+        item: tuple[tuple[str, str], list[Finding]]
+    ) -> tuple[int, tuple[str, int, str]]:
         (kind, _name), members = item
-        return (0 if kind == "root" else 1, min(member.id for member in members))
+        return (0 if kind == "root" else 1, min(id_order(member.id) for member in members))
 
     clusters.sort(key=sort_key)
     return clusters, pickable, grouped, key_by_id
@@ -3850,12 +3857,12 @@ def _impact_cells(
         if key is not None and finding.pickable and finding.id not in excluded:
             grouped.setdefault(key, []).append(finding)
 
-    def member_order(finding: Finding) -> tuple[int, str]:
+    def member_order(finding: Finding) -> tuple[int, tuple[str, int, str]]:
         return (
             IMPACT_RANK.get(
                 finding.impact_class(tooling_areas)[0], IMPACT_RANK["unclassified"]
             ),
-            finding.id,
+            id_order(finding.id),
         )
 
     waiting_builds: dict[str, Finding] = {}
@@ -3870,14 +3877,14 @@ def _impact_cells(
         anchor = min(members, key=member_order)
         grouped[key] = [
             anchor,
-            *sorted((f for f in members if f.id != anchor.id), key=lambda f: f.id),
+            *sorted((f for f in members if f.id != anchor.id), key=lambda f: id_order(f.id)),
         ]
     clusters = sorted(
         grouped.items(),
         key=lambda item: (
             member_order(item[1][0])[0],
             0 if item[0][0] == "root" else 1,
-            item[1][0].id,
+            id_order(item[1][0].id),
         ),
     )
     key_by_id = {finding.id: key for key, members in clusters for finding in members}
@@ -5174,7 +5181,7 @@ def _co_located_singletons(
         candidate_full, _candidate_bare = source_file_keys(finding.paths())
         if shared_source_files(selected_files, (candidate_full, set())):
             candidates.append(finding.id)
-    return sorted(candidates)[:CO_LOCATED_MAX]
+    return sorted(candidates, key=id_order)[:CO_LOCATED_MAX]
 
 
 def _impact_joiners(
@@ -5199,7 +5206,7 @@ def _impact_joiners(
     candidates.sort(
         key=lambda f: (
             IMPACT_RANK.get(f.impact_class(tooling_areas)[0], IMPACT_RANK["unclassified"]),
-            f.id,
+            id_order(f.id),
         )
     )
     return [finding.id for finding in candidates]
@@ -6640,17 +6647,22 @@ def _spool_file_date(path: Path, legacy: Path | None) -> str:
     )
 
 
+def id_order(identifier: str) -> tuple[str, int, str]:
+    """Sort key for ids in filing order: `-100` follows `-99`, not `-10`."""
+    date_end = len("f-") + ID_DATE_LEN
+    return identifier[:date_end], len(identifier), identifier
+
+
 def header_ids(text: str) -> set[str]:
     """Every finding id `text` declares in a real, unfenced header line.
 
-    **Deliberately not a bare `f-\\d{8}-\\d{2}` scan of the raw text.** Ids also
+    **Deliberately not a bare id-pattern scan of the raw text.** Ids also
     appear in prose that cross-references them, in longer tokens that merely
     start like one, and in fenced examples that exist precisely to show the
     header format — none of which allocates anything. Counting those as taken
-    lets a quoted `f-20260317-99` push the sequence past its ceiling and refuse
-    a batch that is entirely valid. `parse` already decides what an id is by
-    reading headers outside fences; this reads them the same way, so allocation
-    and validation cannot drift apart.
+    lets a quoted `f-20260317-99` push the sequence past numbers nobody used.
+    `parse` already decides what an id is by reading headers outside fences;
+    this reads them the same way, so allocation and validation cannot drift apart.
     """
     _lines, headers, _orphans = _unfenced_header_matches(text)
     found: set[str] = set()
@@ -6744,12 +6756,7 @@ def _next_high_water_id(prefix: str, date: str, taken: set[str]) -> str:
         if identifier.startswith(f"{prefix}-{date}-")
     )
     seq = (used[-1] + 1) if used else 1
-    if seq > ID_SEQ_MAX:
-        kind = "finding" if prefix == "f" else "decision"
-        raise LedgerError(
-            f"no free {kind} id left for {date} — the sequence reached {ID_SEQ_MAX}"
-        )
-    candidate = f"{prefix}-{date}-{seq:0{ID_SEQ_DIGITS}d}"
+    candidate = f"{prefix}-{date}-{seq:0{ID_SEQ_MIN_DIGITS}d}"
     taken.add(candidate)
     return candidate
 
@@ -14002,8 +14009,8 @@ class RenumberReceiptReconciliation:
             if _allocation_git(self.root, "rev-parse", "--verify", f"{tip}^{{commit}}").stdout.strip() != tip:
                 raise LedgerError(f"reconciliation requires a resolved commit: {tip}")
         for old, new in mapping.items():
-            if (re.fullmatch(r"[fd]-\d{8}-\d{2}", old) is None
-                    or re.fullmatch(r"[fd]-\d{8}-\d{2}", new) is None
+            if (ENTRY_ID_RE.fullmatch(old) is None
+                    or ENTRY_ID_RE.fullmatch(new) is None
                     or old[:11] != new[:11] or old == new):
                 raise LedgerError("invalid renumber reconciliation mapping")
         self._receipts()  # Refuse unreadable receipts before the ref can move.
@@ -14056,8 +14063,8 @@ class RenumberReceiptReconciliation:
                        for key in ("old_tip", "final_tip"))
             or not isinstance(data["mapping"], dict)
             or not all(isinstance(old, str) and isinstance(new, str)
-                       and re.fullmatch(r"[fd]-\d{8}-\d{2}", old)
-                       and re.fullmatch(r"[fd]-\d{8}-\d{2}", new)
+                       and ENTRY_ID_RE.fullmatch(old)
+                       and ENTRY_ID_RE.fullmatch(new)
                        and old[:11] == new[:11] and old != new
                        for old, new in data["mapping"].items())
         ):
