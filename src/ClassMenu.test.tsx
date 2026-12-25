@@ -36,11 +36,11 @@ const options = () => screen.queryAllByRole("option");
 const active = () =>
   document.getElementById(button().getAttribute("aria-activedescendant") ?? "")?.textContent;
 let now = 10_000;
-/** Presses a key, a moment after the last one. */
+/** Presses a key, a moment after the last one. Returns whether the system may still do what it does with it. */
 function press(key: string, after = 100, rest: KeyboardEventInit = {}) {
   const event = createEvent.keyDown(button(), { key, ...rest });
   Object.defineProperty(event, "timeStamp", { value: now += after });
-  fireEvent(button(), event);
+  return fireEvent(button(), event);
 }
 
 test("chooses a class with the mouse", () => {
@@ -128,7 +128,7 @@ test("after an arrow or a new opening, the letters begin a new name", () => {
   expect(active()).toBe("10c");
   // On a closed list it is left to the button, which opens it.
   fireEvent.pointerDown(document.body);
-  press(" ");
+  expect(press(" ")).toBe(true);
   expect(options()).toEqual([]);
 });
 

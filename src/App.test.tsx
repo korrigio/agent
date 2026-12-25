@@ -14,7 +14,7 @@ import type {
   Progress_Serialize as Progress,
   Settings_Serialize as Settings,
 } from "./bindings.ts";
-import { explain } from "./problems.ts";
+import { explain, explainAi } from "./problems.ts";
 
 const TRUNCATED = /Du siehst nur einen Teil/;
 const UNREADABLE_PARTS = /lassen sich nicht öffnen. Sie fehlen hier/;
@@ -95,6 +95,7 @@ type Command =
   | "leave_document"
   | "sign_in_chatgpt"
   | "open_licences"
+  | "speech_model"
   | "read_settings"
   | "write_settings"
   | "watch_drops"
@@ -158,6 +159,7 @@ beforeEach(() => {
     leave_document: () => null,
     sign_in_chatgpt: () => null,
     open_licences: () => null,
+    speech_model: () => ({ isReady: false, size: 672_000_000 }),
     read_settings: () => SETTINGS,
     write_settings: () => null,
     watch_drops: () => null,
@@ -501,26 +503,138 @@ test("somebody who used the app before is not introduced to it", async () => {
   await vi.waitFor(() => expect(called("write_settings").length).toBe(1));
 });
 
-test("explains itself again and shows all settings", async () => {
+test("explains itself again", async () => {
   answers.list_classes = () => [];
   render(<App />);
   await click("So funktioniert's");
   await screen.findByRole("heading", { name: "So funktioniert's", level: 1 });
   screen.getByText(/Andere Ordner kann er nicht öffnen/);
+});
+
+const settingsMenu = () =>
+  within(screen.getByRole("navigation", { name: "Bereiche der Einstellungen" }));
+/** The points of the settings that a screen reader names as open. */
+const openPoints = () =>
+  settingsMenu().getAllByRole("button").filter((one) => one.ariaCurrent === "page")
+    .map((one) => one.textContent);
+/** Opens the settings and one point of them. */
+async function openSettings(point: string) {
+  await click("Einstellungen");
+  await click(point);
+}
+
+test("a menu divides the settings, and only the open point is shown", async () => {
+  render(<App />);
   await click("Einstellungen");
   await screen.findByRole("heading", { name: "Einstellungen", level: 1 });
-  const page = within(screen.getByRole("main"));
-  expect(page.getAllByRole("heading", { level: 2 }).map((one) => one.textContent))
-    .toEqual([
-      "KI-Zugänge",
-      "Modell und Gründlichkeit",
-      "Schreibweise",
-      "Meldungen des Computers",
-      "Sprechen statt tippen",
-      "Gedächtnis",
-      "Lizenzen",
-    ]);
   expect(button("Einstellungen").getAttribute("aria-current")).toBe("page");
+  const contents = {
+    "KI-Zugänge": /Ein Zugang reicht/,
+    "Modell und Gründlichkeit": /^Damit beginnt ein neuer Chat/,
+    "Gedächtnis": /^Jeder Chat kennt/,
+    "Schreibweise": /^So nennt der Agent Gruppen/,
+    "Sprechen": /Zum Sprechen lädt die App einmal 672 MB/,
+    "Meldungen": /^Wenn du gerade etwas anderes machst/,
+    "Lizenzen": /ist freie Software/,
+  };
+  const points = settingsMenu().getAllByRole("button");
+  expect(points.map((one) => one.textContent)).toEqual(Object.keys(contents));
+  expect(openPoints()).toEqual(["KI-Zugänge"]);
+  // Buttons of the system, which work with the keyboard by themselves.
+  expect(points.every((one) => one instanceof HTMLButtonElement && one.tabIndex === 0)).toBe(true);
+  for (const [name, text] of Object.entries(contents)) {
+    await click(name);
+    expect(openPoints()).toEqual([name]);
+    const page = within(screen.getByRole("main"));
+    const [shown, ...others] = page.getAllByRole("heading", { level: 2 });
+    expect([shown.textContent, others]).toEqual([name, []]);
+    // The heading has the icon of the menu.
+    const icon = (element: Element) => element.querySelector(".lucide")!.innerHTML;
+    expect(icon(shown)).toBe(icon(settingsMenu().getByRole("button", { name })));
+    const isShown = (one: Element) => one.closest("[hidden]") === null;
+    expect(Object.values(contents).filter((one) => isShown(screen.getByText(one)))).toEqual([text]);
+  }
+  // The point stays open until the app is closed.
+  await click("Startseite");
+  await click("Einstellungen");
+  expect(openPoints()).toEqual(["Lizenzen"]);
+});
+
+test("without an AI, the settings say that the model comes after it", async () => {
+  accounts = { chatGpt: NONE, gemini: NONE };
+  render(<App />);
+  await openSettings("Modell und Gründlichkeit");
+  screen.getByText(/^Verbinde zuerst eine KI/);
+  expect(screen.queryAllByRole("radio")).toEqual([]);
+  await click("Zu den KI-Zugängen");
+  expect(openPoints()).toEqual(["KI-Zugänge"]);
+});
+
+test("the settings say when they cannot be read", async () => {
+  const unreadable = /^Deine Einstellungen lassen sich nicht lesen/;
+  answers.read_settings = () => new Promise(() => {});
+  render(<App />);
+  await openSettings("Schreibweise");
+  // Until then nothing is wrong.
+  expect(screen.queryByText(unreadable)).toBeNull();
+  cleanup();
+
+  answers.read_settings = fail({ kind: "failed" });
+  render(<App />);
+  for (const point of ["Modell und Gründlichkeit", "Schreibweise", "Meldungen"]) {
+    await openSettings(point);
+    const page = within(screen.getByRole("main"));
+    expect(
+      page.getAllByText(unreadable)
+        .filter((one) => one.closest("[hidden]") === null).length,
+    ).toBe(1);
+  }
+});
+
+test("what has begun in a point of the settings goes on beside another one", async () => {
+  accounts = { chatGpt: NONE, gemini: NONE };
+  let finish = () => {};
+  answers.sign_in_chatgpt = () => new Promise((_, refuse) => finish = () => refuse("unreachable"));
+  render(<App />);
+  await click("Einstellungen");
+  fireEvent.click(await screen.findByRole("button", { name: "Weiter mit ChatGPT" }));
+  await screen.findByText(/^Melde dich im Browser an/);
+  await click("Schreibweise");
+  answers.write_settings = fail({ kind: "failed" });
+  fireEvent.click(radio(/^die Schüler:innen$/));
+  await screen.findByRole("alert");
+  await click("Gedächtnis");
+  fireEvent.click(await screen.findByRole("button", { name: "Zeile ergänzen: Über dich" }));
+  fireEvent.change(screen.getByLabelText("Neue Zeile"), { target: { value: "Realschule" } });
+  await click("KI-Zugänge");
+  screen.getByText(/^Melde dich im Browser an/);
+  expect(alert()).toBeUndefined();
+  await click("Schreibweise");
+  expect(alert()).toBe(explain({ kind: "failed" }));
+  await click("Gedächtnis");
+  expect(screen.getByLabelText<HTMLInputElement>("Neue Zeile").value).toBe("Realschule");
+  finish();
+  await click("KI-Zugänge");
+  await vi.waitFor(() => expect(alert()).toBe(explainAi("unreachable")));
+
+  // The same when it succeeds, although a notice takes the place of the settings then.
+  answers.sign_in_chatgpt = () => new Promise((done) => finish = () => done(CONNECTED));
+  await click("Weiter mit ChatGPT");
+  await click("Gedächtnis");
+  accounts = { chatGpt: CONNECTED, gemini: NONE };
+  finish();
+  await screen.findByRole("heading", { name: "ChatGPT ist verbunden" });
+  expect(screen.queryByRole("heading", { name: "Einstellungen" })).toBeNull();
+  answers.write_settings = () => null;
+  await click("Verstanden");
+  expect(screen.getByLabelText<HTMLInputElement>("Neue Zeile").value).toBe("Realschule");
+  // Another setting that cannot be stored has a message of its own.
+  answers.write_settings = fail({ kind: "failed" });
+  await click("Meldungen");
+  fireEvent.click(screen.getByRole("checkbox"));
+  await screen.findByRole("alert");
+  await click("Schreibweise");
+  expect(alert()).toBe(explain({ kind: "failed" }));
 });
 
 test("the start page begins a chat in the chosen class or in none", async () => {
@@ -610,7 +724,7 @@ const MENU = /^Modell und Gründlichkeit: /;
 test("the settings hold the model and thoroughness for new chats", async () => {
   accounts.gemini = { state: "connected", email: null, free: false };
   render(<App />);
-  await click("Einstellungen");
+  await openSettings("Modell und Gründlichkeit");
   expect(radio(/Astra/).checked && radio(/Ausgewogen/).checked).toBe(true);
   // Two changes at once: the second one is stored after the first one and does not undo it.
   let store = () => {};
@@ -644,7 +758,7 @@ test("the settings hold how the agent names groups of people", async () => {
   // Also before an AI is connected.
   accounts = { chatGpt: NONE, gemini: NONE };
   render(<App />);
-  await click("Einstellungen");
+  await openSettings("Schreibweise");
   expect(radio(/^die Schüler$/).checked).toBe(true);
   fireEvent.click(radio(/^die Schülerinnen und Schüler$/));
   await vi.waitFor(() => expect(radio(/^die Schülerinnen und Schüler$/).checked).toBe(true));
@@ -659,7 +773,7 @@ test("the settings hold how the agent names groups of people", async () => {
 
 test("the settings turn the messages of the computer off", async () => {
   render(<App />);
-  await click("Einstellungen");
+  await openSettings("Meldungen");
   const box = () => screen.getByRole<HTMLInputElement>("checkbox", { name: "Meldungen zeigen" });
   expect(box().checked).toBe(true);
   fireEvent.click(box());
@@ -668,7 +782,7 @@ test("the settings turn the messages of the computer off", async () => {
     .toEqual([["write_settings", { settings: { ...SETTINGS, silent: true } }]]);
   answers.write_settings = fail({ kind: "failed" });
   fireEvent.click(box());
-  const section = within(screen.getByRole("region", { name: "Meldungen des Computers" }));
+  const section = within(screen.getByRole("region", { name: "Meldungen" }));
   expect((await section.findByRole("alert")).textContent).toBe(explain({ kind: "failed" }));
   expect(box().checked).toBe(false);
 });
@@ -745,9 +859,13 @@ test("a chosen model waits for its chat, and a missing service is connected in t
   calls = [];
   accounts = { chatGpt: NONE, gemini: accounts.gemini };
   await start();
+  await openSettings("Lizenzen");
+  await click("8b Geografie");
   await click(/^Chat 1/);
+  // Whatever was open last, the teacher comes to what they need.
   await click("ChatGPT verbinden");
   await screen.findByRole("heading", { name: "Einstellungen", level: 1 });
+  expect(openPoints()).toEqual(["KI-Zugänge"]);
 });
 
 test("a new class can keep the name of its folder and be changed later", async () => {
@@ -872,7 +990,7 @@ test("tells the files of several folders apart and says which folder is missing"
 test("opens the licences, also without a class", async () => {
   answers.list_classes = () => [];
   render(<App />);
-  await click("Einstellungen");
+  await openSettings("Lizenzen");
   await click("Lizenzen ansehen");
   expect(called("open_licences").length).toBe(1);
   expect(alert()).toBeUndefined();
@@ -1384,18 +1502,17 @@ test("the memory takes the place of the chat until one is opened", async () => {
   expect(screen.queryByRole("heading", { name: "Was sich der Agent merkt" })).toBeNull();
 });
 
-test("the settings lead to everything that the agent remembers and back", async () => {
+test("the settings hold everything that the agent remembers", async () => {
   render(<App />);
-  await click("Einstellungen");
-  await click("Ansehen und ändern");
+  await openSettings("Gedächtnis");
   await screen.findByRole("region", { name: "Über dich" });
   expect(called("read_notes")).toEqual([["read_notes", { class: null }]]);
   screen.getByText(/dir ein paar kurze Fragen stellen/);
   answers.begin_chat = fail({ kind: "failed" });
   await click("Gespräch beginnen");
   expect(called("begin_chat")[0][1]).toMatchObject({ class: null });
-  fireEvent.click(within(screen.getByRole("main")).getByRole("button", { name: "Einstellungen" }));
-  await screen.findByRole("heading", { name: "Einstellungen", level: 1 });
+  // The heading of the point is enough here.
+  expect(screen.queryByRole("heading", { name: "Was sich der Agent merkt" })).toBeNull();
 });
 
 const searchField = () =>

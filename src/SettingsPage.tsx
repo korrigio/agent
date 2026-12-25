@@ -1,11 +1,36 @@
-import { Brain, Scale } from "lucide-react";
-import { useId, useState } from "react";
+import {
+  Bell,
+  Brain,
+  KeyRound,
+  type LucideIcon,
+  Mic,
+  Plug,
+  Scale,
+  SlidersHorizontal,
+  Type,
+} from "lucide-react";
+import { type ReactNode, useId, useState } from "react";
 import { Accounts, type AccountsProps, NoAccountsYet } from "./Accounts.tsx";
+import { BarLink } from "./Bar.tsx";
 import type { Settings_Serialize as Settings, Wording } from "./bindings.ts";
 import { ModelChoice, Option } from "./ModelMenu.tsx";
 import { type Access, startingChoice } from "./models.ts";
 import { SpeechModel } from "./Speak.tsx";
 import type { Speech } from "./useSpeech.ts";
+
+/** One part of the settings. Only one of them is shown at a time. */
+export type Point = "ai" | "model" | "notes" | "wording" | "speech" | "messages" | "licences";
+
+/** In the order of the menu. */
+const POINTS: Record<Point, { name: string; icon: LucideIcon }> = {
+  ai: { name: "KI-Zugänge", icon: KeyRound },
+  model: { name: "Modell und Gründlichkeit", icon: SlidersHorizontal },
+  notes: { name: "Gedächtnis", icon: Brain },
+  wording: { name: "Schreibweise", icon: Type },
+  speech: { name: "Sprechen", icon: Mic },
+  messages: { name: "Meldungen", icon: Bell },
+  licences: { name: "Lizenzen", icon: Scale },
+};
 
 const WORDINGS: Record<Wording, string> = {
   short: "die Schüler",
@@ -13,127 +38,182 @@ const WORDINGS: Record<Wording, string> = {
   colon: "die Schüler:innen",
 };
 
-/** Everything that the teacher can set, in one place. */
+/** Everything that the teacher can set, in one place, with a menu of its points. */
 export function SettingsPage(
   {
+    hidden,
+    point,
+    onPoint,
     accounts,
     accountsProblem,
     access,
     settings,
+    isUnreadable,
     onChange,
     speech,
+    notes,
     busy,
-    onOpenNotes,
     onOpenLicences,
   }: {
+    /** Something else stands in its place for a moment. */
+    hidden: boolean;
+    /** The open one. */
+    point: Point;
+    onPoint: (point: Point) => void;
     /** Nothing until they are loaded. */
     accounts: AccountsProps | null;
     /** Why they cannot be loaded. */
     accountsProblem: string | null;
     access: Access;
-    /** Nothing if they cannot be read. */
+    /** Nothing until they are read. */
     settings: Settings | null;
+    /** They cannot be read. */
+    isUnreadable: boolean;
     /** Stores what the teacher changes. Returns why it was not stored. */
     onChange: (changed: Partial<Settings>) => Promise<string | null>;
     speech: Speech;
+    /** Everything that the agent remembers. */
+    notes: ReactNode;
     busy: boolean;
-    onOpenNotes: () => void;
     onOpenLicences: () => void;
   },
 ) {
   const group = useId();
-  /** Why the last change was not stored, beside what was changed. */
-  const [problem, setProblem] = useState<{ of: keyof Settings; text: string } | null>(null);
+  /** Why the last change of a setting was not stored. */
+  const [problems, setProblems] = useState<Partial<Record<keyof Settings, string | null>>>({});
   const change = async (of: keyof Settings, changed: Partial<Settings>) => {
     const text = await onChange(changed);
-    setProblem(text === null ? null : { of, text });
+    setProblems((known) => ({ ...known, [of]: text }));
+  };
+  const problemOf = (of: keyof Settings) => problems[of] && <p role="alert">{problems[of]}</p>;
+  const unreadable = isUnreadable && (
+    <p>Deine Einstellungen lassen sich nicht lesen. Deshalb kannst du hier gerade nichts ändern.</p>
+  );
+  const noAccounts = <NoAccountsYet problem={accountsProblem} />;
+
+  // The others are only hidden, so that a sign-in or a text that has begun in one of them goes on.
+  const section = (of: Point, contents: ReactNode) => {
+    const { name, icon: Icon } = POINTS[of];
+    return (
+      <section hidden={of !== point} aria-labelledby={`settings-${of}`}>
+        <h2 id={`settings-${of}`}>
+          <Icon />
+          {name}
+        </h2>
+        {contents}
+      </section>
+    );
   };
   return (
-    <div className="page settings">
+    <div className="settings" hidden={hidden}>
       <h1>Einstellungen</h1>
-      <section aria-labelledby="settings-ai">
-        <h2 id="settings-ai">KI-Zugänge</h2>
-        {accounts ? <Accounts {...accounts} /> : <NoAccountsYet problem={accountsProblem} />}
-      </section>
-      {settings && access.connected.length > 0 && (
-        <section aria-labelledby="settings-model">
-          <h2 id="settings-model">Modell und Gründlichkeit</h2>
-          <p>
-            Damit beginnt ein neuer Chat. In jedem Chat kannst du beides beim Nachrichtenfeld
-            ändern.
-          </p>
-          <ModelChoice
-            choice={startingChoice(settings.newChats, access)}
-            access={access}
-            onChoose={(choice) => void change("newChats", { newChats: choice })}
+      <nav aria-label="Bereiche der Einstellungen">
+        {(Object.keys(POINTS) as Point[]).map((one) => (
+          <BarLink
+            key={one}
+            {...POINTS[one]}
+            isHere={one === point}
+            onClick={() => onPoint(one)}
           />
-          {problem?.of === "newChats" && <p role="alert">{problem.text}</p>}
-        </section>
-      )}
-      {settings && (
-        <section aria-labelledby="settings-wording">
-          <h2 id="settings-wording">Schreibweise</h2>
-          <p>
-            So nennt der Agent Gruppen von Personen, im Chat und in neuen Texten. Eine Änderung gilt
-            ab deiner nächsten Nachricht.
-          </p>
-          <div className="options">
-            <fieldset aria-labelledby="settings-wording">
-              {(Object.keys(WORDINGS) as Wording[]).map((wording) => (
-                <Option
-                  key={wording}
-                  group={group}
-                  name={WORDINGS[wording]}
-                  isChosen={wording === settings.wording}
-                  onChoose={() => void change("wording", { wording })}
-                />
-              ))}
-            </fieldset>
-          </div>
-          {problem?.of === "wording" && <p role="alert">{problem.text}</p>}
-        </section>
-      )}
-      {settings && (
-        <section aria-labelledby="settings-messages">
-          <h2 id="settings-messages">Meldungen des Computers</h2>
-          <p>
-            Wenn du gerade etwas anderes machst, sagt dir dein Computer, dass der Agent fertig ist,
-            eine Frage hat oder nicht weiterkommt. Die Meldung nennt nur den Namen des Chats.
-          </p>
-          <div className="options">
-            <label>
-              <input
-                type="checkbox"
-                checked={!settings.silent}
-                onChange={() => void change("silent", { silent: !settings.silent })}
+        ))}
+      </nav>
+      {section("ai", accounts ? <Accounts {...accounts} /> : noAccounts)}
+      {section(
+        "model",
+        !accounts ? noAccounts : access.connected.length === 0
+          ? (
+            <>
+              <p>
+                Verbinde zuerst eine KI. Danach wählst du hier, womit ein neuer Chat beginnt.
+              </p>
+              <button type="button" onClick={() => onPoint("ai")}>
+                <Plug />Zu den KI-Zugängen
+              </button>
+            </>
+          )
+          : settings
+          ? (
+            <>
+              <p>
+                Damit beginnt ein neuer Chat. In jedem Chat kannst du beides beim Nachrichtenfeld
+                ändern.
+              </p>
+              <ModelChoice
+                choice={startingChoice(settings.newChats, access)}
+                access={access}
+                onChoose={(choice) => void change("newChats", { newChats: choice })}
               />
-              <span>Meldungen zeigen</span>
-            </label>
-          </div>
-          {problem?.of === "silent" && <p role="alert">{problem.text}</p>}
-        </section>
+              {problemOf("newChats")}
+            </>
+          )
+          : unreadable,
       )}
-      <section aria-labelledby="settings-speech">
-        <h2 id="settings-speech">Sprechen statt tippen</h2>
-        <SpeechModel speech={speech} />
-      </section>
-      <section aria-labelledby="settings-notes">
-        <h2 id="settings-notes">Gedächtnis</h2>
-        <p>Was sich der Agent über dich, deine Fächer und deine Klassen merkt.</p>
-        <button type="button" onClick={onOpenNotes}>
-          <Brain />Ansehen und ändern
-        </button>
-      </section>
-      <section aria-labelledby="settings-licences">
-        <h2 id="settings-licences">Lizenzen</h2>
-        <p>
-          Korrigio Agent ist freie Software. Die Liste nennt alle Programme, die darin stecken, mit
-          ihren Lizenzen.
-        </p>
-        <button type="button" onClick={onOpenLicences} disabled={busy}>
-          <Scale />Lizenzen ansehen
-        </button>
-      </section>
+      {section("notes", notes)}
+      {section(
+        "wording",
+        settings
+          ? (
+            <>
+              <p>
+                So nennt der Agent Gruppen von Personen, im Chat und in neuen Texten. Eine Änderung
+                gilt ab deiner nächsten Nachricht.
+              </p>
+              <div className="options">
+                <fieldset aria-labelledby="settings-wording">
+                  {(Object.keys(WORDINGS) as Wording[]).map((wording) => (
+                    <Option
+                      key={wording}
+                      group={group}
+                      name={WORDINGS[wording]}
+                      isChosen={wording === settings.wording}
+                      onChoose={() => void change("wording", { wording })}
+                    />
+                  ))}
+                </fieldset>
+              </div>
+              {problemOf("wording")}
+            </>
+          )
+          : unreadable,
+      )}
+      {section("speech", <SpeechModel speech={speech} />)}
+      {section(
+        "messages",
+        settings
+          ? (
+            <>
+              <p>
+                Wenn du gerade etwas anderes machst, sagt dir dein Computer, dass der Agent fertig
+                ist, eine Frage hat oder nicht weiterkommt. Die Meldung nennt nur den Namen des
+                Chats.
+              </p>
+              <div className="options">
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={!settings.silent}
+                    onChange={() => void change("silent", { silent: !settings.silent })}
+                  />
+                  <span>Meldungen zeigen</span>
+                </label>
+              </div>
+              {problemOf("silent")}
+            </>
+          )
+          : unreadable,
+      )}
+      {section(
+        "licences",
+        <>
+          <p>
+            Korrigio Agent ist freie Software. Die Liste nennt alle Programme, die darin stecken,
+            mit ihren Lizenzen.
+          </p>
+          <button type="button" onClick={onOpenLicences} disabled={busy}>
+            <Scale />Lizenzen ansehen
+          </button>
+        </>,
+      )}
     </div>
   );
 }

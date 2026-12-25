@@ -134,7 +134,9 @@ cannot open any other folder, that every change can be undone, and that messages
 Google. The explanation stays available as "So funktioniert's". **Every later start** begins with a message field, a choice of the class and the latest
 chats, those that wait for the teacher first.
 
-**Settings** has everything in one place: AI accounts, model and thoroughness, memory, wording, messages of the computer, and licences.
+**Settings** has everything in one place, divided into points: AI accounts, model and thoroughness, memory, wording, speaking, messages of
+the computer, and licences. A menu with an icon for each point stands on the right, in a small window above, and only the open point is shown.
+What goes on in a point, such as signing in, continues while the teacher looks at another one.
 
 A message of the computer says when the agent has finished, has a question or was stopped, for example by a limit, while the teacher does something else.
 It names the chat and nothing of its content, because others may see the screen. A click opens the chat. Several chats share one message, and the settings

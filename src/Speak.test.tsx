@@ -295,7 +295,8 @@ test("the settings show the download that runs, and delete the model", async () 
   await click("Spracherkennung laden");
   loading.tell(300_000_000);
   await click("Einstellungen");
-  const section = screen.getByRole("region", { name: SPEAK });
+  await click("Sprechen");
+  const section = screen.getByRole("region", { name: "Sprechen" });
   expect(section.textContent).toContain("300 von 672 MB");
   await loading.end();
   expect(section.textContent).toContain("belegt 672 MB");
@@ -308,6 +309,7 @@ test("says when the model cannot be deleted", async () => {
   isStuck = true;
   await start();
   await click("Einstellungen");
+  await click("Sprechen");
   await click("Spracherkennung löschen");
   expect(screen.getByRole("alert").textContent).toBe(FAILED);
   expect(button("Spracherkennung löschen")).toBeTruthy();
@@ -316,6 +318,7 @@ test("says when the model cannot be deleted", async () => {
   isReady = false;
   await start();
   await click("Einstellungen");
+  await click("Sprechen");
   await click("Spracherkennung laden");
   await click("Abbrechen");
   await vi.waitFor(() => expect(screen.getByRole("alert").textContent).toBe(FAILED));
@@ -325,6 +328,7 @@ test("the model is not deleted while a text is being written down", async () => 
   await start();
   await speak();
   await click("Einstellungen");
+  await click("Sprechen");
   tell({ kind: "writing" });
   expect(button("Spracherkennung löschen").disabled).toBe(true);
   tell(ended("ein Quiz"));

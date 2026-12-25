@@ -104,7 +104,8 @@ export function Notes({ classId, classNames, chats, talk }: {
   const shown = isShown ? sections : [...sections, { place: draft.place, notes: [] }];
   return (
     <div className="notes">
-      <h2>Was sich der Agent merkt</h2>
+      {/* In the settings, the heading of the point stands above it. */}
+      {classId !== null && <h2>Was sich der Agent merkt</h2>}
       <p>
         {classId === null
           ? "Jeder Chat kennt, was hier über dich, seine Klasse und ihr Fach steht."

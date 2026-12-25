@@ -1,5 +1,4 @@
 import { Channel } from "@tauri-apps/api/core";
-import { ArrowLeft } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Connect, NoAccountsYet, Notice, useAccounts } from "./Accounts.tsx";
 import { type AllAttached, forget } from "./Attached.tsx";
@@ -25,7 +24,7 @@ import { OpenClass } from "./OpenClass.tsx";
 import { compare } from "./Files.tsx";
 import { FilesButton, filesOf, FilesPanel } from "./FilesPanel.tsx";
 import { ask, explain } from "./problems.ts";
-import { SettingsPage } from "./SettingsPage.tsx";
+import { type Point, SettingsPage } from "./SettingsPage.tsx";
 import { useAction } from "./useAction.ts";
 import { useSpeech } from "./useSpeech.ts";
 import { Help, Welcome } from "./Welcome.tsx";
@@ -51,6 +50,8 @@ export function App() {
   const [view, setView] = useState<View>({ kind: "start" });
   /** What the teacher has chosen on the start page for the next chat: a class, null for none, or nothing chosen yet. */
   const [startClass, setStartClass] = useState<number | null>();
+  /** The part of the settings that was open last. */
+  const [settingsPoint, setSettingsPoint] = useState<Point>("ai");
   /** A service was just connected, and the teacher reads where their content goes. */
   const [notice, setNotice] = useState<{ service: Service; free: boolean } | null>(null);
   /** Why the classes cannot be shown. */
@@ -277,57 +278,56 @@ export function App() {
       }
       : null;
 
+  const notesOf = (classId: number | null) => (
+    <Notes
+      key={classId}
+      classId={classId}
+      classNames={classNames}
+      chats={chats}
+      talk={talkIn(classId)}
+    />
+  );
+
   const page = (): ReactNode => {
     if (!classes) return listProblem && <p role="alert">{listProblem}</p>;
-    if (notice) {
+    const noticeOfService = notice && (
+      <Notice
+        {...notice}
+        onRead={() => {
+          onRead(notice.service);
+          setNotice(null);
+        }}
+      />
+    );
+    if (view.kind === "settings") {
+      // They stay behind the notice, so that nothing gets lost that the teacher was just writing there.
       return (
-        <Notice
-          {...notice}
-          onRead={() => {
-            onRead(notice.service);
-            setNotice(null);
-          }}
-        />
-      );
-    }
-    switch (view.kind) {
-      case "help":
-        return <Help />;
-      case "settings":
-        return (
+        <>
+          {noticeOfService}
           <SettingsPage
+            hidden={notice !== null}
+            point={settingsPoint}
+            onPoint={setSettingsPoint}
             accounts={accountsProps}
             accountsProblem={accountsProblem}
             access={access}
             settings={settings}
+            isUnreadable={settings === null && settingsProblem !== null}
             onChange={(changed) => change(() => changed)}
             speech={speech}
+            notes={notesOf(null)}
             busy={busy}
-            onOpenNotes={() => go({ kind: "notes", classId: null })}
             onOpenLicences={openLicences}
           />
-        );
+        </>
+      );
+    }
+    if (notice) return noticeOfService;
+    switch (view.kind) {
+      case "help":
+        return <Help />;
       case "notes":
-        return (
-          <>
-            {!known && (
-              <button
-                type="button"
-                className="plain back"
-                onClick={() => go({ kind: "settings" })}
-              >
-                <ArrowLeft />Einstellungen
-              </button>
-            )}
-            <Notes
-              key={openId}
-              classId={openId}
-              classNames={classNames}
-              chats={chats}
-              talk={talkIn(openId)}
-            />
-          </>
-        );
+        return notesOf(view.classId);
     }
     if (!accountsProps) return <NoAccountsYet problem={accountsProblem} />;
     // Until everything is known, the start page would only appear for a moment.
@@ -398,7 +398,10 @@ export function App() {
         place={view}
         {...talking}
         marked={marked}
-        onConnect={() => go({ kind: "settings" })}
+        onConnect={() => {
+          setSettingsPoint("ai");
+          go({ kind: "settings" });
+        }}
         onDeleted={() => onDeleted(chat)}
         onItems={onItems}
         onOpenFile={known

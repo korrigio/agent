@@ -28,8 +28,8 @@ export type View =
     /** The class was just made and has only the name of its folder. */
     isNew?: boolean;
   }
-  /** What the agent remembers for one class, or everything. */
-  | { kind: "notes"; classId: number | null }
+  /** What the agent remembers for one class. The settings have everything. */
+  | { kind: "notes"; classId: number }
   | { kind: "settings" }
   | { kind: "help" };
 
@@ -64,7 +64,6 @@ export function Bar({ view, classes, chats, open, problem, chatsProblem, busy, .
     </li>
   );
   const { words, setWords, isSearching, ...search } = useChatSearch();
-  const isMemory = view.kind === "notes" && view.classId === null;
   return (
     <aside className="bar">
       <Brand />
@@ -115,23 +114,18 @@ export function Bar({ view, classes, chats, open, problem, chatsProblem, busy, .
         </div>
       </div>
       <nav aria-label="App">
-        {link(
-          Settings,
-          "Einstellungen",
-          { kind: "settings" },
-          view.kind === "settings" || isMemory,
-        )}
+        {link(Settings, "Einstellungen", { kind: "settings" })}
         {link(CircleQuestionMark, "So funktioniert's", { kind: "help" })}
       </nav>
     </aside>
   );
 }
 
-/** Leads to another page. */
+/** Leads to another page, or to another point of the settings. */
 export function BarLink({ icon: Icon, name, isHere, onClick }: {
   icon: LucideIcon;
   name: string;
-  /** The teacher looks at this page. */
+  /** The teacher looks at it now. */
   isHere: boolean;
   onClick: () => void;
 }) {

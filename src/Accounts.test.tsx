@@ -274,7 +274,11 @@ test("says what it waits for while the computer asks for a password", async () =
   // Another page does not make it ask a second time.
   click("Einstellungen");
   await heading("Einstellungen");
-  screen.getByText(/wartet auf den Passwortspeicher/);
+  // Another point of the settings says it too, but only the open one is shown.
+  expect(screen.getByRole("status").textContent).toMatch(/wartet auf den Passwortspeicher/);
+  click("Modell und Gründlichkeit");
+  expect(screen.getByRole("status").textContent).toMatch(/wartet auf den Passwortspeicher/);
+  expect(screen.queryByText(/^Verbinde zuerst eine KI/)).toBeNull();
   click("Startseite");
   expect(called("ai_accounts")).toHaveLength(1);
   unlock();
