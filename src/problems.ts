@@ -82,6 +82,10 @@ export function explain(problem: Problem): string {
         "Sieh im Kalender nach.";
     case "eventInvalid":
       return "So geht der Termin nicht. Prüfe den Titel, die Tage und die Uhrzeiten.";
+    case "lessonGone":
+      return "Diese Stunde gibt es im Stundenplan nicht mehr. Es wurde nichts geändert.";
+    case "lessonInvalid":
+      return "So geht die Stunde nicht. Prüfe den Tag, die Uhrzeiten und den Raum.";
     case "noClipboard":
       return "Die Zwischenablage lässt sich gerade nicht lesen. Speichere das Bild als Datei und " +
         "füge es mit der Büroklammer hinzu.";

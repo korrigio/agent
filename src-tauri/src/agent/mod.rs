@@ -9,6 +9,7 @@
 mod added;
 mod commons;
 mod events;
+mod lessons;
 mod name;
 mod news;
 mod notes;
@@ -341,7 +342,7 @@ impl Agent {
         Ok(classes)
     }
 
-    /// Forgets a class, its dates and what the agent remembers about it. Its files stay where they are, and its chats go on
+    /// Forgets a class, its dates and lessons and what the agent remembers about it. Its files stay where they are, and its chats go on
     /// without a class.
     pub async fn remove_class(&self, class: u32) -> Result<(), Problem> {
         self.check_idle(class)?;
@@ -353,7 +354,9 @@ impl Agent {
             eprintln!("the chats of the removed class {class} still belong to it: {problem:?}");
         }
         if let Err(problem) = self.calendar.forget_class(class) {
-            eprintln!("the dates of the removed class {class} are still there: {problem:?}");
+            eprintln!(
+                "the dates and lessons of the removed class {class} are still there: {problem:?}"
+            );
         }
         Ok(())
     }

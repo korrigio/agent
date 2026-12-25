@@ -54,16 +54,33 @@ impl Day {
         self.0.weekday()
     }
 
+    /// The Monday of its week.
+    pub fn monday(self) -> Self {
+        self.plus(-i64::from(self.weekday().number_days_from_monday()))
+    }
+
+    /// The days on which a timetable counts that the teacher enters today: those of the school year. In July it can already be
+    /// the one of the next year.
+    pub fn timetable_year(self) -> (Self, Self) {
+        let (before, after) = self.school_years();
+        let first = Self::of(before.0.year() + 1, Month::August, 1);
+        match self.0.month() {
+            Month::July => (first, after),
+            _ => (first, Self::of(after.0.year() - 1, Month::July, 31)),
+        }
+    }
+
+    fn of(year: i32, month: Month, day: u8) -> Self {
+        Self(Date::from_calendar_date(year, month, day).expect("every year has it"))
+    }
+
     /// The first and the last day of the school year before this day's, its own and the next one. In Germany every school year
     /// begins on 1 August, whenever the holidays are.
     pub fn school_years(self) -> (Self, Self) {
         let begun = self.0.year() - i32::from(self.0.month() < Month::August);
-        let day = |year, month, day| {
-            Self(Date::from_calendar_date(year, month, day).expect("every year has it"))
-        };
         (
-            day(begun - 1, Month::August, 1),
-            day(begun + 2, Month::July, 31),
+            Self::of(begun - 1, Month::August, 1),
+            Self::of(begun + 2, Month::July, 31),
         )
     }
 }

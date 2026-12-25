@@ -13,8 +13,9 @@ use tokio::time::timeout;
 use super::record::*;
 use super::*;
 use crate::agent::{self, Commons};
-use crate::ai::{Ai, SystemKeyStore};
+use crate::ai::Ai;
 use crate::files::FileService;
+use crate::key_store::SystemKeyStore;
 use crate::pages::Pages;
 use crate::workspace::Workspace;
 
@@ -532,15 +533,16 @@ async fn a_refused_microphone_reaches_the_window() {
 /// An agent that nobody has asked for anything yet.
 fn agent(data: &Path) -> Arc<Agent> {
     let nothing = Path::new("");
+    let keys = Arc::new(SystemKeyStore {
+        app: "de.korrigio.test".into(),
+    });
     Arc::new(Agent {
-        ai: Arc::new(Ai::new(SystemKeyStore {
-            app: "de.korrigio.test".into(),
-        })),
+        ai: Arc::new(Ai::new(keys.clone())),
         files: Arc::new(FileService::new(data.into())),
         workspace: Workspace::new(nothing, nothing, nothing),
         pages: Pages::new(nothing, nothing, None, data),
         commons: Commons::default(),
-        calendar: crate::calendar::Calendar::new(data.into()),
+        calendar: crate::calendar::Calendar::new(data.into(), keys),
         data: data.into(),
         limits: agent::Limits::default(),
         state: agent::State::default(),

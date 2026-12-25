@@ -6,9 +6,8 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 use url::Url;
 
-use super::{Calendar, Day};
+use super::{Calendar, Day, short};
 use crate::files::Problem;
-use crate::one_line;
 use crate::web::Unanswered;
 
 pub const SERVICE: &str = "https://openholidaysapi.org";
@@ -72,6 +71,20 @@ pub struct Holidays {
     pub days: Vec<Holiday>,
 }
 
+impl Holidays {
+    /// Whether there are no lessons on this day. What is only for a part of the state counts if it is for the schools of general
+    /// education, which most teachers with this app work at.
+    pub(super) fn is_free(&self, day: &str) -> bool {
+        self.days.iter().any(|one| {
+            let is_for_all = one
+                .only
+                .as_deref()
+                .is_none_or(|only| only == GENERAL_SCHOOLS);
+            is_for_all && one.first.as_str() <= day && one.last.as_str() >= day
+        })
+    }
+}
+
 /// Why no holidays were loaded. Those from before stay.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -131,9 +144,11 @@ struct Named {
     code: String,
 }
 
+const GENERAL_SCHOOLS: &str = "allgemeinbildende Schulen";
+
 /// The only kinds of schools for which there are different holidays: those in Mecklenburg-Vorpommern.
 const KINDS_OF_SCHOOLS: [(&str, &str); 2] = [
-    ("DE-MV-ABS", "allgemeinbildende Schulen"),
+    ("DE-MV-ABS", GENERAL_SCHOOLS),
     ("DE-MV-BBS", "berufliche Schulen"),
 ];
 
@@ -149,7 +164,7 @@ impl Entry {
             .filter(|(code, _)| has(code))
             .map(|(_, name)| *name)
             .collect();
-        let places = short(&self.comment);
+        let places = german(&self.comment);
         match schools[..] {
             [only] => Some(only.into()),
             _ => places,
@@ -160,7 +175,7 @@ impl Entry {
     fn holiday(&self, is_school: bool) -> Option<Holiday> {
         let (first, last) = (Day::parse(&self.start_date)?, Day::parse(&self.end_date)?);
         (first <= last).then_some(Holiday {
-            name: short(&self.name)?,
+            name: german(&self.name)?,
             only: self.only(),
             first: first.to_string(),
             last: last.to_string(),
@@ -169,13 +184,9 @@ impl Entry {
     }
 }
 
-/// The text on one line and not too long. It comes from outside and is shown to the teacher and the model.
-fn short(texts: &[Text]) -> Option<String> {
-    let text: String = one_line(&texts.first()?.text)
-        .chars()
-        .filter(|sign| !sign.is_control())
-        .take(MAX_NAME)
-        .collect();
+/// The first text. It comes from outside and is shown to the teacher and the model.
+fn german(texts: &[Text]) -> Option<String> {
+    let text = short(&texts.first()?.text, MAX_NAME);
     (!text.is_empty()).then_some(text)
 }
 

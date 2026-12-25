@@ -6,7 +6,6 @@ mod chat;
 mod chatgpt;
 mod gemini;
 mod http;
-mod key_store;
 mod sign_in;
 mod sse;
 #[cfg(test)]
@@ -25,8 +24,8 @@ pub use chat::{
 use chatgpt::ChatGpt;
 use gemini::Gemini;
 use http::{Http, Limits};
-use key_store::Keys;
-pub use key_store::{KeyStore, SystemKeyStore};
+
+use crate::key_store::{self, KeyStore, Keys};
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -102,6 +101,12 @@ impl Choice {
             },
             effort: Effort::Balanced,
         }
+    }
+}
+
+impl From<key_store::Refused> for Problem {
+    fn from(_: key_store::Refused) -> Self {
+        Self::KeyStore
     }
 }
 

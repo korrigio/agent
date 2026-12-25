@@ -8,6 +8,7 @@ mod child;
 pub mod files;
 mod frames;
 mod intake;
+pub mod key_store;
 mod messages;
 pub mod pages;
 mod photo;
@@ -30,11 +31,12 @@ use tauri_plugin_dialog::DialogExt;
 use tauri_specta::{Builder, ErrorHandlingMode, collect_commands};
 
 use agent::{Agent, Commons};
-use ai::{Ai, SystemKeyStore};
+use ai::Ai;
 use backup::{Backups, Start};
 use calendar::Calendar;
 use files::FileService;
 use intake::Drops;
+use key_store::SystemKeyStore;
 use messages::Clicks;
 use pages::{Converter, Pages, find_libre_office};
 use settings::SettingsFile;
@@ -89,9 +91,10 @@ fn set_up(app: &mut App) -> Result<(), Box<dyn Error>> {
         message.show(move |_| handle.exit(1));
         return Ok(());
     }
-    let ai = Arc::new(Ai::new(SystemKeyStore {
+    let keys = Arc::new(SystemKeyStore {
         app: app.config().identifier.clone(),
-    }));
+    });
+    let ai = Arc::new(Ai::new(keys.clone()));
     let files = Arc::new(FileService::new(data.clone()));
     app.manage(Drops::default());
     app.manage(SettingsFile::new(&data));
@@ -103,7 +106,7 @@ fn set_up(app: &mut App) -> Result<(), Box<dyn Error>> {
         workspace: supplied_workspace(app.package_info())?,
         pages: supplied_pages(app.package_info(), find_libre_office(), &data.join("pages"))?,
         commons: Commons::default(),
-        calendar: Calendar::new(data.clone()),
+        calendar: Calendar::new(data.clone(), keys),
         data: data.clone(),
         limits: agent::Limits::default(),
         state: agent::State::default(),

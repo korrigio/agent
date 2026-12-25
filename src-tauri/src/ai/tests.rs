@@ -1,7 +1,7 @@
 //! The connections against simulated services on this computer.
 
 use std::collections::{HashMap, VecDeque};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -19,53 +19,11 @@ use uuid::Uuid;
 use super::chat::Said;
 use super::http::{LOGGED, Limits};
 use super::*;
+use crate::key_store::Memory;
 
-/// The key store in memory. It can be made to refuse.
-#[derive(Default)]
-struct Memory {
-    entries: Mutex<HashMap<String, Vec<u8>>>,
-    locked: AtomicBool,
-}
-
-impl Memory {
-    fn open(&self) -> Result<std::sync::MutexGuard<'_, HashMap<String, Vec<u8>>>, Problem> {
-        if self.locked.load(Ordering::SeqCst) {
-            return Err(Problem::KeyStore);
-        }
-        Ok(self.entries.lock().unwrap())
-    }
-
-    fn put(&self, name: &str, entry: &str) {
-        let mut entries = self.entries.lock().unwrap();
-        entries.insert(name.into(), entry.into());
-    }
-
-    fn get(&self, name: &str) -> Option<String> {
-        let entries = self.entries.lock().unwrap();
-        let entry = entries.get(name).cloned();
-        entry.map(|entry| String::from_utf8(entry).unwrap())
-    }
-
-    fn refresh_token(&self) -> Value {
-        let kept = self.get("chatgpt").expect("a stored sign-in");
-        serde_json::from_str::<Value>(&kept).unwrap()["refresh_token"].clone()
-    }
-}
-
-impl KeyStore for Memory {
-    fn read(&self, name: &str) -> Result<Option<Vec<u8>>, Problem> {
-        Ok(self.open()?.get(name).cloned())
-    }
-
-    fn write(&self, name: &str, secret: &[u8]) -> Result<(), Problem> {
-        self.open()?.insert(name.into(), secret.into());
-        Ok(())
-    }
-
-    fn delete(&self, name: &str) -> Result<(), Problem> {
-        self.open()?.remove(name);
-        Ok(())
-    }
+fn refresh_token(keys: &Memory) -> Value {
+    let kept = keys.get("chatgpt").expect("a stored sign-in");
+    serde_json::from_str::<Value>(&kept).unwrap()["refresh_token"].clone()
 }
 
 #[derive(Clone)]
@@ -1324,7 +1282,7 @@ async fn a_new_refresh_token_is_stored_before_its_access_token_is_used() {
         .await
         .0
         .unwrap();
-    assert_eq!(simulated.keys.refresh_token(), "refresh-1");
+    assert_eq!(refresh_token(&simulated.keys), "refresh-1");
     // The access token is still good for the next round.
     simulated
         .ask(Service::ChatGpt, &question())
@@ -1359,7 +1317,7 @@ async fn a_refresh_token_that_could_not_be_stored_is_stored_later() {
         .await
         .0
         .unwrap();
-    assert_eq!(simulated.keys.refresh_token(), "refresh-1");
+    assert_eq!(refresh_token(&simulated.keys), "refresh-1");
     assert_eq!(simulated.seen(TOKEN).len(), 1);
 }
 
@@ -1387,7 +1345,7 @@ async fn a_refused_access_token_is_replaced_once() {
     assert_eq!(round, Err(Problem::Failed));
     assert_eq!(simulated.seen(RESPONSES).len(), 4);
     assert_eq!(simulated.seen(TOKEN).len(), 3);
-    assert_eq!(simulated.keys.refresh_token(), "refresh-3");
+    assert_eq!(refresh_token(&simulated.keys), "refresh-3");
 }
 
 #[tokio::test]
@@ -1449,7 +1407,7 @@ async fn a_cancelled_round_does_not_lose_the_new_refresh_token() {
     answer.notify_one();
     // Waits for the exchange, which goes on.
     simulated.ai.accounts().await;
-    assert_eq!(simulated.keys.refresh_token(), "refresh-1");
+    assert_eq!(refresh_token(&simulated.keys), "refresh-1");
 }
 
 #[tokio::test]
@@ -1467,7 +1425,7 @@ async fn an_expired_sign_in_asks_for_a_new_one_and_other_refusals_do_not() {
             simulated.ask(Service::ChatGpt, &question()).await.0,
             Err(problem)
         );
-        assert_eq!(simulated.keys.refresh_token(), "refresh-0");
+        assert_eq!(refresh_token(&simulated.keys), "refresh-0");
     }
     simulated.plan(
         TOKEN,
@@ -1478,7 +1436,7 @@ async fn an_expired_sign_in_asks_for_a_new_one_and_other_refusals_do_not() {
         assert_eq!(round, Err(Problem::SignInAgain));
     }
     assert_eq!(simulated.seen(TOKEN).len(), 3);
-    assert_eq!(simulated.keys.refresh_token(), Value::Null);
+    assert_eq!(refresh_token(&simulated.keys), Value::Null);
     let expired = Account::Expired {
         email: Some("a@b.de".into()),
     };
@@ -1495,7 +1453,7 @@ async fn an_expired_sign_in_asks_for_a_new_one_and_other_refusals_do_not() {
     signed_in.unwrap();
     assert_eq!(address["client_id"], "oaiapp_1");
     assert!(!address.contains_key("agent_name_hint"));
-    assert_eq!(simulated.keys.refresh_token(), "refresh-9");
+    assert_eq!(refresh_token(&simulated.keys), "refresh-9");
 }
 
 /// What the browser does with the address: it answers to the app with these fields.

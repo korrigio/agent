@@ -11,9 +11,9 @@ use tokio_util::sync::CancellationToken;
 
 use super::chat::{FROM_APP, Message, OnText, Picture, Request, Round, Text, ToolCall, ToolResult};
 use super::http::{Http, Refusal, log, send, send_short, unless_cancelled};
-use super::key_store::Keys;
 use super::sse::Events;
 use super::{Account, Model, Problem};
+use crate::key_store::Keys;
 
 /// Google does not say whether a key has billing. A request to this model needs it.
 const NEEDS_BILLING: Model = Model::Neon;
@@ -105,7 +105,7 @@ impl Gemini {
     }
 
     pub(super) async fn disconnect(&self) -> Result<(), Problem> {
-        self.keys.delete(KEY).await
+        Ok(self.keys.delete(KEY).await?)
     }
 
     fn post(

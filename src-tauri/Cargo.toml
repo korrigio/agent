@@ -18,6 +18,9 @@ tauri-build = { version = "2.8.1", features = [] }
 arboard = "3"
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "query"] }
 base64 = "0.23"
+# Reads calendar files. It brings chrono.
+calcard = { version = "0.3.14", default-features = false }
+chrono = { version = "0.4", default-features = false }
 dunce = "1"
 hayro = "0.10.0"
 image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "webp"] }

@@ -18,6 +18,7 @@ use crate::ai::{Choice, Service};
 use crate::calendar::{Calendar, EventDetails, EventKind, FederalState};
 use crate::files::disk::testing::{crash_at, set_room};
 use crate::files::{Change, version_of};
+use crate::key_store::Memory;
 use crate::settings::Settings;
 use crate::{agent, files};
 
@@ -291,7 +292,7 @@ impl Desk {
         crate::files::write_whole(&desk.data().join(WORK).join(CHAT).join(content), b"entwurf")
             .unwrap();
 
-        let calendar = Calendar::new(desk.data().into());
+        let calendar = Calendar::new(desk.data().into(), Arc::new(Memory::default()));
         calendar.open(&classes).unwrap();
         calendar.write(None, exam("Globus")).unwrap();
         let settings = Settings {
@@ -366,7 +367,7 @@ fn brings_everything_into_an_empty_and_into_a_used_app() {
     let empty = tempfile::tempdir().unwrap();
     let used = Desk::new();
     fs::write(used.data().join(VERSIONS).join("mehr"), "von hier").unwrap();
-    let calendar = Calendar::new(used.data().into());
+    let calendar = Calendar::new(used.data().into(), Arc::new(Memory::default()));
     calendar.open(&used.classes()).unwrap();
     calendar.write(None, exam("Von hier")).unwrap();
     drop(calendar);
@@ -399,7 +400,7 @@ fn brings_everything_into_an_empty_and_into_a_used_app() {
         assert_eq!(fs::read(content).unwrap(), b"entwurf");
         let settings = SettingsFile::new(data).read().unwrap();
         assert!(settings.introduced && settings.state == Some(FederalState::BY));
-        let calendar = Calendar::new(data.into());
+        let calendar = Calendar::new(data.into(), Arc::new(Memory::default()));
         let mut files = Files::open(data).unwrap();
         let class = files.classes().unwrap().remove(0);
         calendar.open(std::slice::from_ref(&class)).unwrap();
@@ -668,7 +669,7 @@ fn refuses_a_database_that_the_app_has_not_written() {
         (CALENDAR, "CREATE VIEW v AS SELECT 1".into()),
         (CALENDAR, "DROP TABLE changes".into()),
     ];
-    let newer = [(HISTORY, 3), (CHATS, 8), (CALENDAR, 2)]
+    let newer = [(HISTORY, 3), (CHATS, 8), (CALENDAR, 3)]
         .map(|(store, format)| (store, format!("PRAGMA user_version = {format}")));
     let damaged = damaged.into_iter().map(|it| (it, BackupProblem::Damaged));
     let all = damaged.chain(newer.into_iter().map(|it| (it, BackupProblem::Newer)));
@@ -728,6 +729,13 @@ fn reads_what_older_versions_have_written() {
         .unwrap();
     desk.database(CHATS)
         .execute_batch("DROP TABLE said; PRAGMA user_version = 6")
+        .unwrap();
+    // There were no lessons yet.
+    desk.database(CALENDAR)
+        .execute_batch(
+            "DROP TABLE weekly; DROP TABLE singles; DROP TABLE letters; DROP TABLE source; DROP TABLE kinds;
+             DROP TABLE lessons; PRAGMA user_version = 1;",
+        )
         .unwrap();
     let data = tempfile::tempdir().unwrap();
     let found = try_prepare(data.path(), &desk.backup()).unwrap();

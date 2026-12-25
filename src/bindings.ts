@@ -1104,6 +1104,10 @@ export type Problem =
 { kind: "eventChanged" } |
 /**  A date with these days and times cannot exist, or its texts are too long. */
 { kind: "eventInvalid" } |
+/**  This lesson was changed or deleted since the window has read it. */
+{ kind: "lessonGone" } |
+/**  A lesson with these times cannot exist, or there are too many. */
+{ kind: "lessonInvalid" } |
 /**  The clipboard of the system cannot be read. */
 { kind: "noClipboard" } | { kind: "alreadyRunning" } | { kind: "historyUnavailable" } | { kind: "noProgram" };
 

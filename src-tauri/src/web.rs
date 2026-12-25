@@ -2,11 +2,11 @@
 
 use std::time::Duration;
 
-use reqwest::{Client, StatusCode};
+use reqwest::{Client, Response, StatusCode};
 
 const PATIENCE: Duration = Duration::from_secs(30);
 /// Such services ask programs to say who they are.
-const NAME: &str = concat!(
+pub const NAME: &str = concat!(
     "KorrigioAgent/",
     env!("CARGO_PKG_VERSION"),
     " (https://github.com/korrigio/agent)"
@@ -45,17 +45,33 @@ impl Web {
             eprintln!("a service cannot be reached: {error:?}");
             Unanswered::Unreachable
         };
-        let mut response = client.get(address).send().await.map_err(lost)?;
+        let response = client.get(address).send().await.map_err(lost)?;
         if !response.status().is_success() {
             return Err(Unanswered::Refused(response.status()));
         }
-        let mut bytes = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(lost)? {
-            if bytes.len() + chunk.len() > limit {
-                return Err(Unanswered::TooLarge);
-            }
-            bytes.extend_from_slice(&chunk);
-        }
-        Ok(bytes)
+        read_limited(response, limit)
+            .await
+            .map_err(|unfinished| match unfinished {
+                Unfinished::Lost(error) => lost(error),
+                Unfinished::TooLarge => Unanswered::TooLarge,
+            })
     }
+}
+
+/// Why there is no whole answer. The error can contain the address.
+pub enum Unfinished {
+    Lost(reqwest::Error),
+    TooLarge,
+}
+
+/// The whole answer, which may have so many bytes.
+pub async fn read_limited(mut response: Response, limit: usize) -> Result<Vec<u8>, Unfinished> {
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(Unfinished::Lost)? {
+        if bytes.len() + chunk.len() > limit {
+            return Err(Unfinished::TooLarge);
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
 }

@@ -256,7 +256,7 @@ pub fn tools() -> Vec<Tool> {
         ),
         tool(
             "read_calendar",
-            "Shows all dates of this class with their numbers and notes, and the holidays and days off of the teacher's state.",
+            "Shows all dates of this class with their numbers and notes, its lessons with those that are cancelled and how many are left before each exam, and the holidays and days off of the teacher's state.",
             json!({
                 "first": text("First day, like 2027-01-18. Today if left out."),
                 "last": text("Last day. A year after the first one if left out."),

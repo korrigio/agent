@@ -21,10 +21,10 @@ use super::chat::{FROM_APP, Message, OnText, Picture, Request, Round, Text, Tool
 use super::http::{
     Http, Refusal, log, log_usage, read_short, send, send_short, unless_cancelled, unreachable,
 };
-use super::key_store::Keys;
 use super::sign_in::{Attempt, identity};
 use super::sse::Events;
 use super::{Account, Problem};
+use crate::key_store::Keys;
 
 /// Where the app's tools are. The plan accepts them only in a namespace.
 const NAMESPACE: &str = "app";
@@ -404,7 +404,7 @@ impl Inner {
 
     async fn keep(&self, kept: &Kept) -> Result<(), Problem> {
         let kept = serde_json::to_vec(kept).map_err(|_| Problem::Failed)?;
-        self.keys.write(ACCOUNT, kept).await
+        Ok(self.keys.write(ACCOUNT, kept).await?)
     }
 
     async fn access(&self, session: &mut Session, refused: Option<u64>) -> Result<Access, Problem> {

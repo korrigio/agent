@@ -1,4 +1,4 @@
-//! The dates of the teacher, and the holidays of their state. The calendar has a store of its own, so that the chats work
+//! The dates and the lessons of the teacher, and the holidays of their state. The calendar has a store of its own, so that the chats work
 //! without it.
 //!
 //! Every change gives a date a new number. Whoever names an old one has not seen the change and is refused, so that neither
@@ -6,9 +6,14 @@
 
 mod day;
 mod holidays;
+mod ics;
+mod import;
+mod kinds;
+mod link;
+mod timetable;
 
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
@@ -16,11 +21,21 @@ use specta::Type;
 
 use crate::backup::{self, BackupProblem};
 use crate::files::{Class, Problem};
+use crate::key_store::{KeyStore, Keys};
 use crate::one_line;
 use crate::web::Web;
 
 pub use day::Day;
 pub use holidays::{FederalState, Holiday, Holidays, HolidaysProblem};
+use import::Tries;
+pub use import::{
+    EntryKind, Example, GoesTo, KindChoice, SourceKind, TimetableProblem, TimetableSource,
+};
+use link::Links;
+pub use timetable::{
+    ClassLessons, Lesson, LessonChange, LessonState, Letter, Origin, Week, WeeklyDetails,
+    WeeklyLesson, Weeks,
+};
 
 /// Characters. The window knows both too, see `src/EventForm.tsx`.
 const MAX_TITLE: usize = 100;
@@ -29,7 +44,7 @@ const MAX_NOTE: usize = 500;
 const MAX_DAYS: i64 = 366;
 
 /// What `open` makes.
-pub(crate) const FORMAT: i32 = 1;
+pub(crate) const FORMAT: i32 = 2;
 
 /// `before` and `after` are whole dates with their numbers.
 const TABLES: &str = "
@@ -49,6 +64,35 @@ CREATE TABLE holidays (
     state TEXT NOT NULL, name TEXT NOT NULL, only TEXT, first TEXT NOT NULL, last TEXT NOT NULL, school INTEGER NOT NULL
 );
 PRAGMA user_version = 1;
+COMMIT;
+";
+
+/// What a store of format 1 does not have: the lessons.
+const LESSONS: &str = "
+BEGIN;
+-- The normal week by hand. A lesson counts from \"first\" to \"last\", the days of a school year.
+CREATE TABLE weekly (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, class INTEGER NOT NULL, weekday INTEGER NOT NULL, number INTEGER,
+    begins TEXT NOT NULL, ends TEXT NOT NULL, room TEXT NOT NULL, weeks TEXT NOT NULL, first TEXT NOT NULL, last TEXT NOT NULL
+);
+-- The lesson that would be on \"day\" is cancelled or, with the other values, somewhere else.
+CREATE TABLE singles (
+    weekly INTEGER NOT NULL, day TEXT NOT NULL, moved TEXT, begins TEXT, ends TEXT, room TEXT, PRIMARY KEY (weekly, day)
+);
+-- From the week of this Monday on, week A or B.
+CREATE TABLE letters (monday TEXT PRIMARY KEY, letter TEXT NOT NULL);
+-- At most one: the timetable program. The link itself is only in the key store.
+CREATE TABLE source (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, name TEXT NOT NULL, read INTEGER NOT NULL, others INTEGER NOT NULL
+);
+-- What the teacher has decided about the entries with this name.
+CREATE TABLE kinds (name TEXT PRIMARY KEY, used TEXT NOT NULL, class INTEGER);
+CREATE TABLE lessons (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, key TEXT NOT NULL, day TEXT NOT NULL, begins TEXT NOT NULL,
+    ends TEXT NOT NULL, room TEXT NOT NULL, cancelled INTEGER NOT NULL
+);
+CREATE INDEX lessons_by_day ON lessons (day);
+PRAGMA user_version = 2;
 COMMIT;
 ";
 
@@ -204,20 +248,41 @@ pub struct Calendar {
     /// Where the holidays come from.
     service: String,
     store: Mutex<Option<Connection>>,
+    /// Where the link to the timetable is.
+    keys: Keys,
+    links: Links,
+    /// Held while the link is read again.
+    reading: tokio::sync::Mutex<()>,
+    tries: Mutex<Tries>,
+}
+
+/// A text from outside on one line, with at most so many characters.
+fn short(text: &str, limit: usize) -> String {
+    let signs = one_line(text);
+    signs
+        .chars()
+        .filter(|sign| !sign.is_control())
+        .take(limit)
+        .collect()
 }
 
 impl Calendar {
     /// `data` is the app's own folder.
-    pub fn new(data: PathBuf) -> Self {
-        Self::at(data, holidays::SERVICE)
+    pub fn new(data: PathBuf, keys: Arc<dyn KeyStore>) -> Self {
+        Self::at(data, keys, holidays::SERVICE, None)
     }
 
-    pub fn at(data: PathBuf, service: &str) -> Self {
+    /// For tests: the holidays come from `service`, and all links lead to `links`.
+    pub fn at(data: PathBuf, keys: Arc<dyn KeyStore>, service: &str, links: Option<&str>) -> Self {
         Self {
             data,
             web: Web::default(),
             service: service.into(),
             store: Mutex::default(),
+            keys: Keys(keys),
+            links: Links::at(links),
+            reading: tokio::sync::Mutex::default(),
+            tries: Mutex::default(),
         }
     }
 
@@ -252,6 +317,11 @@ impl Calendar {
 
     pub fn today(&self) -> Result<Day, Problem> {
         self.with(|store| Day::today(store))
+    }
+
+    /// What the clock of the computer says, like 08:00.
+    pub fn clock(&self) -> Result<String, Problem> {
+        self.with(|store| timetable::clock(store))
     }
 
     /// All dates, and the holidays of this state.
@@ -375,7 +445,7 @@ impl Calendar {
         })
     }
 
-    /// The class does not exist any more, and its dates go with it.
+    /// The class does not exist any more, and its dates and lessons go with it.
     pub fn forget_class(&self, class: u32) -> Result<(), Problem> {
         self.with(|store| {
             let change = store.transaction()?;
@@ -412,7 +482,11 @@ fn open(file: &Path, classes: &[Class]) -> Result<Connection, Problem> {
     database.pragma_update(None, "synchronous", "FULL")?;
     let format: i32 = database.pragma_query_value(None, "user_version", |row| row.get(0))?;
     match format {
-        0 => database.execute_batch(TABLES)?,
+        0 => {
+            database.execute_batch(TABLES)?;
+            database.execute_batch(LESSONS)?;
+        }
+        1 => database.execute_batch(LESSONS)?,
         FORMAT => {}
         _ => {
             eprintln!("the calendar has the unknown format {format}");
@@ -420,7 +494,8 @@ fn open(file: &Path, classes: &[Class]) -> Result<Connection, Problem> {
         }
     }
     let change = database.transaction()?;
-    let query = "SELECT class FROM events WHERE class IS NOT NULL UNION SELECT class FROM changes";
+    let query = "SELECT class FROM events WHERE class IS NOT NULL UNION SELECT class FROM changes
+                 UNION SELECT class FROM weekly UNION SELECT class FROM kinds WHERE class IS NOT NULL";
     let named: Vec<u32> = (change.prepare(query)?)
         .query_map([], |row| row.get(0))?
         .collect::<Result<_, _>>()?;
@@ -436,7 +511,8 @@ fn open(file: &Path, classes: &[Class]) -> Result<Connection, Problem> {
 fn forget(change: &Connection, class: u32) -> Result<(), Problem> {
     change.execute("DELETE FROM events WHERE class = ?", [class])?;
     change.execute("DELETE FROM changes WHERE class = ?", [class])?;
-    Ok(())
+    timetable::forget(change, class)?;
+    import::forget(change, class)
 }
 
 const EVENTS: &str = "SELECT id, class, kind, title, first, last, begins, ends, note FROM events";

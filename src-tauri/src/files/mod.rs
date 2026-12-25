@@ -127,6 +127,10 @@ pub enum Problem {
     EventChanged,
     /// A date with these days and times cannot exist, or its texts are too long.
     EventInvalid,
+    /// This lesson was changed or deleted since the window has read it.
+    LessonGone,
+    /// A lesson with these times cannot exist, or there are too many.
+    LessonInvalid,
     /// The clipboard of the system cannot be read.
     NoClipboard,
     AlreadyRunning,

@@ -6,24 +6,26 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use korrigio_agent::agent::{self, Agent, Commons, Limits};
-use korrigio_agent::ai::{Ai, SystemKeyStore};
+use korrigio_agent::ai::Ai;
 use korrigio_agent::calendar::Calendar;
 use korrigio_agent::files::FileService;
+use korrigio_agent::key_store::SystemKeyStore;
 use korrigio_agent::pages::Pages;
 use korrigio_agent::workspace::Workspace;
 
 /// Only for searching: nothing here asks a service or starts a program.
 fn new_agent(data: &Path) -> Arc<Agent> {
     let unused = Path::new("unused");
+    let keys = Arc::new(SystemKeyStore {
+        app: "unused".into(),
+    });
     Arc::new(Agent {
-        ai: Arc::new(Ai::new(SystemKeyStore {
-            app: "unused".into(),
-        })),
+        ai: Arc::new(Ai::new(keys.clone())),
         files: Arc::new(FileService::new(data.into())),
         workspace: Workspace::new(unused, unused, unused),
         pages: Pages::new(unused, unused, None, &data.join("pages")),
         commons: Commons::default(),
-        calendar: Calendar::new(data.into()),
+        calendar: Calendar::new(data.into(), keys),
         data: data.into(),
         limits: Limits::default(),
         state: agent::State::default(),

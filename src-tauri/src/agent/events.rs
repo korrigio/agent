@@ -20,7 +20,7 @@ use crate::one_line;
 const NEXT_DATES: usize = 5;
 const NEXT_HOLIDAYS: usize = 3;
 /// In one answer of the tool.
-const MAX_LISTED: usize = 100;
+pub(super) const MAX_LISTED: usize = 100;
 /// Days that the tool shows if the model names none.
 const AHEAD: i64 = 365;
 
@@ -90,12 +90,16 @@ impl Agent {
             Ok(last) => last,
             Err(wrong) => return Ok(Done::only(wrong)),
         };
-        Ok(Done::only(self.describe_period(
-            chat.class.is_some(),
-            &overview,
-            first,
-            last,
-        )))
+        let mut text = self.describe_period(chat.class.is_some(), &overview, first, last);
+        if let Some(class) = chat.class {
+            let read = self.lessons_for(class, &overview, first.min(today), last);
+            let Some(lessons) = unless_broken(read)? else {
+                return Ok(Done::only(UNREADABLE));
+            };
+            text += "\n";
+            text += &lessons.describe_period(first, last);
+        }
+        Ok(Done::only(text))
     }
 
     fn describe_period(&self, has_class: bool, all: &Overview, first: Day, last: Day) -> String {
@@ -241,7 +245,7 @@ impl Agent {
         let Some((today, all)) = unless_broken(read.await)? else {
             return Ok(UNREADABLE.into());
         };
-        let today = today.to_string();
+        let (day, today) = (today, today.to_string());
         let mut text = String::new();
         if class.is_some() {
             let coming = |event: &&CalendarEvent| event.details.last >= today;
@@ -251,6 +255,15 @@ impl Agent {
             if events.len() > NEXT_DATES {
                 text += "`read_calendar` shows the later ones.\n";
             }
+            text += "\n";
+        }
+        if let Some(class) = class {
+            // Every exam that is known, however far away it is.
+            let read = self.lessons_for(class, &all, day, day);
+            let Some(lessons) = unless_broken(read)? else {
+                return Ok(UNREADABLE.into());
+            };
+            text += &lessons.describe_next();
             text += "\n";
         }
         text += "The next holidays and days off:\n";
@@ -292,7 +305,7 @@ impl Agent {
     }
 
     /// Every way to the calendar begins here. Afterwards it is open.
-    async fn enter_calendar(&self) -> Result<Vec<Class>, Problem> {
+    pub(super) async fn enter_calendar(&self) -> Result<Vec<Class>, Problem> {
         let classes = self.files.with(|files| files.classes()).await?;
         self.calendar.open(&classes)?;
         Ok(classes)
@@ -344,7 +357,7 @@ impl Agent {
 }
 
 /// Nothing if only the calendar is broken, which is no reason to stop the work.
-fn unless_broken<T>(done: Result<T, Problem>) -> Result<Option<T>, Problem> {
+pub(super) fn unless_broken<T>(done: Result<T, Problem>) -> Result<Option<T>, Problem> {
     match done {
         Ok(done) => Ok(Some(done)),
         Err(Problem::CalendarUnavailable) => Ok(None),
@@ -352,7 +365,7 @@ fn unless_broken<T>(done: Result<T, Problem>) -> Result<Option<T>, Problem> {
     }
 }
 
-fn list(lines: impl Iterator<Item = String>) -> String {
+pub(super) fn list(lines: impl Iterator<Item = String>) -> String {
     let lines: String = lines.map(|line| format!("{line}\n")).collect();
     match lines.is_empty() {
         true => "(none)\n".into(),

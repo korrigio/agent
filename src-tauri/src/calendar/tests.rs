@@ -13,6 +13,7 @@ use tokio::sync::Notify;
 
 use super::holidays::{MAX_ANSWER, is_current, read};
 use super::*;
+use crate::key_store::Memory;
 
 const CLASS: u32 = 1;
 const OTHER: u32 = 2;
@@ -26,8 +27,12 @@ fn classes(ids: &[u32]) -> Vec<Class> {
     ids.iter().map(class).collect()
 }
 
+fn closed(data: &Path, service: &str) -> Calendar {
+    Calendar::at(data.into(), Arc::new(Memory::default()), service, None)
+}
+
 fn opened(data: &Path, service: &str) -> Calendar {
-    let calendar = Calendar::at(data.into(), service);
+    let calendar = closed(data, service);
     calendar.open(&classes(&[CLASS, OTHER])).unwrap();
     calendar
 }
@@ -379,7 +384,7 @@ fn the_dates_of_a_class_go_with_it() {
     // The app ended before the calendar learned it.
     let deleted = fill(&calendar);
     drop(calendar);
-    let calendar = Calendar::at(data.path().into(), "");
+    let calendar = closed(data.path(), "");
     calendar.open(&classes(&[OTHER])).unwrap();
     assert_eq!(calendar.undo(deleted.id), Ok(false));
     assert_eq!(of(&calendar), [Some(OTHER), None, Some(OTHER), None]);
@@ -399,7 +404,7 @@ fn without_its_chat_a_change_cannot_be_taken_back() {
 #[test]
 fn a_broken_calendar_says_so_and_never_no() {
     let data = tempfile::tempdir().unwrap();
-    let calendar = Calendar::at(data.path().into(), "");
+    let calendar = closed(data.path(), "");
     let broken = || Problem::CalendarUnavailable;
     assert_eq!(calendar.overview(None), Err(broken()), "not open yet");
     let file = data.path().join("calendar.db");
@@ -424,8 +429,10 @@ fn a_broken_calendar_says_so_and_never_no() {
     assert_eq!(calendar.can_undo(1), Err(broken()));
     assert_eq!(calendar.overview(None), Err(broken()));
 
-    database.pragma_update(None, "user_version", 2).unwrap();
-    let newer = Calendar::at(data.path().into(), "");
+    database
+        .pragma_update(None, "user_version", FORMAT + 1)
+        .unwrap();
+    let newer = closed(data.path(), "");
     assert_eq!(newer.open(&[]), Err(broken()), "of a later version");
 }
 
@@ -745,7 +752,7 @@ async fn without_the_internet_everything_else_works() {
     assert_eq!(problem, Err(HolidaysProblem::Offline));
     calendar.write(None, exam()).unwrap();
     assert_eq!(titles(&calendar), ["Globus"]);
-    let closed = Calendar::at("/nowhere".into(), "");
+    let closed = closed(Path::new("/nowhere"), "");
     let problem = closed.renew_holidays(FederalState::BY).await;
     assert_eq!(problem, Err(HolidaysProblem::Calendar));
 }
