@@ -145,11 +145,21 @@ fn written_again(mut image: DynamicImage, is_photo: bool) -> Result<Photo, Unusa
     })
 }
 
+/// A picture that the app has drawn itself, with this length of its longer side.
+pub fn smaller(jpeg: &[u8], side: u32) -> Result<Vec<u8>, Unusable> {
+    let image = image::load_from_memory_with_format(jpeg, ImageFormat::Jpeg)?;
+    thumbnail(&image, side)
+}
+
 fn preview(image: &DynamicImage) -> Result<Vec<u8>, Unusable> {
-    let is_small = image.width().max(image.height()) <= PREVIEW_SIDE;
+    thumbnail(image, PREVIEW_SIDE)
+}
+
+fn thumbnail(image: &DynamicImage, side: u32) -> Result<Vec<u8>, Unusable> {
+    let is_small = image.width().max(image.height()) <= side;
     jpeg(match is_small {
         true => image.clone(),
-        false => image.thumbnail(PREVIEW_SIDE, PREVIEW_SIDE),
+        false => image.thumbnail(side, side),
     })
 }
 

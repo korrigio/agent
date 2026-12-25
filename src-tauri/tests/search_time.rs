@@ -42,7 +42,7 @@ async fn searches_a_thousand_long_chats_at_once() {
     let database = rusqlite::Connection::open(folder.path().join("chats.db")).unwrap();
     database
         .execute_batch(
-    r#"DROP TABLE said;
+    r#"DROP TABLE templates; DROP TABLE said;
        PRAGMA user_version = 6;
        BEGIN;
        CREATE TEMP TABLE n AS WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1000) SELECT i FROM n;

@@ -22,6 +22,7 @@ mod shared;
 mod shorten;
 mod show;
 mod store;
+mod templates;
 mod tidy;
 mod tools;
 mod upcoming;
@@ -54,6 +55,7 @@ use shared::Working;
 pub use show::{Comparison, Content, Document, Drawing, DrawnPage, Unshown};
 pub(crate) use store::FORMAT as CHATS_FORMAT;
 use store::{Chat, Contents, Enclosed, Step, WorkFile, short_name};
+pub use templates::{ENDINGS as TEMPLATE_ENDINGS, Template, TemplateKind, TemplateProblem};
 pub use upcoming::{Preparation, SavedFile, Upcoming};
 
 /// Always complete: the model has to know how to plan before its first answer, and also after a long chat was shortened.
@@ -199,6 +201,10 @@ pub enum Item {
         change: u32,
         before: Option<Box<CalendarEvent>>,
         after: Option<Box<CalendarEvent>>,
+    },
+    /// The agent makes a document in the look of this template.
+    UsedTemplate {
+        name: String,
     },
     /// The service does not search the web in this chat.
     SearchOff {
@@ -693,13 +699,16 @@ impl Agent {
             }
             None => WITHOUT_CLASS.into(),
         };
-        let (today, notes) = self.store(|store| Ok((store.today()?, store.notes(chat.class)?)))?;
+        let (today, notes, templates) = self.store(|store| {
+            let templates = store.describe_templates()?;
+            Ok((store.today()?, store.notes(chat.class)?, templates))
+        })?;
         let today = events::with_weekday(&today.to_string());
         let notes = notes::describe(&notes);
         let wording = self.wording();
         let events = self.next_events(chat).await?;
         Ok(format!(
-            "{INSTRUCTIONS}\n# This chat\n\nToday is {today}. {about}\n\n# Groups of people\n\n{wording}\n\n# The calendar when this work began\n\n{events}\n\n# Your notes when this work began\n\n{notes}"
+            "{INSTRUCTIONS}\n# This chat\n\nToday is {today}. {about}\n\n# Groups of people\n\n{wording}\n\n# The calendar when this work began\n\n{events}\n\n# Your notes when this work began\n\n{notes}{templates}"
         ))
     }
 

@@ -620,6 +620,9 @@ fn refuses_a_database_that_the_app_has_not_written() {
     let of_pdfs = |version: &str, made_from: &str| {
         format!("INSERT INTO pdfs VALUES ('{version}', '{made_from}', 'docx')")
     };
+    let of_templates = |values: &str| {
+        format!("INSERT INTO templates (name, purpose, kind, content) VALUES ({values})")
+    };
     let plan = |field: &str, value: Value| {
         format!(
             "UPDATE answers SET plan = json_set(plan, '$[0].{field}', json('{value}')) WHERE id = 1"
@@ -668,6 +671,28 @@ fn refuses_a_database_that_the_app_has_not_written() {
         (HISTORY, "PRAGMA user_version = 0".into()),
         (CHATS, "UPDATE chats SET key = '../a'".into()),
         (CHATS, format!("UPDATE work SET file = '{of_chat}'")),
+        (CHATS, of_templates("'a', '', 'exe', x'00'")),
+        (CHATS, of_templates("'', '', 'docx', x'00'")),
+        (
+            CHATS,
+            of_templates("'a' || char(10) || 'b', '', 'docx', x'00'"),
+        ),
+        (
+            CHATS,
+            of_templates("printf('%.61c', 'a'), '', 'docx', x'00'"),
+        ),
+        (
+            CHATS,
+            of_templates("'a', printf('%.201c', 'a'), 'docx', x'00'"),
+        ),
+        (
+            CHATS,
+            of_templates("'a', '# Neu' || char(10), 'docx', x'00'"),
+        ),
+        (
+            CHATS,
+            of_templates("'a', '', 'docx', zeroblob(20 * 1024 * 1024 + 1)"),
+        ),
         (
             CHATS,
             "CREATE TRIGGER t AFTER INSERT ON steps BEGIN DELETE FROM chats; END".into(),
@@ -675,7 +700,7 @@ fn refuses_a_database_that_the_app_has_not_written() {
         (CALENDAR, "CREATE VIEW v AS SELECT 1".into()),
         (CALENDAR, "DROP TABLE changes".into()),
     ];
-    let newer = [(HISTORY, 4), (CHATS, 8), (CALENDAR, 5)]
+    let newer = [(HISTORY, 4), (CHATS, 9), (CALENDAR, 5)]
         .map(|(store, format)| (store, format!("PRAGMA user_version = {format}")));
     let damaged = damaged.into_iter().map(|it| (it, BackupProblem::Damaged));
     let all = damaged.chain(newer.into_iter().map(|it| (it, BackupProblem::Newer)));
@@ -734,7 +759,7 @@ fn reads_what_older_versions_have_written() {
         .execute("INSERT INTO folder VALUES (?)", [folder])
         .unwrap();
     desk.database(CHATS)
-        .execute_batch("DROP TABLE said; PRAGMA user_version = 6")
+        .execute_batch("DROP TABLE templates; DROP TABLE said; PRAGMA user_version = 6")
         .unwrap();
     // There were no lessons yet, and nothing about them.
     desk.database(CALENDAR)

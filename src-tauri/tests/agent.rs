@@ -16,7 +16,8 @@ use axum::response::{IntoResponse, Response};
 use korrigio_agent::agent::{
     self, Added, Agent, ChatEntry, ChatState, Chosen, Commons, Comparison, Content, Conversation,
     Document, Drawing, FoundChat, Item, Limits, Live, MarkedPlace, News, Pause, PdfOfDocument,
-    Place, Progress, Refusal, Section, SuggestedNote, Unshown, Waiting, Work,
+    Place, Progress, Refusal, Section, SuggestedNote, Template, TemplateKind, TemplateProblem,
+    Unshown, Waiting, Work,
 };
 use korrigio_agent::ai::{Ai, Choice, Effort, Model, Problem as AiProblem, Service};
 use korrigio_agent::backup::{self, Amount, BackupProblem, Backups, RestoreEnd, Start};
@@ -2169,6 +2170,7 @@ async fn saves_a_file_from_the_top_of_the_working_folder() {
 
 /// Makes the database as it was when a chat had a service and the app chose the model.
 const TO_FORMAT_5: &str = r#"
+    DROP TABLE templates;
     DROP TABLE said;
     ALTER TABLE chats ADD COLUMN service TEXT NOT NULL DEFAULT '"gemini"';
     UPDATE chats SET service = '"chatGpt"' WHERE choice LIKE '%astra%';
@@ -7889,4 +7891,415 @@ async fn stopping_ends_a_pdf_that_is_just_being_made() {
     work.await.unwrap();
     assert_eq!(world.shown(chat).await.pause, Some(Pause::Stopped));
     assert_eq!(world.files(), ["a.docx"]);
+}
+
+/// Makes finished documents of a teacher: a worksheet and a presentation. Every old text has "alt" in it.
+const FINISHED: &str = r#"
+import sys, zipfile
+from docx import Document
+from docx.shared import Mm, Pt
+from PIL import Image
+from pptx import Presentation
+Image.new("RGB", (40, 20), (0, 120, 120)).save("logo.png")
+Image.new("RGB", (40, 30), (200, 30, 30)).save("bild.png")
+sheet = Document()
+sheet.core_properties.title = "alt"
+sheet.styles["Normal"].font.name, sheet.styles["Normal"].font.size = "Georgia", Pt(13)
+page = sheet.sections[0]
+page.page_width, page.page_height, page.left_margin = Mm(210), Mm(297), Mm(17)
+head = page.header.add_table(1, 2, Mm(170))
+head.cell(0, 0).paragraphs[0].add_run().add_picture("logo.png")
+head.cell(0, 1).text = "Schule am Fluss"
+line = sheet.add_table(1, 2)
+line.cell(0, 0).text, line.cell(0, 1).text = "Name:", "Klasse:"
+sheet.add_heading("Thema alt", 1)
+task = sheet.add_paragraph(style="List Number")
+task.add_run("Aufgabe 1:").bold = True
+task.add_run(" Nenne alt.")
+sheet.add_picture("bild.png")
+sheet.save("sheet.docx")
+deck = Presentation()
+slide = deck.slides.add_slide(deck.slide_layouts[0])
+slide.shapes.title.text = "Titel alt"
+deck.save("deck.pptx")
+with zipfile.ZipFile("sheet.docx") as given, zipfile.ZipFile("sheet.dotx", "w") as template:
+    for part in given.infolist():
+        template.writestr(part, given.read(part).replace(b"document.main+xml", b"template.main+xml"))
+"#;
+
+fn use_template(name: &str) -> Reply {
+    call("use_template", json!({ "name": name }))
+}
+
+/// The templates that were used, as the chat says it.
+fn used(chat: &Conversation) -> Vec<&str> {
+    let items = chat.items.iter();
+    let used = items.filter_map(|item| match item {
+        Item::UsedTemplate { name } => Some(name.as_str()),
+        _ => None,
+    });
+    used.collect()
+}
+
+impl World {
+    /// Finished documents in a folder that belongs to no class: "sheet.docx", "sheet.dotx" and "deck.pptx".
+    async fn finished(&self) -> PathBuf {
+        let limits = korrigio_agent::workspace::Limits::default();
+        let ran = self.agent.workspace.run(FINISHED, &[], limits).await;
+        let Ok(korrigio_agent::workspace::Outcome::Finished(ran)) = ran else {
+            panic!("{ran:?}");
+        };
+        assert_eq!(ran.error, None);
+        for file in &ran.files {
+            self.elsewhere(&file.name, &file.bytes);
+        }
+        self.root.path().join("Downloads")
+    }
+
+    async fn add_template(&self, file: PathBuf) -> Template {
+        self.agent.add_template(file).await.unwrap()
+    }
+
+    async fn template_names(&self) -> Vec<String> {
+        let templates = self.agent.templates().await.unwrap().into_iter();
+        templates.map(|template| template.name).collect()
+    }
+
+    /// The end of the instructions in the newest request to Gemini, if there are templates.
+    fn known_templates(&self) -> Option<String> {
+        let request = self.requests().pop().unwrap();
+        let parts = &request["systemInstruction"]["parts"];
+        let instructions = parts[0]["text"].as_str().unwrap();
+        let (_, templates) = instructions.split_once("# Templates of the teacher when this")?;
+        Some(templates.split_once("\n\n").unwrap().1.into())
+    }
+}
+
+/// The whole way, in a chat of the class and in one without: the teacher adds a finished sheet, and a new one looks like it.
+#[tokio::test]
+async fn a_new_document_looks_like_the_template_and_has_nothing_old() {
+    let world = World::new(vec![say("Hallo.")]).await;
+    world.send("Hallo.").await;
+    assert_eq!(world.known_templates(), None);
+    let folder = world.finished().await;
+    let sheet = world.add_template(folder.join("sheet.dotx")).await;
+    assert_eq!(
+        (sheet.name.as_str(), sheet.kind),
+        ("sheet", TemplateKind::Word)
+    );
+    let picture = sheet.picture.as_deref().unwrap();
+    assert!(
+        picture.starts_with("data:image/jpeg;base64,/9j/"),
+        "{picture:.40}"
+    );
+    let purpose = "Für alle\nArbeitsblätter".into();
+    let changed = world
+        .agent
+        .change_template(sheet.id, "Arbeitsblatt".into(), purpose);
+    changed.await.unwrap();
+    // The app has its own copy.
+    std::fs::remove_dir_all(&folder).unwrap();
+
+    let make = r#"
+import template
+look = template.load("Angehängt/Vorlagen/Arbeitsblatt.docx")
+sheet = look.start(keep=[0])
+look.add(sheet, 1, "Der Globus")
+look.add(sheet, 2, "Aufgabe 1:", " Miss die Länge.")
+look.save(sheet, "8b/Globus.docx")
+open("Angehängt/Vorlagen/Arbeitsblatt.docx", "w").write("kaputt")
+"#;
+    world.then(vec![
+        use_template("arbeitsblatt "),
+        python(make),
+        look("8b/Globus.docx"),
+        save(&["8b/Globus.docx"]),
+        say("Fertig."),
+    ]);
+    let chat = world.finish("Ein Blatt zum Globus bitte.").await;
+    assert_eq!(used(&chat), ["Arbeitsblatt"]);
+    assert_eq!(
+        world.known_templates().unwrap(),
+        "- \"Arbeitsblatt\" (Word): Für alle Arbeitsblätter\n"
+    );
+    let results = world.results();
+    let told = &results[0];
+    assert!(
+        told.contains("Angehängt/Vorlagen/Arbeitsblatt.docx. How"),
+        "{told}"
+    );
+    assert!(
+        told.contains("header: | [picture] | Schule am Fluss |"),
+        "{told}"
+    );
+    assert!(
+        told.contains("2 List Number: \"Aufgabe 1:\" + \"Nenne alt.\""),
+        "{told}"
+    );
+    // What is left is only the look, and the template stays as it is.
+    let left = "- text: Name:\n- text: Klasse:\n- header: Schule am Fluss\n- pictures: 1\n";
+    assert!(results[1].contains(left), "{}", results[1]);
+    assert!(
+        results[1].contains("still as the teacher added it"),
+        "{}",
+        results[1]
+    );
+    let seen = world
+        .teacher(
+            r#"
+import re, zipfile
+from docx import Document
+import read_text
+sheet = Document("8b/Globus.docx")
+page = sheet.sections[0]
+print(round(page.page_width.mm), round(page.left_margin.mm), sheet.styles["Normal"].font.name, sheet.styles["Normal"].font.size.pt)
+print(read_text.text("8b/Globus.docx"))
+with zipfile.ZipFile("8b/Globus.docx") as package:
+    print([part for part in package.namelist() if re.search(rb"\balt\b", package.read(part))], sum("/media/" in part for part in package.namelist()))
+"#,
+        )
+        .await;
+    assert_eq!(
+        seen,
+        "210 17 Georgia 13.0\n| Name: | Klasse: |\n# Der Globus\nAufgabe 1: Miss die Länge.\n--- header ---\n\n\
+         | [picture] | Schule am Fluss |\n[] 1\n"
+    );
+
+    // Also in a chat without a class, and twice.
+    world.then_in(
+        "Ohne Klasse",
+        vec![
+            use_template("Arbeitsblatt"),
+            use_template("Arbeitsblatt"),
+            open(&["Angehängt/Vorlagen/Arbeitsblatt.docx"]),
+            say("Bitte wähle eine Klasse."),
+        ],
+    );
+    let (chat, work) = world.begin(None, "Ohne Klasse.").await;
+    work.await.unwrap();
+    assert_eq!(used(&world.shown(chat).await), ["Arbeitsblatt"; 2]);
+    let results = world.results();
+    assert_eq!(results[0], results[1]);
+    assert!(results[2].contains("Thema alt"), "{results:#?}");
+}
+
+#[tokio::test]
+async fn every_class_has_the_templates_until_the_teacher_deletes_them() {
+    let world = World::new(vec![]).await;
+    let folder = world.finished().await;
+    let deck = world.add_template(folder.join("deck.pptx")).await;
+    let sheet = world.add_template(folder.join("sheet.docx")).await;
+    let second = world.add_template(folder.join("sheet.docx")).await;
+    assert_eq!(deck.kind, TemplateKind::PowerPoint);
+    assert_eq!(world.template_names().await, ["deck", "sheet", "sheet (2)"]);
+    // A name that another one has gets a number, also when both would only become the same file.
+    let agent = &world.agent;
+    let change = |id: u32, name: &str| agent.change_template(id, name.into(), String::new());
+    change(sheet.id, "Test 5/6").await.unwrap();
+    change(sheet.id, "Test 5/6").await.unwrap();
+    change(second.id, "test 5-6").await.unwrap();
+    assert_eq!(
+        world.template_names().await,
+        ["deck", "Test 5/6", "test 5-6 (2)"]
+    );
+
+    // A template of a removed class is still there: it belongs to none.
+    let other = new_class(agent, world.root.path().join("9c")).await;
+    world.then_in(
+        "Andere Klasse",
+        vec![
+            use_template("deck"),
+            use_template("Test 5/6"),
+            python("import os; print(sorted(os.listdir('Angehängt/Vorlagen')))"),
+            use_template("Weg"),
+            say("Gut."),
+        ],
+    );
+    let (_, work) = world.begin(Some(other), "Andere Klasse.").await;
+    work.await.unwrap();
+    let known = "- \"deck\" (PowerPoint)\n- \"Test 5/6\" (Word)\n- \"test 5-6 (2)\" (Word)\n";
+    assert_eq!(world.known_templates().unwrap(), known);
+    let results = world.results();
+    assert!(results[0].contains("/office/powerpoint.md"), "{results:#?}");
+    assert!(
+        results[0].contains("shape 0, placeholder \"Title 1\": Titel alt"),
+        "{results:#?}"
+    );
+    assert!(
+        results[2].starts_with("['Test 5-6.docx', 'deck.pptx']"),
+        "{results:#?}"
+    );
+    assert!(
+        results[3].ends_with("are there: \"deck\", \"Test 5/6\", \"test 5-6 (2)\"."),
+        "{results:#?}"
+    );
+    agent.remove_class(other).await.unwrap();
+    assert_eq!(world.template_names().await.len(), 3);
+    let long = "a".repeat(300);
+    let described = agent.change_template(deck.id, "deck".into(), long.clone());
+    described.await.unwrap();
+    assert_eq!(agent.templates().await.unwrap()[0].purpose, long[..200]);
+
+    for template in [&deck, &sheet, &second, &deck] {
+        agent.delete_template(template.id).await.unwrap();
+    }
+    assert_eq!(change(deck.id, "Neu").await, Err(Problem::Unknown));
+    world.then(vec![use_template("deck"), say("Dann ohne.")]);
+    let chat = world.finish("Mach Folien.").await;
+    assert_eq!((used(&chat).len(), world.known_templates()), (0, None));
+    assert!(world.results()[0].starts_with("There are no templates now"));
+}
+
+#[tokio::test]
+async fn refuses_a_file_that_is_no_template() {
+    let world = World::new(vec![]).await;
+    let folder = world.finished().await;
+    let whole = std::fs::read(folder.join("sheet.docx")).unwrap();
+    let large = world.elsewhere("gross.docx", "");
+    let sparse = std::fs::File::options().write(true).open(&large).unwrap();
+    sparse.set_len(20 * 1024 * 1024 + 1).unwrap();
+    std::fs::create_dir(folder.join("Ordner.docx")).unwrap();
+    let files = [
+        (world.elsewhere("a.pdf", "x"), TemplateProblem::WrongKind),
+        (
+            world.elsewhere("makro.docm", &whole),
+            TemplateProblem::WrongKind,
+        ),
+        (document("blatt.doc"), TemplateProblem::WrongKind),
+        (folder.join("Ordner.docx"), TemplateProblem::WrongKind),
+        (large, TemplateProblem::TooLarge),
+        (document("gesperrt.docx"), TemplateProblem::Locked),
+        (world.elsewhere("leer.docx", ""), TemplateProblem::Damaged),
+        // It begins like a Word file, and the rest is missing.
+        (
+            world.elsewhere("halb.docx", &whole[..whole.len() / 2]),
+            TemplateProblem::Damaged,
+        ),
+        (
+            world.elsewhere("falsch.pptx", &whole),
+            TemplateProblem::Damaged,
+        ),
+        (folder.join("weg.docx"), TemplateProblem::Unreadable),
+    ];
+    for (file, expected) in files {
+        let refused = world.agent.add_template(file.clone()).await;
+        assert_eq!(refused.unwrap_err(), expected, "{}", file.display());
+    }
+    assert_eq!(world.template_names().await, [""; 0]);
+
+    world.add_template(folder.join("sheet.docx")).await;
+    let query = "INSERT INTO templates (name, purpose, kind, content)
+                 SELECT name || value, purpose, kind, content FROM templates, json_each('[1,2,3,4,5,6,7,8,9,10,11,12,13,14]')";
+    world.database().execute(query, []).unwrap();
+    let one_more = world.agent.add_template(folder.join("sheet.docx")).await;
+    assert_eq!(one_more, Err(TemplateProblem::TooMany));
+}
+
+#[tokio::test]
+async fn a_template_waits_for_a_workspace_that_starts() {
+    let mut world = World::new(vec![use_template("sheet")]).await;
+    let folder = world.finished().await;
+    world.add_template(folder.join("sheet.docx")).await;
+    let app = PathBuf::from(std::env::var_os("CARGO_BIN_EXE_korrigio-agent").unwrap());
+    let missing = Workspace::new(&app, Path::new("/missing"), world.root.path());
+    Arc::get_mut(&mut world.agent).unwrap().workspace = missing;
+    let refused = world.agent.add_template(folder.join("deck.pptx")).await;
+    assert_eq!(refused, Err(TemplateProblem::App(Problem::Failed)));
+    let chat = world.send("Ein Blatt.").await;
+    assert_eq!(chat.pause, Some(Pause::Files(Problem::Failed)));
+    assert_eq!((used(&chat).len(), world.kept()), (0, 0));
+}
+
+/// The program for the pages is broken here, and that of the agent is not.
+#[tokio::test]
+async fn a_template_without_a_picture_can_be_used() {
+    let mut world = World::new(vec![use_template("sheet"), say("Fertig.")]).await;
+    let folder = world.finished().await;
+    let app = PathBuf::from(std::env::var_os("CARGO_BIN_EXE_korrigio-agent").unwrap());
+    let pages = Pages::new(&app, &folder, None, &world.root.path().join("data/pages"));
+    Arc::get_mut(&mut world.agent).unwrap().pages = pages;
+    let sheet = world.add_template(folder.join("sheet.docx")).await;
+    assert_eq!(sheet.picture, None);
+    assert_eq!(used(&world.finish("Ein Blatt.").await), ["sheet"]);
+}
+
+#[tokio::test]
+async fn a_template_is_only_copied_when_there_is_room_and_says_when_it_cannot_be_listed() {
+    let world = World::new(vec![say("Hallo.")]).await;
+    let folder = world.finished().await;
+    world.add_template(folder.join("sheet.docx")).await;
+    // What the agent has made fills the working folder.
+    world.then(vec![
+        python("for i in range(500): open(f'{i}.txt', 'w').write('x')"),
+        use_template("sheet"),
+        python("import os; os.remove('0.txt')"),
+        use_template("sheet"),
+        say("Fertig."),
+    ]);
+    world.send("Hallo.").await;
+    let chat = world.send("Los.").await;
+    let results = world.results();
+    assert!(
+        results[1].starts_with("The template was not copied: your working"),
+        "{}",
+        results[1]
+    );
+    assert_eq!(used(&chat).len(), 1);
+
+    // What the teacher has added leaves no room for it.
+    let large = world.elsewhere("gross.bin", "");
+    let sparse = std::fs::File::options().write(true).open(&large).unwrap();
+    sparse.set_len(50 * 1024 * 1024).unwrap();
+    let added = ids(&world.add(vec![large; 2]).await);
+    world.then_in(
+        "Volle Nachricht",
+        vec![use_template("sheet"), say("Geht nicht.")],
+    );
+    let begun = world
+        .agent
+        .begin(None, world.choice, "Volle Nachricht.", vec![], &added, &[]);
+    let (chat, work) = begun.await.unwrap();
+    work.await;
+    assert_eq!(used(&world.shown(chat).await).len(), 0);
+    assert!(world.results()[0].contains("Tell them to begin a new chat"));
+
+    // It cannot be listed any more, for example because a newer version of the app reads it in another way.
+    let query = "UPDATE templates SET content = x'504b'";
+    world.database().execute(query, []).unwrap();
+    world.then_in(
+        "Kaputte Vorlage",
+        vec![use_template("sheet"), say("Ich sehe sie mir an.")],
+    );
+    let (chat, work) = world.begin(None, "Kaputte Vorlage.").await;
+    work.await.unwrap();
+    assert_eq!(used(&world.shown(chat).await).len(), 1);
+    assert!(world.results()[0].ends_with("Look at its pages and take over what you see."));
+}
+
+#[tokio::test]
+async fn templates_are_in_a_backup() {
+    let mut world = World::new(vec![say("Hallo.")]).await;
+    world.finish("Hallo.").await;
+    let folder = world.finished().await;
+    let sheet = world.add_template(folder.join("sheet.docx")).await;
+    let own = backups(&world);
+    let file = world.root.path().join("a.korrigio");
+    own.save(file.clone(), true, |_| {}).await.unwrap();
+    drop(own);
+    world.agent.delete_template(sheet.id).await.unwrap();
+    drop(restore(&mut world, &file).await);
+    assert_eq!(world.agent.templates().await.unwrap(), [sheet]);
+    world.then(vec![use_template("sheet"), say("Da.")]);
+    assert_eq!(used(&world.finish("Ein Blatt.").await), ["sheet"]);
+}
+
+/// Nobody has to know that point of the settings: the agent says it when it gets to know the teacher.
+#[tokio::test]
+async fn the_agent_knows_how_the_teacher_adds_templates() {
+    let world = World::new(vec![say("Gern.")]).await;
+    world.send("Lern mich kennen.").await;
+    let request = world.requests().pop().unwrap().to_string();
+    let (_, talk) = request.split_once("# Getting to know the teacher").unwrap();
+    let (talk, _) = talk.split_once("# Your working folder").unwrap();
+    assert!(talk.contains("take over their own look"), "{talk}");
 }

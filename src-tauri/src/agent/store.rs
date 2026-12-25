@@ -15,14 +15,14 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::tools::EARLIER;
-use super::{Item, MarkedPlace, SEARCH_OFF, SavedFile, SentFile, notes, search, tidy};
+use super::{Item, MarkedPlace, SEARCH_OFF, SavedFile, SentFile, notes, search, templates, tidy};
 use crate::ai::{Choice, Message, Service, ToolCall};
 use crate::backup::{self, BackupProblem};
 use crate::files::{Class, Problem, Version, is_version, now, version_of, write_whole};
 use crate::one_line;
 
 /// What `Store::open` makes and converts to.
-pub(crate) const FORMAT: i32 = 7;
+pub(crate) const FORMAT: i32 = 8;
 
 /// Format 1. The current one is made from it step by step, also for a new database.
 const TABLES: &str = "
@@ -49,9 +49,9 @@ COMMIT;
 /// After this time without a step, a chat keeps only those contents that are nowhere else.
 const KEEP_SAVED: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
-/// Longer is no name for a chat, a subject or a series. The window knows it too, see `MAX_NAME` in `src/ChatActions.tsx` and
-/// `src/Notes.tsx`.
-const MAX_NAME: usize = 60;
+/// Longer is no name for a chat, a subject, a series or a template. The window knows it too, see `MAX_NAME` in
+/// `src/ChatActions.tsx`, `src/Notes.tsx` and `src/Templates.tsx`.
+pub(super) const MAX_NAME: usize = 60;
 
 /// The working folder: the files by their path, which begins with the name of a linked folder if the teacher has the file.
 pub type Work = BTreeMap<String, WorkFile>;
@@ -301,6 +301,10 @@ impl Store {
         if format < 7 {
             search::to_format_7(&mut database)?;
         }
+        if format < 8 {
+            let table = templates::TABLE;
+            database.execute_batch(&format!("BEGIN; {table} PRAGMA user_version = 8; COMMIT;"))?;
+        }
         let mut store = Self {
             database,
             data: data.into(),
@@ -345,9 +349,10 @@ impl Store {
         Ok(names)
     }
 
-    /// How many chats there are. Refused if a content of a working folder has a name that the app never gives, because the store can
-    /// come from a file.
+    /// How many chats there are. Refused if a content of a working folder has a name that the app never gives, or a template is not
+    /// like the app stores it, because the store can come from a file.
     pub fn checked_count(&self) -> Result<usize, Problem> {
+        self.check_templates()?;
         let heads = self.heads()?;
         for head in &heads {
             if !needed(&read_work(&self.database, head.id)?)

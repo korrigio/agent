@@ -2,7 +2,7 @@
 
 Status: 25 December 2026. The closed workspace, the app's window with the overview of the classes, the file service with
 history and undo, the connections to ChatGPT and Gemini, the page images, the agent with its tools, many chats at the same
-time, the visible memory, the calendar with dates, holidays and the timetable, and the backup with its way to another computer exist, and the agent can tidy the folders of a class and
+time, the visible memory, templates of the teacher, the calendar with dates, holidays and the timetable, and the backup with its way to another computer exist, and the agent can tidy the folders of a class and
 interview the teacher to fill the memory. On 24 December Felix began the first test with real accounts: ChatGPT and Gemini's free
 plan both read his material and suggested ideas for a lesson. A file made with a real account has not been judged yet. The sections
 "The window" and "Wording" and what is marked with "(planned)" were decided on that day. `tasks/findings.md` says which of it is
@@ -140,7 +140,7 @@ to OpenAI or Google. What an AI agent is and how it differs from a chat with an 
 the first start this is closed until the teacher wants to know it. The explanation stays available as "So funktioniert's". **Every later start** begins with a message field, a choice of the class and the latest
 chats, those that wait for the teacher first. With a timetable the next lessons stand between them, see "Calendar and timetable".
 
-**Settings** has everything in one place, divided into points: AI accounts, model and thoroughness, memory, wording, speaking, messages of
+**Settings** has everything in one place, divided into points: AI accounts, model and thoroughness, memory, wording, templates, speaking, messages of
 the computer, the calendar, the backup, and licences. A menu with an icon for each point stands on the right, in a small window above, and only the open point is shown.
 What goes on in a point, such as signing in, continues while the teacher looks at another one.
 
@@ -153,6 +153,23 @@ turn the messages off.
 The agent writes "die Schüler", in the chat and in every document. The teacher can change this in the settings to "die Schülerinnen und
 Schüler" or to a form with a gender sign, or simply say it in the chat. The app does not raise the topic by itself. The
 agent does not change the wording of existing texts because of this.
+
+## Templates
+
+Many teachers have one look for all their sheets. In the settings they add a worksheet or a presentation of their own under "Vorlagen",
+with a short name and a sentence about its use. A finished sheet is enough, nobody has to prepare anything. The app keeps a copy, and
+every chat knows the names and the sentences, also one without a class.
+
+- **When the agent makes a new document of this kind,** it begins with the template: page, header and footer, fonts, colours and the way
+  tasks are numbered come along. The chat says in one line which template was used. What the teacher says in the chat counts more, and
+  without a template that fits everything is as before. Existing documents are not converted.
+- **Nothing old comes along.** A program cannot tell the line for the name from an old task. So the agent has to keep on purpose what
+  belongs to the look, everything else is gone, also comments, notes, the author and hidden parts of the file, and before saving it gets a list of
+  every old text that is still there.
+- **The first page is the check.** The app shows it when a template is added and in the list: it is the right file, and the app can read it. Whether the
+  look is right the teacher sees in the first document, and says it in the chat.
+
+Word and PowerPoint files are possible, up to 20 MB each and 15 in all. There is no editor for them, and they are the same for all classes.
 
 ## Calendar and timetable
 
@@ -208,7 +225,7 @@ the teacher in the chat, so that a text from a file or a web page cannot leave a
 
 **A talk instead of a form.** Most teachers do not know what the agent needs. So the agent can interview them, about themselves or about one
 class: one short question at a time, or the teacher just tells. Every question can be skipped. At the end the
-agent shows what it wants to remember, and stores it when the teacher agrees. The app offers this at the first start and on
+agent shows what it wants to remember, and stores it when the teacher agrees. It also mentions once that there are templates. The app offers this at the first start and on
 the page of the memory and never requires it.
 
 ## Files and versions
@@ -267,7 +284,7 @@ the teacher edits it afterwards, taking the change back keeps their work.
 ## Backup and a new computer
 
 Everything that the app has learned is on one computer. The settings therefore have the point "Sicherung": one click saves the
-classes, chats, memory, dates, lessons, settings and the older versions of the files into one file where the teacher wants it. Before that the
+classes, chats, memory, templates, dates, lessons, settings and the older versions of the files into one file where the teacher wants it. Before that the
 app says how large it will be, and the teacher can leave out the older versions. Chats go on meanwhile. The file is read again
 after writing, and only then it gets its name.
 
@@ -292,7 +309,7 @@ There are no automatic backups, no cloud and no synchronising of two computers.
 - Many chats for each class, with the context loaded automatically. Each class shows its chats with their state, and
   several work at the same time. What the start page shows is in "The window". A chat can also begin without a class; then it reaches only files that the teacher adds to it,
   until they choose one.
-- Creating and editing PowerPoint and Word files
+- Creating and editing PowerPoint and Word files, also in the look of the teacher's own templates
 - Reading PDF files, including scanned pages, which the AI reads as pictures
 - Reading other formats such as `.odt`, `.doc` and `.ppt` where the converter can open them, otherwise a
   clear message

@@ -13,6 +13,7 @@ import {
   GlobeOff,
   ImageDown,
   Images,
+  LayoutTemplate,
   ListChecks,
   type LucideIcon,
   MessageSquareQuote,
@@ -51,6 +52,7 @@ const STEPS: Record<Step["kind"], LucideIcon> = {
   lookedAt: Eye,
   searchedPictures: Images,
   fetchedPicture: ImageDown,
+  usedTemplate: LayoutTemplate,
   remembered: BookmarkCheck,
   forgotten: Eraser,
   suggestedNotes: MessageSquareQuote,
@@ -166,6 +168,8 @@ function StepText({ step, onOpenFile }: { step: Step; onOpenFile: OpenFile }) {
       return `Freie Bilder gesucht: ${step.words}`;
     case "fetchedPicture":
       return `Bild geholt: ${step.title.replace(/^File:/, "")}`;
+    case "usedTemplate":
+      return `Vorlage benutzt: „${step.name}“`;
     case "remembered":
       return `Gemerkt: ${step.text}`;
     case "forgotten":

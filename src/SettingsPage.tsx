@@ -4,6 +4,7 @@ import {
   Brain,
   CalendarDays,
   KeyRound,
+  LayoutTemplate,
   type LucideIcon,
   Mic,
   Plug,
@@ -24,6 +25,7 @@ import { Holidays, type HolidaysProps } from "./Holidays.tsx";
 import { ModelChoice, Option } from "./ModelMenu.tsx";
 import { type Access, startingChoice } from "./models.ts";
 import { SpeechModel } from "./Speak.tsx";
+import { Templates } from "./Templates.tsx";
 import { TimetablePoint } from "./Timetable.tsx";
 import type { Backup } from "./useBackup.ts";
 import type { Speech } from "./useSpeech.ts";
@@ -35,6 +37,7 @@ export type Point =
   | "model"
   | "notes"
   | "wording"
+  | "templates"
   | "speech"
   | "messages"
   | "calendar"
@@ -47,6 +50,7 @@ const POINTS: Record<Point, { name: string; icon: LucideIcon }> = {
   model: { name: "Modell und Gründlichkeit", icon: SlidersHorizontal },
   notes: { name: "Gedächtnis", icon: Brain },
   wording: { name: "Schreibweise", icon: Type },
+  templates: { name: "Vorlagen", icon: LayoutTemplate },
   speech: { name: "Sprechen", icon: Mic },
   messages: { name: "Meldungen", icon: Bell },
   calendar: { name: "Kalender", icon: CalendarDays },
@@ -210,6 +214,7 @@ export function SettingsPage(
           )
           : unreadable,
       )}
+      {section("templates", <Templates />)}
       {section("speech", <SpeechModel speech={speech} />)}
       {section(
         "messages",

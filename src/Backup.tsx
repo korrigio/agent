@@ -29,8 +29,8 @@ export function BackupPoint({ backup, isShown }: {
     <>
       <p>
         Eine Sicherung ist eine einzige Datei mit allen Klassen, Chats, Terminen und Stunden, dem
-        Gedächtnis, den früheren Fassungen deiner Dateien und deinen Einstellungen. Damit ziehst du
-        auf einen neuen Computer um oder holst alles zurück, wenn etwas kaputtgeht.
+        Gedächtnis, deinen Vorlagen, den früheren Fassungen deiner Dateien und deinen Einstellungen.
+        Damit ziehst du auf einen neuen Computer um oder holst alles zurück, wenn etwas kaputtgeht.
       </p>
       <p>
         Bewahre die Datei an einem sicheren Ort auf, denn sie enthält alle deine Chats.

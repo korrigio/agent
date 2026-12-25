@@ -119,6 +119,7 @@ type Command =
   | "delete_chat"
   | "assign_chat"
   | "read_notes"
+  | "read_templates"
   | "read_calendar"
   | "renew_holidays"
   | "read_week"
@@ -200,6 +201,7 @@ beforeEach(() => {
     delete_chat: () => null,
     assign_chat: () => null,
     read_notes: () => [{ place: { kind: "teacher" }, notes: [] }],
+    read_templates: () => [],
     read_calendar: () => ({ events: [], holidays: null }),
     renew_holidays: () => null,
     read_week: () => ({ lessons: [], letter: null, weekly: [] }),
@@ -622,6 +624,7 @@ test("a menu divides the settings, and only the open point is shown", async () =
     "Modell und Gründlichkeit": /^Damit beginnt ein neuer Chat/,
     "Gedächtnis": /^Jeder Chat kennt/,
     "Schreibweise": /^So nennt der Agent Gruppen/,
+    "Vorlagen": /^Füge ein Arbeitsblatt oder eine Präsentation/,
     "Sprechen": /Zum Sprechen lädt die App einmal 672 MB/,
     "Meldungen": /^Wenn du gerade etwas anderes machst/,
     "Kalender": /^Wähle dein Bundesland/,

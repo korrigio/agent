@@ -84,6 +84,9 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
   in the history, except what the systems make again by themselves in an emptied folder (`disk::remove_left`). A file that
   only moves is not stored, so an entry in the history does not mean that its content is there (`Entry::restorable`). Every change of a file passes `disk::point()`, where the tests end the app and let the teacher
   interfere.
+- The teacher's templates are in `src-tauri/src/agent/templates.rs`, in the store of the chats and for all classes. In a working folder they are added files. How a new
+  document gets the look of an old one is in `workspace/office/template.py`: nothing old comes along unless the agent keeps it on purpose, and `save` there names what is left. A
+  new kind of old content that can hide in a file is left out there, with a test.
 - Dates and holidays are in `src-tauri/src/calendar/` with a store of their own, `calendar.db`: without it the chats go on. Every change
   gives a date a new number, so an old number is refused and nobody overwrites what they have not seen. A chat sees and changes only
   the dates of its class (`src-tauri/src/agent/events.rs`), with words of the teacher, and its change can be taken back as long as the

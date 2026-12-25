@@ -29,8 +29,8 @@ pub const MAX_OPENED: usize = 20;
 const TEXTS: usize = 60_000;
 const SHORTEST_TEXT: usize = 3_000;
 /// Characters of what a program printed: from the beginning and from the end.
-const PRINTED: (usize, usize) = (20_000, 8_000);
-const ERROR: (usize, usize) = (500, 4_000);
+pub const PRINTED: (usize, usize) = (20_000, 8_000);
+pub const ERROR: (usize, usize) = (500, 4_000);
 /// A larger picture would fill the request.
 const MAX_SHOWN_PICTURE: u64 = 4 * 1024 * 1024;
 const FULL: &str = "your working folder would be too full (at most 500 files and 200 MB). Delete files there that \
@@ -216,6 +216,13 @@ pub fn tools() -> Vec<Tool> {
              undo it with one click.",
             json!({ "documents": texts("Paths of the documents, at most 20.") }),
             &["documents"],
+        ),
+        tool(
+            "use_template",
+            "Copies a template of the teacher into your working folder and says how it is built, before you make a new document \
+             in its look.",
+            json!({ "name": text("Its name, as it stands at the end of your instructions.") }),
+            &["name"],
         ),
         tool(
             "find_pictures",
@@ -431,6 +438,7 @@ impl Agent {
             "look_at_pages" => with!(arguments => self.look_at_pages(chat, arguments, stop)),
             "save" => with!(arguments => self.save(chat, arguments, stop)),
             "make_pdfs" => with!(arguments => self.make_pdfs(chat, arguments, stop)),
+            "use_template" => with!(arguments => self.use_template(chat, arguments, stop)),
             "find_pictures" => with!(arguments => self.find_pictures(arguments, stop)),
             "fetch_picture" => with!(arguments => self.fetch_picture(chat, arguments, stop)),
             "find_copies" => self.find_copies(chat, stop).await,
@@ -944,7 +952,7 @@ pub fn check(work: &Work) -> Result<(), &'static str> {
 }
 
 /// The beginning and the end of a long text.
-fn cut(text: &str, (beginning, end): (usize, usize)) -> String {
+pub fn cut(text: &str, (beginning, end): (usize, usize)) -> String {
     let text = text.trim_end();
     let length = text.chars().count();
     if length <= beginning + end {

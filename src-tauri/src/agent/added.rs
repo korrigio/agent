@@ -7,12 +7,11 @@ use std::fmt::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, MutexGuard, PoisonError};
 
-use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use super::shared::TEACHER;
+use super::show::address;
 use super::store::{Chat, Work, WorkFile};
 use super::{Agent, Pause};
 use crate::ai::{Picture, PictureFormat};
@@ -318,17 +317,25 @@ fn prepare(name: String, chosen: Chosen) -> Result<Prepared, Refusal> {
     if let Some(format) = photo::format_of(&bytes, &ending)? {
         return Ok(picture(&name, photo::prepare(bytes, format)?));
     }
-    if PACKAGES.contains(&ending.as_str()) && !bytes.starts_with(b"PK") {
-        // Office puts a document with a password into a container of the old kind.
-        return Err(match bytes.starts_with(&[0xd0, 0xcf, 0x11, 0xe0]) {
-            true => Refusal::Locked,
-            false => Refusal::Damaged,
-        });
+    if PACKAGES.contains(&ending.as_str()) {
+        check_package(&bytes)?;
     }
     Ok(Prepared {
         name,
         bytes,
         preview: None,
+    })
+}
+
+/// Whether this can be a document that is a ZIP inside.
+pub(super) fn check_package(bytes: &[u8]) -> Result<(), Refusal> {
+    if bytes.starts_with(b"PK") {
+        return Ok(());
+    }
+    // Office puts a document with a password into a container of the old kind.
+    Err(match bytes.starts_with(&[0xd0, 0xcf, 0x11, 0xe0]) {
+        true => Refusal::Locked,
+        false => Refusal::Damaged,
     })
 }
 
@@ -343,10 +350,7 @@ fn picture(name: &str, photo: Photo) -> Prepared {
     Prepared {
         name,
         bytes: photo.bytes,
-        preview: Some(format!(
-            "data:image/jpeg;base64,{}",
-            STANDARD.encode(photo.preview)
-        )),
+        preview: Some(address("image/jpeg", &photo.preview)),
     }
 }
 

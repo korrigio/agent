@@ -12,7 +12,8 @@ use tauri_plugin_dialog::{DialogExt, FileDialogBuilder, FilePath};
 
 use crate::agent::{
     Added, Agent, ChatEntry, Comparison, Document, Drawing, FoundChat, MarkedPlace, PdfOfDocument,
-    Place, Preparation, Progress, Section, Unshown, Upcoming,
+    Place, Preparation, Progress, Section, TEMPLATE_ENDINGS, Template, TemplateProblem, Unshown,
+    Upcoming,
 };
 use crate::ai::{self, Account, Accounts, Ai, Choice};
 use crate::backup::{
@@ -539,6 +540,46 @@ pub async fn delete_note(agent: TheAgent<'_>, note: u32) -> Result<(), Problem> 
 #[tauri::command]
 pub async fn set_subject(agent: TheAgent<'_>, class: u32, name: String) -> Result<(), Problem> {
     agent.set_subject(class, &name).await
+}
+
+/// The worksheets and presentations that show how new ones shall look.
+#[tauri::command]
+pub async fn read_templates(agent: TheAgent<'_>) -> Result<Vec<Template>, Problem> {
+    agent.templates().await
+}
+
+/// Keeps a copy of a file that the teacher chooses as a template and returns it. Nothing when they cancel.
+#[tauri::command]
+pub async fn add_template(
+    window: tauri::Window,
+    agent: TheAgent<'_>,
+) -> Result<Option<Template>, TemplateProblem> {
+    let choose = |dialog: Dialog| {
+        let dialog = dialog.set_title("Vorlage auswählen");
+        dialog
+            .add_filter("Word und PowerPoint", TEMPLATE_ENDINGS)
+            .blocking_pick_file()
+    };
+    match ask(window, choose).await? {
+        Some(file) => agent.add_template(file).await.map(Some),
+        None => Ok(None),
+    }
+}
+
+/// Stores a name, which can get a number behind it, and what the template is for.
+#[tauri::command]
+pub async fn change_template(
+    agent: TheAgent<'_>,
+    template: u32,
+    name: String,
+    purpose: String,
+) -> Result<(), Problem> {
+    agent.change_template(template, name, purpose).await
+}
+
+#[tauri::command]
+pub async fn delete_template(agent: TheAgent<'_>, template: u32) -> Result<(), Problem> {
+    agent.delete_template(template).await
 }
 
 /// All dates, and the holidays of this state.
