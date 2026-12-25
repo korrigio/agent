@@ -155,6 +155,7 @@ pub(crate) fn write_down_if_requested(
 }
 
 fn write_down() -> io::Result<()> {
+    keep_out_of_dumps()?;
     let recogniser = OfflineRecognizer::create(&settings())
         .ok_or_else(|| io::Error::other("the model could not be loaded"))?;
     let mut input = io::stdin().lock();
@@ -172,6 +173,31 @@ fn write_down() -> io::Result<()> {
             io::stdout().write_all(format!("\n{line}\n").as_bytes())?;
         }
         number += 1;
+    }
+    Ok(())
+}
+
+/// The libraries of the recogniser can crash, and what the system then keeps of the memory must not contain the recording.
+/// macOS keeps nothing of it by itself.
+fn keep_out_of_dumps() -> io::Result<()> {
+    #[cfg(target_os = "linux")]
+    {
+        use rustix::process::{DumpableBehavior, set_dumpable_behavior};
+
+        set_dumpable_behavior(DumpableBehavior::NotDumpable)?;
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::S_OK;
+        use windows_sys::Win32::System::ErrorReporting::{
+            WER_FAULT_REPORTING_FLAG_NOHEAP, WerSetFlags,
+        };
+
+        // SAFETY: it takes only a number.
+        let result = unsafe { WerSetFlags(WER_FAULT_REPORTING_FLAG_NOHEAP) };
+        if result != S_OK {
+            return Err(io::Error::from_raw_os_error(result));
+        }
     }
     Ok(())
 }
@@ -205,6 +231,23 @@ mod tests {
         // The app was closed in the middle.
         let mut half = &bytes[..9];
         assert!(decode(&mut half).is_err());
+    }
+
+    /// `tests/speech.rs` has the test for Linux.
+    #[cfg(windows)]
+    #[test]
+    fn a_report_of_a_crash_has_no_recording() {
+        use windows_sys::Win32::System::ErrorReporting::{
+            WER_FAULT_REPORTING_FLAG_NOHEAP, WerGetFlags,
+        };
+        use windows_sys::Win32::System::Threading::GetCurrentProcess;
+
+        keep_out_of_dumps().unwrap();
+        let mut flags = 0;
+        // SAFETY: the handle of the own process is always valid, and `flags` lives until the call returns.
+        let result = unsafe { WerGetFlags(GetCurrentProcess(), &mut flags) };
+        assert_eq!(result, 0);
+        assert_ne!(flags & WER_FAULT_REPORTING_FLAG_NOHEAP, 0);
     }
 
     #[tokio::test]

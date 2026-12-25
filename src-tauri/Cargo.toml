@@ -48,7 +48,7 @@ url = "2"
 uuid = { version = "1", features = ["v4"] }
 
 [target.'cfg(unix)'.dependencies]
-rustix = { version = "1", features = ["fs"] }
+rustix = { version = "1", features = ["fs", "process"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 arboard = { version = "3", features = ["wayland-data-control"] }
@@ -62,7 +62,7 @@ mac-notification-sys = "0.6.16"
 
 [target.'cfg(windows)'.dependencies]
 tauri-winrt-notification = "0.9"
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_ErrorReporting"] }
 
 [dev-dependencies]
 futures-util = { version = "0.3.34", default-features = false }
@@ -73,6 +73,9 @@ tokio = { version = "1", features = ["rt-multi-thread"] }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 zbus = { version = "5", features = ["p2p"] }
+
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Threading"] }
 
 [features]
 default = ["custom-protocol"]

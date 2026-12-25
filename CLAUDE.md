@@ -109,7 +109,8 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
   their paths to itself: the window only gets numbers, names and previews. They wait in the memory until the message is sent. Then
   they are in the working folder below `Angehängt/` with the mark `added`, and no program of the agent changes them. Pictures are
   made upright and smaller in `src-tauri/src/photo.rs`.
-- Speaking instead of typing is in `src-tauri/src/speech/`. The recording is only in the memory and never in a file or a log.
+- Speaking instead of typing is in `src-tauri/src/speech/`. The recording is only in the memory and never in a file, a log
+  or a core dump (`keep_out_of_dumps` in `speech/writer.rs`).
   The app starts itself a second time to write it down (`speech/writer.rs`), while the teacher still speaks, and waits for the
   memory with `memory_to_write_down`. Only `speech/model.rs` loads something large from the internet: with the address, the size
   and the hash in `speech/lock.json`. The text only goes into the message field, never to the agent by itself (`src/useSpeech.ts`).

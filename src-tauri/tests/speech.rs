@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use korrigio_agent::speech::Speech;
-use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+use sysinfo::{Pid, Process, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
 const RATE: usize = 16_000;
 
@@ -34,53 +34,94 @@ fn app() -> PathBuf {
         .into()
 }
 
-/// How many programs of the app write something down for this folder.
-fn writing_in(data: &Path) -> usize {
+fn processes() -> System {
     let mut system = System::new().unwrap();
     let kind = ProcessRefreshKind::nothing()
         .with_cmd(UpdateKind::Always)
         .with_cwd(UpdateKind::Always)
         .without_tasks();
     system.refresh_processes_specifics(ProcessesToUpdate::All, true, kind);
-    let data = data.file_name().unwrap().to_str().unwrap();
-    let writes = |process: &&sysinfo::Process| {
-        // Not the guard, which has the argument as well.
-        let is_program = process.cmd().get(1).is_some_and(|it| it == "--write-down");
-        let folder = process.cwd().map(|cwd| cwd.to_string_lossy().into_owned());
-        is_program && folder.is_some_and(|folder| folder.contains(data))
-    };
-    system.processes().values().filter(writes).count()
+    system
 }
 
-async fn until_writing(data: &Path, count: usize) {
+/// Not the guard, which has the argument as well.
+fn writes_down(process: &Process) -> bool {
+    process.cmd().get(1).is_some_and(|it| it == "--write-down")
+}
+
+/// The program that writes something down for this folder. Linux does not say in which folder it is itself, because it leaves
+/// no core dump, but says it of its guard.
+async fn until_writing(data: &Path) -> Pid {
+    let data = data.file_name().unwrap().to_str().unwrap();
     for _ in 0..200 {
-        if writing_in(data) == count {
+        let system = processes();
+        let is_for_data = |process: &&Process| {
+            let guard = process.parent().and_then(|guard| system.process(guard));
+            let folder = guard.and_then(Process::cwd);
+            writes_down(process)
+                && folder.is_some_and(|folder| folder.to_string_lossy().contains(data))
+        };
+        if let Some(process) = system.processes().values().find(is_for_data) {
+            return process.pid();
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("nothing is written down");
+}
+
+async fn until_ended(writer: Pid) {
+    for _ in 0..200 {
+        if !processes().process(writer).is_some_and(writes_down) {
             return;
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    panic!(
-        "{} programs are running instead of {count}",
-        writing_in(data)
-    );
+    panic!("the program is still running");
 }
 
-#[tokio::test]
-async fn a_model_that_cannot_be_loaded_gives_no_text() {
-    let data = tempfile::tempdir().unwrap();
+/// Files with the right names that are no model. Returns their folder.
+fn broken_model(data: &Path) -> PathBuf {
     let lock = include_str!("../../speech/lock.json");
     let lock: serde_json::Value = serde_json::from_str(lock).unwrap();
     let place = data
-        .path()
         .join("speech")
         .join(lock["model"]["name"].as_str().unwrap());
     std::fs::create_dir_all(&place).unwrap();
     for file in lock["model"]["files"].as_array().unwrap() {
         std::fs::write(place.join(file["name"].as_str().unwrap()), "nothing").unwrap();
     }
+    place
+}
+
+#[tokio::test]
+async fn a_model_that_cannot_be_loaded_gives_no_text() {
+    let data = tempfile::tempdir().unwrap();
+    broken_model(data.path());
     let speech = Speech::new(&app(), data.path());
     let texts = speech.write(&[recording(), recording()]).await;
     assert_eq!(texts, [None, None]);
+}
+
+/// It would contain what the teacher said.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_crash_leaves_no_core_dump() {
+    use std::os::unix::process::ExitStatusExt;
+
+    let data = tempfile::tempdir().unwrap();
+    // Without the limit that many systems set, so that only the program itself prevents it.
+    let crashed = std::process::Command::new("sh")
+        .args([
+            "-c",
+            "ulimit -S -c $(ulimit -H -c) && exec \"$0\" --write-down",
+        ])
+        .arg(app())
+        .current_dir(broken_model(data.path()))
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    assert!(crashed.status.signal().is_some(), "{crashed:?}");
+    assert!(!crashed.status.core_dumped(), "{crashed:?}");
 }
 
 /// `SPEECH_MINUTES` makes it longer than a minute.
@@ -124,10 +165,10 @@ async fn writes_down_german_with_terms_and_numbers() {
     // The window is closed meanwhile.
     let pieces = vec![pieces[0].clone(); 60];
     let mut writing = Box::pin(speech.write(&pieces));
-    tokio::select! {
+    let writer = tokio::select! {
         _ = &mut writing => panic!("it is finished already"),
-        () = until_writing(&data, 1) => {}
-    }
+        writer = until_writing(&data) => writer,
+    };
     drop(writing);
-    until_writing(&data, 0).await;
+    until_ended(writer).await;
 }
