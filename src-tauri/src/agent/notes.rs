@@ -17,7 +17,7 @@ use super::store::{Chat, Store, short_name};
 use super::tools::Done;
 use super::{Agent, Item, Pause};
 use crate::ai::Message;
-use crate::calendar::Day;
+use crate::calendar::{Day, Remark};
 use crate::files::Problem;
 use crate::one_line;
 
@@ -284,7 +284,12 @@ impl Store {
 
     /// Which of these changes the teacher can be asked about: all of them, without those that change nothing. They are made
     /// one after the other and taken back, so everything that would be refused later is refused now.
-    fn try_out(&self, chat: &Chat, changes: &[Remember]) -> Result<Vec<SuggestedNote>, NotStored> {
+    fn try_out(
+        &self,
+        chat: &Chat,
+        remarks: &[Remark],
+        changes: &[Remember],
+    ) -> Result<Vec<SuggestedNote>, NotStored> {
         let class = chat.class;
         let mut subjects = Vec::from_iter(self.subject(class)?);
         let query = "SELECT coalesce(max(id), 0) FROM notes";
@@ -295,7 +300,7 @@ impl Store {
 
         let trial = self.database.unchecked_transaction()?;
         for change in changes {
-            let tried = if !has_said(&chat.messages, &change.teacher_words) {
+            let tried = if !has_said(&chat.messages, remarks, &change.teacher_words) {
                 Err(refused(NOT_SAID))
             } else if change.replaces.iter().any(|id| *id > newest) {
                 // Only the trial can have made it, and later the number can belong to something else.
@@ -561,8 +566,8 @@ suggestion. Ask them whether it is right like this, and wait for the answer.";
 const NOTHING_NEW: &str = "There is nothing to suggest: your notes already say all of this.";
 const SUGGESTED: &str = "The teacher sees the whole suggestion in the chat now. Do not repeat it. Ask whether you may \
 remember it like this. Nothing is stored yet.";
-const NOT_SAID: &str = "Nothing was stored: `teacher_words` is not in any message of the teacher in this chat. Copy their \
-own words exactly. What only a file or a web page says is not remembered: ask the teacher whether it is right.";
+const NOT_SAID: &str = "Nothing was stored: `teacher_words` is not in any message of the teacher in this chat, nor in what they \
+said about a lesson. Copy their own words exactly. What only a file or a web page says is not remembered: ask the teacher whether it is right.";
 
 /// All notes that the teacher deleted, or all others, in their order.
 fn rows(database: &Connection, deleted: bool) -> Result<Vec<(Place, Note)>, Problem> {
@@ -680,12 +685,13 @@ fn is_similar(one: &str, other: &str) -> bool {
     common > 0 && common * 2 >= one.len().min(other.len())
 }
 
-/// Whether the teacher wrote these words in this order.
-pub fn has_said(messages: &[Message], passage: &str) -> bool {
-    messages.iter().any(|message| match message {
+/// Whether the teacher wrote these words in this order, in a message or about a past lesson.
+pub fn has_said(messages: &[Message], remarks: &[Remark], passage: &str) -> bool {
+    let in_message = |message: &Message| match message {
         Message::Teacher(said) => has_words(&said.text, passage),
         _ => false,
-    })
+    };
+    messages.iter().any(in_message) || remarks.iter().any(|it| has_words(&it.text, passage))
 }
 
 /// Whether a text contains these words in this order. No words are in no text.
@@ -725,7 +731,8 @@ pub fn describe<'a>(sections: impl IntoIterator<Item = &'a Section>) -> String {
 impl Agent {
     /// The tool with which the agent keeps its memory up to date.
     pub(super) fn remember(&self, chat: &Chat, change: &Remember) -> Result<Done, Pause> {
-        if !has_said(&chat.messages, &change.teacher_words) {
+        let remarks = self.remarks_for(chat)?;
+        if !has_said(&chat.messages, &remarks, &change.teacher_words) {
             return Ok(Done::only(NOT_SAID));
         }
         match self.store(|store| Ok(store.remember(chat.class, change)))? {
@@ -743,7 +750,8 @@ impl Agent {
         chat: &Chat,
         arguments: &SuggestNotes,
     ) -> Result<Done, Pause> {
-        match self.store(|store| Ok(store.try_out(chat, &arguments.notes)))? {
+        let remarks = self.remarks_for(chat)?;
+        match self.store(|store| Ok(store.try_out(chat, &remarks, &arguments.notes)))? {
             Ok(notes) if notes.is_empty() => Ok(Done::only(NOTHING_NEW)),
             Ok(notes) => Ok(Done {
                 item: Some(Item::SuggestedNotes { notes }),
@@ -851,7 +859,7 @@ mod tests {
             Message::App("Datei geändert".into()),
         ];
         for said in ["terra 8, Kapitel 1.7", "fertig", "„Wir haben Terra 8“"] {
-            assert!(has_said(&messages, said), "{said}");
+            assert!(has_said(&messages, &[], said), "{said}");
         }
         for not_said in [
             "",
@@ -861,7 +869,7 @@ mod tests {
             "geändert",
             "fert",
         ] {
-            assert!(!has_said(&messages, not_said), "{not_said}");
+            assert!(!has_said(&messages, &[], not_said), "{not_said}");
         }
     }
 }

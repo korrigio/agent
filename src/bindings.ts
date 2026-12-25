@@ -83,7 +83,7 @@ export const commands = {
 	/** Tells from now on when the teacher clicks a message of the computer: the chat that it is about, or nothing for several. */
 	watchMessages: (chat: Channel<number | null>, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("watch_messages", { chat }, options)),
 	/** Begins a chat, with or without a class, and returns its number. The agent works on its own from then on. */
-	beginChat: (_class: number | null, choice: Choice, text: string, places: MarkedPlace[], files: number[], options?: InvokeOptions) => typedError<number, Problem>(__TAURI_INVOKE("begin_chat", { class: _class, choice, text, places, files }, options)),
+	beginChat: (_class: number | null, choice: Choice, text: string, places: MarkedPlace[], files: number[], prepares: Part[], options?: InvokeOptions) => typedError<number, Problem>(__TAURI_INVOKE("begin_chat", { class: _class, choice, text, places, files, prepares }, options)),
 	/** Returns as soon as the message is stored. From then on the chat works with this choice. */
 	sendMessage: (chat: number, choice: Choice, text: string, places: MarkedPlace[], files: number[], options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("send_message", { chat, choice, text, places, files }, options)),
 	/** Goes on after a pause, from then on with this choice. */
@@ -133,6 +133,19 @@ export const commands = {
 	removeTimetable: (options?: InvokeOptions) => typedError<null, TimetableProblem>(__TAURI_INVOKE("remove_timetable", undefined, options)),
 	/** Stores to which classes the entries of the timetable program belong. */
 	assignKinds: (choices: KindChoice[], options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("assign_kinds", { choices }, options)),
+	/** The next lessons and exams with what is prepared, and the lessons that are just over. */
+	readUpcoming: (options?: InvokeOptions) => typedError<Upcoming_Serialize, Problem>(__TAURI_INVOKE("read_upcoming", undefined, options)),
+	/** The lessons and exams that this chat can prepare, and those that it prepares. */
+	readOccasions: (chat: number, options?: InvokeOptions) => typedError<Preparation_Serialize[], Problem>(__TAURI_INVOKE("read_occasions", { chat }, options)),
+	/** From now on this chat prepares these lessons or this exam, or it does not any more. */
+	setPrepares: (chat: number, parts: Part[], isWanted: boolean, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("set_prepares", { chat, parts, isWanted }, options)),
+	/** The teacher says whether these lessons or this exam are finished. */
+	setFinished: (_class: number, parts: Part[], isFinished: boolean, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("set_finished", { class: _class, parts, isFinished }, options)),
+	/** How the lessons of a class went, the newest first. */
+	readRemarks: (_class: number, options?: InvokeOptions) => typedError<Remark[], Problem>(__TAURI_INVOKE("read_remarks", { class: _class }, options)),
+	/** Stores how a lesson went, in place of what was there about it. */
+	writeRemark: (remark: Remark, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("write_remark", { remark }, options)),
+	deleteRemark: (lesson: Part, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("delete_remark", { lesson }, options)),
 	/** How large a backup would be. */
 	backupSize: (options?: InvokeOptions) => typedError<BackupSize, BackupProblem_Serialize>(__TAURI_INVOKE("backup_size", undefined, options)),
 	/**
@@ -1116,12 +1129,68 @@ export type Note = {
 	byTeacher: boolean,
 };
 
+/**  A lesson, several that belong together, or an exam. */
+export type Occasion = Occasion_Serialize | Occasion_Deserialize;
+
+/**  A lesson, several that belong together, or an exam. */
+export type Occasion_Deserialize = {
+	/**  The single lessons, or the one exam. */
+	parts: Part[],
+	/**  Only an exam can be without one. */
+	class?: number | null,
+	/**  Only an exam has one. */
+	title?: string | null,
+	/**  Days like 2027-01-18. Both are the same if it is only one. */
+	first: string,
+	last: string,
+	begins?: string | null,
+	ends?: string | null,
+	room: string,
+	state: LessonState,
+	/**  The teacher says so. */
+	isFinished: boolean,
+};
+
+/**  A lesson, several that belong together, or an exam. */
+export type Occasion_Serialize = {
+	/**  The single lessons, or the one exam. */
+	parts: Part[],
+	/**  Only an exam can be without one. */
+	class: number | null,
+	/**  Only an exam has one. */
+	title: string | null,
+	/**  Days like 2027-01-18. Both are the same if it is only one. */
+	first: string,
+	last: string,
+	begins: string | null,
+	ends: string | null,
+	room: string,
+	state: LessonState,
+	/**  The teacher says so. */
+	isFinished: boolean,
+};
+
 /**  Where a lesson comes from. */
 export type Origin =
 /**  The lesson of the normal week, and the day on which it would be. */
 { kind: "weekly"; id: number; day: string } |
 /**  The timetable program of the school. The number stays the same as long as it is the same lesson. */
 { kind: "program"; id: number };
+
+/**  A lesson that is over, and how it went if the teacher has said it. */
+export type Over = Over_Serialize | Over_Deserialize;
+
+/**  A lesson that is over, and how it went if the teacher has said it. */
+export type Over_Deserialize = {
+	occasion: Occasion_Deserialize,
+	remark?: Remark | null,
+};
+
+/**  A lesson that is over, and how it went if the teacher has said it. */
+export type Over_Serialize = {
+	occasion: Occasion_Serialize,
+	remark: Remark | null,
+};
 
 /**  Everything that the calendar shows. */
 export type Overview = Overview_Serialize | Overview_Deserialize;
@@ -1146,6 +1215,15 @@ export type Overview_Serialize = {
 export type Page = "chatGptUsage" | "geminiUsage" | "geminiKeys" |
 /**  Where the holidays come from. */
 "openHolidays";
+
+/**  Something in the calendar that can be prepared. */
+export type Part =
+/**  A lesson of the normal week, and the day on which it would be. */
+{ kind: "weekly"; id: number; day: string } |
+/**  A lesson of the timetable program. */
+{ kind: "program"; id: number } |
+/**  An exam. */
+{ kind: "date"; id: number };
 
 /**  Why the agent stopped before it was finished. The chat can go on in every case. */
 export type Pause =
@@ -1178,6 +1256,27 @@ export type PlannedMove = {
 export type PlannedRemoval = {
 	path: string,
 	sameAs: string,
+};
+
+/**  A lesson or an exam with what there is for it. */
+export type Preparation = Preparation_Serialize | Preparation_Deserialize;
+
+/**  A lesson or an exam with what there is for it. */
+export type Preparation_Deserialize = {
+	occasion: Occasion_Deserialize,
+	/**  The chats that prepare it. */
+	chats: number[],
+	/**  What they have saved in the class and is still there, the newest first. */
+	files: SavedFile[],
+};
+
+/**  A lesson or an exam with what there is for it. */
+export type Preparation_Serialize = {
+	occasion: Occasion_Serialize,
+	/**  The chats that prepare it. */
+	chats: number[],
+	/**  What they have saved in the class and is still there, the newest first. */
+	files: SavedFile[],
 };
 
 /**  Why something was not done. The teacher's files are then as they were, except after `Unfinished`. */
@@ -1267,6 +1366,17 @@ export type Refused = {
 	reason: Refusal,
 };
 
+/**  How a lesson went, in the words of the teacher. */
+export type Remark = {
+	/**  The lesson, or the first one of a double lesson. */
+	lesson: Part,
+	class: number,
+	/**  When it was. */
+	day: string,
+	begins: string,
+	text: string,
+};
+
 /**  A line that goes when the teacher agrees. */
 export type ReplacedNote = {
 	id: number,
@@ -1284,6 +1394,12 @@ export type SavedBackup = {
 	megabytes: number,
 	/**  So many contents were missing or damaged before, and are not in it. */
 	leftOut: number,
+};
+
+export type SavedFile = {
+	path: string,
+	/**  The newest chat that has saved it. */
+	chat: number,
 };
 
 /**  A place with its notes. */
@@ -1440,6 +1556,31 @@ export type Unshown = "unknownKind" | "locked" | "damaged" |
 "tooLarge" |
 /**  Nothing is wrong with the file. */
 "appFault";
+
+/**  Everything about lessons and exams for the start page. */
+export type Upcoming = Upcoming_Serialize | Upcoming_Deserialize;
+
+/**  Everything about lessons and exams for the start page. */
+export type Upcoming_Deserialize = {
+	/**  A day like 2027-01-18. */
+	today: string,
+	/**  Those of today, and then those of the next day on which a lesson takes place. */
+	lessons: Preparation_Deserialize[],
+	exams: Preparation_Deserialize[],
+	/**  The last lesson of each class, as long as the next one has not begun. */
+	over: Over_Deserialize[],
+};
+
+/**  Everything about lessons and exams for the start page. */
+export type Upcoming_Serialize = {
+	/**  A day like 2027-01-18. */
+	today: string,
+	/**  Those of today, and then those of the next day on which a lesson takes place. */
+	lessons: Preparation_Serialize[],
+	exams: Preparation_Serialize[],
+	/**  The last lesson of each class, as long as the next one has not begun. */
+	over: Over_Serialize[],
+};
 
 export type Waiting =
 /**  The AI service has a problem that should pass. The agent tries again. */

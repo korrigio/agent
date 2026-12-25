@@ -2,6 +2,7 @@
 //! request, and the working folder with its contents. Each step is stored at once, so that a crash loses at most the
 //! last one.
 
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs;
 use std::io::ErrorKind;
@@ -14,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::tools::EARLIER;
-use super::{Item, MarkedPlace, SEARCH_OFF, SentFile, notes, search, tidy};
+use super::{Item, MarkedPlace, SEARCH_OFF, SavedFile, SentFile, notes, search, tidy};
 use crate::ai::{Choice, Message, Service, ToolCall};
 use crate::backup::{self, BackupProblem};
 use crate::files::{Class, Problem, Version, is_version, now, version_of, write_whole};
@@ -418,6 +419,32 @@ impl Store {
         let mut query = self.database.prepare(query)?;
         let items = query.query_map([chat], |row| row.get::<_, String>(0))?;
         items.map(|item| from_json(&item?)).collect()
+    }
+
+    /// All files that these chats have saved, the newest first and each once. The query looks for `Item::Saved` as it is
+    /// written in JSON, so that not every step has to be read.
+    pub fn saved(&self, chats: &[u32]) -> Result<Vec<SavedFile>, Problem> {
+        let query = r#"SELECT id, item FROM steps WHERE chat = ? AND item LIKE '%"kind":"saved"%'"#;
+        let mut query = self.database.prepare_cached(query)?;
+        let mut steps: Vec<(i64, u32, Vec<String>)> = Vec::new();
+        for &chat in chats {
+            for step in
+                query.query_map([chat], |row| Ok((row.get(0)?, row.get::<_, String>(1)?)))?
+            {
+                let (id, item) = step?;
+                if let Item::Saved { files, .. } = from_json(&item)? {
+                    steps.push((id, chat, files));
+                }
+            }
+        }
+        steps.sort_by_key(|(id, ..)| Reverse(*id));
+        let mut seen = HashSet::new();
+        let files = steps.into_iter().flat_map(|(_, chat, files)| {
+            files.into_iter().map(move |path| SavedFile { path, chat })
+        });
+        Ok(files
+            .filter(|file| seen.insert(file.path.clone()))
+            .collect())
     }
 
     /// Stores a step completely or not at all, and then takes it over into `chat`.

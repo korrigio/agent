@@ -19,7 +19,7 @@ export function useBegin({ classId, choice, access, noticed, onBegun }: {
   const begin = async ({ text, places, files }: NewMessage) => {
     setProblem(null);
     if (!await mayGoTo(serviceOf(choice))) return false;
-    const result = await ask(commands.beginChat(classId, choice, text, places, files), explain);
+    const result = await ask(commands.beginChat(classId, choice, text, places, files, []), explain);
     if ("message" in result) {
       setProblem(result.message);
       return false;

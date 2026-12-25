@@ -21,8 +21,8 @@ use korrigio_agent::agent::{
 use korrigio_agent::ai::{Ai, Choice, Effort, Model, Problem as AiProblem, Service};
 use korrigio_agent::backup::{self, Amount, BackupProblem, Backups, RestoreEnd, Start};
 use korrigio_agent::calendar::{
-    Calendar, CalendarEvent, Day, EventDetails, EventKind, FederalState, GoesTo, KindChoice,
-    WeeklyDetails, Weeks,
+    Calendar, CalendarEvent, Day, EventDetails, EventKind, FederalState, GoesTo, KindChoice, Part,
+    Remark, WeeklyDetails, Weeks,
 };
 use korrigio_agent::files::{Change, FileChange, FileService, Files, Problem, find_missing};
 use korrigio_agent::key_store::{KeyStore, Refused};
@@ -575,7 +575,9 @@ impl World {
                     .unwrap(),
             ),
             None => {
-                let begun = self.agent.begin(class, self.choice, text, places, files);
+                let begun = self
+                    .agent
+                    .begin(class, self.choice, text, places, files, &[]);
                 begun.await.unwrap()
             }
         };
@@ -587,7 +589,7 @@ impl World {
     async fn begin(&self, class: Option<u32>, text: &str) -> (u32, JoinHandle<()>) {
         let (chat, work) = self
             .agent
-            .begin(class, self.choice, text, vec![], &[])
+            .begin(class, self.choice, text, vec![], &[], &[])
             .await
             .unwrap();
         (chat, tokio::spawn(work))
@@ -2612,7 +2614,7 @@ async fn the_chats_of_a_removed_class_stay_without_a_class() {
     assert_eq!(world.list().await[0].class, None);
     let gone = world
         .agent
-        .begin(Some(class), world.choice, "Neu.", vec![], &[])
+        .begin(Some(class), world.choice, "Neu.", vec![], &[], &[])
         .await;
     assert_eq!(gone.err(), Some(Problem::Unknown));
     assert_eq!(world.files(), ["a.txt"]);
@@ -5375,7 +5377,7 @@ async fn a_message_with_a_place_is_complete_after_the_app_ended() {
     let places = vec![place(&version, 1, HEADING)];
     let begun = world
         .agent
-        .begin(Some(world.class), world.choice, "Hier.", places, &[]);
+        .begin(Some(world.class), world.choice, "Hier.", places, &[], &[]);
     let (chat, work) = begun.await.unwrap();
     // It is stored, and nothing of the work was done.
     drop(work);
@@ -5394,7 +5396,7 @@ async fn a_place_needs_a_class_and_its_file_says_nothing_for_the_teacher() {
     let mut marked = place(&version, 1, HEADING);
     let begun = world
         .agent
-        .begin(None, world.choice, "Hier.", vec![marked.clone()], &[]);
+        .begin(None, world.choice, "Hier.", vec![marked.clone()], &[], &[]);
     assert_eq!(begun.await.err(), Some(Problem::Unknown));
     assert!(world.list().await.is_empty());
 
@@ -5953,7 +5955,7 @@ async fn a_pasted_picture_reaches_the_agent() {
     let ids = ids(&added);
     let again = world
         .agent
-        .begin(None, world.choice, "Noch einmal.", vec![], &ids);
+        .begin(None, world.choice, "Noch einmal.", vec![], &ids, &[]);
     assert_eq!(again.await.err(), Some(Problem::Unknown));
 }
 
@@ -5967,7 +5969,9 @@ async fn added_files_are_there_after_the_app_ended_and_go_with_the_chat() {
     std::fs::remove_file(picture).unwrap();
     std::fs::remove_file(sheet).unwrap();
     let ids = ids(&added);
-    let begun = world.agent.begin(None, world.choice, "Hier.", vec![], &ids);
+    let begun = world
+        .agent
+        .begin(None, world.choice, "Hier.", vec![], &ids, &[]);
     let (chat, work) = begun.await.unwrap();
     drop(work);
     world.restart();
@@ -6250,7 +6254,7 @@ async fn a_message_has_room_for_ten_files_and_a_chat_for_100_megabytes() {
     // In another chat it can still be sent.
     let (_, work) = world
         .agent
-        .begin(None, world.choice, "Neu.", vec![], &one)
+        .begin(None, world.choice, "Neu.", vec![], &one, &[])
         .await
         .unwrap();
     drop(work);
@@ -6717,6 +6721,243 @@ async fn a_chat_gets_the_lessons_of_its_class_and_never_the_link() {
     assert!(!request.contains("The next lessons"), "{request}");
 }
 
+/// Enters a lesson that is every week on this day.
+async fn enter_lesson(agent: &Agent, class: u32, day: &str, begins: &str, ends: &str) {
+    let day = Day::parse(day).unwrap();
+    let lesson = WeeklyDetails {
+        class,
+        weekday: u8::try_from(day.monday().days_until(day) + 1).unwrap(),
+        number: None,
+        begins: begins.into(),
+        ends: ends.into(),
+        room: String::new(),
+        weeks: Weeks::Every,
+    };
+    agent.write_weekly(None, lesson).await.unwrap();
+}
+
+/// What the teacher says about a lesson so many days ago.
+async fn write_remark(agent: &Agent, class: u32, days_ago: u32, text: &str) {
+    let remark = Remark {
+        lesson: Part::Program { id: days_ago },
+        class,
+        day: in_days(-i64::from(days_ago)),
+        begins: "08:00".into(),
+        text: text.into(),
+    };
+    agent.write_remark(&remark).await.unwrap();
+}
+
+/// The chat knows its lesson and how the last ones went, and nothing of that from another class.
+#[tokio::test]
+async fn a_chat_prepares_a_lesson_and_builds_on_the_last_ones() {
+    let world = World::new(vec![]).await;
+    let (agent, class) = (&world.agent, world.class);
+    let other = new_class(agent, world.root.path().join("9c")).await;
+    let tomorrow = in_days(1);
+    enter_lesson(agent, class, &tomorrow, "08:00", "08:45").await;
+    enter_lesson(agent, class, &tomorrow, "08:45", "09:30").await;
+    enter_lesson(agent, other, &tomorrow, "10:00", "10:45").await;
+    world
+        .enter_as_teacher(exam(Some(class), "Globus", &in_days(3)))
+        .await;
+    for (days_ago, text) in [
+        (30, "Ganz am Anfang."),
+        (9, "Neun."),
+        (8, "Acht."),
+        (7, "Sieben."),
+        (6, "Sechs."),
+        (5, "Kapitel 1.7 ist \"fertig\"."),
+    ] {
+        write_remark(agent, class, days_ago, text).await;
+    }
+    write_remark(agent, other, 4, "Fremde Stunde.").await;
+    let coming = agent.upcoming().await.unwrap();
+    assert_eq!((coming.today, coming.lessons.len()), (in_days(0), 2));
+    let [own, foreign] = [0, 1].map(|index| coming.lessons[index].occasion.clone());
+    assert_eq!(own.parts.len(), 2);
+    let parts = [own.parts.clone(), coming.exams[0].occasion.parts.clone()].concat();
+
+    let date = in_days(20);
+    world.then(vec![
+        remember(
+            "class",
+            "Kapitel 1.7 ist fertig",
+            "Kapitel 1.7 ist fertig",
+            json!({}),
+        ),
+        remember("class", "Neunte Klasse", "Fremde Stunde", json!({})),
+        // An old sentence is no reason to enter a date.
+        enter("Test", &date, "Kapitel 1.7 ist fertig", json!({})),
+        call(
+            "read_calendar",
+            json!({ "first": in_days(-30), "last": in_days(-9) }),
+        ),
+        python("open('8b/a.txt', 'w').write('eins'); open('8b/b.txt', 'w').write('zwei')"),
+        save(&["8b/a.txt", "8b/b.txt"]),
+        python("open('8b/b.txt', 'w').write('drei')"),
+        save(&["8b/b.txt"]),
+        say("Fertig."),
+    ]);
+    let begun = agent.begin(Some(class), world.choice, "Los.", vec![], &[], &parts);
+    let (chat, work) = begun.await.unwrap();
+    work.await;
+    let results = world.results();
+    assert!(results[0].starts_with("Stored."), "{results:?}");
+    assert!(results[1].starts_with("Nothing was stored"), "{results:?}");
+    assert!(results[2].starts_with("Nothing was changed"), "{results:?}");
+    let (old, new) = ("\"Ganz am Anfang.\"", "\"Neun.\"");
+    assert!(
+        results[3].contains(old) && results[3].contains(new),
+        "{}",
+        results[3]
+    );
+    assert!(!results[3].contains("Acht."), "{}", results[3]);
+    let dates = world.dates();
+    let prepares = dates.split_once("what this chat prepares:\n").unwrap().1;
+    let mut lines = prepares.lines();
+    let first = lines.next().unwrap();
+    assert!(first.starts_with("the double lesson on "), "{first}");
+    assert!(
+        first.ends_with(&format!("{tomorrow}, 08:00 to 09:30")),
+        "{first}"
+    );
+    let second = lines.next().unwrap();
+    assert!(
+        second.starts_with("the exam [") && second.contains("\"Globus\""),
+        "{second}"
+    );
+    let past = lines.skip(1).take_while(|line| !line.is_empty());
+    let past: Vec<&str> = past.map(|line| line.split_once(": ").unwrap().1).collect();
+    // The newest five, in the order in which it happened.
+    let expected = [
+        "Neun.",
+        "Acht.",
+        "Sieben.",
+        "Sechs.",
+        "Kapitel 1.7 ist \"fertig\".",
+    ];
+    assert_eq!(past, expected.map(|text| format!("{text:?}")));
+    let everything = world.requests().pop().unwrap().to_string();
+    assert!(!everything.contains("Fremde Stunde.\\\""), "{everything}");
+    assert!(!everything.contains("10:00 to 10:45"), "{everything}");
+
+    // The start page shows it with its files, the newest first.
+    let shown = async || agent.upcoming().await.unwrap();
+    let files = |of: &agent::Preparation| {
+        let files = of.files.iter().map(|file| (file.path.clone(), file.chat));
+        files.collect::<Vec<_>>()
+    };
+    let file = |name: &str| (format!("8b/{name}"), chat);
+    let coming = shown().await;
+    assert_eq!(coming.lessons[0].chats, [chat]);
+    assert_eq!(files(&coming.lessons[0]), [file("b.txt"), file("a.txt")]);
+    assert_eq!(files(&coming.exams[0]), files(&coming.lessons[0]));
+    assert!(coming.lessons[1].chats.is_empty() && coming.lessons[1].files.is_empty());
+    std::fs::remove_file(world.path("b.txt")).unwrap();
+    assert_eq!(files(&shown().await.lessons[0]), [file("a.txt")]);
+    // A drive that is not there takes nothing else away.
+    let away = world.root.path().join("weg");
+    std::fs::rename(world.path(""), &away).unwrap();
+    let coming = shown().await;
+    assert_eq!(
+        (&coming.lessons[0].chats[..], files(&coming.lessons[0])),
+        (&[chat][..], vec![])
+    );
+    std::fs::rename(&away, world.path("")).unwrap();
+
+    // It is given to another lesson and taken from the first one, also twice.
+    let offered = agent.occasions(chat).await.unwrap();
+    assert!(offered.iter().all(|one| one.occasion.class == Some(class)));
+    let later = offered.iter().find(|one| one.chats.is_empty()).unwrap();
+    for _ in 0..2 {
+        agent.prepare(chat, &own.parts, false).await.unwrap();
+        agent
+            .prepare(chat, &later.occasion.parts, true)
+            .await
+            .unwrap();
+        agent.set_finished(class, &own.parts, true).await.unwrap();
+    }
+    let coming = shown().await;
+    assert!(coming.lessons[0].chats.is_empty() && coming.lessons[0].occasion.is_finished);
+    let offered = agent.occasions(chat).await.unwrap();
+    let own = offered.iter().filter(|one| !one.chats.is_empty());
+    assert_eq!(own.count(), 2, "a lesson and the exam");
+    // What is over by now is no work any more, and an exam over several days has both of them.
+    let old = world
+        .enter_as_teacher(exam(Some(class), "Vorbei", &in_days(-1)))
+        .await;
+    let long = EventDetails {
+        last: in_days(5),
+        begins: Some("14:00".into()),
+        ends: Some("10:00".into()),
+        ..exam(Some(class), "Mündlich", &in_days(4))
+    };
+    let long = world.enter_as_teacher(long).await;
+    let dates = [old, long].map(|id| Part::Date { id });
+    agent.prepare(chat, &dates, true).await.unwrap();
+    *world.chat.lock().unwrap() = Some(chat);
+    let suggestion = note("class", "Aufgabe 1", "Kapitel 1.7 ist fertig", json!({}));
+    world.then(vec![suggest(&[suggestion]), say("So?")]);
+    world.finish("Weiter.").await;
+    let result = world.results().pop().unwrap();
+    assert!(result.starts_with("The teacher sees"), "{result}");
+    let dates = world.dates();
+    let prepares = dates.split_once("what this chat prepares:\n").unwrap().1;
+    assert!(!prepares.contains("Vorbei"), "{prepares}");
+    assert!(
+        prepares.contains(&format!("{}, 14:00 to ", in_days(4))),
+        "{prepares}"
+    );
+    assert!(
+        prepares.contains(&format!("{}, 10:00\n", in_days(5))),
+        "{prepares}"
+    );
+
+    // A lesson of another class does not become one of this chat.
+    agent.prepare(chat, &foreign.parts, true).await.unwrap();
+    assert!(shown().await.lessons[1].chats.is_empty());
+    assert_eq!(
+        agent.prepare(4711, &foreign.parts, true).await,
+        Err(Problem::Unknown)
+    );
+    let gone = agent.set_finished(4711, &foreign.parts, true).await;
+    assert_eq!(gone, Err(Problem::Unknown));
+    assert_eq!(agent.remarks(4711).await, Err(Problem::Unknown));
+
+    agent.delete(chat).unwrap();
+    assert!(shown().await.exams[0].chats.is_empty());
+    agent.remove_class(class).await.unwrap();
+    assert_eq!(agent.remarks(other).await.unwrap().len(), 1);
+}
+
+/// It gets a class later, and only then it can prepare something.
+#[tokio::test]
+async fn a_chat_without_a_class_prepares_nothing() {
+    let world = World::new(vec![say("Ja."), say("Ja.")]).await;
+    let (agent, class) = (&world.agent, world.class);
+    enter_lesson(agent, class, &in_days(1), "08:00", "08:45").await;
+    write_remark(agent, class, 1, "Zu laut.").await;
+    let parts = agent.upcoming().await.unwrap().lessons[0]
+        .occasion
+        .parts
+        .clone();
+    let begun = agent.begin(None, world.choice, "Los.", vec![], &[], &parts);
+    let (chat, work) = begun.await.unwrap();
+    work.await;
+    assert_eq!(agent.occasions(chat).await, Err(Problem::Unknown));
+    assert_eq!(
+        agent.prepare(chat, &parts, true).await,
+        Err(Problem::Unknown)
+    );
+    let request = world.requests().pop().unwrap().to_string();
+    assert!(!request.contains("Zu laut."), "{request}");
+    agent.assign(chat, class).await.unwrap();
+    assert!(agent.upcoming().await.unwrap().lessons[0].chats.is_empty());
+    agent.prepare(chat, &parts, true).await.unwrap();
+    assert_eq!(agent.upcoming().await.unwrap().lessons[0].chats, [chat]);
+}
+
 /// The number that the agent gets, until an exam far away, with holidays and lessons in every second week.
 #[tokio::test]
 async fn counts_the_lessons_over_holidays_and_alternating_weeks() {
@@ -6909,6 +7150,7 @@ async fn a_broken_calendar_stops_nothing_else() {
         call("read_calendar", json!({})),
         enter("Globus", &in_days(3), "Weiter", json!({})),
         remember("class", "Mag Stationen", "Weiter", json!({})),
+        suggest(&[note("class", "Mag Spiele", "Weiter", json!({}))]),
         say("Ja."),
     ]);
     let chat = world.finish("Weiter.").await;
@@ -6920,11 +7162,28 @@ async fn a_broken_calendar_stops_nothing_else() {
     assert!(!results[0].contains("Nothing was changed"));
     assert!(!world.dates().contains("Nothing was changed"));
     assert!(results[2].starts_with("Stored."));
+    assert!(results[3].starts_with("The teacher sees"), "{results:?}");
     assert_eq!(changes_in(&chat), []);
     assert!(world.dates().contains("cannot be opened"));
     let broken = world.agent.calendar(None).await;
     assert_eq!(broken, Err(Problem::CalendarUnavailable));
     let agent = &world.agent;
+    let broken = agent.upcoming().await;
+    assert_eq!(broken, Err(Problem::CalendarUnavailable));
+    // Another one begins, only without its lesson.
+    world.then_in("Zweiter", vec![say("Ja.")]);
+    let parts = [Part::Program { id: 1 }];
+    let begun = agent.begin(
+        Some(world.class),
+        world.choice,
+        "Zweiter.",
+        vec![],
+        &[],
+        &parts,
+    );
+    let (second, work) = begun.await.unwrap();
+    work.await;
+    assert_eq!(world.shown(second).await.pause, None);
     assert_eq!(agent.classes().await.unwrap().len(), 1);
     agent.remove_class(world.class).await.unwrap();
     agent.delete(world.chat()).unwrap();
@@ -7051,6 +7310,15 @@ async fn a_backup_from_the_middle_of_an_answer_goes_on_on_another_computer() {
     let link = timetable_link();
     world.agent.connect_timetable(&link).await.unwrap();
     let week = world.agent.week(None, &in_days(1)).await.unwrap();
+    write_remark(&world.agent, world.class, 3, "Aufgabe 3 fehlt noch.").await;
+    let remarks = world.agent.remarks(world.class).await.unwrap();
+    let offered = world.agent.occasions(world.chat()).await.unwrap();
+    let parts = &offered[0].occasion.parts;
+    world
+        .agent
+        .prepare(world.chat(), parts, true)
+        .await
+        .unwrap();
     world.then_in("Vergiss", vec![say("Gut.")]);
     let (deleted, work) = world
         .begin(None, "Vergiss diesen Satz über Zeitzonen.")
@@ -7174,7 +7442,14 @@ async fn a_backup_from_the_middle_of_an_answer_goes_on_on_another_computer() {
     assert!(week.lessons.len() + week.weekly.len() >= 4, "{week:?}");
     let restored = other.agent.week(None, &in_days(1)).await.unwrap();
     assert_eq!(restored, week);
+    assert_eq!(other.agent.remarks(other.class).await.unwrap(), remarks);
     let chat = other.list().await[0].id;
+    let offered = other.agent.occasions(chat).await.unwrap().into_iter();
+    let prepared = offered.filter(|one| one.chats == [chat]);
+    assert_eq!(
+        prepared.map(|one| one.occasion.parts).collect::<Vec<_>>(),
+        std::slice::from_ref(parts)
+    );
     *other.chat.lock().unwrap() = Some(chat);
     assert_eq!(other.shown(chat).await.pause, Some(Pause::Interrupted));
     // Its unsaved file is still there.

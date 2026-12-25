@@ -10,6 +10,7 @@ mod ics;
 mod import;
 mod kinds;
 mod link;
+mod prepared;
 mod timetable;
 
 use std::path::{Path, PathBuf};
@@ -32,6 +33,7 @@ pub use import::{
     EntryKind, Example, GoesTo, KindChoice, SourceKind, TimetableProblem, TimetableSource,
 };
 use link::Links;
+pub use prepared::{Coming, Now, Occasion, Over, Part, Planned, Remark};
 pub use timetable::{
     ClassLessons, Lesson, LessonChange, LessonState, Letter, Origin, Week, WeeklyDetails,
     WeeklyLesson, Weeks,
@@ -44,7 +46,7 @@ const MAX_NOTE: usize = 500;
 const MAX_DAYS: i64 = 366;
 
 /// What `open` makes.
-pub(crate) const FORMAT: i32 = 2;
+pub(crate) const FORMAT: i32 = 3;
 
 /// `before` and `after` are whole dates with their numbers.
 const TABLES: &str = "
@@ -319,11 +321,6 @@ impl Calendar {
         self.with(|store| Day::today(store))
     }
 
-    /// What the clock of the computer says, like 08:00.
-    pub fn clock(&self) -> Result<String, Problem> {
-        self.with(|store| timetable::clock(store))
-    }
-
     /// All dates, and the holidays of this state.
     pub fn overview(&self, state: Option<FederalState>) -> Result<Overview, Problem> {
         self.with(|store| {
@@ -352,7 +349,10 @@ impl Calendar {
                 }
                 remove(&change, id)?;
             }
-            insert(&change, &details)?;
+            let new = insert(&change, &details)?;
+            if let Some(id) = replaces {
+                prepared::renumber(&change, id, new)?;
+            }
             Ok(change.commit()?)
         })
     }
@@ -402,6 +402,9 @@ impl Calendar {
             }
             let after = details.map(|details| {
                 let id = insert(&change, &details)?;
+                if let Some(before) = &before {
+                    prepared::renumber(&change, before.id, id)?;
+                }
                 Ok::<_, Problem>(CalendarEvent { id, details })
             });
             let after = after.transpose()?;
@@ -433,11 +436,13 @@ impl Calendar {
             let Some(undone) = undoable(&change, id)? else {
                 return Ok(false);
             };
-            if let Some(after) = undone.after {
+            if let Some(after) = &undone.after {
                 remove(&change, after.id)?;
             }
-            if let Some(before) = undone.before {
-                insert(&change, &before.details)?;
+            if let Some(before) = &undone.before {
+                let new = insert(&change, &before.details)?;
+                let last = undone.after.as_ref().unwrap_or(before).id;
+                prepared::renumber(&change, last, new)?;
             }
             change.execute("DELETE FROM changes WHERE id = ?", [id])?;
             change.commit()?;
@@ -445,7 +450,7 @@ impl Calendar {
         })
     }
 
-    /// The class does not exist any more, and its dates and lessons go with it.
+    /// The class does not exist any more. Its dates and lessons go with it, and what the teacher has written about them.
     pub fn forget_class(&self, class: u32) -> Result<(), Problem> {
         self.with(|store| {
             let change = store.transaction()?;
@@ -454,11 +459,13 @@ impl Calendar {
         })
     }
 
-    /// The chat was deleted, so nobody can take back its changes any more. The dates stay.
+    /// The chat was deleted, so it prepares nothing, and nobody can take back its changes any more. The dates stay.
     pub fn forget_chat(&self, chat: &str) -> Result<(), Problem> {
         self.with(|store| {
-            store.execute("DELETE FROM changes WHERE chat = ?", [chat])?;
-            Ok(())
+            let change = store.transaction()?;
+            change.execute("DELETE FROM changes WHERE chat = ?", [chat])?;
+            prepared::forget_chat(&change, chat)?;
+            Ok(change.commit()?)
         })
     }
 }
@@ -485,8 +492,13 @@ fn open(file: &Path, classes: &[Class]) -> Result<Connection, Problem> {
         0 => {
             database.execute_batch(TABLES)?;
             database.execute_batch(LESSONS)?;
+            database.execute_batch(prepared::TABLES)?;
         }
-        1 => database.execute_batch(LESSONS)?,
+        1 => {
+            database.execute_batch(LESSONS)?;
+            database.execute_batch(prepared::TABLES)?;
+        }
+        2 => database.execute_batch(prepared::TABLES)?,
         FORMAT => {}
         _ => {
             eprintln!("the calendar has the unknown format {format}");
@@ -495,7 +507,8 @@ fn open(file: &Path, classes: &[Class]) -> Result<Connection, Problem> {
     }
     let change = database.transaction()?;
     let query = "SELECT class FROM events WHERE class IS NOT NULL UNION SELECT class FROM changes
-                 UNION SELECT class FROM weekly UNION SELECT class FROM kinds WHERE class IS NOT NULL";
+                 UNION SELECT class FROM weekly UNION SELECT class FROM kinds WHERE class IS NOT NULL
+                 UNION SELECT class FROM prepared UNION SELECT class FROM remarks";
     let named: Vec<u32> = (change.prepare(query)?)
         .query_map([], |row| row.get(0))?
         .collect::<Result<_, _>>()?;
@@ -512,6 +525,7 @@ fn forget(change: &Connection, class: u32) -> Result<(), Problem> {
     change.execute("DELETE FROM events WHERE class = ?", [class])?;
     change.execute("DELETE FROM changes WHERE class = ?", [class])?;
     timetable::forget(change, class)?;
+    prepared::forget(change, class)?;
     import::forget(change, class)
 }
 

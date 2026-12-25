@@ -669,7 +669,7 @@ fn refuses_a_database_that_the_app_has_not_written() {
         (CALENDAR, "CREATE VIEW v AS SELECT 1".into()),
         (CALENDAR, "DROP TABLE changes".into()),
     ];
-    let newer = [(HISTORY, 3), (CHATS, 8), (CALENDAR, 3)]
+    let newer = [(HISTORY, 3), (CHATS, 8), (CALENDAR, 4)]
         .map(|(store, format)| (store, format!("PRAGMA user_version = {format}")));
     let damaged = damaged.into_iter().map(|it| (it, BackupProblem::Damaged));
     let all = damaged.chain(newer.into_iter().map(|it| (it, BackupProblem::Newer)));
@@ -730,11 +730,11 @@ fn reads_what_older_versions_have_written() {
     desk.database(CHATS)
         .execute_batch("DROP TABLE said; PRAGMA user_version = 6")
         .unwrap();
-    // There were no lessons yet.
+    // There were no lessons yet, and nothing about them.
     desk.database(CALENDAR)
         .execute_batch(
             "DROP TABLE weekly; DROP TABLE singles; DROP TABLE letters; DROP TABLE source; DROP TABLE kinds;
-             DROP TABLE lessons; PRAGMA user_version = 1;",
+             DROP TABLE lessons; DROP TABLE prepared; DROP TABLE remarks; PRAGMA user_version = 1;",
         )
         .unwrap();
     let data = tempfile::tempdir().unwrap();

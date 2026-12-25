@@ -23,6 +23,7 @@ mod show;
 mod store;
 mod tidy;
 mod tools;
+mod upcoming;
 
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -35,7 +36,7 @@ use specta::Type;
 use tokio_util::sync::CancellationToken;
 
 use crate::ai::{self, Ai, Choice, Message, Request, Round, Source, ToolResult};
-use crate::calendar::{Calendar, CalendarEvent};
+use crate::calendar::{Calendar, CalendarEvent, Part};
 use crate::files::{Class, FileService, Files, Opened, Problem, Version, version_of};
 use crate::pages::Pages;
 use crate::settings::{Settings, SettingsFile, Wording};
@@ -51,6 +52,7 @@ use shared::Working;
 pub use show::{Comparison, Content, Document, Drawing, DrawnPage, Unshown};
 pub(crate) use store::FORMAT as CHATS_FORMAT;
 use store::{Chat, Contents, Enclosed, Step, WorkFile, short_name};
+pub use upcoming::{Preparation, SavedFile, Upcoming};
 
 /// Always complete: the model has to know how to plan before its first answer, and also after a long chat was shortened.
 /// What it needs only for making documents is in `workspace/office/` and is read before the first file.
@@ -369,7 +371,7 @@ impl Agent {
             .await
     }
 
-    /// Begins a chat with a message of the teacher.
+    /// Begins a chat with a message of the teacher. It prepares these lessons or this exam of its class.
     pub async fn begin(
         self: &Arc<Self>,
         class: Option<u32>,
@@ -377,6 +379,7 @@ impl Agent {
         text: &str,
         places: Vec<MarkedPlace>,
         files: &[u32],
+        prepares: &[Part],
     ) -> Result<(u32, Work), Problem> {
         match class {
             Some(class) => self.check_known(class).await?,
@@ -386,6 +389,15 @@ impl Agent {
         let step = self.teacher_message(&chat, text, places, files)?;
         self.store(|store| store.create(&mut chat, step, &short_name(text)))?;
         self.remove_files(files);
+        if !prepares.is_empty()
+            && let Err(problem) = self.prepare(chat.id, prepares, true).await
+        {
+            // The chat goes on without it, and the teacher can choose the lesson again beside its name.
+            eprintln!(
+                "chat {} does not know what it prepares: {problem:?}",
+                chat.id
+            );
+        }
         let working = self.start(chat.id)?;
         Ok((chat.id, Box::pin(self.clone().work(chat, working))))
     }
@@ -683,7 +695,7 @@ impl Agent {
         let today = events::with_weekday(&today.to_string());
         let notes = notes::describe(&notes);
         let wording = self.wording();
-        let events = self.next_events(chat.class).await?;
+        let events = self.next_events(chat).await?;
         Ok(format!(
             "{INSTRUCTIONS}\n# This chat\n\nToday is {today}. {about}\n\n# Groups of people\n\n{wording}\n\n# The calendar when this work began\n\n{events}\n\n# Your notes when this work began\n\n{notes}"
         ))

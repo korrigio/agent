@@ -12,7 +12,7 @@ use tauri_plugin_dialog::{DialogExt, FileDialogBuilder, FilePath};
 
 use crate::agent::{
     Added, Agent, ChatEntry, Comparison, Document, Drawing, FoundChat, MarkedPlace, Place,
-    Progress, Section,
+    Preparation, Progress, Section, Upcoming,
 };
 use crate::ai::{self, Account, Accounts, Ai, Choice};
 use crate::backup::{
@@ -20,7 +20,7 @@ use crate::backup::{
 };
 use crate::calendar::{
     Day, EventDetails, FederalState, HolidaysProblem, KindChoice, LessonChange, Letter, Overview,
-    TimetableProblem, TimetableSource, Week, WeeklyDetails,
+    Part, Remark, TimetableProblem, TimetableSource, Week, WeeklyDetails,
 };
 use crate::files::{Class, Entry, FileService, Listing, MissingFolder, Problem, find_missing};
 use crate::intake::{self, Drag, Drops, FileSource};
@@ -423,8 +423,9 @@ pub async fn begin_chat(
     text: String,
     places: Vec<MarkedPlace>,
     files: Vec<u32>,
+    prepares: Vec<Part>,
 ) -> Result<u32, Problem> {
-    let begun = agent.begin(class, choice, &text, places, &files);
+    let begun = agent.begin(class, choice, &text, places, &files, &prepares);
     let (chat, work) = begun.await?;
     tauri::async_runtime::spawn(work);
     Ok(chat)
@@ -645,6 +646,57 @@ pub async fn remove_timetable(agent: TheAgent<'_>) -> Result<(), TimetableProble
 #[tauri::command]
 pub async fn assign_kinds(agent: TheAgent<'_>, choices: Vec<KindChoice>) -> Result<(), Problem> {
     agent.assign_kinds(&choices).await
+}
+
+/// The next lessons and exams with what is prepared, and the lessons that are just over.
+#[tauri::command]
+pub async fn read_upcoming(agent: TheAgent<'_>) -> Result<Upcoming, Problem> {
+    agent.upcoming().await
+}
+
+/// The lessons and exams that this chat can prepare, and those that it prepares.
+#[tauri::command]
+pub async fn read_occasions(agent: TheAgent<'_>, chat: u32) -> Result<Vec<Preparation>, Problem> {
+    agent.occasions(chat).await
+}
+
+/// From now on this chat prepares these lessons or this exam, or it does not any more.
+#[tauri::command]
+pub async fn set_prepares(
+    agent: TheAgent<'_>,
+    chat: u32,
+    parts: Vec<Part>,
+    is_wanted: bool,
+) -> Result<(), Problem> {
+    agent.prepare(chat, &parts, is_wanted).await
+}
+
+/// The teacher says whether these lessons or this exam are finished.
+#[tauri::command]
+pub async fn set_finished(
+    agent: TheAgent<'_>,
+    class: u32,
+    parts: Vec<Part>,
+    is_finished: bool,
+) -> Result<(), Problem> {
+    agent.set_finished(class, &parts, is_finished).await
+}
+
+/// How the lessons of a class went, the newest first.
+#[tauri::command]
+pub async fn read_remarks(agent: TheAgent<'_>, class: u32) -> Result<Vec<Remark>, Problem> {
+    agent.remarks(class).await
+}
+
+/// Stores how a lesson went, in place of what was there about it.
+#[tauri::command]
+pub async fn write_remark(agent: TheAgent<'_>, remark: Remark) -> Result<(), Problem> {
+    agent.write_remark(&remark).await
+}
+
+#[tauri::command]
+pub async fn delete_remark(agent: TheAgent<'_>, lesson: Part) -> Result<(), Problem> {
+    agent.delete_remark(&lesson).await
 }
 
 /// What writes down the words of the teacher.

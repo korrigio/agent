@@ -3,12 +3,12 @@
 //!
 //! A lesson by hand is stored once with its weekday. Its days are calculated each time, so that new holidays count at once.
 
-use rusqlite::{Connection, OptionalExtension, Row, params};
+use rusqlite::{Connection, Row, params};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use super::holidays::{FederalState, Holidays};
-use super::{Calendar, Day, holidays, import, time};
+use super::{Calendar, Day, holidays, import, prepared, time};
 use crate::files::Problem;
 use crate::one_line;
 
@@ -262,6 +262,10 @@ impl Calendar {
                         // The days on which something was different are not its days any more.
                         change.execute("DELETE FROM singles WHERE weekly = ?", [id])?;
                     }
+                    if known.weekday != details.weekday {
+                        let days = details.weekday.cast_signed() - known.weekday.cast_signed();
+                        prepared::shift(&change, id, days)?;
+                    }
                     let query = "UPDATE weekly SET class = ?, weekday = ?, number = ?, begins = ?, ends = ?, room = ?, weeks = ?
                                  WHERE id = ?";
                     let WeeklyDetails {
@@ -356,7 +360,7 @@ impl Calendar {
 }
 
 /// All lessons from the first day to the last one, those by hand without the holidays, in the order of their times.
-fn lessons(
+pub(super) fn lessons(
     store: &Connection,
     state: Option<FederalState>,
     first: Day,
@@ -598,12 +602,5 @@ pub(super) fn forget(store: &Connection, class: u32) -> Result<(), Problem> {
     Ok(())
 }
 
-/// What the clock says now, like 08:00.
-pub(super) fn clock(store: &Connection) -> Result<String, Problem> {
-    let query = "SELECT strftime('%H:%M', 'now', 'localtime')";
-    let now: Option<String> = store.query_row(query, [], |row| row.get(0)).optional()?;
-    now.ok_or(Problem::Failed)
-}
-
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

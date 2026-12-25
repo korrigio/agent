@@ -8,7 +8,7 @@ use super::Agent;
 use super::events::{list, with_weekday};
 use crate::calendar::{
     CalendarEvent, ClassLessons, Day, EventKind, FederalState, GoesTo, KindChoice, Lesson,
-    LessonChange, LessonState, Letter, Overview, TimetableProblem, TimetableSource, Week,
+    LessonChange, LessonState, Letter, Now, Overview, TimetableProblem, TimetableSource, Week,
     WeeklyDetails,
 };
 use crate::files::Problem;
@@ -44,7 +44,7 @@ impl Agent {
         first: Day,
         last: Day,
     ) -> Result<Lessons, Problem> {
-        let (today, clock) = (self.calendar.today()?, self.calendar.clock()?);
+        let Now { day: today, clock } = self.calendar.now()?;
         let now = (today.to_string(), clock);
         let exams = all.events.iter().filter(|event| {
             let is_exam = event.details.kind == EventKind::Exam;
@@ -87,7 +87,7 @@ impl Agent {
         self.calendar.write_weekly(replaces, details)
     }
 
-    async fn check_class(&self, class: u32) -> Result<(), Problem> {
+    pub(super) async fn check_class(&self, class: u32) -> Result<(), Problem> {
         let classes = self.enter_calendar().await?;
         match classes.iter().any(|known| known.id == class) {
             true => Ok(()),

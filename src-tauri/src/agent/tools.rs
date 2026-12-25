@@ -147,7 +147,7 @@ pub fn tools() -> Vec<Tool> {
             "items": { "type": "integer" },
             "description": "Numbers of notes that are out of date or whose content is in the new text.",
         },
-        "teacher_words": text("The words of the teacher in this chat that show it, copied exactly from their message."),
+        "teacher_words": text("The words of the teacher that show it, copied exactly from their message in this chat or from what they said about a lesson."),
         "is_new": {
             "type": "boolean",
             "description": "Only after a refusal: your note says something else than the one the teacher deleted.",
@@ -256,7 +256,7 @@ pub fn tools() -> Vec<Tool> {
         ),
         tool(
             "read_calendar",
-            "Shows all dates of this class with their numbers and notes, its lessons with those that are cancelled and how many are left before each exam, and the holidays and days off of the teacher's state.",
+            "Shows all dates of this class with their numbers and notes, its lessons with those that are cancelled and how many are left before each exam, what the teacher said about how past lessons went, and the holidays and days off of the teacher's state.",
             json!({
                 "first": text("First day, like 2027-01-18. Today if left out."),
                 "last": text("Last day. A year after the first one if left out."),

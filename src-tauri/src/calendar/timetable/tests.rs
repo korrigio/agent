@@ -12,7 +12,7 @@ fn day(text: &str) -> Day {
     Day::parse(text).unwrap()
 }
 
-fn classes(ids: &[u32]) -> Vec<Class> {
+pub(in crate::calendar) fn classes(ids: &[u32]) -> Vec<Class> {
     let class = |id: &u32| Class {
         id: *id,
         name: format!("Klasse {id}"),
@@ -21,7 +21,7 @@ fn classes(ids: &[u32]) -> Vec<Class> {
     ids.iter().map(class).collect()
 }
 
-fn calendar() -> (TempDir, Calendar) {
+pub(in crate::calendar) fn calendar() -> (TempDir, Calendar) {
     let data = tempfile::tempdir().unwrap();
     let calendar = Calendar::new(data.path().into(), Arc::new(Memory::default()));
     calendar.open(&classes(&[1, 2])).unwrap();
@@ -29,7 +29,7 @@ fn calendar() -> (TempDir, Calendar) {
 }
 
 /// On Monday from 8:00 to 8:45.
-fn monday() -> WeeklyDetails {
+pub(in crate::calendar) fn monday() -> WeeklyDetails {
     WeeklyDetails {
         class: 1,
         weekday: 1,
@@ -42,7 +42,7 @@ fn monday() -> WeeklyDetails {
 }
 
 /// A lesson of the school year 2026/27, whenever the test runs.
-fn add(calendar: &Calendar, details: &WeeklyDetails) -> u32 {
+pub(in crate::calendar) fn add(calendar: &Calendar, details: &WeeklyDetails) -> u32 {
     let year = (day("2026-08-01"), day("2027-07-31"));
     let added = calendar.with(|store| {
         insert(store, details, year)?;
@@ -51,7 +51,13 @@ fn add(calendar: &Calendar, details: &WeeklyDetails) -> u32 {
     u32::try_from(added.unwrap()).unwrap()
 }
 
-fn free(calendar: &Calendar, name: &str, only: Option<&str>, first: &str, last: &str) {
+pub(in crate::calendar) fn free(
+    calendar: &Calendar,
+    name: &str,
+    only: Option<&str>,
+    first: &str,
+    last: &str,
+) {
     let added = calendar.with(|store| {
         let query = "INSERT OR IGNORE INTO states VALUES ('DE-BY', '2026-12-25', '2025-08-01', '2028-07-31')";
         store.execute(query, [])?;

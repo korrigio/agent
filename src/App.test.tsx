@@ -484,7 +484,7 @@ test("the first start ends with a talk if the teacher likes", async () => {
   const text = "Lern mich kennen: Stell mir ein paar Fragen zu mir und meinem Unterricht.";
   const choice = { model: "astra", effort: "balanced" };
   expect(called("begin_chat")).toEqual([
-    ["begin_chat", { class: null, choice, text, places: [], files: [] }],
+    ["begin_chat", { class: null, choice, text, places: [], files: [], prepares: [] }],
   ]);
   await vi.waitFor(() =>
     expect(called("write_settings").at(-1)).toEqual(
