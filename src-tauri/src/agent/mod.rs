@@ -9,6 +9,7 @@
 mod added;
 mod commons;
 mod name;
+mod news;
 mod notes;
 mod places;
 mod proposal;
@@ -34,10 +35,11 @@ use tokio_util::sync::CancellationToken;
 use crate::ai::{self, Ai, Choice, Message, Request, Round, Source, ToolResult};
 use crate::files::{Class, FileService, Files, Opened, Problem, Version, version_of};
 use crate::pages::Pages;
-use crate::settings::{SettingsFile, Wording};
+use crate::settings::{Settings, SettingsFile, Wording};
 use crate::workspace::{self, Workspace};
 pub use added::{Added, Chosen, Refusal, Refused, SentFile, WaitingFile};
 pub use commons::Commons;
+pub use news::News;
 pub use notes::{Note, Place, Section, SuggestedNote};
 pub use places::MarkedPlace;
 pub use search::{FoundChat, FoundMessage};
@@ -89,6 +91,10 @@ pub struct Limits {
     pub python: workspace::Limits,
     /// All pictures of one request, as they are sent.
     pub picture_bytes: usize,
+    /// Between the end of the work in a chat and the message of the computer about it.
+    pub before_news: Duration,
+    /// Between two messages of the computer.
+    pub after_news: Duration,
 }
 
 impl Default for Limits {
@@ -103,6 +109,8 @@ impl Default for Limits {
                 ..workspace::Limits::default()
             },
             picture_bytes: 12 * 1024 * 1024,
+            before_news: Duration::from_secs(2),
+            after_news: Duration::from_secs(20),
         }
     }
 }
@@ -653,15 +661,18 @@ impl Agent {
         ))
     }
 
+    /// Without the file the defaults count: it is no reason to stop the work.
+    fn settings(&self) -> Settings {
+        let settings = SettingsFile::new(&self.data).read();
+        settings.unwrap_or_else(|problem| {
+            eprintln!("the settings cannot be read: {problem:?}");
+            Settings::default()
+        })
+    }
+
     /// How the agent names groups of people, as the teacher has set it.
     fn wording(&self) -> String {
-        let settings = SettingsFile::new(&self.data).read();
-        let settings = settings.unwrap_or_else(|problem| {
-            // No reason to stop the work.
-            eprintln!("the settings cannot be read: {problem:?}");
-            Default::default()
-        });
-        let form = match settings.wording {
+        let form = match self.settings().wording {
             Wording::Short => {
                 "Name groups of people in German with the short form: \"die Schüler\", \"die Lehrer\", \"dein Partner\". \
                  Write neither \"Schülerinnen und Schüler\" nor signs within a word as in \"Schüler:innen\", and do not \

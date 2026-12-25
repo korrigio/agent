@@ -117,17 +117,23 @@ export function Conversation(
 
   useEffect(() => {
     let isShown = true;
+    // Behind another window the teacher does not see how the work ended.
+    const see = () => {
+      if (document.hasFocus()) void ask(commands.seeChat(chat), explain);
+    };
     const progress = new Channel<Progress>((step) => {
       if (!isShown) return;
       setTalk((talk) => after(talk, step));
-      // The teacher sees how the work ended, so it is not new in the list.
-      if (step.kind === "now" && !step.value.live) void ask(commands.seeChat(chat), explain);
+      // Then it is not new in the list, and the computer shows no message about it.
+      if (step.kind === "now") see();
     });
     void ask(commands.openChat(chat, progress), explain).then((result) => {
       if (isShown && "message" in result) setProblem(result.message);
     });
+    globalThis.addEventListener("focus", see);
     return () => {
       isShown = false;
+      globalThis.removeEventListener("focus", see);
     };
   }, [chat]);
 

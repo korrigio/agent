@@ -162,7 +162,7 @@ button.icon[aria-disabled="true"] .lucide {
   opacity: 0.55;
 }
 
-:is(input:not([type="radio"]), textarea, select) {
+:is(input:not([type="radio"], [type="checkbox"]), textarea, select) {
   display: block;
   width: 100%;
   padding: 0.5rem 0.75rem;
@@ -173,7 +173,7 @@ button.icon[aria-disabled="true"] .lucide {
   border-radius: 0.5rem;
 }
 
-label > :is(input:not([type="radio"]), select) {
+label > :is(input:not([type="radio"], [type="checkbox"]), select) {
   margin-top: 0.25rem;
 }
 

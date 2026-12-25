@@ -6,6 +6,7 @@ mod child;
 pub mod files;
 mod frames;
 mod intake;
+mod messages;
 pub mod pages;
 mod photo;
 mod settings;
@@ -27,6 +28,7 @@ use agent::{Agent, Commons};
 use ai::{Ai, SystemKeyStore};
 use files::FileService;
 use intake::Drops;
+use messages::Clicks;
 use pages::{Converter, Pages, find_libre_office};
 use settings::SettingsFile;
 use speech::Speech;
@@ -72,7 +74,8 @@ fn set_up(app: &mut App) -> Result<(), Box<dyn Error>> {
     app.manage(Drops::default());
     app.manage(SettingsFile::new(&data));
     app.manage(Arc::new(Speech::new(&std::env::current_exe()?, &data)));
-    app.manage(Arc::new(Agent {
+    app.manage(Clicks::default());
+    let agent = Arc::new(Agent {
         ai: ai.clone(),
         files: files.clone(),
         workspace: supplied_workspace(app.package_info())?,
@@ -81,7 +84,8 @@ fn set_up(app: &mut App) -> Result<(), Box<dyn Error>> {
         data,
         limits: agent::Limits::default(),
         state: agent::State::default(),
-    }));
+    });
+    app.manage(agent.clone());
     app.manage(ai);
     app.manage(files);
     let window = app.config().app.windows.first().cloned();
@@ -93,6 +97,7 @@ fn set_up(app: &mut App) -> Result<(), Box<dyn Error>> {
             NewWindowResponse::Deny
         })
         .build()?;
+    tauri::async_runtime::spawn(messages::tell(window.clone(), agent));
     let handle = app.handle().clone();
     window.on_window_event(move |event| {
         match event {
@@ -141,6 +146,7 @@ fn commands() -> Builder<tauri::Wry> {
             window::add_files,
             window::remove_files,
             window::watch_drops,
+            window::watch_messages,
             window::begin_chat,
             window::send_message,
             window::continue_chat,

@@ -150,11 +150,19 @@ export function App() {
     [classes],
   );
 
-  const go = (next: View) => {
+  const go = useCallback((next: View) => {
     setProblem(null);
     setNotice(null);
     setView(next);
-  };
+  }, [setProblem]);
+  // The teacher has clicked a message of the computer. If it is about several chats, the start page has the list of them.
+  useEffect(() => {
+    const clicked = new Channel<number | null>((chat) =>
+      go(chat === null ? { kind: "start" } : { kind: "chat", classId: null, chat })
+    );
+    // Without it, a click still brings the window to the front.
+    void ask(commands.watchMessages(clicked), explain);
+  }, [go]);
   const openChat = (chat: ChatEntry, item: number | null = null) =>
     go({ kind: "chat", classId: chat.class, chat: chat.id, item });
 

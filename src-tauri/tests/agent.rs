@@ -12,8 +12,8 @@ use axum::http::{StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use korrigio_agent::agent::{
     self, Added, Agent, ChatEntry, ChatState, Chosen, Commons, Comparison, Content, Conversation,
-    Document, Drawing, FoundChat, Item, Limits, Live, MarkedPlace, Pause, Place, Progress, Refusal,
-    Section, SuggestedNote, Unshown, Waiting, Work,
+    Document, Drawing, FoundChat, Item, Limits, Live, MarkedPlace, News, Pause, Place, Progress,
+    Refusal, Section, SuggestedNote, Unshown, Waiting, Work,
 };
 use korrigio_agent::ai::{Ai, Choice, Effort, KeyStore, Model, Problem as AiProblem, Service};
 use korrigio_agent::files::{Change, FileChange, FileService, Files, Problem};
@@ -326,6 +326,8 @@ const REPOSITORY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
 fn small() -> Limits {
     Limits {
         waits: [Duration::from_millis(10); 4],
+        before_news: Duration::from_millis(10),
+        after_news: Duration::from_millis(10),
         ..Limits::default()
     }
 }
@@ -2533,10 +2535,164 @@ async fn a_chat_is_new_until_the_teacher_has_seen_it() {
     assert_eq!(news(&world).await, both);
     world.restart();
     assert_eq!(news(&world).await, both);
+    // An open chat can be behind another program.
     world.shown(one).await;
+    assert_eq!(news(&world).await, both);
+    world.agent.see(one).unwrap();
     world.agent.see(two).unwrap();
     let none = both.map(|(chat, state, _)| (chat, state, false));
     assert_eq!(news(&world).await, none);
+}
+
+type Told = Arc<Mutex<Vec<Vec<News>>>>;
+
+/// What the computer tells from now on.
+fn told(world: &World) -> (Told, JoinHandle<()>) {
+    let told = Arc::new(Mutex::new(Vec::new()));
+    let (agent, kept) = (world.agent.clone(), told.clone());
+    let telling = tokio::spawn(async move {
+        let tell = |news| kept.lock().unwrap().push(news);
+        agent.tell_news(tell).await;
+    });
+    (told, telling)
+}
+
+/// What the computer would tell now.
+async fn news(world: &World) -> Vec<News> {
+    let (told, telling) = told(world);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    telling.abort();
+    let told = std::mem::take(&mut *told.lock().unwrap());
+    told.into_iter().flatten().collect()
+}
+
+fn news_of(chat: u32, name: Option<&str>, state: ChatState) -> News {
+    let name = name.map(Into::into);
+    News { chat, name, state }
+}
+
+/// Lets the agent work in a chat until its end, and gives it a name.
+async fn ended(world: &World, name: &str, reply: Reply) -> u32 {
+    world.then(vec![reply]);
+    let (chat, work) = world.begin(Some(world.class), "Los.").await;
+    world.agent.rename(chat, name).unwrap();
+    work.await.unwrap();
+    chat
+}
+
+#[tokio::test]
+async fn the_computer_tells_once_how_a_chat_ended() {
+    let world = World::new(vec![]).await;
+    for (reply, state) in [
+        (say("Fertig."), ChatState::Finished),
+        (say("Passt das?"), ChatState::Asks),
+        (quota(), ChatState::Paused),
+    ] {
+        let chat = ended(&world, "Globus", reply).await;
+        let expected = [news_of(chat, Some("Globus"), state)];
+        assert_eq!(news(&world).await, expected);
+        assert_eq!(news(&world).await, []);
+    }
+}
+
+#[tokio::test]
+async fn the_computer_tells_nothing_that_the_teacher_knows() {
+    let world = World::new(vec![]).await;
+    let seen = ended(&world, "Gesehen", say("Fertig.")).await;
+    world.agent.see(seen).unwrap();
+    let deleted = ended(&world, "Gelöscht", say("Fertig.")).await;
+    world.agent.delete(deleted).unwrap();
+    assert_eq!(news(&world).await, []);
+
+    // The teacher stops it.
+    world.then(vec![Reply::Hang]);
+    let (stopped, work) = world.begin(Some(world.class), "Los.").await;
+    requested(&world, 3).await;
+    world.agent.stop(stopped);
+    work.await.unwrap();
+    assert_eq!(news(&world).await, []);
+
+    // The teacher has answered at once, and the agent works again.
+    let answered = ended(&world, "Beantwortet", say("Passt das?")).await;
+    world.then(vec![Reply::Hang]);
+    let work = world.agent.send(answered, world.choice, "Ja.", vec![], &[]);
+    let work = tokio::spawn(work.await.unwrap());
+    requested(&world, 5).await;
+    assert_eq!(news(&world).await, []);
+    world.agent.stop(answered);
+    work.await.unwrap();
+    assert_eq!(news(&world).await, []);
+}
+
+/// The window says a moment after the end that the teacher sees it.
+#[tokio::test]
+async fn the_computer_waits_until_the_window_knows_the_end() {
+    let limits = Limits {
+        before_news: Duration::from_secs(1),
+        ..small()
+    };
+    let world = World::with(vec![], limits).await;
+    let (told, telling) = told(&world);
+    let chat = ended(&world, "Gesehen", say("Fertig.")).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    world.agent.see(chat).unwrap();
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    assert_eq!(*told.lock().unwrap(), Vec::<Vec<News>>::new());
+    telling.abort();
+}
+
+/// Others may see the screen, and as long as a chat has no name it is called like its first message.
+#[tokio::test]
+async fn the_computer_shows_nothing_of_what_the_teacher_wrote() {
+    let world = World::new(vec![say("Fertig.")]).await;
+    let broken = Reply::Refuse(500, json!("no"));
+    world.script.names.lock().unwrap().push_back(broken);
+    let (chat, work) = world.begin(None, "Ada hat eine 5 geschrieben.").await;
+    work.await.unwrap();
+    assert_eq!(
+        news(&world).await,
+        [news_of(chat, None, ChatState::Finished)]
+    );
+}
+
+#[tokio::test]
+async fn chats_that_end_together_are_told_together() {
+    let limits = Limits {
+        after_news: Duration::from_secs(2),
+        ..small()
+    };
+    let world = World::with(vec![], limits).await;
+    let (told, telling) = told(&world);
+    let one = ended(&world, "Eins", say("Fertig.")).await;
+    let count = || told.lock().unwrap().len();
+    until("the first one is told", async || count() == 1).await;
+    let two = ended(&world, "Zwei", say("Passt das?")).await;
+    let three = ended(&world, "Drei", say("Fertig.")).await;
+    until("the others are told", async || count() > 1).await;
+    let expected = [
+        vec![news_of(one, Some("Eins"), ChatState::Finished)],
+        vec![
+            news_of(three, Some("Drei"), ChatState::Finished),
+            news_of(two, Some("Zwei"), ChatState::Asks),
+        ],
+    ];
+    assert_eq!(*told.lock().unwrap(), expected);
+    telling.abort();
+}
+
+#[tokio::test]
+async fn the_settings_turn_the_messages_off() {
+    let world = World::new(vec![]).await;
+    let settings = world.root.path().join("data/settings.json");
+    std::fs::write(&settings, r#"{ "silent": true }"#).unwrap();
+    ended(&world, "Eins", say("Fertig.")).await;
+    assert_eq!(news(&world).await, []);
+    // What ended before stays untold.
+    std::fs::write(&settings, "{}").unwrap();
+    assert_eq!(news(&world).await, []);
+    let two = ended(&world, "Zwei", say("Fertig.")).await;
+    let expected = [news_of(two, Some("Zwei"), ChatState::Finished)];
+    assert_eq!(news(&world).await, expected);
 }
 
 /// Before several chats were possible, a new one closed the one before.
@@ -3334,7 +3490,7 @@ async fn gets_to_know_the_teacher_and_stores_what_they_agreed_to() {
     world.agent.watch_chats(watcher).await.unwrap();
     let told_while_working = {
         let told = told.clone();
-        move || assert_eq!(*told.lock().unwrap(), 4, "at first, begun, seen, stored")
+        move || assert_eq!(*told.lock().unwrap(), 3, "at first, begun, stored")
     };
     world.then(vec![
         store_notes("ja, passt"),

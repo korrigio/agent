@@ -16,6 +16,7 @@ use crate::agent::{
 use crate::ai::{self, Account, Accounts, Ai, Choice};
 use crate::files::{Class, Entry, FileService, Listing, Problem};
 use crate::intake::{self, Drag, Drops, FileSource};
+use crate::messages::Clicks;
 use crate::settings::{Settings, SettingsFile};
 use crate::speech::{Dictation, DictationProblem, LoadProblem, Speech};
 
@@ -357,6 +358,16 @@ pub async fn remove_files(agent: TheAgent<'_>, files: Vec<u32>) -> Result<(), Pr
 #[tauri::command]
 pub async fn watch_drops(drops: State<'_, Drops>, drag: Channel<Drag>) -> Result<(), Problem> {
     drops.watch(drag);
+    Ok(())
+}
+
+/// Tells from now on when the teacher clicks a message of the computer: the chat that it is about, or nothing for several.
+#[tauri::command]
+pub async fn watch_messages(
+    clicks: State<'_, Clicks>,
+    chat: Channel<Option<u32>>,
+) -> Result<(), Problem> {
+    clicks.watch(chat);
     Ok(())
 }
 

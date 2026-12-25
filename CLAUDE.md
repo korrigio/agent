@@ -94,6 +94,9 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
 - Every program that works on a document runs through `pages::run` in `src-tauri/src/pages/limited.rs`, which ends it when
   it takes too long or too much memory. The task for the converter forbids it to use the network: a linked picture
   would otherwise be a way out of the closed workspace.
+- When a chat has ended, `src-tauri/src/agent/news.rs` decides whether the teacher learns it, and `src-tauri/src/messages.rs` shows it
+  as a message of the computer. A message never has anything of the content. The teacher has seen a chat only when the window was in
+  front (`src/Conversation.tsx`).
 - What the teacher sets is in `src-tauri/src/settings.rs`. Every field there has a default, so that the file of an older
   version still counts; the window shows them in `src/SettingsPage.tsx`.
 - What the teacher looks at beside a chat is in `src-tauri/src/agent/show.rs`; it uses little of the shared memory, so that

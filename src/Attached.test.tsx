@@ -70,6 +70,7 @@ beforeEach(() => {
           noticed,
           wording: "short",
           files: { open: false, width: 440 },
+          silent: false,
         };
       case "watch_chats": {
         const chat = { class: chatClass, at: 1, state: "finished", isNew: false };

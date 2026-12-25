@@ -81,6 +81,7 @@ beforeEach(() => {
     return null;
   });
   vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(document, "hasFocus").mockReturnValue(true);
 });
 
 afterEach(() => {
@@ -244,6 +245,22 @@ test("shows the steps while the agent works and then the answer", async () => {
   expect(input().value).toBe("Und");
   fireEvent.click(button("Blatt.docx"));
   expect(events.onOpenFile).toHaveBeenCalledWith("Globus/Blatt.docx");
+});
+
+test("behind another window nobody has seen the end, until the teacher comes back", async () => {
+  const inFront = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+  stored = working([QUESTION]);
+  await show();
+  now(talk([QUESTION, agent("Fertig.")]));
+  await screen.findByText("Fertig.");
+  expect(called("see_chat")).toEqual([]);
+  inFront.mockReturnValue(true);
+  fireEvent.focus(window);
+  expect(called("see_chat")).toEqual([["see_chat", { chat: 4 }]]);
+  // Another page shows nothing of the chat.
+  cleanup();
+  fireEvent.focus(window);
+  expect(called("see_chat").length).toBe(1);
 });
 
 test("a chat that is opened in the middle of an answer goes on with it", async () => {
@@ -439,7 +456,7 @@ test("a change counts from the next message on and waits like an unsent text", a
   expect(document.body.textContent)
     .toContain("Ab deiner nächsten Nachricht nutzt dieser Chat dein Google-Konto");
   // The agent works on as before.
-  expect(calls.map(([name]) => name)).toEqual(["watch_drops", "open_chat"]);
+  expect(calls.map(([name]) => name)).toEqual(["watch_drops", "open_chat", "see_chat"]);
   cleanup();
   stored = talk([QUESTION, agent("Fertig.")]);
   await show(BOTH);

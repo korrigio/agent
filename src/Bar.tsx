@@ -19,7 +19,7 @@ export type View =
   | { kind: "start" }
   | {
     kind: "chat";
-    /** Nothing for a chat without a class. */
+    /** Nothing for a chat without a class. The list of the chats is stronger, as soon as it is there. */
     classId: number | null;
     /** Nothing for a chat that has not begun. */
     chat: number | null;

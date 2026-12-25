@@ -76,6 +76,8 @@ export const commands = {
 	removeFiles: (files: number[], options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("remove_files", { files }, options)),
 	/** Tells from now on when files are dragged over the window or dropped. */
 	watchDrops: (drag: Channel<Drag>, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("watch_drops", { drag }, options)),
+	/** Tells from now on when the teacher clicks a message of the computer: the chat that it is about, or nothing for several. */
+	watchMessages: (chat: Channel<number | null>, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("watch_messages", { chat }, options)),
 	/** Begins a chat, with or without a class, and returns its number. The agent works on its own from then on. */
 	beginChat: (_class: number | null, choice: Choice, text: string, places: MarkedPlace[], files: number[], options?: InvokeOptions) => typedError<number, Problem>(__TAURI_INVOKE("begin_chat", { class: _class, choice, text, places, files }, options)),
 	/** Returns as soon as the message is stored. From then on the chat works with this choice. */
@@ -927,6 +929,8 @@ export type Settings_Deserialize = {
 	noticed?: Service[],
 	wording?: Wording,
 	files?: FilesPanel_Deserialize,
+	/**  The computer does not say when a chat has ended. */
+	silent?: boolean,
 };
 
 /**  Every field needs a default, so that the file of an older version still counts. */
@@ -939,6 +943,8 @@ export type Settings_Serialize = {
 	noticed: Service[],
 	wording: Wording,
 	files: FilesPanel_Serialize,
+	/**  The computer does not say when a chat has ended. */
+	silent: boolean,
 };
 
 /**  One version of a page. */

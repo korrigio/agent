@@ -2769,10 +2769,12 @@ dependencies = [
  "base64 0.23.1",
  "dunce",
  "futures-util",
+ "gtk",
  "hayro",
  "image",
  "jpeg-encoder",
  "keyring",
+ "mac-notification-sys",
  "reqwest",
  "rodio",
  "rusqlite",
@@ -2789,6 +2791,7 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-opener",
  "tauri-specta",
+ "tauri-winrt-notification",
  "tempfile",
  "thiserror 2.0.23",
  "tokio",
@@ -2797,6 +2800,7 @@ dependencies = [
  "url",
  "uuid",
  "windows-sys 0.61.2",
+ "zbus",
 ]
 
 [[package]]
@@ -2941,6 +2945,20 @@ dependencies = [
  "cc",
  "libc",
  "pkg-config",
+]
+
+[[package]]
+name = "mac-notification-sys"
+version = "0.6.16"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3742d444d053d3eef0787b08bebde4839dd4540195c8313d119dc4eccbc444a5"
+dependencies = [
+ "cc",
+ "log",
+ "objc2",
+ "objc2-foundation",
+ "time",
+ "uuid",
 ]
 
 [[package]]
@@ -5355,6 +5373,17 @@ dependencies = [
  "dunce",
  "embed-resource",
  "toml",
+]
+
+[[package]]
+name = "tauri-winrt-notification"
+version = "0.9.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8f01786b66918c193611fdfd1c75e665cdd36e3eb081bc31a8820466c2562d16"
+dependencies = [
+ "thiserror 2.0.23",
+ "windows",
+ "windows-version",
 ]
 
 [[package]]

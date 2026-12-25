@@ -46,6 +46,7 @@ beforeEach(() => {
           noticed: ["chatGpt"],
           wording: "short",
           files: { open: false, width: 440 },
+          silent: false,
         };
       case "watch_chats": {
         const chat = { class: 7, at: 1, state: "finished", isNew: false };

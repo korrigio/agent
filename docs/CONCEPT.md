@@ -137,6 +137,8 @@ chats, those that wait for the teacher first.
 **Settings** has everything in one place: AI accounts, model and thoroughness, memory, wording, messages of the computer, and licences.
 
 A message of the computer says when the agent has finished, has a question or was stopped, for example by a limit, while the teacher does something else.
+It names the chat and nothing of its content, because others may see the screen. A click opens the chat. Several chats share one message, and the settings
+turn the messages off.
 
 ## Wording
 

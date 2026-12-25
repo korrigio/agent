@@ -23,6 +23,8 @@ pub struct Settings {
     pub noticed: Vec<Service>,
     pub wording: Wording,
     pub files: FilesPanel,
+    /// The computer does not say when a chat has ended.
+    pub silent: bool,
 }
 
 /// The panel with the files beside a chat, as the teacher left it.
@@ -105,6 +107,7 @@ mod tests {
                 open: true,
                 width: 700,
             },
+            silent: true,
             ..introduced.clone()
         };
         for settings in [&introduced, &all] {

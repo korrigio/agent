@@ -93,6 +93,26 @@ export function SettingsPage(
           {problem?.of === "wording" && <p role="alert">{problem.text}</p>}
         </section>
       )}
+      {settings && (
+        <section aria-labelledby="settings-messages">
+          <h2 id="settings-messages">Meldungen des Computers</h2>
+          <p>
+            Wenn du gerade etwas anderes machst, sagt dir dein Computer, dass der Agent fertig ist,
+            eine Frage hat oder nicht weiterkommt. Die Meldung nennt nur den Namen des Chats.
+          </p>
+          <div className="options">
+            <label>
+              <input
+                type="checkbox"
+                checked={!settings.silent}
+                onChange={() => void change("silent", { silent: !settings.silent })}
+              />
+              <span>Meldungen zeigen</span>
+            </label>
+          </div>
+          {problem?.of === "silent" && <p role="alert">{problem.text}</p>}
+        </section>
+      )}
       <section aria-labelledby="settings-speech">
         <h2 id="settings-speech">Sprechen statt tippen</h2>
         <SpeechModel speech={speech} />

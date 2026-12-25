@@ -39,6 +39,7 @@ const SETTINGS: Settings = {
   noticed: ["chatGpt", "gemini"],
   wording: "short",
   files: { open: false, width: 440 },
+  silent: false,
 };
 const PLAN = `${ROOT}/Plan.docx`;
 const A4: [number, number] = [595, 842];

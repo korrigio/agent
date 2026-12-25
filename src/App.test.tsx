@@ -74,6 +74,7 @@ const SETTINGS: Settings = {
   noticed: ["chatGpt", "gemini"],
   wording: "short",
   files: { open: true, width: 440 },
+  silent: false,
 };
 const FIRST_START: Settings = { ...SETTINGS, introduced: false, noticed: [] };
 
@@ -97,6 +98,7 @@ type Command =
   | "read_settings"
   | "write_settings"
   | "watch_drops"
+  | "watch_messages"
   | "begin_chat"
   | "send_message"
   | "see_chat"
@@ -112,6 +114,8 @@ let accounts: { chatGpt: Account; gemini: Account };
 let chats: ChatEntry[];
 /** Tells the window the chats as they are now. */
 let tellChats: () => void;
+/** Clicks a message of the computer about this chat, or about several. */
+let clickMessage: (chat: number | null) => void;
 let watching: Problem | null;
 /** What else was said and done in every chat. */
 let more: Item[];
@@ -157,6 +161,7 @@ beforeEach(() => {
     read_settings: () => SETTINGS,
     write_settings: () => null,
     watch_drops: () => null,
+    watch_messages: () => null,
     begin_chat: () => 1,
     send_message: () => null,
     see_chat: () => null,
@@ -169,6 +174,10 @@ beforeEach(() => {
   mockIPC((command, input) => {
     calls.push([command, input]);
     if (command === "ai_accounts") return structuredClone(accounts);
+    if (command === "watch_messages") {
+      const { chat } = input as { chat: Channel<number | null> };
+      clickMessage = (clicked) => chat.onmessage(clicked);
+    }
     if (command === "watch_chats") {
       if (watching) return Promise.reject(watching);
       const { list } = input as { list: Channel<ChatEntry[]> };
@@ -498,6 +507,7 @@ test("explains itself again and shows all settings", async () => {
       "KI-Zugänge",
       "Modell und Gründlichkeit",
       "Schreibweise",
+      "Meldungen des Computers",
       "Sprechen statt tippen",
       "Gedächtnis",
       "Lizenzen",
@@ -635,6 +645,37 @@ test("the settings hold how the agent names groups of people", async () => {
   const section = within(screen.getByRole("region", { name: "Schreibweise" }));
   expect((await section.findByRole("alert")).textContent).toBe(explain({ kind: "failed" }));
   expect(radio(/^die Schülerinnen und Schüler$/).checked).toBe(true);
+});
+
+test("the settings turn the messages of the computer off", async () => {
+  render(<App />);
+  await click("Einstellungen");
+  const box = () => screen.getByRole<HTMLInputElement>("checkbox", { name: "Meldungen zeigen" });
+  expect(box().checked).toBe(true);
+  fireEvent.click(box());
+  await vi.waitFor(() => expect(box().checked).toBe(false));
+  expect(called("write_settings"))
+    .toEqual([["write_settings", { settings: { ...SETTINGS, silent: true } }]]);
+  answers.write_settings = fail({ kind: "failed" });
+  fireEvent.click(box());
+  const section = within(screen.getByRole("region", { name: "Meldungen des Computers" }));
+  expect((await section.findByRole("alert")).textContent).toBe(explain({ kind: "failed" }));
+  expect(box().checked).toBe(false);
+});
+
+test("a click on a message of the computer opens the chat, or the list of several", async () => {
+  chats = [chat(4), chat(5, { class: null, state: "asks", isNew: true })];
+  render(<App />);
+  await click("Einstellungen");
+  act(() => clickMessage(4));
+  await screen.findByText("Gesagt in Chat 4");
+  // The bar shows the class of the chat, which the message does not name.
+  screen.getByRole("heading", { name: "8b Geografie" });
+  act(() => clickMessage(5));
+  await screen.findByText("Gesagt in Chat 5");
+  act(() => clickMessage(null));
+  await screen.findByRole("region", { name: "Letzte Chats" });
+  expect(screen.queryByText("Gesagt in Chat 5")).toBeNull();
 });
 
 test("two changes of the settings are stored one after the other", async () => {

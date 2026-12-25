@@ -6,14 +6,15 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use tokio::sync::{Semaphore, SemaphorePermit};
+use tokio::sync::{Notify, Semaphore, SemaphorePermit};
 use tokio_util::sync::CancellationToken;
 
 use super::added::WaitingFiles;
 use super::show::Viewed;
 use super::store::{Chat, Ending, Step, Store, short_name};
 use super::{
-    Agent, ChatEntry, ChatState, Conversation, Item, Live, Pause, Progress, Waiting, unless_stopped,
+    Agent, ChatEntry, ChatState, Conversation, Item, Live, News, Pause, Progress, Waiting,
+    unless_stopped,
 };
 use crate::ai::Message;
 use crate::files::{Class, Problem};
@@ -40,6 +41,8 @@ pub struct State {
     /// The document that the teacher looks at.
     pub(super) viewed: Mutex<Viewed>,
     pub(super) waiting: Mutex<WaitingFiles>,
+    /// Something was added to `ended`.
+    pub(super) has_ended: Notify,
 }
 
 impl Default for State {
@@ -49,6 +52,7 @@ impl Default for State {
             memory: Semaphore::new(MEMORY),
             viewed: Mutex::default(),
             waiting: Mutex::default(),
+            has_ended: Notify::new(),
         }
     }
 }
@@ -59,6 +63,8 @@ struct Shared {
     running: HashMap<u32, Running>,
     /// Why chats stopped since the app was started.
     pauses: HashMap<u32, Pause>,
+    /// Chats that the teacher did not stop themselves and of which the computer has not told them yet.
+    ended: Vec<u32>,
     /// The chat that the window shows.
     open: Option<(u32, Watcher<Progress>)>,
     list: Option<Watcher<Vec<ChatEntry>>>,
@@ -170,6 +176,8 @@ pub struct Working {
     pub stop: CancellationToken,
     /// Why the chat had stopped before.
     earlier: Option<Pause>,
+    /// The teacher learns from the computer how it ended.
+    is_news: bool,
 }
 
 impl Working {
@@ -182,7 +190,8 @@ impl Working {
     }
 
     /// The work has ended by itself or was stopped.
-    pub fn end(self, pause: Option<Pause>) {
+    pub fn end(mut self, pause: Option<Pause>) {
+        self.is_news = pause != Some(Pause::Stopped);
         let mut shared = self.agent.shared();
         if let Some(pause) = pause {
             shared.pauses.insert(self.chat, pause);
@@ -200,6 +209,11 @@ impl Drop for Working {
     fn drop(&mut self) {
         let mut shared = self.agent.shared();
         shared.running.remove(&self.chat);
+        // Under the same lock, so that a chat among those that have ended never works.
+        if self.is_news {
+            shared.ended.push(self.chat);
+            self.agent.state.has_ended.notify_one();
+        }
         shared.turned(self.chat);
     }
 }
@@ -284,12 +298,15 @@ impl Agent {
         };
         shared.running.insert(chat, running);
         let earlier = shared.pauses.remove(&chat);
+        // The teacher has just been there.
+        shared.ended.retain(|ended| *ended != chat);
         shared.turned(chat);
         Ok(Working {
             agent: self.clone(),
             chat,
             stop,
             earlier,
+            is_news: false,
         })
     }
 
@@ -320,11 +337,11 @@ impl Agent {
         let mut shared = self.shared();
         watcher(Progress::Now(shared.conversation(chat)?));
         shared.open = Some((chat, Box::new(watcher)));
-        drop(shared);
-        self.see(chat)
+        Ok(())
     }
 
-    /// The teacher has seen how the work in the chat ended.
+    /// The teacher has seen how the work in the chat ended. The window says it, because an open chat can be behind another
+    /// program.
     pub fn see(&self, chat: u32) -> Result<(), Problem> {
         let mut shared = self.shared();
         if !shared.store()?.head(chat)?.seen {
@@ -332,6 +349,24 @@ impl Agent {
             shared.tell_list();
         }
         Ok(())
+    }
+
+    /// The chats that have ended since the last call and that the teacher has not seen, the newest first.
+    pub(super) fn take_news(&self) -> Result<Vec<News>, Problem> {
+        let mut shared = self.shared();
+        let ended = std::mem::take(&mut shared.ended);
+        let mut news = Vec::new();
+        for entry in shared.entries()? {
+            if ended.contains(&entry.id) && entry.is_new {
+                let is_named = shared.store()?.unnamed(entry.id)?.is_none();
+                news.push(News {
+                    chat: entry.id,
+                    name: is_named.then_some(entry.name),
+                    state: entry.state,
+                });
+            }
+        }
+        Ok(news)
     }
 
     /// Tells the list of all chats, the newest first, now and after every change.
