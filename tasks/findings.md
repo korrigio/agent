@@ -977,7 +977,7 @@ it and `drain-findings.sh` works through it.
 
 ### 2026-12-25 — The timetable, entered by hand or read from a calendar link
 
-* **ID:** f-20261225-06 · **Status:** open · **Area:** app · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20261225-06 · **Status:** handled · **Area:** app · **Root:** - · **Entry:** build · **Blocked:** none
 
 * **Defect:** the app does not know when a class has its lessons, so neither the teacher nor the agent sees when the next lesson is, what is cancelled and how many lessons are left before an exam. Read "Calendar and timetable" in `docs/CONCEPT.md` first; it is the specification.
 * **Depends on:** the entry "A calendar with exams, other dates and holidays". If that is not handled, do not start: leave this entry out, `open` and `Blocked: none`; only a session that was started for this entry alone sets `Blocked: waits-for-earlier-step`, and whoever closes the other entry sets it back to `none`.
@@ -991,6 +991,19 @@ it and `drain-findings.sh` works through it.
 * **Open question:** which package reads calendar files with repeats and time zones correctly, and how is a lesson recognised again after a change when the program behind the link gives it a new number?
 * **Found by:** Felix, 2026-12-25; step 4 of `docs/CONCEPT.md`
 * **Impact class:** behaviour
+
+**Handled 2026-12-25** in d994d44, 5cc344b and 102bca7, decision d-20261225-05, drain session 15593661-4470-4984-9c67-7216b322d3c4.
+
+- **Built:** all seven points of the goal. New are `src-tauri/src/calendar/{ics,kinds,link,import,timetable}.rs`, `src-tauri/src/agent/lessons.rs`, `src/Week.tsx`, `src/Timetable.tsx`, `src/WeeklyForm.tsx`, `src/LessonDialog.tsx` and `src/useTimetable.ts`; `key_store.rs` moved from `ai/`, because the calendar uses it too.
+- **Open question:** `calcard` reads the files, and the app does itself what it gets wrong for more than one series. A lesson is recognised by its kind and time, then by its UID, then by the place it takes, then by its kind in the same week.
+- **Left out on purpose:** single days off that the holidays of the state do not have, for example a day of the school. The plan review showed that this is a question of its own; it is filed as "Days without lessons that the holidays of the state do not have".
+- **The link:** it is only in the key store. Tests look for it in the stores, the backup, the log and the requests to an AI and find nothing; what `reqwest` and the key store say is logged only by kind. Redirects are followed only to `https://` and never from the internet into the own network.
+- **Tests:** repeats with exceptions, time zones, the change of the clocks, whole days, cancelled, moved and vanished lessons, folded lines, broken, cut off and huge files; a server that redirects, is slow, refuses and changes; counting before an exam over holidays and weeks A and B. About 720,000 mangled files gave no crash after one fault of our own (a huge duration) was repaired.
+- **Repaired on the way:** in every list of the app, what was to be read again while something was being changed was lost; now it follows after the change.
+- **Seen:** the week, the forms and the settings in Chrome with simulated data, light and dark, 1700x950, 1100x740 and 720x480, also with an empty week, a missing link and a failed reading.
+- **Reuse:** the weekly repeats of ChessRiddle Studio count from a date and know neither holidays nor weeks A and B, so nothing was copied. Neither the Studio, Korrigio nor Hermes reads calendar files.
+- **Not proven:** a real link from WebUntis, noted in f-20261223-06. The pages in the window of the built app on Windows and macOS were not looked at.
+<!-- ledger-meta {"command":"close","effect_lines":11,"effect_sha256":"c6539765b2d15e1d2703774386c375858f9dff85ad10916ffb5bf2c3f46a3ffb","header_sha256":"73c03380dbe195bf046ffe6b668f278d698a2c8f30f6eaec218300361c776519","header_status":"handled","input_sha256":"1cc57dd50d7a52c8b5e24d6d537b76ff5790a8fa0115cf8b0538eee45654c324","kind":"mutation-receipt","operation":"60cf2eb1292440717f9bee833e75922cc70f6410cbe8db5b512342bf5e19be30","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-06"],"target":"f-20261225-06","v":1} -->
 
 ### 2026-12-25 — The next lessons on the start page, and how a lesson went
 
