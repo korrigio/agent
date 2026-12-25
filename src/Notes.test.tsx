@@ -51,7 +51,12 @@ const renew = () => fireEvent.focus(globalThis.window);
 
 test("shows everything that the chats of a class know", async () => {
   await show();
-  expect(titles()).toEqual(["Über dich", "Fach Geografie", "8b Geografie", "Reihe „Globus“"]);
+  expect(titles()).toEqual([
+    "Über dich",
+    "Fach Geografie",
+    "8b Geografie",
+    "Unterrichtssequenz „Globus“",
+  ]);
   expect(section("Über dich").getByRole("listitem").textContent).toMatch(/Bayern von dir/);
   expect(section("Fach Geografie").getByRole("listitem").textContent).not.toMatch(/von dir/);
   expect(section("8b Geografie").getByText(/wann Prüfungen sind/)).toBeTruthy();
@@ -59,7 +64,7 @@ test("shows everything that the chats of a class know", async () => {
 
 test("shows everything there is, with the class of each series", async () => {
   await show(null);
-  expect(titles().at(-1)).toBe("8b Geografie: Reihe „Globus“");
+  expect(titles().at(-1)).toBe("8b Geografie: Unterrichtssequenz „Globus“");
   // The subject belongs to a class and is chosen there.
   expect(screen.queryByRole("button", { name: "Anderes Fach" })).toBeNull();
 });
@@ -96,10 +101,12 @@ test("a text stays when it could not be stored or its line is gone", async () =>
   sections = normal.slice(0, 3);
   renew();
   await vi.waitFor(() => expect(screen.queryByText("Buch: Terra 8")).toBeTruthy());
-  await vi.waitFor(() => expect(section("Reihe „Globus“").queryAllByRole("listitem")).toEqual([]));
+  await vi.waitFor(() =>
+    expect(section("Unterrichtssequenz „Globus“").queryAllByRole("listitem")).toEqual([])
+  );
   expect(field()!.value).toBe("Ziel: Karten lesen");
   fireEvent.click(button("Abbrechen"));
-  expect(titles()).not.toContain("Reihe „Globus“");
+  expect(titles()).not.toContain("Unterrichtssequenz „Globus“");
 });
 
 test("a full place takes no more lines", async () => {

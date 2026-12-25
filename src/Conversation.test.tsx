@@ -151,7 +151,7 @@ function write(text: string) {
 test("a new chat is open for everything that a teacher prepares", async () => {
   await show();
   const text = document.body.textContent;
-  expect(text).toMatch(/Stunde, eine ganze Reihe, eine Prüfung oder nur ein Arbeitsblatt/);
+  expect(text).toMatch(/Stunde, eine Unterrichtssequenz, eine Prüfung oder nur ein Arbeitsblatt/);
   expect(text).toMatch(/erst eine Idee besprechen, ganz ohne Dateien/);
   expect(text).not.toMatch(/Präsentation|Folien/);
   // There are no kinds of tasks to choose from.

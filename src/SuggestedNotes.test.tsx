@@ -31,7 +31,12 @@ test("shows a suggestion sorted by what it is about, with what changes and what 
     />,
   );
   const titles = screen.getAllByRole("heading", { level: 4 }).map((one) => one.textContent);
-  expect(titles).toEqual(["Über dich", "Fach Geografie", "Diese Klasse", "Reihe „Globus“"]);
+  expect(titles).toEqual([
+    "Über dich",
+    "Fach Geografie",
+    "Diese Klasse",
+    "Unterrichtssequenz „Globus“",
+  ]);
   expect(screen.getAllByRole("listitem").map((one) => one.textContent)).toEqual([
     "Gymnasium in Bayern",
     "Buch: Terra 8",

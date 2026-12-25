@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { Choice, Class_Serialize as Class } from "./bindings.ts";
+import { ClassMenu } from "./ClassMenu.tsx";
 import type { Talking } from "./Conversation.tsx";
 import { MessageField, PlanInUse } from "./MessageField.tsx";
 import { ModelMenu, useChosen } from "./ModelMenu.tsx";
@@ -57,8 +58,8 @@ export function NewChat(
     <div className="page new-chat">
       <Heading>Was möchtest du vorbereiten?</Heading>
       <p>
-        Eine Stunde, eine ganze Reihe, eine Prüfung oder nur ein Arbeitsblatt: Schreib dem Agenten
-        einfach, worum es geht. Ihr könnt auch erst eine Idee besprechen, ganz ohne Dateien.
+        Eine Stunde, eine Unterrichtssequenz, eine Prüfung oder nur ein Arbeitsblatt: Schreib dem
+        Agenten einfach, worum es geht. Ihr könnt auch erst eine Idee besprechen, ganz ohne Dateien.
       </p>
       {notice}
       <MessageField
@@ -72,19 +73,14 @@ export function NewChat(
         below={
           <>
             {classChoice && classChoice.classes.length > 0 && (
-              <label>
-                Klasse
-                <select
-                  value={classId ?? ""}
-                  onChange={({ target: { value } }) =>
-                    classChoice.onChoose(value === "" ? null : Number(value))}
-                >
-                  <option value="">Ohne Klasse</option>
-                  {classChoice.classes.map(({ id, name }) => (
-                    <option key={id} value={id}>{name}</option>
-                  ))}
-                </select>
-              </label>
+              <ClassMenu
+                label="Klasse:"
+                classes={classChoice.classes}
+                classId={classId}
+                none="Ohne Klasse"
+                canBeNone
+                onChoose={classChoice.onChoose}
+              />
             )}
             <ModelMenu choice={next} access={access} onChoose={choose} />
           </>

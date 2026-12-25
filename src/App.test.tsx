@@ -302,9 +302,17 @@ test("sorts twelve classes as teachers number them", async () => {
   await screen.findByRole("heading", START);
   const sorted = ["5a", "5c", "6a", "7a", "7d", "8a", "8b", "9b", "10a", "10c", "11", "12"];
   expect(names()).toEqual(sorted);
-  const options = [...screen.getByLabelText("Klasse").querySelectorAll("option")];
-  expect(options.map((one) => one.textContent)).toEqual(["Ohne Klasse", ...sorted]);
+  fireEvent.click(classMenu());
+  expect(classOptions()).toEqual(["Ohne Klasse", ...sorted]);
 });
+
+/** The button that shows the chosen class and opens the list. */
+const classMenu = () => screen.getByRole<HTMLButtonElement>("combobox");
+const classOptions = () => screen.getAllByRole("option").map((one) => one.textContent);
+function chooseClass(name: string) {
+  fireEvent.click(classMenu());
+  fireEvent.click(screen.getByRole("option", { name }));
+}
 
 const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>("button", { name });
 const WELCOME = { name: "Willkommen bei Korrigio Agent" };
@@ -386,7 +394,7 @@ test("the first start goes on without a folder, and later starts do not explain 
     ["write_settings", { settings: { ...FIRST_START, introduced: true } }],
   ]);
   // There is no class to choose from.
-  expect(screen.queryByLabelText("Klasse")).toBeNull();
+  expect(screen.queryByRole("combobox")).toBeNull();
   cleanup();
 
   // The sign-in has expired since then.
@@ -517,17 +525,18 @@ test("explains itself again and shows all settings", async () => {
 
 test("the start page begins a chat in the chosen class or in none", async () => {
   render(<App />);
-  const choice = await screen.findByLabelText<HTMLSelectElement>("Klasse");
+  await screen.findByRole("heading", START);
+  expect(document.querySelector("select")).toBeNull();
   // With several classes the app does not guess.
-  expect(choice.value).toBe("");
+  expect(classMenu().ariaLabel).toBe("Klasse: Ohne Klasse");
   screen.getByText(/^Ohne Klasse kommt der Agent nur an Dateien, die du hier hinzufügst/);
-  fireEvent.change(choice, { target: { value: "2" } });
+  chooseClass("10c Mathe");
   expect(screen.queryByText(/^Ohne Klasse kommt/)).toBeNull();
   fireEvent.change(screen.getByLabelText("Nachricht"), { target: { value: "Los." } });
   // Both stay while the teacher looks at something else.
   await click("Einstellungen");
   await click("Startseite");
-  expect(screen.getByLabelText<HTMLSelectElement>("Klasse").value).toBe("2");
+  expect(classMenu().ariaLabel).toBe("Klasse: 10c Mathe");
   const begin = (id: number, inClass: number | null) => () => {
     chats = [chat(id, { class: inClass, state: "working" }), ...chats];
     tellChats();
@@ -541,7 +550,8 @@ test("the start page begins a chat in the chosen class or in none", async () => 
   expect(called("begin_chat")[0][1]).toMatchObject({ class: 2, text: "Los." });
 
   await click("Startseite");
-  expect((await screen.findByLabelText<HTMLSelectElement>("Klasse")).value).toBe("");
+  await screen.findByRole("heading", START);
+  expect(classMenu().ariaLabel).toBe("Klasse: Ohne Klasse");
   expect(screen.getByLabelText<HTMLTextAreaElement>("Nachricht").value).toBe("");
   fireEvent.change(screen.getByLabelText("Nachricht"), { target: { value: "Idee" } });
   answers.begin_chat = begin(2, null);
@@ -554,16 +564,16 @@ test("the start page begins a chat in the chosen class or in none", async () => 
 test("the only class is already chosen, but the teacher can begin without it", async () => {
   answers.list_classes = () => [geography];
   render(<App />);
-  const choice = await screen.findByLabelText<HTMLSelectElement>("Klasse");
-  expect(choice.value).toBe("7");
-  fireEvent.change(choice, { target: { value: "" } });
-  expect(choice.value).toBe("");
+  await screen.findByRole("heading", START);
+  expect(classMenu().ariaLabel).toBe("Klasse: 8b Geografie");
+  chooseClass("Ohne Klasse");
+  expect(classMenu().ariaLabel).toBe("Klasse: Ohne Klasse");
 });
 
 test("a class that is gone is no longer chosen on the start page", async () => {
   render(<App />);
-  const choice = () => screen.findByLabelText<HTMLSelectElement>("Klasse");
-  fireEvent.change(await choice(), { target: { value: "2" } });
+  await screen.findByRole("heading", START);
+  chooseClass("10c Mathe");
   answers.list_classes = () => [geography];
   fireEvent.focus(window);
   await vi.waitFor(() => expect(names()).toEqual(["8b Geografie"]));
@@ -1311,12 +1321,25 @@ test("a chat without a class can get one", async () => {
   await click("Senden");
   expect(called("begin_chat")[0][1]).toMatchObject({ class: null });
   await screen.findByRole("heading", { name: "Ohne Klasse" });
-  const choice = await screen.findByRole("combobox");
-  expect([...choice.querySelectorAll("option")].map((one) => one.textContent))
-    .toEqual(["Klasse wählen", "8b Geografie", "10c Mathe"]);
-  fireEvent.change(choice, { target: { value: "7" } });
   const assign = screen.getByRole<HTMLButtonElement>("button", { name: "Zuordnen" });
+  const notChosen = "Zu welcher Klasse gehört dieser Chat? Klasse wählen";
+  expect(classMenu().ariaLabel).toBe(notChosen);
+  expect(assign.disabled).toBe(true);
+  // The system would draw the list of a `<select>`, without the look of the app.
+  expect(document.querySelector("select")).toBeNull();
+  fireEvent.click(classMenu());
+  expect(classOptions()).toEqual(["8b Geografie", "10c Mathe"]);
+  fireEvent.click(screen.getByRole("option", { name: "8b Geografie" }));
+  expect(classMenu().textContent).toBe("8b Geografie");
   expect(assign.disabled).toBe(false);
+  // The class is gone for a moment, and with it the choice.
+  answers.list_classes = () => [maths];
+  fireEvent.focus(window);
+  await vi.waitFor(() => expect(classMenu().ariaLabel).toBe(notChosen));
+  expect(assign.disabled).toBe(true);
+  answers.list_classes = () => [geography, maths];
+  fireEvent.focus(window);
+  await vi.waitFor(() => expect(assign.disabled).toBe(false));
   chats = [chat(5, { class: null, state: "working" }), chat(1, { class: 2 })];
   tellChats();
   await vi.waitFor(() => expect(assign.disabled).toBe(true));

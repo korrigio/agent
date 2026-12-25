@@ -136,7 +136,8 @@ function paste(types: string[]) {
 
 test("files go with the first message, also without a class", async () => {
   await start();
-  fireEvent.change(screen.getByLabelText("Klasse"), { target: { value: "" } });
+  fireEvent.click(screen.getByRole("combobox"));
+  fireEvent.click(screen.getByRole("option", { name: "Ohne Klasse" }));
   answers = [{ files: [PHOTO, SHEET] }];
   await click(ADD);
   await wait(["Tafel.jpg", "Blatt.docx"]);

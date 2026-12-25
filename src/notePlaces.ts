@@ -20,6 +20,6 @@ export function titleOf(place: Place, nameOfClass: string): string {
     case "class":
       return nameOfClass;
     case "series":
-      return `Reihe „${place.name}“`;
+      return `Unterrichtssequenz „${place.name}“`;
   }
 }

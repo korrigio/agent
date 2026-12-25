@@ -132,7 +132,7 @@ button:is(:disabled, [aria-disabled="true"]) {
   opacity: 0.55;
 }
 
-:is(button, input, textarea, select, summary):focus-visible {
+:is(button, input, textarea, summary):focus-visible {
   outline: 3px solid var(--ring);
   outline-offset: 2px;
 }
@@ -162,7 +162,7 @@ button.icon[aria-disabled="true"] .lucide {
   opacity: 0.55;
 }
 
-:is(input:not([type="radio"], [type="checkbox"]), textarea, select) {
+:is(input:not([type="radio"], [type="checkbox"]), textarea) {
   display: block;
   width: 100%;
   padding: 0.5rem 0.75rem;
@@ -173,7 +173,7 @@ button.icon[aria-disabled="true"] .lucide {
   border-radius: 0.5rem;
 }
 
-label > :is(input:not([type="radio"], [type="checkbox"]), select) {
+label > input:not([type="radio"], [type="checkbox"]) {
   margin-top: 0.25rem;
 }
 
@@ -541,8 +541,8 @@ button.more {
   align-items: start;
 }
 
-.assign label {
-  width: 100%;
+.assign > .with-menu {
+  max-width: 100%;
 }
 
 .last-change {
@@ -1491,19 +1491,6 @@ button.back {
   margin-top: 0.5rem;
 }
 
-.below > label {
-  display: flex;
-  gap: 0.375rem;
-  align-items: center;
-}
-
-.below > label > select {
-  width: auto;
-  max-width: 14rem;
-  padding: 0.25rem 0.5rem;
-  margin: 0;
-}
-
 .composer textarea {
   padding: 0.75rem 1rem;
   resize: none;
@@ -1573,7 +1560,6 @@ progress {
   flex-wrap: wrap;
   gap: 0.5rem 1rem;
   align-items: center;
-  justify-content: space-between;
   margin-top: 0.5rem;
   font-size: 0.875rem;
 }
@@ -1582,21 +1568,80 @@ progress {
   color: var(--ink-soft);
 }
 
-/* What the chat works with. The choice opens where the window has more room, over everything else. */
-.model-menu > button {
+/* The class and what the chat works with. The menu opens where the window has more room, over everything else. */
+.with-menu > button {
+  max-width: 100%;
   padding: 0.25rem 0.5rem 0.25rem 0.75rem;
 }
 
-.model-menu > .menu {
+.with-menu > .menu {
   position: fixed;
   z-index: 1;
   width: max-content;
   padding: 0.75rem 1rem;
   overflow-y: auto;
+  font-size: 0.875rem;
   background: var(--sheet);
   border: 1px solid var(--edge-strong);
   border-radius: 0.75rem;
   box-shadow: 0 0.5rem 1.5rem var(--shadow);
+}
+
+/* A long name ends with dots in the button and is whole in the list. */
+.class-menu {
+  max-width: 16rem;
+}
+
+.class-menu .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.class-menu > .menu {
+  padding: 0.375rem;
+}
+
+.class-menu [role="option"] {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  padding: 0.375rem 0.625rem;
+  cursor: pointer;
+  border-radius: 0.375rem;
+}
+
+.class-menu [role="option"] > span {
+  flex: 1;
+  min-width: 0;
+  max-width: 20rem;
+  overflow-wrap: anywhere;
+}
+
+.class-menu [role="option"] > .lucide {
+  color: var(--ink-soft);
+}
+
+.class-menu [role="option"].active {
+  background: var(--tint);
+}
+
+.class-menu [aria-selected="true"],
+.class-menu [aria-selected="true"] > .lucide {
+  color: var(--teal);
+}
+
+/* "Ohne Klasse" stands apart from the classes. */
+.class-menu .apart {
+  position: relative;
+  margin-bottom: 0.75rem;
+}
+
+.class-menu .apart::after {
+  position: absolute;
+  inset: auto 0 -0.375rem;
+  content: "";
+  border-bottom: 1px solid var(--edge);
 }
 
 .menu > p {
