@@ -1,5 +1,5 @@
 #!/usr/bin/env -S uv run --script
-# agent-kit-sha256: e7519cecc71a770b4b79e72b5055e89fee3859ba7b9ac3bf42091f5997b9a218
+# agent-kit-sha256: 2d5530dcb3f8a872226cc55f07fdf77be882e4b9099175f391be6944c039dc54
 # /// script
 # requires-python = ">=3.14"
 # ///
@@ -4152,9 +4152,9 @@ def _write_if_unchanged(
     """Write ``candidate`` only if ``path`` still contains ``expected``.
 
     An unchanged candidate still performs the compare, so a concurrent direct
-    edit refuses before the caller's ``post_commit`` callback runs, but it never
-    replaces the file: a replacement would register a commit attempt for a
-    write that changed nothing.
+    edit refuses before the caller releases its claim, but it never replaces the
+    file: a replacement would register a commit attempt for a write that changed
+    nothing.
     """
     current = _read_ledger_text(path)
     if current != expected:
@@ -6535,25 +6535,22 @@ def _ledger_mutation_scope_clone_locked(path: Path) -> Iterator[str]:
         release_ledger_lock(lock)
 
 
-def _locked_ledger_mutation(
-    path: Path,
-    build: Callable[[str], str],
-    post_commit: Callable[[], None] | None = None,
-) -> None:
+def _write_validated(path: Path, original: str, candidate: str) -> None:
+    """Replace the ledger read as ``original``, unless the result would be invalid."""
+    issues = _validate_text(candidate, path)
+    if issues:
+        raise LedgerError(
+            "the mutation would leave the ledger invalid:\n"
+            + "\n".join(issues)
+        )
+    _write_if_unchanged(path, original, candidate)
+
+
+def _locked_ledger_mutation(path: Path, build: Callable[[str], str]) -> None:
     """Run one validated, compare-and-swap mutation under the ledger lock."""
     path = _canonical_ledger_path(path)
-
     with _ledger_mutation_scope(path) as original:
-        candidate = build(original)
-        issues = _validate_text(candidate, path)
-        if issues:
-            raise LedgerError(
-                "the mutation would leave the ledger invalid:\n"
-                + "\n".join(issues)
-            )
-        _write_if_unchanged(path, original, candidate)
-        if post_commit is not None:
-            post_commit()
+        _write_validated(path, original, build(original))
 
 
 @dataclass(frozen=True)
@@ -8719,8 +8716,7 @@ def _claimed_file_content_proven(
 ) -> bool:
     """Prove a claimed file's structure and ordered whole-file ledger coverage."""
     try:
-        sources = _merge_sources([path], ledger)
-        text = sources[0] if sources else ""
+        text = _merge_source(path, ledger)
         parsed, problems, _vocabulary = parse(
             ledger.path, text=_entry_candidate_text(text, ledger)
         )
@@ -9433,23 +9429,6 @@ def release_spool(
             )
 
 
-def _report_refused_claim(
-    claim: Path, *, batch: str, action: str, stranded: str
-) -> int:
-    """Report a refused spool batch that remains outside the ledger."""
-    batch_label = f" of {batch}" if batch else ""
-    print(
-        f"FAIL a previously refused batch{batch_label} is still unresolved: {claim}\n"
-        f"Fix or remove it before {action} again — proceeding would work the queue "
-        f"while {stranded} sits outside it.\n"
-        f"To retry: correct the files in place, move them back into the spool, and "
-        f"remove the empty claim directory. Nothing re-reads the claim on its own — "
-        f"its existence is the stop signal, so a fixed batch left there stays stranded.",
-        file=sys.stderr,
-    )
-    return 1
-
-
 def _ledger_lock_busy_message(lock: Path, waited_seconds: float) -> str:
     """Format the shared busy diagnostic for command and settle refusals."""
     return (
@@ -9465,31 +9444,27 @@ def _report_ledger_lock_busy(lock: Path, waited_seconds: float) -> int:
     return 1
 
 
-def _merge_sources(claimed: list[Path], ledger: LedgerSnapshot) -> list[str]:
-    """Read, refuse and normalise each claimed filing before it enters the ledger."""
-    sources: list[str] = []
-    for path in claimed:
-        try:
-            text = path.read_text(encoding="utf-8").strip()
-        except (OSError, UnicodeError) as exc:
-            raise LedgerError(f"could not read claimed filing {path}: {exc}") from exc
-        unfenced = _unfenced_text(text)
-        marker = _answer_evidence_marker(unfenced)
-        if marker is not None:
-            raise LedgerError(
-                f"{path} carries '{marker}' answer evidence; only the answer route "
-                "may write it"
-            )
-        try:
-            findings, problems, _vocabulary = parse(
-                ledger.path, text=_entry_candidate_text(text, ledger)
-            )
-        except LedgerError as exc:
-            raise LedgerError(f"could not parse claimed filing {path}: {exc}") from exc
-        if len(findings) == 1 and problems:
-            raise LedgerError(f"claimed filing {path} is invalid: {'; '.join(problems)}")
-        sources.append(text)
-    return sources
+def _merge_source(path: Path, ledger: LedgerSnapshot) -> str:
+    """Read, refuse and normalise one claimed filing before it enters the ledger."""
+    try:
+        text = path.read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeError) as exc:
+        raise LedgerError(f"could not read claimed filing {path}: {exc}") from exc
+    marker = _answer_evidence_marker(_unfenced_text(text))
+    if marker is not None:
+        raise LedgerError(
+            f"{path} carries '{marker}' answer evidence; only the answer route "
+            "may write it"
+        )
+    try:
+        findings, problems, _vocabulary = parse(
+            ledger.path, text=_entry_candidate_text(text, ledger)
+        )
+    except LedgerError as exc:
+        raise LedgerError(f"could not parse claimed filing {path}: {exc}") from exc
+    if len(findings) == 1 and problems:
+        raise LedgerError(f"claimed filing {path} is invalid: {'; '.join(problems)}")
+    return text
 
 
 def _receipt_entry_texts(text: str) -> list[str]:
@@ -9678,9 +9653,7 @@ def _claim_entry_expectations(
                 f"{claim.parent / claim.name.removesuffix('.claim')} by hand, then retry"
             )
         try:
-            merged = _merge_sources([path], ledger_now)
-            text = merged[0] if merged else ""
-            entries = _receipt_entry_texts(text)
+            entries = _receipt_entry_texts(_merge_source(path, ledger_now))
         except LedgerReadRefused:
             raise
         except (OSError, UnicodeError, LedgerError) as exc:
@@ -11360,6 +11333,48 @@ def _warn_pending_inbox(inbox: Path) -> None:
             )
 
 
+@dataclass(frozen=True)
+class _InboxMerge:
+    """The files one merge works on, and whether a ledger commit finalises its claim."""
+
+    inbox: Path
+    ledger: Path
+    decisions: Path
+    deferred: bool
+    allocation_root: Path | None
+
+    @property
+    def claim(self) -> Path:
+        return self.inbox.with_name(f"{self.inbox.name}.claim")
+
+    @property
+    def legacy(self) -> Path:
+        """The single-file inbox that preceded the spool directory."""
+        return self.inbox.with_suffix(".md")
+
+
+@dataclass(frozen=True)
+class ClaimedFiling:
+    """One claimed file and what this merge made of it."""
+
+    path: Path
+    # The file as claimed. Receipts are keyed on the entry texts in it.
+    raw: str
+    # The entries as the ledger takes them, with their ids once those are allocated.
+    text: str
+    # Left unwritten by an earlier prepared claim, not claimed by this merge.
+    adopted: bool
+    # The ids the entries carried before this merge allocated any.
+    retained_ids: frozenset[str]
+    assigned: tuple[str, ...] = ()
+    # The receipt record of each entry, by its key in the claim intent.
+    receipts: dict[str, dict[str, str]] = field(default_factory=dict)
+
+
+class _MergeRefused(Exception):
+    """A refusal before the ledger write. Its text is the complete diagnostic."""
+
+
 def merge_inbox(
     inbox: Path,
     ledger: Path,
@@ -11401,8 +11416,7 @@ def merge_inbox(
             ledger, explicit=_EXPLICIT_ID_ALLOCATION_PATHS,
         ) as root:
             return _merge_inbox_clone_locked(
-                inbox, ledger, decisions=decisions, mode=mode,
-                allocation_root=root,
+                _InboxMerge(inbox, ledger, decisions, mode == "deferred", root)
             )
     except LedgerReadRefused:
         raise
@@ -11411,12 +11425,9 @@ def merge_inbox(
         return MergeResult(1)
 
 
-def _merge_inbox_clone_locked(
-    inbox: Path, ledger: Path, *, decisions: Path, mode: str,
-    allocation_root: Path | None,
-) -> MergeResult:
+def _merge_inbox_clone_locked(merge: _InboxMerge) -> MergeResult:
     """Take the per-ledger and publication locks inside the allocation fence."""
-    lock = ledger_lock_path(ledger)
+    lock = ledger_lock_path(merge.ledger)
     try:
         acquired, waited_seconds = acquire_ledger_lock(lock)
     except (LedgerError, OSError) as exc:
@@ -11429,19 +11440,21 @@ def _merge_inbox_clone_locked(
         # Read under the lock, before anything is claimed, so a refusal leaves
         # the spool untouched. The merge re-checks the text it actually appends
         # to, because the Controller regenerates without taking this lock.
-        _refuse_controller_export_at(ledger, "merge-inbox")
+        _refuse_controller_export_at(merge.ledger, "merge-inbox")
     except LedgerError as exc:
         release_ledger_lock(lock)
         print(f"FAIL {exc}", file=sys.stderr)
         return MergeResult(1)
     try:
-        with _publish_lock(publish_lock_path(inbox)):
-            _sweep_intake(inbox, ledger, decisions)
+        with _publish_lock(publish_lock_path(merge.inbox)):
+            _sweep_intake(merge.inbox, merge.ledger, merge.decisions)
             try:
-                return _merge_inbox_publish_locked(
-                    inbox, ledger, decisions=decisions, mode=mode,
-                    allocation_root=allocation_root,
-                )
+                return _merge_inbox_publish_locked(merge)
+            except _MergeRefused as exc:
+                print(exc, file=sys.stderr)
+                if merge.deferred:
+                    _mark_refused_inbox_claim(merge.claim)
+                return MergeResult(1)
             except LedgerReadRefused:
                 raise
             except LedgerError as exc:
@@ -11449,11 +11462,6 @@ def _merge_inbox_clone_locked(
                 return MergeResult(1)
     finally:
         release_ledger_lock(lock)
-
-
-def _note_folded_legacy(legacy: Path, claimed: bool) -> None:
-    if claimed:
-        print(f"NOTE folded legacy findings inbox {legacy}", file=sys.stderr)
 
 
 def _refuse_entryless_filings(
@@ -11507,14 +11515,7 @@ def _refuse_entryless_filings(
         )
 
 
-def _merge_inbox_publish_locked(
-    inbox: Path,
-    ledger: Path,
-    *,
-    decisions: Path | None = None,
-    mode: str | None = None,
-    allocation_root: Path | None = None,
-) -> MergeResult:
+def _merge_inbox_publish_locked(merge: _InboxMerge) -> MergeResult:
     """Fold anything filed in the inbox into the ledger.
 
     **Each entry is published under a receipt and claimed before it is read.** A
@@ -11540,42 +11541,91 @@ def _merge_inbox_publish_locked(
     Validation reuses the normal validator on a merged candidate rather than a
     second parser that could drift from the one deciding what gets worked on.
     """
-    decisions = decisions or ledger.parent / "decisions.md"
-    if mode is None:
-        mode = _claim_finalisation_mode(
-            ledger, merge_without_intent=_ACTIVE_LEDGER_COMMIT is None
-        )
-        if mode == "deferred":
-            _deferred_preconditions(ledger, decisions)
-    legacy = inbox.with_suffix(".md")
-    claim = inbox.with_name(f"{inbox.name}.claim")
-
-    def refuse() -> MergeResult:
-        if mode == "deferred":
-            _mark_refused_inbox_claim(claim)
-        return MergeResult(1)
-
-    _sweep_scratch(ledger.parent, lambda target: target == ledger.name)
+    _sweep_scratch(merge.ledger.parent, lambda target: target == merge.ledger.name)
     _sweep_scratch(
-        inbox, lambda target: _GENERATED_INBOX_PART_RE.fullmatch(target) is not None
+        merge.inbox, lambda target: _GENERATED_INBOX_PART_RE.fullmatch(target) is not None
     )
-    reconciliation: Reconciliation | None = None
-    if mode == "deferred":
-        existing = _read_inbox_claim_intent(claim)
-        if existing is not None and existing.phase == "prepared":
-            reconciliation = _reconcile_inbox_claim(claim, inbox, ledger, decisions)
-        elif existing is not None:
-            _recover_inbox_claim(
-                claim, inbox, ledger, publish_locked=True, durable_replay=False
+    reconciliation = _settle_leftover_claim(merge)
+    receipt_index = _adopt_spooled_parts(merge)
+    claimed = _claim_filings(merge, reconciliation)
+    if not claimed:
+        return MergeResult(0)
+
+    # The legacy single-file inbox is claimed by name like any other member, so
+    # its presence is read back from the claim rather than tracked separately.
+    # Reported only on success, never before a refusal could keep it claimed.
+    legacy_claimed = (merge.claim / merge.legacy.name).exists()
+
+    before, filings = _read_filings(merge, claimed, reconciliation)
+    filings = _allocate_ids(merge, before, filings)
+    body = _batch_body(filings)
+    if not body:
+        # Unreachable while _refuse_entryless_filings holds; never release here.
+        raise LedgerError(
+            f"{merge.claim} contains no findings; its published filings and receipts "
+            "are preserved for inspection"
+        )
+    filings = _allocate_receipts(merge, receipt_index, filings, reconciliation)
+    section = f"\n\n---\n\n## {datetime.now().astimezone():%Y-%m-%d} — filed through the inbox spool\n\n"
+    intent = _prepared_intent(merge, filings, reconciliation)
+    _persist_allocation(merge, filings, intent)
+
+    filings, candidate = _quarantine_invalid_filings(merge, before, section, filings, intent)
+    if not filings:
+        _drop_empty_claim(merge.claim)
+        print("merged 0 finding(s) from the inbox")
+        return MergeResult(0)
+
+    # Count what the PARSER found, never `body.count(ENTRY_MARKER)`. That
+    # substring also matches a `### ` inside a fenced example, so a spool file
+    # holding nothing but a quoted entry used to be appended to the ledger and
+    # reported as a merged finding — a success message for zero work.
+    merged_ids = sorted(header_ids(_batch_body(filings)))
+    if not merged_ids:
+        raise _MergeRefused(
+            f"FAIL {merge.inbox} had content but no finding the parser could read, so "
+            f"nothing could be merged. It is preserved at {merge.claim}. A '### ' or a "
+            "header line inside a fence is an example, not an entry."
+        )
+    _write_merged_ledger(merge, before, candidate, merged_ids)
+
+    # Name the allocated ids: a drain-owned filing session cannot learn them,
+    # so the merge output is the place that mapping is recorded.
+    assigned = [identifier for filing in filings for identifier in filing.assigned]
+    _finalise_batch(merge, filings, assigned)
+    if legacy_claimed:
+        print(f"NOTE folded legacy findings inbox {merge.legacy}", file=sys.stderr)
+    allocation = f": {' '.join(assigned)}" if assigned else ""
+    print(f"merged {len(merged_ids)} finding(s) from the inbox{allocation}")
+    return MergeResult(
+        0, {merge.inbox / filing.path.name: list(filing.assigned) for filing in filings}
+    )
+
+
+def _settle_leftover_claim(merge: _InboxMerge) -> Reconciliation | None:
+    """Finish, return or reconcile the claim an earlier merge left behind."""
+    if merge.deferred:
+        existing = _read_inbox_claim_intent(merge.claim)
+        if existing is None:
+            return None
+        if existing.phase == "prepared":
+            return _reconcile_inbox_claim(
+                merge.claim, merge.inbox, merge.ledger, merge.decisions
             )
-    else:
-        _recover_inbox_claim(
-            claim, inbox, ledger, publish_locked=True, durable_replay=True
-        )
+    _recover_inbox_claim(
+        merge.claim, merge.inbox, merge.ledger,
+        publish_locked=True, durable_replay=not merge.deferred,
+    )
+    return None
+
+
+def _adopt_spooled_parts(merge: _InboxMerge) -> ReceiptIndex:
+    """Publish what an interrupted writer completed, and return the receipts it used."""
+    inbox = merge.inbox
     try:
-        receipt_index = _receipt_index(
-            inbox, _merge_receipt_digests(inbox, legacy, claim if mode == "deferred" else None)
-        )
+        index = _receipt_index(inbox, _merge_receipt_digests(
+            inbox, merge.legacy, merge.claim if merge.deferred else None
+        ))
     except LedgerReadRefused:
         raise
     except LedgerError as exc:
@@ -11585,390 +11635,331 @@ def _merge_inbox_publish_locked(
             if orphan_context is not None
             else ""
         )
-        print(f"FAIL {exc}{suffix}", file=sys.stderr)
-        return refuse()
-    if not _adopt_orphan_parts(inbox, receipt_index):
-        print(
+        raise _MergeRefused(f"FAIL {exc}{suffix}") from exc
+    if not _adopt_orphan_parts(inbox, index):
+        raise _MergeRefused(
             f"FAIL could not adopt every orphan in {inbox}; the merge "
-            "is incomplete and the orphan files were preserved.",
-            file=sys.stderr,
+            "is incomplete and the orphan files were preserved."
         )
-        return refuse()
+    return index
+
+
+def _claim_filings(
+    merge: _InboxMerge, reconciliation: Reconciliation | None
+) -> list[Path]:
+    """Claim every published filing, after the unwritten ones of a prepared claim."""
     if reconciliation is not None and reconciliation.refused:
         try:
-            _refuse_entryless_filings(inbox, legacy, adopted=reconciliation.absent)
+            _refuse_entryless_filings(
+                merge.inbox, merge.legacy, adopted=reconciliation.absent
+            )
         except LedgerReadRefused:
             raise
         except LedgerError as exc:
-            print(f"FAIL {exc}", file=sys.stderr)
-            return refuse()
+            raise _MergeRefused(f"FAIL {exc}") from exc
     else:
-        _refuse_entryless_filings(inbox, legacy)
-    if reconciliation is not None and claim.exists():
-        adopted = list(reconciliation.absent)
-        newly_claimed = claim_spool(
-            inbox, claim, legacy=legacy, into_existing=True
-        )
-        if newly_claimed is None:
-            _report_refused_claim(
-                claim, batch="", action="merging", stranded="a filed finding"
-            )
-            return refuse()
-        claimed = adopted + newly_claimed
-        adopted_paths = set(adopted)
-    else:
-        claimed = claim_spool(inbox, claim, legacy=legacy)
-        adopted_paths = set()
+        _refuse_entryless_filings(merge.inbox, merge.legacy)
+    claimed = claim_spool(
+        merge.inbox, merge.claim, legacy=merge.legacy,
+        into_existing=reconciliation is not None and merge.claim.exists(),
+    )
     if claimed is None:
-        return MergeResult(
-            _report_refused_claim(
-                claim, batch="", action="merging", stranded="a filed finding"
-            )
+        raise _MergeRefused(
+            f"FAIL a previously refused batch is still unresolved: {merge.claim}\n"
+            "Fix or remove it before merging again — proceeding would work the queue "
+            "while a filed finding sits outside it.\n"
+            "To retry: correct the files in place, move them back into the spool, and "
+            "remove the empty claim directory. Nothing re-reads the claim on its own — "
+            "its existence is the stop signal, so a fixed batch left there stays stranded."
         )
-    if not claimed:
-        return MergeResult(0)
+    return [*(reconciliation.absent if reconciliation is not None else ()), *claimed]
 
-    # The legacy single-file inbox is claimed by name like any other member, so
-    # its presence is read back from the claim rather than tracked separately.
-    # Reported only on success, never before a refusal could keep it claimed.
-    legacy_claimed = (claim / legacy.name).exists()
 
+@contextmanager
+def _keeping_batch(
+    claim: Path, *caught: type[Exception], doing: str = ""
+) -> Iterator[None]:
+    """Refuse the merge when a step before the ledger write fails."""
     try:
-        ledger_text = _read_ledger_text(ledger)
-        _refuse_controller_export(ledger, ledger_text, "merge-inbox")
-        ledger_before = LedgerSnapshot(ledger, ledger_text)
-        sources = _merge_sources(claimed, ledger_before)
-        raw_sources = [
-            claimed_path.read_text(encoding="utf-8") for claimed_path in claimed
-        ]
-        if adopted_paths:
-            sources = [
-                _reset_nonfixed_ids(
+        yield
+    except LedgerReadRefused:
+        raise
+    except caught as exc:
+        raise _MergeRefused(
+            f"FAIL {doing}{exc}. The ledger is unchanged and the batch is preserved "
+            f"at {claim}."
+        ) from exc
+
+
+def _read_filings(
+    merge: _InboxMerge, claimed: list[Path], reconciliation: Reconciliation | None
+) -> tuple[LedgerSnapshot, list[ClaimedFiling]]:
+    """Read the ledger and each claimed file, with provisional ids pending again."""
+    with _keeping_batch(
+        merge.claim, OSError, UnicodeDecodeError, LedgerError,
+        doing=f"could not read {merge.claim} while merging: ",
+    ):
+        ledger_text = _read_ledger_text(merge.ledger)
+        _refuse_controller_export(merge.ledger, ledger_text, "merge-inbox")
+        before = LedgerSnapshot(merge.ledger, ledger_text)
+        filings: list[ClaimedFiling] = []
+        for path in claimed:
+            text = _merge_source(path, before)
+            adopted = reconciliation is not None and path in reconciliation.absent
+            if reconciliation is not None and adopted:
+                text = _reset_nonfixed_ids(
                     text,
                     header_ids(text) - reconciliation.provisional_ids.get(path.name, set())
                     if reconciliation.refused else reconciliation.fixed,
                 )
-                if path in adopted_paths
-                else text
-                for path, text in zip(claimed, sources, strict=True)
-            ]
-    except LedgerReadRefused:
-        raise
-    except (OSError, UnicodeDecodeError, LedgerError) as exc:
-        print(
-            f"FAIL could not read {claim} while merging: {exc}. The ledger is "
-            f"unchanged and the batch is preserved at {claim}.",
-            file=sys.stderr,
-        )
-        return refuse()
+            filings.append(ClaimedFiling(
+                path, path.read_text(encoding="utf-8"), text, adopted,
+                frozenset(header_ids(text)),
+            ))
+        return before, filings
+
+
+def _allocate_ids(
+    merge: _InboxMerge, before: LedgerSnapshot, filings: list[ClaimedFiling]
+) -> list[ClaimedFiling]:
+    """Give every pending entry its id."""
     # Seeded from the whole batch before a single id is handed out, not just
     # from the ledger: a file that picked its own id is still a claim on that
     # number, and allocating it a second time is the very collision the
     # PENDING form exists to remove.
-    taken = header_ids(ledger_text)
-    for text in sources:
-        taken |= header_ids(text)
-
-    assigned: list[str] = []
-    assigned_by_file: dict[Path, list[str]] = {}
-    parts: list[str] = []
-    try:
-        retained = set().union(*(header_ids(text) for text in sources)) - {PENDING_ID}
-        if retained:
-            _set_claim_id_reservation(claim, retained, retain_previous=True)
-        if retained or any(
+    retained = set().union(*(filing.retained_ids for filing in filings))
+    taken = header_ids(before.text) | retained
+    # The filing date is resolved only when there is actually an id to
+    # mint. A file that already carries its id needs no date, and
+    # refusing it over its NAME would reject a batch this command has
+    # no quarrel with.
+    pending = {
+        filing.path for filing in filings
+        if any(
             match.group("id") == PENDING_ID
-            for text in sources
-            for _, _, match in _unfenced_header_matches(text)[1]
-        ):
+            for _, _, match in _unfenced_header_matches(filing.text)[1]
+        )
+    }
+    allocated: list[ClaimedFiling] = []
+    with _keeping_batch(merge.claim, LedgerError):
+        if retained:
+            _set_claim_id_reservation(merge.claim, retained, retain_previous=True)
+        if retained or pending:
             taken.update(_clone_allocation_ids(
-                allocation_root, ledger, retained=retained, own_claim=claim,
+                merge.allocation_root, merge.ledger, retained=retained,
+                own_claim=merge.claim,
             ))
-        for path, text in zip(claimed, sources, strict=True):
-            # The filing date is resolved only when there is actually an id to
-            # mint. A file that already carries its id needs no date, and
-            # refusing it over its NAME would reject a batch this command has
-            # no quarrel with.
-            published_path = inbox / path.name
-            _lines, _headers, _orphans = _unfenced_header_matches(text)
-            if not any(
-                match.group("id") == PENDING_ID
-                for _heading_idx, _header_idx, match in _headers
-            ):
-                parts.append(text)
-                assigned_by_file[published_path] = []
-                continue
-            rewritten, minted = assign_pending_ids(
-                text, _spool_file_date(path, legacy), taken
-            )
-            parts.append(rewritten)
-            assigned += minted
-            assigned_by_file[published_path] = minted
-    except LedgerReadRefused:
-        raise
-    except LedgerError as exc:
-        print(
-            f"FAIL {exc}. The ledger is unchanged and the batch is preserved "
-            f"at {claim}.",
-            file=sys.stderr,
-        )
-        return refuse()
-    body = "\n\n".join(parts).strip()
-    if not body:
-        # Unreachable while _refuse_entryless_filings holds; never release here.
-        raise LedgerError(
-            f"{claim} contains no findings; its published filings and receipts "
-            "are preserved for inspection"
-        )
-
-    # **Persist the allocation into the spool files before anything else.**
-    # An id is handed out here and nowhere else. The right rule depends on the
-    # outcome:
-    #   * a refusal below leaves the batch in the claim to be corrected and
-    #     adopted. Deferred refusals keep per-filing provisional provenance
-    #     across an interrupted rewrite. Adoption resets those provisional ids
-    #     per filing and allocates them again;
-    #   * once the ledger write may have happened, the ids must survive. The
-    #     ledger write and spool release are two filesystem steps. A crash
-    #     between them leaves the findings merged but still claimed. Replaying
-    #     `f-PENDING` would append them a second time, so recovery re-proposes the
-    #     on-disk ids and hits the duplicate check — a loud stop instead of a
-    #     double entry.
-    receipt_records: list[tuple[str, str, str]] = []
-    receipt_ids: dict[str, dict[str, str]] = {}
-    allocated_receipt_names: set[str] = set()
-    for path, raw, rewritten in zip(claimed, raw_sources, parts, strict=True):
-        rewritten_headers = _unfenced_header_matches(rewritten)[1]
-        raw_entries = _receipt_entry_texts(raw)
-        entry_records = [
-            (entry_text, rewritten_headers[index][2].group("id"))
-            for index, entry_text in enumerate(raw_entries)
-        ]
-        for entry_index, (entry_text, identifier) in enumerate(entry_records):
-            filing_key = (
-                path.name if len(entry_records) == 1 else f"{path.name}#{entry_index}"
-            )
-            reused_receipt = (
-                reconciliation.receipt_names.get(filing_key)
-                if reconciliation is not None
-                else None
-            )
-            if reused_receipt is not None and reconciliation.refused:
-                receipt = _read_receipt(receipt_directory(inbox) / reused_receipt)
-                if (
-                    len(entry_records) != 1
-                    or receipt is None
-                    or receipt["published"] != path.name
-                ):
-                    reused_receipt = None
-            receipt_path = (
-                receipt_directory(inbox) / reused_receipt
-                if reused_receipt is not None
-                else _allocate_receipt_path(
-                    inbox,
-                    receipt_index,
-                    entry_text,
-                    path.name,
-                    identifier,
-                    allocated_receipt_names,
+        for filing in filings:
+            if filing.path in pending:
+                text, minted = assign_pending_ids(
+                    filing.text, _spool_file_date(filing.path, merge.legacy), taken
                 )
+                filing = replace(filing, text=text, assigned=tuple(minted))
+            allocated.append(filing)
+    return allocated
+
+
+def _reusable_receipt_name(
+    merge: _InboxMerge, reconciliation: Reconciliation | None,
+    filing_key: str, published: str,
+) -> str | None:
+    """The receipt an earlier claim recorded for this entry, unless it no longer fits."""
+    if reconciliation is None:
+        return None
+    name = reconciliation.receipt_names.get(filing_key)
+    if name is None or not reconciliation.refused:
+        return name
+    # A refused batch may have been corrected by hand since. Only the key of a
+    # single-entry filing is its published name.
+    receipt = _read_receipt(receipt_directory(merge.inbox) / name)
+    fits = (
+        filing_key == published
+        and receipt is not None
+        and receipt["published"] == published
+    )
+    return name if fits else None
+
+
+def _allocate_receipts(
+    merge: _InboxMerge,
+    index: ReceiptIndex,
+    filings: list[ClaimedFiling],
+    reconciliation: Reconciliation | None,
+) -> list[ClaimedFiling]:
+    """Give every entry of the batch its own receipt."""
+    allocated_names: set[str] = set()
+    result: list[ClaimedFiling] = []
+    for filing in filings:
+        published = filing.path.name
+        headers = _unfenced_header_matches(filing.text)[1]
+        entry_texts = _receipt_entry_texts(filing.raw)
+        receipts: dict[str, dict[str, str]] = {}
+        for entry_index, entry_text in enumerate(entry_texts):
+            identifier = headers[entry_index][2].group("id")
+            filing_key = (
+                published if len(entry_texts) == 1 else f"{published}#{entry_index}"
             )
-            if receipt_path.name in allocated_receipt_names:
+            name = _reusable_receipt_name(merge, reconciliation, filing_key, published)
+            if name is None:
+                name = _allocate_receipt_path(
+                    merge.inbox, index, entry_text, published, identifier, allocated_names
+                ).name
+            if name in allocated_names:
                 raise LedgerError(
-                    f"duplicate receipt name {receipt_path.name} was allocated "
+                    f"duplicate receipt name {name} was allocated "
                     "to more than one claimed entry"
                 )
-            allocated_receipt_names.add(receipt_path.name)
-            receipt = {
-                "id": identifier,
-                "published": path.name,
-                "receipt": receipt_path.name,
+            allocated_names.add(name)
+            receipts[filing_key] = {
+                "id": identifier, "published": published, "receipt": name,
             }
-            receipt_ids[filing_key] = receipt
-            receipt_records.append((receipt_path.name, path.name, identifier))
+        result.append(replace(filing, receipts=receipts))
+    return result
 
-    section = f"\n\n---\n\n## {datetime.now().astimezone():%Y-%m-%d} — filed through the inbox spool\n\n"
-    candidate = LedgerSnapshot(ledger, ledger_text.rstrip() + section + body + "\n")
 
-    try:
-        fixed = None
-        provisional_ids = None
-        if mode == "deferred":
-            fixed = set(reconciliation.fixed if reconciliation is not None else ())
-            if reconciliation is not None and reconciliation.refused:
-                fixed = set().union(*(header_ids(text) for text in sources))
-            else:
-                for path, raw in zip(claimed, raw_sources, strict=True):
-                    if path not in adopted_paths:
-                        fixed.update(header_ids(raw))
-            provisional_ids = {
-                path.name: (
-                    set(assigned_by_file.get(inbox / path.name, []))
-                    | (
-                        reconciliation.provisional_ids.get(path.name, set())
-                        if reconciliation is not None else set()
-                    )
-                    | (
-                        header_ids(raw) - fixed
-                        if path in adopted_paths else set()
-                    )
+def _prepared_intent(
+    merge: _InboxMerge,
+    filings: list[ClaimedFiling],
+    reconciliation: Reconciliation | None,
+) -> InboxClaimIntent:
+    """The durable record from which a crashed or refused merge is replayed."""
+    intent = InboxClaimIntent(
+        phase="prepared",
+        claimed=tuple(filing.path for filing in filings),
+        ids=sorted(header_ids(_batch_body(filings))),
+        receipt_ids={
+            key: receipt for filing in filings for key, receipt in filing.receipts.items()
+        },
+    )
+    if not merge.deferred:
+        return intent
+    if reconciliation is not None and reconciliation.refused:
+        fixed = set().union(*(filing.retained_ids for filing in filings))
+    else:
+        fixed = set(reconciliation.fixed if reconciliation is not None else ()).union(
+            *(header_ids(filing.raw) for filing in filings if not filing.adopted)
+        )
+    earlier = reconciliation.provisional_ids if reconciliation is not None else {}
+    return replace(intent, fixed=fixed, provisional_ids={
+        filing.path.name: (
+            set(filing.assigned)
+            | earlier.get(filing.path.name, set())
+            | (header_ids(filing.raw) - fixed if filing.adopted else set())
+        )
+        for filing in filings
+    })
+
+
+def _persist_allocation(
+    merge: _InboxMerge, filings: list[ClaimedFiling], intent: InboxClaimIntent
+) -> None:
+    """Record the allocation, then rewrite the claimed files with it.
+
+    An id is handed out in this merge and nowhere else. The right rule depends on
+    the outcome:
+      * a refusal after this leaves the batch in the claim to be corrected and
+        adopted. Deferred refusals keep per-filing provisional provenance
+        across an interrupted rewrite. Adoption resets those provisional ids
+        per filing and allocates them again;
+      * once the ledger write may have happened, the ids must survive. The
+        ledger write and spool release are two filesystem steps. A crash
+        between them leaves the findings merged but still claimed. Replaying
+        `f-PENDING` would append them a second time, so recovery re-proposes the
+        on-disk ids and hits the duplicate check — a loud stop instead of a
+        double entry.
+    """
+    with _keeping_batch(merge.claim, LedgerError, OSError):
+        _save_claim_intent(merge.claim, intent)
+        if any(filing.assigned for filing in filings):
+            for filing in filings:
+                _atomic_write(filing.path, filing.text + "\n", durable_directory=True)
+
+
+def _batch_body(filings: Collection[ClaimedFiling]) -> str:
+    return "\n\n".join(filing.text for filing in filings).strip()
+
+
+def _folded_ledger(
+    before: LedgerSnapshot, section: str, filings: Collection[ClaimedFiling]
+) -> LedgerSnapshot:
+    """The ledger with these filings appended under the dated section."""
+    if not filings:
+        return before
+    return LedgerSnapshot(
+        before.path, before.text.rstrip() + section + _batch_body(filings) + "\n"
+    )
+
+
+def _candidate_issues(
+    merge: _InboxMerge,
+    before: LedgerSnapshot,
+    candidate: LedgerSnapshot,
+    filings: Collection[ClaimedFiling],
+) -> list[str]:
+    """What is wrong with a ledger that newly holds ``filings``."""
+    found = _validate_snapshot(candidate)
+    if _impact_queue_enabled():
+        for filing in filings:
+            findings, _problems, _vocabulary = parse(
+                merge.ledger, text=_entry_candidate_text(filing.text, before)
+            )
+            for finding in findings:
+                found += _impact_admission_issues(finding, filing.path)
+                found += _repeated_field_issues(finding, filing.path)
+    if not found and merge.deferred:
+        valid_pair, pair_detail = _validate_candidate_pair(candidate, merge.decisions)
+        if not valid_pair:
+            found.append(f"merged candidate does not validate: {pair_detail}")
+    return found
+
+
+def _quarantine_invalid_filings(
+    merge: _InboxMerge,
+    before: LedgerSnapshot,
+    section: str,
+    filings: list[ClaimedFiling],
+    intent: InboxClaimIntent,
+) -> tuple[list[ClaimedFiling], LedgerSnapshot]:
+    """Set aside the filings that alone break the ledger, and return the rest merged.
+
+    The merge is refused instead when the ledger was already invalid, or when no
+    single filing explains the problem.
+    """
+    candidate = _folded_ledger(before, section, filings)
+    issues = _candidate_issues(merge, before, candidate, filings)
+    if not issues:
+        return filings, candidate
+
+    quarantined: dict[str, str] = {}
+    if not _candidate_issues(merge, before, before, ()):
+        for filing in filings:
+            alone = _folded_ledger(before, section, [filing])
+            own_issues = _candidate_issues(merge, before, alone, [filing])
+            if own_issues:
+                quarantined[filing.path.name] = (
+                    own_issues[0].replace("\r", " ").replace("\n", " ")
                 )
-                for path, raw in zip(claimed, raw_sources, strict=True)
-            }
-        intent = InboxClaimIntent(
-            phase="prepared",
-            claimed=tuple(claimed),
-            ids=sorted(header_ids(body)),
-            receipt_ids=receipt_ids,
-            fixed=fixed,
-            provisional_ids=provisional_ids,
-        )
-        _save_claim_intent(claim, intent)
-    except LedgerReadRefused:
-        raise
-    except (LedgerError, OSError) as exc:
-        print(
-            f"FAIL {exc}. The ledger is unchanged and the batch is preserved "
-            f"at {claim}.",
-            file=sys.stderr,
-        )
-        return refuse()
-    if assigned:
-        try:
-            for path, rewritten in zip(claimed, parts, strict=True):
-                _atomic_write(path, rewritten + "\n", durable_directory=True)
-        except LedgerReadRefused:
-            raise
-        except (LedgerError, OSError) as exc:
-            print(
-                f"FAIL {exc}. The ledger is unchanged and the batch is preserved "
-                f"at {claim}.",
-                file=sys.stderr,
-            )
-            return refuse()
+    kept = [filing for filing in filings if filing.path.name not in quarantined]
+    candidate = _folded_ledger(before, section, kept)
+    if not quarantined or _candidate_issues(merge, before, candidate, kept):
+        raise _MergeRefused("\n".join([
+            *(f"FAIL {issue}" for issue in issues),
+            "",
+            "refusing to merge: the result would not validate. The ledger is "
+            f"unchanged and the batch is preserved at {merge.claim}. Fix it there.",
+        ]))
+    _write_quarantined_inbox_receipts(merge.inbox, intent.receipts, quarantined)
+    _recover_inbox_quarantines(merge.claim, merge.inbox, intent)
+    return kept, candidate
 
-    def candidate_issues(
-        candidate: LedgerSnapshot, new_parts: Collection[tuple[Path, str]] = ()
-    ) -> list[str]:
-        found = _validate_snapshot(candidate)
-        if _impact_queue_enabled():
-            for path, part in new_parts:
-                findings, _problems, _vocabulary = parse(
-                    ledger, text=_entry_candidate_text(part, ledger_before)
-                )
-                for finding in findings:
-                    found += _impact_admission_issues(finding, path)
-                    found += _repeated_field_issues(finding, path)
-        if not found and mode == "deferred":
-            valid_pair, pair_detail = _validate_candidate_pair(candidate, decisions)
-            if not valid_pair:
-                found.append(f"merged candidate does not validate: {pair_detail}")
-        return found
 
-    issues = candidate_issues(candidate, list(zip(claimed, parts, strict=True)))
-    if issues:
-        base_issues = candidate_issues(ledger_before)
-        if base_issues:
-            for issue in issues:
-                print(f"FAIL {issue}", file=sys.stderr)
-            print(
-                "\nrefusing to merge: the result would not validate. The ledger is "
-                f"unchanged and the batch is preserved at {claim}. Fix it there.",
-                file=sys.stderr,
-            )
-            return refuse()
-
-        kept_indexes: list[int] = []
-        quarantined: dict[str, str] = {}
-        for index, (path, part) in enumerate(zip(claimed, parts, strict=True)):
-            single = ledger_text.rstrip() + section + part.strip() + "\n"
-            single_issues = candidate_issues(
-                LedgerSnapshot(ledger, single), [(path, part)]
-            )
-            if single_issues:
-                quarantined[path.name] = (
-                    single_issues[0].replace("\r", " ").replace("\n", " ")
-                )
-            else:
-                kept_indexes.append(index)
-
-        kept_parts = [parts[index] for index in kept_indexes]
-        kept_body = "\n\n".join(kept_parts).strip()
-        kept_candidate = (
-            LedgerSnapshot(ledger, ledger_text.rstrip() + section + kept_body + "\n")
-            if kept_body
-            else ledger_before
-        )
-        kept_issues = candidate_issues(
-            kept_candidate, [(claimed[index], parts[index]) for index in kept_indexes]
-        )
-        if not quarantined or kept_issues:
-            for issue in issues:
-                print(f"FAIL {issue}", file=sys.stderr)
-            print(
-                "\nrefusing to merge: the result would not validate. The ledger is "
-                f"unchanged and the batch is preserved at {claim}. Fix it there.",
-                file=sys.stderr,
-            )
-            return refuse()
-
-        _write_quarantined_inbox_receipts(inbox, receipt_ids, quarantined)
-        _recover_inbox_quarantines(claim, inbox, intent)
-
-        dropped_names = set(quarantined)
-        original_claimed = claimed
-        claimed = [original_claimed[index] for index in kept_indexes]
-        raw_sources = [raw_sources[index] for index in kept_indexes]
-        # Keep each in-memory component aligned with the claimed files. The
-        # claim files already contain the durable allocated ids at this point.
-        sources = [sources[index] for index in kept_indexes]
-        parts = kept_parts
-        assigned_by_file = {
-            path: assigned_by_file[path]
-            for path in assigned_by_file
-            if path.name not in dropped_names
-        }
-        assigned = [
-            identifier
-            for path in claimed
-            for identifier in assigned_by_file.get(inbox / path.name, [])
-        ]
-        receipt_records = [
-            record for record in receipt_records if record[1] not in dropped_names
-        ]
-        receipt_ids = {
-            key: value
-            for key, value in receipt_ids.items()
-            if value["published"] not in dropped_names
-        }
-        body = kept_body
-        candidate = kept_candidate
-        if not claimed:
-            _remove_claim_intent(claim)
-            claim.rmdir()
-            print("merged 0 finding(s) from the inbox")
-            return MergeResult(0)
-
-    # Count what the PARSER found, never `body.count(ENTRY_MARKER)`. That
-    # substring also matches a `### ` inside a fenced example, so a spool file
-    # holding nothing but a quoted entry used to be appended to the ledger and
-    # reported as a merged finding — a success message for zero work.
-    merged = len(header_ids(body))
-    if not merged:
-        print(
-            f"FAIL {inbox} had content but no finding the parser could read, so "
-            f"nothing could be merged. It is preserved at {claim}. A '### ' or a "
-            "header line inside a fence is an example, not an entry.",
-            file=sys.stderr,
-        )
-        return refuse()
-
-    merged_ids = sorted(header_ids(body))
-    expected_entries = [
-        _finding_expectation(finding)
-        for finding in candidate.parsed[0]
-        if finding.id in merged_ids
-    ]
+def _write_merged_ledger(
+    merge: _InboxMerge,
+    before: LedgerSnapshot,
+    candidate: LedgerSnapshot,
+    merged_ids: list[str],
+) -> None:
+    """Register what the commit must prove, then replace the ledger."""
     command = (
         _ACTIVE_LEDGER_COMMIT.command
         if _ACTIVE_LEDGER_COMMIT is not None
@@ -11977,47 +11968,52 @@ def _merge_inbox_publish_locked(
     _register_ledger_commit(
         f"docs(findings): {command} {' '.join(merged_ids)}",
         merged_ids,
-        _finding_entries_postcondition(expected_entries),
+        _finding_entries_postcondition([
+            _finding_expectation(finding)
+            for finding in candidate.parsed[0]
+            if finding.id in merged_ids
+        ]),
     )
-
     try:
-        _write_if_unchanged(ledger, ledger_text, candidate.text, durable_directory=True)
+        _write_if_unchanged(
+            merge.ledger, before.text, candidate.text, durable_directory=True
+        )
     except LedgerReadRefused:
         raise
     except (LedgerError, OSError) as exc:
-        print(
-            f"FAIL {exc}. The ledger may already have changed and the batch is "
-            f"preserved at {claim}.",
-            file=sys.stderr,
-        )
-        return MergeResult(1)
+        # Not a _MergeRefused: the write may have landed, so the claim must not
+        # be recorded as never written.
+        raise LedgerError(
+            f"{exc}. The ledger may already have changed and the batch is "
+            f"preserved at {merge.claim}."
+        ) from exc
 
-    if mode == "deferred":
+
+def _finalise_batch(
+    merge: _InboxMerge, filings: list[ClaimedFiling], assigned: list[str]
+) -> None:
+    """Release the claim, or leave that to the ledger commit that proves the write."""
+    if merge.deferred:
         active = _ACTIVE_LEDGER_COMMIT
         if active is not None:
-            active.claim = claim
+            active.claim = merge.claim
             active.finalize = lambda: _finalize_claim(
-                claim, inbox, ledger, decisions, "deferred",
+                merge.claim, merge.inbox, merge.ledger, merge.decisions, "deferred",
                 _finalize_inbox_claim_locked,
             )
             active.provisional = tuple(assigned)
-        _note_folded_legacy(legacy, legacy_claimed)
-        allocation = f": {' '.join(assigned)}" if assigned else ""
-        print(f"merged {merged} finding(s) from the inbox{allocation}")
-        return MergeResult(0, assigned_by_file)
-
+        return
     # Receipt finalisation and claim release are one publish transaction. A
     # concurrent `cmd_file` takes this same lock; without it, it can publish
     # after the receipt is written and then rewrite `merged` back to
     # `published` while the claim is still being released.
-    _write_merged_receipts(inbox, receipt_records)
-    release_spool(claim, inbox, claimed, publish_locked=True)
-    _note_folded_legacy(legacy, legacy_claimed)
-    # Name the allocated ids: a drain-owned filing session cannot learn them,
-    # so the merge output is the place that mapping is recorded.
-    allocation = f": {' '.join(assigned)}" if assigned else ""
-    print(f"merged {merged} finding(s) from the inbox{allocation}")
-    return MergeResult(0, assigned_by_file)
+    _write_merged_receipts(merge.inbox, [
+        (receipt["receipt"], receipt["published"], receipt["id"])
+        for filing in filings for receipt in filing.receipts.values()
+    ])
+    release_spool(
+        merge.claim, merge.inbox, [filing.path for filing in filings], publish_locked=True
+    )
 
 
 def inbox_filed_by(inbox: Path, sessions: set[str]) -> list[str]:
@@ -13432,8 +13428,361 @@ def cmd_answer(args: argparse.Namespace) -> int:
         return 2
 
 
+@dataclass(frozen=True)
+class _Answer:
+    """One claimed answer file: the finding it answers and its decision bullet."""
+
+    path: Path
+    id: str
+    bullet: list[str]
+
+
+@dataclass(frozen=True)
+class _WaitingAnswer:
+    """An answer whose finding waits for it, and the effect it will have there."""
+
+    answer: _Answer
+    blocked: str
+    header_index: int
+    header: str
+    # The line of the ledger before which the evidence goes.
+    end: int
+    effect: AnswerExpectation
+
+    def record(self) -> dict[str, object]:
+        """The entry of this answer's file in the claim intent."""
+        return {
+            "id": self.answer.id,
+            "blocked": self.blocked,
+            "status": self.effect.status,
+            "kind": self.effect.kind,
+            "evidence": list(self.effect.evidence),
+            "previous_occurrences": self.effect.previous_occurrences,
+            "previous_line_occurrences": self.effect.previous_line_occurrences,
+        }
+
+
+@dataclass(frozen=True)
+class _AnswerBatch:
+    """What each readable answer of a batch means for the ledger."""
+
+    waiting: list[_WaitingAnswer]
+    already_applied: list[_Answer]
+    # Answers to a finding that waits on no decision, with where they are set aside.
+    misplaced: list[tuple[_Answer, Path]]
+
+
+@dataclass(frozen=True)
+class _AppliedAnswers:
+    """What `apply-answers` reports."""
+
+    applied: list[str]
+    skipped: list[str]
+    any_misplaced: bool
+
+
+def _refuse_dirty_ledger(ledger: Path) -> None:
+    """Refuse to fold foreign uncommitted bytes into the answer commit."""
+    root = cast(Path, REPO_ROOT).resolve()
+    ledger_relative = _repo_relative(_resolved_repo_path(ledger), root)
+    dirty_probe = _git_for_ledger(
+        root, "diff", "--quiet", "HEAD", "--", ledger_relative
+    )
+    if dirty_probe.returncode == 1:
+        raise LedgerDirtyError(
+            f"ledger dirty against HEAD: {_resolved_repo_path(ledger)}; "
+            "commit or discard that change before applying answers"
+        )
+    if dirty_probe.returncode != 0:
+        raise LedgerError(
+            "could not inspect ledger dirt against HEAD: "
+            + _git_failure_detail(dirty_probe)
+        )
+
+
+def _claim_answers(
+    ledger: Path, spool: Path, claim: Path, decisions: Path, mode: str
+) -> list[Path]:
+    """Settle a leftover claim, then claim every published answer."""
+    with _publish_lock(publish_lock_path(spool)):
+        _refuse_unapplied_answers(spool)
+        if not _adopt_orphan_parts(spool):
+            raise LedgerError(
+                f"could not adopt every orphan in answers spool {spool}"
+            )
+        if claim.exists():
+            intent = _read_answers_claim_intent(claim, strict=mode == "deferred")
+            replay = True
+            if intent is not None and intent.phase == "prepared":
+                if intent.files is None:
+                    raise LedgerError(
+                        _answers_legacy_intent_message(
+                            claim.resolve(), spool.resolve(), ledger.resolve(), mode
+                        )
+                    )
+                reconciliation = _reconcile_answers_claim(
+                    claim, spool, ledger, decisions, mode
+                )
+                replay = mode != "deferred" and reconciliation.replay
+            if replay:
+                _recover_answers_claim(claim, spool)
+        existing = sorted(claim.glob("*.md")) if claim.exists() else []
+        published = claim_spool(spool, claim, into_existing=claim.exists())
+    if published is None:
+        raise LedgerError(
+            f"a previously refused answers batch is still unresolved: {claim}"
+        )
+    return sorted(existing + published)
+
+
+def _finish_empty_claim(claim: Path, spool: Path, mode: str) -> None:
+    """Finish a quarantine that crashed between its last move and the cleanup."""
+    if not claim.exists():
+        return
+    intent = _read_answers_claim_intent(claim, strict=mode == "deferred")
+    if (
+        intent is not None
+        and intent.phase == "prepared"
+        and intent.quarantined
+        and not list(claim.glob("*.md"))
+    ):
+        release_spool(claim, spool, [], publish_locked=False)
+
+
+def _read_answers(claimed: list[Path]) -> tuple[list[_Answer], dict[str, str]]:
+    """Parse the claimed files. An unreadable one is named with its reason instead."""
+    answers: list[_Answer] = []
+    unreadable: dict[str, str] = {}
+    for path in claimed:
+        try:
+            parsed = _parse_answer_file(path)
+        except (OSError, UnicodeError):
+            unreadable[path.name] = "unreadable"
+            continue
+        if parsed is None:
+            raise LedgerError(
+                f"{path.name} needs exactly one finding id and one "
+                f"'{DECIDED_MARKER}' bullet"
+            )
+        answers.append(_Answer(path, *parsed))
+    paths_by_id: dict[str, list[str]] = {}
+    for answer in answers:
+        paths_by_id.setdefault(answer.id, []).append(answer.path.name)
+    if duplicates := [
+        f"{identifier}: {', '.join(names)}"
+        for identifier, names in paths_by_id.items() if len(names) > 1
+    ]:
+        raise LedgerError(f"duplicate answer id(s) in batch: {'; '.join(duplicates)}")
+    return answers, unreadable
+
+
+def _judge_answers(
+    ledger: LedgerSnapshot, spool: Path, answers: list[_Answer]
+) -> _AnswerBatch:
+    """Match each answer to its finding. Changes nothing."""
+    batch = _AnswerBatch([], [], [])
+    lines = list(ledger.lines)
+    spans = _answer_target_spans(
+        lines, ledger.fence_states, {answer.id for answer in answers}
+    )
+    for answer in answers:
+        target = spans.get(answer.id)
+        if target is None:
+            raise LedgerError(
+                f"{answer.path.name} answers {answer.id}, which is not in the ledger"
+            )
+        header_index, end, header_match = target
+        blocked = header_match.group("blocked")
+        if classify_blocker(blocked) == BLOCKER_ANSWERABLE:
+            body = [
+                lines[index]
+                for index in range(header_index + 1, end)
+                if ledger.fence_states[index] is FenceState.OUTSIDE
+            ]
+            header = lines[header_index].replace(
+                f"**Blocked:** {blocked}", "**Blocked:** none"
+            )
+            updated = HEADER_RE.match(header)
+            assert updated is not None
+            batch.waiting.append(_WaitingAnswer(
+                answer, blocked, header_index, header, end,
+                AnswerExpectation(
+                    status=updated.group("status"),
+                    blocked=updated.group("blocked"),
+                    evidence=tuple(answer.bullet),
+                    previous_occurrences=_contiguous_occurrences(
+                        body, tuple(answer.bullet)
+                    ),
+                    previous_line_occurrences={
+                        line: body.count(line) for line in set(answer.bullet)
+                    },
+                ),
+            ))
+            continue
+        if answer.bullet in _decision_bullets(
+            lines, ledger.fence_states, header_index + 1, end
+        ):
+            batch.already_applied.append(answer)
+            continue
+        destination = spool / answer.path.with_suffix(".unapplied").name
+        if destination.exists():
+            raise LedgerError(
+                f"cannot quarantine {answer.path.name}: destination "
+                f"{destination} already exists"
+            )
+        batch.misplaced.append((answer, destination))
+    return batch
+
+
+def _answered_ledger(ledger: LedgerSnapshot, waiting: list[_WaitingAnswer]) -> str:
+    """The ledger text with every waiting answer folded in."""
+    replaced = {item.header_index: item.header for item in waiting}
+    receipts_by_id: dict[str, list[LedgerMeta]] = {item.answer.id: [] for item in waiting}
+    if waiting:
+        for meta in ledger.metadata_scan[0]:
+            if (
+                meta.data.get("kind") == MUTATION_RECEIPT_KIND
+                and meta.data.get("command") in {"close", "set-header"}
+                and meta.data.get("target") in receipts_by_id
+            ):
+                receipts_by_id[cast(str, meta.data["target"])].append(meta)
+    for item in waiting:
+        replaced.update(_close_receipt_updates(
+            ledger.text, item.answer.id, item.header, ledger.path,
+            close_receipts=receipts_by_id[item.answer.id],
+        ))
+    evidence_before = {item.end: item.effect.evidence for item in waiting}
+    result: list[str] = []
+    for index, line in enumerate(ledger.lines):
+        result.extend(evidence_before.get(index, ()))
+        result.append(replaced.get(index, line))
+    result.extend(evidence_before.get(len(ledger.lines), ()))
+    return _with_final_newline(ledger.text, result)
+
+
+def _set_aside_answers(batch: _AnswerBatch) -> list[str]:
+    """Consume the applied answers and preserve the misplaced ones, with a note for each."""
+    notes: list[str] = []
+    for answer in batch.already_applied:
+        answer.path.unlink()
+        notes.append(f"{answer.id} (already applied; consumed {answer.path.name})")
+    for answer, destination in batch.misplaced:
+        os.rename(answer.path, destination)
+        notes.append(
+            f"{answer.id} (not waiting on a decision; preserved {destination.name})"
+        )
+    return notes
+
+
+def _persist_answers_claim(
+    claim: Path,
+    spool: Path,
+    claimed: list[Path],
+    waiting: list[_WaitingAnswer],
+    unreadable: dict[str, str],
+    *,
+    strict: bool,
+) -> None:
+    """Record the effect of every answer, then move the unreadable files away."""
+    existing = _read_answers_claim_intent(claim, strict=strict)
+    files = dict(existing.files or {}) if existing is not None else {}
+    files.update({item.answer.path.name: item.record() for item in waiting})
+    quarantined = {
+        **(existing.quarantined if existing is not None else {}), **unreadable,
+    }
+    for name in quarantined:
+        # The unreadable file has no trustworthy bytes from which to
+        # recover an id.  Keep a schema-marked tombstone in ``files``;
+        # prepared claims already carry their real per-file record.
+        files.setdefault(name, {"id": None, "kind": "quarantine"})
+    intent = AnswersClaimIntent(
+        phase="prepared",
+        claimed=tuple(claimed),
+        ids=sorted({
+            cast(str, record["id"])
+            for record in files.values() if isinstance(record.get("id"), str)
+        }),
+        files=files,
+        quarantined=quarantined,
+    )
+    _save_claim_intent(claim, intent)
+    if quarantined:
+        with _publish_lock(publish_lock_path(spool)):
+            _quarantine_claim_files(claim, spool, intent)
+
+
+def _apply_answer_batch(
+    ledger: Path,
+    spool: Path,
+    claim: Path,
+    decisions: Path,
+    *,
+    mode: str,
+    require_clean: bool,
+) -> _AppliedAnswers:
+    """Claim, judge, persist, write and release one batch under the ledger lock."""
+    target = _canonical_ledger_path(ledger)
+    with _ledger_mutation_scope(target) as text:
+        kept_ids = _manual_repair_answers_claim_ids(spool)
+        if kept_ids:
+            raise ManualRepairAnswersClaimError(kept_ids)
+        if require_clean:
+            # Under the writer lock and before anything is claimed or settled, so
+            # no foreign bytes arrive between this probe and the mutation.
+            _refuse_dirty_ledger(ledger)
+        before = LedgerSnapshot(ledger, text)
+        issues = _validate_snapshot(before)
+        if issues:
+            raise LedgerError(
+                f"the working ledger does not validate: {'; '.join(issues)}; "
+                f"nothing in {spool} or {claim} was touched — repair it first"
+            )
+        claimed = _claim_answers(ledger, spool, claim, decisions, mode)
+        if not claimed:
+            _finish_empty_claim(claim, spool, mode)
+            # Writes nothing, but refuses if the ledger changed since it was read.
+            _write_validated(target, text, text)
+            return _AppliedAnswers([], [], False)
+        answers, unreadable = _read_answers(claimed)
+        batch = _judge_answers(before, spool, answers)
+        candidate = _answered_ledger(before, batch.waiting)
+
+        skipped = _set_aside_answers(batch)
+        effects = {item.answer.id: item.effect for item in batch.waiting}
+        if effects:
+            _register_ledger_commit(
+                f"docs(findings): apply answers for {' '.join(effects)}",
+                effects,
+                _answers_postcondition(effects),
+            )
+        if effects or unreadable:
+            _persist_answers_claim(
+                claim, spool, claimed, batch.waiting, unreadable,
+                strict=mode == "deferred",
+            )
+            if mode == "deferred" and _ACTIVE_LEDGER_COMMIT is not None:
+                _ACTIVE_LEDGER_COMMIT.claim = claim
+                _ACTIVE_LEDGER_COMMIT.finalize = lambda: _finalize_claim(
+                    claim, spool, ledger, decisions, "deferred",
+                    _finalize_answers_claim_locked,
+                )
+        _write_validated(target, text, candidate)
+        # A deferred claim that holds an effect is released by the commit that proves it.
+        if mode != "deferred" or not effects:
+            release_spool(claim, spool, claimed)
+        return _AppliedAnswers(list(effects), skipped, bool(batch.misplaced))
+
+
+def _report_kept_claim(ids: Collection[str]) -> int:
+    print(
+        "FAIL answers claim kept for manual repair: " + ",".join(ids),
+        file=sys.stderr,
+    )
+    return MANUAL_REPAIR_RETURN_CODE
+
+
 def cmd_apply_answers(args: argparse.Namespace) -> int:
-    """Fold answers through the shared locked mutation pipeline."""
+    """Fold answers into the ledger through one locked mutation."""
     spool: Path = args.answers
     try:
         kept_ids = _manual_repair_answers_claim_ids(spool)
@@ -13443,11 +13792,7 @@ def cmd_apply_answers(args: argparse.Namespace) -> int:
         print(f"FAIL {exc}", file=sys.stderr)
         return 1
     if kept_ids:
-        print(
-            "FAIL answers claim kept for manual repair: " + ",".join(kept_ids),
-            file=sys.stderr,
-        )
-        return MANUAL_REPAIR_RETURN_CODE
+        return _report_kept_claim(kept_ids)
 
     hold_consumer_lock = bool(getattr(args, "hold_consumer_lock", False))
     if hold_consumer_lock:
@@ -13485,359 +13830,10 @@ def cmd_apply_answers(args: argparse.Namespace) -> int:
     # signal that says answers are stranded outside the ledger.
     if not _entry_exists(claim, directory=True):
         _probe_answers_spool(spool)
-    claimed: list[Path] | None = None
-    applied: list[str] = []
-    skipped: list[str] = []
-    quarantined: list[Path] = []
-    unreadable_current: dict[str, str] = {}
-
-    def build(text: str) -> str:
-        nonlocal claimed
-        kept_ids = _manual_repair_answers_claim_ids(spool)
-        if kept_ids:
-            raise ManualRepairAnswersClaimError(kept_ids)
-        if hold_consumer_lock:
-            # This check runs inside _locked_ledger_mutation's writer lock,
-            # before claiming or settling anything. It prevents foreign bytes
-            # from being folded into the answer commit between a preflight
-            # probe and the locked mutation.
-            root = cast(Path, REPO_ROOT).resolve()
-            ledger_relative = _repo_relative(_resolved_repo_path(args.ledger), root)
-            dirty_probe = _git_for_ledger(
-                root, "diff", "--quiet", "HEAD", "--", ledger_relative
-            )
-            if dirty_probe.returncode == 1:
-                raise LedgerDirtyError(
-                    f"ledger dirty against HEAD: {_resolved_repo_path(args.ledger)}; "
-                    "commit or discard that change before applying answers"
-                )
-            if dirty_probe.returncode != 0:
-                raise LedgerError(
-                    "could not inspect ledger dirt against HEAD: "
-                    + _git_failure_detail(dirty_probe)
-                )
-        validated_ledger = LedgerSnapshot(args.ledger, text)
-        issues = _validate_snapshot(validated_ledger)
-        if issues:
-            raise LedgerError(
-                f"the working ledger does not validate: {'; '.join(issues)}; "
-                f"nothing in {spool} or {claim} was touched — repair it first"
-            )
-        with _publish_lock(publish_lock_path(spool)):
-            _refuse_unapplied_answers(spool)
-            if not _adopt_orphan_parts(spool):
-                raise LedgerError(
-                    f"could not adopt every orphan in answers spool {spool}"
-                )
-            if claim.exists():
-                existing_intent = _read_answers_claim_intent(
-                    claim, strict=mode == "deferred"
-                )
-                if (
-                    existing_intent is not None
-                    and existing_intent.phase == "prepared"
-                ):
-                    if existing_intent.files is None:
-                        raise LedgerError(
-                            _answers_legacy_intent_message(
-                                claim.resolve(),
-                                spool.resolve(),
-                                args.ledger.resolve(),
-                                mode,
-                            )
-                        )
-                    reconciliation = _reconcile_answers_claim(
-                        claim, spool, args.ledger, decisions, mode
-                    )
-                    if mode != "deferred" and reconciliation.replay:
-                        _recover_answers_claim(claim, spool)
-                else:
-                    _recover_answers_claim(claim, spool)
-            existing_claimed = (
-                sorted(claim.glob("*.md")) if claim.exists() else []
-            )
-            newly_claimed = claim_spool(
-                spool,
-                claim,
-                into_existing=claim.exists(),
-            )
-            claimed = (
-                sorted(existing_claimed + newly_claimed)
-                if newly_claimed is not None
-                else None
-            )
-        if claimed is None:
-            raise LedgerError(
-                f"a previously refused answers batch is still unresolved: {claim}"
-            )
-        if not claimed:
-            if claim.exists():
-                existing_intent = _read_answers_claim_intent(
-                    claim, strict=mode == "deferred"
-                )
-                if (
-                    existing_intent is not None
-                    and existing_intent.phase == "prepared"
-                    and existing_intent.quarantined
-                    and not list(claim.glob("*.md"))
-                ):
-                    # A retry after a crash between the quarantine move and
-                    # cleanup has no replayable answer left.  Finish that
-                    # durable quarantine boundary before returning.
-                    release_spool(claim, spool, [], publish_locked=False)
-            return text
-        lines = list(validated_ledger.lines)
-        ledger_fence_states = validated_ledger.fence_states
-        answer_records: list[tuple[Path, str, list[str]]] = []
-        paths_by_id: dict[str, list[Path]] = {}
-        for answer_path in claimed:
-            try:
-                record = _parse_answer_file(answer_path)
-            except (OSError, UnicodeError):
-                unreadable_current[answer_path.name] = "unreadable"
-                continue
-            if record is None:
-                raise LedgerError(
-                    f"{answer_path.name} needs exactly one finding id and one "
-                    f"'{DECIDED_MARKER}' bullet"
-                )
-            finding_id, bullet = record
-            answer_records.append((answer_path, finding_id, bullet))
-            paths_by_id.setdefault(finding_id, []).append(answer_path)
-
-        answer_by_id = {
-            finding_id: (answer_path, bullet)
-            for answer_path, finding_id, bullet in answer_records
-        }
-        target_spans = _answer_target_spans(
-            lines, ledger_fence_states, answer_by_id
-        )
-        duplicate_ids = {
-            finding_id: paths
-            for finding_id, paths in paths_by_id.items()
-            if len(paths) > 1
-        }
-        if duplicate_ids:
-            details = "; ".join(
-                f"{finding_id}: {', '.join(path.name for path in paths)}"
-                for finding_id, paths in duplicate_ids.items()
-            )
-            raise LedgerError(f"duplicate answer id(s) in batch: {details}")
-
-        header_updates: dict[int, str] = {}
-        insertions: dict[int, list[str]] = {}
-        waiting_records: list[dict[str, object]] = []
-        already_applied: list[tuple[Path, str]] = []
-        to_quarantine: list[tuple[Path, str, Path]] = []
-        for answer_path, finding_id, bullet in answer_records:
-            target = target_spans.get(finding_id)
-            if target is None:
-                raise LedgerError(
-                    f"{answer_path.name} answers {finding_id}, which is not in the ledger"
-                )
-            header_index, end, header_match = target
-            blocked = header_match.group("blocked")
-            blocker_class = classify_blocker(blocked)
-            if blocker_class == BLOCKER_ANSWERABLE:
-                kind = "decision"
-                evidence = list(bullet)
-                body = tuple(
-                    lines[index]
-                    for index in range(header_index + 1, end)
-                    if ledger_fence_states[index] is FenceState.OUTSIDE
-                )
-                line_counts: dict[str, int] = {}
-                for line in body:
-                    line_counts[line] = line_counts.get(line, 0) + 1
-                previous_line_occurrences = {
-                    line: line_counts.get(line, 0) for line in set(evidence)
-                }
-                waiting_records.append(
-                    {
-                        "path": answer_path,
-                        "id": finding_id,
-                        "bullet": bullet,
-                        "blocked": blocked,
-                        "status": header_match.group("status"),
-                        "kind": kind,
-                        "evidence": evidence,
-                        "previous_occurrences": _contiguous_occurrences(
-                            body, tuple(evidence)
-                        ),
-                        "previous_line_occurrences": previous_line_occurrences,
-                    }
-                )
-                continue
-            entry_bullets = _decision_bullets(
-                lines, ledger_fence_states, header_index + 1, end
-            )
-            if bullet in entry_bullets:
-                already_applied.append((answer_path, finding_id))
-                continue
-            destination = spool / answer_path.with_suffix(".unapplied").name
-            if destination.exists():
-                raise LedgerError(
-                    f"cannot quarantine {answer_path.name}: destination "
-                    f"{destination} already exists"
-                )
-            to_quarantine.append((answer_path, finding_id, destination))
-
-        for answer_path, finding_id in already_applied:
-            answer_path.unlink()
-            skipped.append(
-                f"{finding_id} (already applied; consumed {answer_path.name})"
-            )
-        for answer_path, finding_id, destination in to_quarantine:
-            os.rename(answer_path, destination)
-            quarantined.append(destination)
-            skipped.append(
-                f"{finding_id} (not waiting on a decision; preserved "
-                f"{destination.name})"
-            )
-        for record in waiting_records:
-            finding_id = cast(str, record["id"])
-            bullet = cast(list[str], record["bullet"])
-            blocked = cast(str, record["blocked"])
-            target = target_spans[finding_id]
-            header_index, end, header_match = target
-            updated_header = lines[header_index]
-            updated_header = updated_header.replace(
-                f"**Blocked:** {blocked}", "**Blocked:** none"
-            )
-            header_updates[header_index] = updated_header
-            evidence = cast(list[str], record["evidence"])
-            insertions[end] = evidence
-            applied.append(finding_id)
-
-        expected_answers: dict[str, AnswerExpectation] = {}
-        answer_files: dict[str, dict[str, object]] = {}
-        for record in waiting_records:
-            answer_path = cast(Path, record["path"])
-            finding_id = cast(str, record["id"])
-            header_index, end, _header_match = target_spans[finding_id]
-            updated = HEADER_RE.match(header_updates[header_index])
-            assert updated is not None
-            expected_evidence = tuple(insertions[end])
-            expected_answers[finding_id] = AnswerExpectation(
-                status=updated.group("status"),
-                blocked=updated.group("blocked"),
-                evidence=expected_evidence,
-                previous_occurrences=cast(int, record["previous_occurrences"]),
-                previous_line_occurrences=cast(
-                    dict[str, int], record["previous_line_occurrences"]
-                ),
-                kind=cast(str, record["kind"]),
-            )
-            answer_files[answer_path.name] = {
-                "id": finding_id,
-                "blocked": record["blocked"],
-                "status": record["status"],
-                "kind": record["kind"],
-                "evidence": record["evidence"],
-                "previous_occurrences": record["previous_occurrences"],
-                "previous_line_occurrences": record["previous_line_occurrences"],
-            }
-        if expected_answers:
-            _register_ledger_commit(
-                f"docs(findings): apply answers for {' '.join(expected_answers)}",
-                expected_answers,
-                _answers_postcondition(expected_answers),
-            )
-
-        close_receipt_updates: dict[int, str] = {}
-        close_receipts_by_id: dict[str, list[LedgerMeta]] = {}
-        if header_updates:
-            for meta in validated_ledger.metadata_scan[0]:
-                if (
-                    meta.data.get("kind") == MUTATION_RECEIPT_KIND
-                    and meta.data.get("command") in {"close", "set-header"}
-                    and isinstance(meta.data.get("target"), str)
-                ):
-                    close_receipts_by_id.setdefault(
-                        cast(str, meta.data["target"]), []
-                    ).append(meta)
-        for updated_header in header_updates.values():
-            updated_match = HEADER_RE.match(updated_header)
-            if updated_match is None:
-                continue
-            close_receipt_updates.update(
-                _close_receipt_updates(
-                    text,
-                    updated_match.group("id"),
-                    updated_header,
-                    args.ledger,
-                    close_receipts=close_receipts_by_id.get(
-                        updated_match.group("id"), []
-                    ),
-                )
-            )
-
-        result_lines: list[str] = []
-        for index in range(len(lines) + 1):
-            if index in insertions:
-                result_lines.extend(insertions[index])
-            if index < len(lines):
-                result_lines.append(
-                    header_updates.get(
-                        index, close_receipt_updates.get(index, lines[index])
-                    )
-                )
-
-        if waiting_records or unreadable_current:
-            existing_intent = _read_answers_claim_intent(
-                claim, strict=mode == "deferred"
-            )
-            if existing_intent is not None and existing_intent.files is not None:
-                existing_files = dict(existing_intent.files)
-                existing_files.update(answer_files)
-                answer_files = existing_files
-            existing_quarantined = (
-                dict(existing_intent.quarantined)
-                if existing_intent is not None
-                else {}
-            )
-            existing_quarantined.update(unreadable_current)
-            for name in existing_quarantined:
-                # The unreadable file has no trustworthy bytes from which to
-                # recover an id.  Keep a schema-marked tombstone in ``files``;
-                # prepared claims already carry their real per-file record.
-                answer_files.setdefault(
-                    name,
-                    {
-                        "id": None,
-                        "kind": "quarantine",
-                    },
-                )
-            intent = AnswersClaimIntent(
-                phase="prepared",
-                claimed=tuple(claimed),
-                ids=sorted({
-                    cast(str, record["id"])
-                    for record in answer_files.values()
-                    if isinstance(record.get("id"), str)
-                }),
-                files=answer_files,
-                quarantined=existing_quarantined,
-            )
-            _save_claim_intent(claim, intent)
-            if existing_quarantined:
-                with _publish_lock(publish_lock_path(spool)):
-                    _quarantine_claim_files(claim, spool, intent)
-            if mode == "deferred" and _ACTIVE_LEDGER_COMMIT is not None:
-                _ACTIVE_LEDGER_COMMIT.claim = claim
-                _ACTIVE_LEDGER_COMMIT.finalize = lambda: _finalize_claim(
-                    claim, spool, args.ledger, decisions, "deferred",
-                    _finalize_answers_claim_locked,
-                )
-        return _with_final_newline(text, result_lines)
-
-    def clean_committed_claim() -> None:
-        if claimed and (mode != "deferred" or not applied):
-            release_spool(claim, spool, claimed)
-
     try:
-        _locked_ledger_mutation(
-            args.ledger, build, post_commit=clean_committed_claim
+        outcome = _apply_answer_batch(
+            args.ledger, spool, claim, decisions,
+            mode=mode, require_clean=hold_consumer_lock,
         )
     except KeptAnswersClaimError as exc:
         try:
@@ -13851,22 +13847,14 @@ def cmd_apply_answers(args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
             return 1
-        print(
-            "FAIL answers claim kept for manual repair: " + ",".join(exc.ids),
-            file=sys.stderr,
-        )
-        return MANUAL_REPAIR_RETURN_CODE
+        return _report_kept_claim(exc.ids)
     except ManualRepairAnswersClaimError as exc:
-        print(
-            "FAIL answers claim kept for manual repair: " + ",".join(exc.ids),
-            file=sys.stderr,
-        )
-        return MANUAL_REPAIR_RETURN_CODE
-    if applied:
-        print(f"applied {len(applied)} decision(s): {', '.join(applied)}")
-    for note in skipped:
+        return _report_kept_claim(exc.ids)
+    if outcome.applied:
+        print(f"applied {len(outcome.applied)} decision(s): {', '.join(outcome.applied)}")
+    for note in outcome.skipped:
         print(f"skipped {note}")
-    return 1 if quarantined else 0
+    return 1 if outcome.any_misplaced else 0
 
 
 # ==== src/findings/edit.py: The commands that change one entry: headers, notes, decisions and trailers.
