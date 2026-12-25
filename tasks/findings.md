@@ -1206,7 +1206,7 @@ it and `drain-findings.sh` works through it.
 
 ### 2026-12-25 — Days without lessons that the holidays of the state do not have
 
-* **ID:** f-20261225-16 · **Status:** open · **Area:** app · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261225-16 · **Status:** handled · **Area:** app · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Filed from:** 15593661-4470-4984-9c67-7216b322d3c4
 
 * **Defect:** each school has a few free days of its own ("bewegliche Ferientage", pedagogical days, sports days), and a class has trips. OpenHolidays does not have them. In a timetable that the teacher entered by hand all lessons of such a day take place, so the teacher has to cancel each of them, and until then the number of lessons before an exam that the agent gets is too high.
@@ -1218,3 +1218,11 @@ it and `drain-findings.sh` works through it.
 * **Spotted outside diff:** left out of f-20261225-06 by the review of its plan, because it goes beyond that entry.
 * **Found by:** Claude Code (Opus 5.6) while planning f-20261225-06, 2026-12-25. The idea is not Felix's own wish.
 * **Impact class:** behaviour
+
+**Handled 2026-12-25** in 967f727, drain session 1fbb5215-fe21-44f5-be32-9ad30d59c977, together with f-20261225-08, whose change touches the same `tools.rs`.
+
+- **Built:** a date can be of the kind "Kein Unterricht" (`EventKind::NoLessons`). On its days, or during its times, the lessons by hand drop out as in the holidays: those of its class, or of all classes without one. A lesson that is only cut drops out too. The form says what it does. The agent enters it for its class with `enter_date`.
+- **Also decided:** such lessons disappear as in the holidays and are not shown as cancelled. A lesson that the teacher has moved to such a day stays, and so do lessons of the timetable program. `calendar.db` has format 4, so that an older app does not count these lessons.
+- **Tests:** one day, several days, a part of a day and its edges, with and without a class, another class, a moved, a cancelled and a program lesson, the number before an exam in a real request, a store of format 1 and 3, and the week that is read again when such a date is entered or moved. Screenshots with made-up answers in Chrome: the week and the form, light and dark.
+- **Not proven:** whether a real model chooses this kind for a trip, noted in f-20261223-06.
+<!-- ledger-meta {"command":"close","effect_lines":6,"effect_sha256":"02cf86a46e7123c1bac404786adf8f24ae8695305f19a5e8f608933c8b3318c8","header_sha256":"93d20eab6d57c6595fc2b9bdcd65b51a421449df6e889aed8774ab4eca8e4242","header_status":"handled","input_sha256":"b4a7d0e5905e9bbe3bc23e3cf659ce0bbf3b944d4238637f46a7815a61ee2cd3","kind":"mutation-receipt","operation":"bcde84e1058838763147de1e8ea6152b242f124ecb79057a19e0207ff9809e7b","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-16"],"target":"f-20261225-16","v":1} -->
