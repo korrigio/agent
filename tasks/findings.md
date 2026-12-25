@@ -1064,7 +1064,7 @@ it and `drain-findings.sh` works through it.
 
 ### 2026-12-25 — Back up the app's data and move to a new computer
 
-* **ID:** f-20261225-12 · **Status:** open · **Area:** app · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20261225-12 · **Status:** handled · **Area:** app · **Root:** - · **Entry:** build · **Blocked:** none
 
 * **Defect:** chats, memory, classes, dates and the history of all files exist only in the app's own folder on one computer. With a new or broken computer everything that makes the agent useful after a year is gone, and the app neither says that nor offers a way to take it along. The lesson files are in the teacher's folders and are not affected.
 * **Where:** the stores `history.db` with `versions/`, `chats.db` with `work/`, `calendar.db` and `settings.json` in the app's data folder; `src-tauri/src/lib.rs` (start), `src-tauri/src/files/`, `src-tauri/src/agent/store.rs`, `src-tauri/src/calendar/`, `src/SettingsPage.tsx`, `src/Welcome.tsx`.
@@ -1075,6 +1075,18 @@ it and `drain-findings.sh` works through it.
 * **Open question:** what happens to an answer that was unfinished at the time of the backup, and to files that changed in the folder between backup and restoring?
 * **Found by:** the planning session, 2026-12-25, after Felix asked for additions that do not wait for his test. The idea is not his own wish.
 * **Impact class:** data-loss
+
+**Handled 2026-12-25** in bce3ab9, decision d-20261225-04, drain session ef5fe1fa-d338-4aae-a3fe-8f32402e64d2.
+
+- **Built:** all seven points of the goal. New are `src-tauri/src/backup/` (the file, the checks, the exchange at the start), `src-tauri/src/files/copied.rs` and `moved.rs`, `src/Backup.tsx`, `src/MissingFolders.tsx` and `src/useBackup.ts`.
+- **Open question:** an unfinished answer is in the backup up to its last stored step and goes on with one click. A restore touches no file in a folder; what changed since counts as changed outside the app.
+- **Beyond the goal:** a backup is not saved into a folder of a class, because the agent and colleagues could read all chats there. A folder that was only moved is found in the same way as one from another computer. A full disk is named everywhere as the reason, no longer as an unusable history.
+- **Tests:** a backup in the middle of an answer that goes on on another computer; saving, the exchange and the way back ended at every step; files cut off, changed, forged and foreign; older and newer formats; a full disk; paths of Windows and macOS. Six faults put into the code were each noticed. No access data and nothing of a deleted chat is in the file.
+- **Seen:** all states of the pages in Chrome, light and dark, 1100x740 and 720x480. The built app on Linux saved a backup with the dialog of the system, brought it back, started again by itself and had the old state.
+- **Not tried:** the restart in the real app on Windows and macOS, and a real move between two systems.
+- **Looked up:** Hermes copies databases without their journal and checks before restoring; the Studio moves the old state aside and back. Both ideas are used, no code.
+- **Rejected:** see the decision.
+<!-- ledger-meta {"command":"close","effect_lines":10,"effect_sha256":"76e446126a453ee9da8a5d75386e44ddb06e7ce3f1c6d90dba0fe4afc3720ecc","header_sha256":"9f359143bb5a8d1fd3397d97cca15d9594f14e78ab074ffa013caf5f2c3c95c4","header_status":"handled","input_sha256":"5864207321f032efb57acc18f002d244cd52eef38c1eda44847583b71c261856","kind":"mutation-receipt","operation":"e0259932593603fc3d647fbc10ce2ed67cfbd89212a714982d4032c1714de48b","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-12"],"target":"f-20261225-12","v":1} -->
 
 ### 2026-12-25 — Copy an answer from the chat
 
