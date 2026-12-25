@@ -27,7 +27,7 @@ def _name(element):
     return etree.QName(element).localname if isinstance(element.tag, str) else ""
 
 
-def _inline(element):
+def text_of(element):
     """The text of one paragraph, without the text boxes in it."""
     name = _name(element)
     if name in ("Fallback", "txbxContent", "delText", "instrText", "pPr"):
@@ -44,39 +44,39 @@ def _inline(element):
         return CHART
     if name in FORMULAS and element.tag == f"{{{M}}}{name}":
         first, between, second = FORMULAS[name]
-        parts = {_name(part): _inline(part) for part in element}
+        parts = {_name(part): text_of(part) for part in element}
         return f"({parts.get(first, '')}{between}{parts.get(second, '')})"
-    return "".join(map(_inline, element))
+    return "".join(map(text_of, element))
 
 
-def _boxes(element):
+def boxes_of(element):
     for child in element:
         if _name(child) == "txbxContent":
-            yield from _lines(child)
+            yield from lines_of(child)
         elif _name(child) != "Fallback":
-            yield from _boxes(child)
+            yield from boxes_of(child)
 
 
-def _lines(element, headings=None):
+def lines_of(element, headings=None):
     name = _name(element)
     if name == "Fallback":
         return
     if name == "tr":
-        cells = [" / ".join(filter(None, _lines(cell))) for cell in element if _name(cell) == "tc"]
+        cells = [" / ".join(filter(None, lines_of(cell))) for cell in element if _name(cell) == "tc"]
         yield f"| {' | '.join(cells)} |"
     elif name == "p" and element.tag in (f"{{{W}}}p", f"{{{A}}}p"):
         style = element.find(f"{{{W}}}pPr/{{{W}}}pStyle")
         level = (headings or {}).get(style.get(f"{{{W}}}val"), 0) if style is not None else 0
-        text = _inline(element)
+        text = text_of(element)
         yield f"{'#' * level} {text}" if level and text else text
-        yield from _boxes(element)
+        yield from boxes_of(element)
     elif name in ("pic", "imagedata"):
         yield PICTURE
     elif name == "chart":
         yield CHART
     else:
         for child in element:
-            yield from _lines(child, headings)
+            yield from lines_of(child, headings)
 
 
 def _docx(path):
@@ -87,18 +87,18 @@ def _docx(path):
         name, _, level = (style.name or "").partition(" ")
         if name == "Heading" and level.isdigit():
             headings[style.style_id] = int(level)
-    yield from _lines(document.element.body, headings)
-    for title, parts in _headers_and_footers(document):
+    yield from lines_of(document.element.body, headings)
+    for title, parts in headers_and_footers(document):
         seen = []
         for element in (part._element for part in parts):
             # A section without its own has that of the section before.
             if element not in seen:
                 seen.append(element)
-                if any(lines := list(_lines(element))):
+                if any(lines := list(lines_of(element))):
                     yield from (f"--- {title} ---", *lines)
 
 
-def _headers_and_footers(document):
+def headers_and_footers(document):
     """Those that the pages show. The ones for a first page and for even pages can be stored without being shown."""
     has_even = document.settings.odd_and_even_pages_header_footer
     headers, footers = [], []
@@ -119,7 +119,7 @@ def _pptx(path):
     for number, slide in enumerate(open_presentation(path).slides, 1):
         hidden = " (hidden)" if slide._element.get("show") == "0" else ""
         yield f"--- slide {number}{hidden} ---"
-        yield from _lines(slide._element)
+        yield from lines_of(slide._element)
         if slide.has_notes_slide and (notes := slide.notes_slide.notes_text_frame):
             if notes.text.strip():
                 yield f"Notes: {notes.text}"

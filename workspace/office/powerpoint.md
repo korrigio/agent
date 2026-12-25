@@ -47,6 +47,34 @@ add_formula(box.text_frame.paragraphs[0], "s = ", frac("1", "2"), "a", sup("t", 
 deck.save("Formel.pptx")
 ```
 
+## In the look of another presentation
+
+When a template of the teacher fits, or when they want new slides to look like old ones, begin with
+that file and not with an empty presentation. Look at its pages first. It is mostly a finished
+presentation: its look comes along, its content never.
+
+```python
+import template
+look = template.load("Präsentation.pptx")
+look.show()                              # the layouts, and the shapes of each slide with their numbers
+deck = look.start(keep=[0, 1, 1])        # the title slide and slide 1 twice, everything else is gone
+first, second, third = deck.slides
+template.write(first.shapes.title, "Das Klima der Erde")
+template.write(first.shapes[1], "Geografie 8b")
+for slide, title, lines in [(second, "Die Tropen", ["warm", "feucht"]), (third, "Die Polargebiete", ["kalt"])]:
+    template.write(slide.shapes.title, title)
+    template.write(slide.shapes[1], *lines)      # each line is a paragraph that looks like the old one in its place
+look.save(deck, "Klima.pptx")            # names the old texts that are still in it
+```
+
+- Keep a slide for each kind that you need and replace all its texts. Remove pictures and shapes of
+  the old topic: `shape._element.getparent().remove(shape._element)`. A new slide from a layout is
+  `deck.slides.add_slide(deck.slide_layouts[N])`.
+- A slide with a chart can be kept only once, and its old numbers come with it.
+- `save` prints what is the same as in the template. The school or a logo belongs to the look.
+  Replace everything else, then look at the pages of both side by side.
+- For the rest, what the template shows counts more than the advice below.
+
 ## Slides for class
 
 - One idea on a slide and little text: the class reads it from the last row. Text at least 20 pt,

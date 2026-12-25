@@ -80,9 +80,10 @@ def validate(path: str) -> dict:
         except etree.XMLSyntaxError as exc:
             _issue(issues, "error", "bad-rels-xml", f"{rels_name}: {exc}")
             continue
-        source_part = posixpath.normpath(
-            posixpath.join(posixpath.dirname(rels_name), ".."))
-        source_part = "" if source_part == "." else source_part
+        # "word/_rels/header1.xml.rels" belongs to "word/header1.xml".
+        folder, name = posixpath.split(rels_name)
+        source_part = posixpath.join(posixpath.dirname(folder),
+                                     name.removesuffix(".rels"))
         ids = {}
         for rel in root.iter(f"{{{PR}}}Relationship"):
             rid, target = rel.get("Id"), rel.get("Target", "")
@@ -90,16 +91,15 @@ def validate(path: str) -> dict:
             ids[rid] = target
             if mode == "External":
                 continue
-            resolved = _rel_target(source_part + "/x" if source_part
-                                   else "x", target)
+            resolved = _rel_target(source_part, target)
             if resolved not in names:
                 _issue(issues, "error", "dangling-rel",
                        f"{rels_name}: {rid} -> {target} (missing part)")
-        rel_ids_by_source[source_part or "_package"] = ids
+        rel_ids_by_source[source_part] = ids
 
     # --- r:id / r:embed references in document.xml -----------------------
     doc_root = etree.fromstring(zf.read("word/document.xml"))
-    doc_rels = rel_ids_by_source.get("word", {})
+    doc_rels = rel_ids_by_source.get("word/document.xml", {})
     for el in doc_root.iter():
         for attr in (f"{{{R}}}id", f"{{{R}}}embed", f"{{{R}}}link"):
             rid = el.get(attr)

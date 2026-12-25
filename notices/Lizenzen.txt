@@ -61712,6 +61712,9 @@ Copyright (c) 2026 Nous Research, MIT License, see LICENSE-HERMES.txt.
 Changed on 2026-12-23: words that end up in a document are German, umlauts are printed as they are, and the
 instructions are shorter and written for lessons.
 
+Changed on 2026-12-25: replacing a text also reaches text boxes and groups, reading a document adds no empty headers, a copied
+slide keeps its background, and a document with a picture in its header counts as right.
+
 
 ---------- Text 772 ----------
 
@@ -80497,7 +80500,7 @@ b43a7a92d84b59abd0af5638f601f1122b4649a9382bc525dd444d4437d1d990  speech/lock.js
 a5b138d2967e8d51fdbcb3e3aa7f6683406241b334bdd7b1005d1c67473d9ffb  src-tauri/Cargo.toml
 f2c82031ae793bfe2c19b2f9828259fbb6eb79081849cca5294706ab46ff2d32  src-tauri/rust-toolchain.toml
 8aa3c7717d57a68490c31eef4b57b6887e892f0566ff866078ebd76113d357e2  workspace/office/LICENSE-HERMES.txt
-9c03b95cf459abd4580ee5544220a94847579ce73d7e61381363414423adf5f2  workspace/office/NOTICE.txt
+003fdd57d2000ce7ef7517db483066290b3ec470d8bf1da43a44317e61b5696e  workspace/office/NOTICE.txt
 87d91eb9c9a4d1e7bb7089d0582ec91392112ad4c0f61816512152708352759a  workspace/runtime-lock.json
 a62d25ea4d48dde92af439b946c3632e612d901ab9be0c724680197c97e79caf  notices/texts/agg.txt
 0b8be3e5c6b4afceb5e461a781108d03d0e4177339f0e1f5a6ab8e008d17eb14  notices/texts/deno-files.txt

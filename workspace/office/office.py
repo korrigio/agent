@@ -10,6 +10,13 @@ import io
 import sys
 import zipfile
 
+# How the main part of a file is marked, and that of an ordinary document.
+ORDINARY = {
+    b"wordprocessingml.template.main": b"wordprocessingml.document.main",
+    b"presentationml.template.main": b"presentationml.presentation.main",
+    b"presentationml.slideshow.main": b"presentationml.presentation.main",
+}
+
 
 def run(script, *arguments):
     module = importlib.import_module(script)
@@ -31,10 +38,16 @@ def open_presentation(path):
     if not path.lower().endswith(".ppsx"):
         return Presentation(path)
     copy = io.BytesIO()
-    with zipfile.ZipFile(path) as show, zipfile.ZipFile(copy, "w") as deck:
-        for part in show.infolist():
-            content = show.read(part)
-            if part.filename == "[Content_Types].xml":
-                content = content.replace(b"presentationml.slideshow.main", b"presentationml.presentation.main")
-            deck.writestr(part, content)
+    as_document(path, copy)
     return Presentation(copy)
+
+
+def as_document(path, to):
+    """Copies a slide show or a template as an ordinary document. Only a mark in the file is different."""
+    with zipfile.ZipFile(path) as given, zipfile.ZipFile(to, "w", zipfile.ZIP_DEFLATED) as document:
+        for part in given.infolist():
+            content = given.read(part)
+            if part.filename == "[Content_Types].xml":
+                for kind, ordinary in ORDINARY.items():
+                    content = content.replace(kind, ordinary)
+            document.writestr(part, content)

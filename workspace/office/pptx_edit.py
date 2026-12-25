@@ -51,6 +51,8 @@ from pptx.dml.color import RGBColor
 from pptx.enum.shapes import MSO_SHAPE_TYPE
 from pptx.oxml.ns import qn
 
+from pptx_read import iter_shapes
+
 R_EMBED = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
 
 
@@ -111,7 +113,7 @@ def replace_in_text_frame(text_frame, old, new):
 
 
 def iter_text_frames(slide):
-    for shape in slide.shapes:
+    for shape in iter_shapes(slide.shapes):
         if shape.has_text_frame:
             yield shape.text_frame
         if shape.has_table:
@@ -237,6 +239,10 @@ def move_slide(prs, src, dst):
     sldIdLst.insert(int(dst), element)
 
 
+def has_chart(slide):
+    return any(shape.has_chart for shape in iter_shapes(slide.shapes))
+
+
 def duplicate_slide(prs, index):
     """Append an independent deep copy of slide `index`.
 
@@ -246,7 +252,7 @@ def duplicate_slide(prs, index):
     graph reliably is not supported — better to refuse than corrupt.
     """
     source = prs.slides[int(index)]
-    if any(sh.has_chart for sh in source.shapes):
+    if has_chart(source):
         raise SystemExit(
             f"slide {index} contains a chart; duplication of chart slides "
             "is not supported (chart XML embeds a workbook part that "
@@ -261,6 +267,10 @@ def duplicate_slide(prs, index):
     for shape in source.shapes:
         dest.shapes._spTree.append(copy.deepcopy(shape._element))
 
+    background = source._element.cSld.find(qn("p:bg"))
+    if background is not None:
+        dest._element.cSld.insert(0, copy.deepcopy(background))
+
     # re-create the source slide's part relationships on the copy
     rid_map = {}
     for rel in list(source.part.rels.values()):
@@ -273,7 +283,7 @@ def duplicate_slide(prs, index):
             new_rid = dest.part.relate_to(rel.target_part, rel.reltype)
         rid_map[rel.rId] = new_rid
 
-    for el in dest.shapes._spTree.iter():
+    for el in dest._element.cSld.iter():
         for attr, val in el.attrib.items():
             if attr.startswith(R_EMBED) and val in rid_map:
                 el.set(attr, rid_map[val])

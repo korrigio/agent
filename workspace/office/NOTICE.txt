@@ -4,3 +4,6 @@ Copyright (c) 2026 Nous Research, MIT License, see LICENSE-HERMES.txt.
 
 Changed on 2026-12-23: words that end up in a document are German, umlauts are printed as they are, and the
 instructions are shorter and written for lessons.
+
+Changed on 2026-12-25: replacing a text also reaches text boxes and groups, reading a document adds no empty headers, a copied
+slide keeps its background, and a document with a picture in its header counts as right.

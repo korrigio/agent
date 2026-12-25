@@ -3,10 +3,16 @@
 """Shared helpers: paragraph iteration and run-preserving text replacement."""
 from __future__ import annotations
 
+from docx.text.paragraph import Paragraph
+
+W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+
 
 def iter_all_paragraphs(doc, include_headers_footers: bool = True):
-    """Yield every paragraph in body, tables (recursively), headers, footers."""
-    yield from _iter_container(doc)
+    """Yield every paragraph once, wherever it is: body, tables, text boxes,
+    content controls, headers, footers. Word often stores a text box twice,
+    for new and for old versions."""
+    yield from _iter_container(doc._body)
     if include_headers_footers:
         for section in doc.sections:
             for part in (
@@ -14,36 +20,26 @@ def iter_all_paragraphs(doc, include_headers_footers: bool = True):
                 section.first_page_header, section.first_page_footer,
                 section.even_page_header, section.even_page_footer,
             ):
-                if part is not None:
+                # One that is linked is that of an earlier section, or there is none, and reading it would add an empty one.
+                if not part.is_linked_to_previous:
                     yield from _iter_container(part)
 
 
 def _iter_container(container):
-    yield from container.paragraphs
-    for table in container.tables:
-        yield from _iter_table(table)
-
-
-def _iter_table(table):
-    for row in table.rows:
-        for cell in row.cells:
-            yield from cell.paragraphs
-            for nested in cell.tables:
-                yield from _iter_table(nested)
+    for p in container._element.iter(f"{{{W}}}p"):
+        yield Paragraph(p, container)
 
 
 def iter_part_roots(doc):
     """Yield the XML root of the body plus every header/footer part."""
     yield doc.element.body
-    seen = set()
     for section in doc.sections:
         for part in (
             section.header, section.footer,
             section.first_page_header, section.first_page_footer,
             section.even_page_header, section.even_page_footer,
         ):
-            if part is not None and id(part._element) not in seen:
-                seen.add(id(part._element))
+            if not part.is_linked_to_previous:
                 yield part._element
 
 

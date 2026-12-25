@@ -5,13 +5,24 @@ const read = (name) => Deno.readTextFileSync(new URL(`./office/${name}`, import.
 /** The examples from the instructions, so that the agent never learns something that does not work. */
 for (
   const [name, ...contents] of [
-    ["word.md", "Lage von Kairo", "E = (U)/(d)", "(v)_(0) = 2(a)_(x)s + (t)^(2)"],
-    ["powerpoint.md", "Wo liegt Berlin?", "s = (1)/(2)a(t)^(2)"],
+    [
+      "word.md",
+      "Lage von Kairo",
+      "E = (U)/(d)",
+      "(v)_(0) = 2(a)_(x)s + (t)^(2)",
+      "Das Klima der Erde\nBeschreibe die Karte.\n| Klimazone |  |  |",
+    ],
+    [
+      "powerpoint.md",
+      "Wo liegt Berlin?",
+      "s = (1)/(2)a(t)^(2)",
+      "--- slide 3 ---\nDie Polargebiete\nkalt",
+    ],
   ]
 ) {
   const examples = [...read(name).matchAll(/```python\n(.*?)```/gs)].map(([, code]) => code);
   Deno.test(`the examples in ${name} work`, async () => {
-    check(examples.length === 2, `${examples.length} examples`);
+    check(examples.length === 3, `${examples.length} examples`);
     const { files, output } = await succeed(`${examples.join("\n")}
 import glob, read_text
 for path in sorted(glob.glob("*.docx") + glob.glob("*.pptx")):
@@ -19,7 +30,7 @@ for path in sorted(glob.glob("*.docx") + glob.glob("*.pptx")):
 `);
     for (const expected of contents) check(output.includes(expected), `${expected}: ${output}`);
     const documents = Object.keys(files).filter((file) => !file.endsWith(".json"));
-    check(documents.length === 2, documents.join());
+    check(documents.length === 3, documents.join());
   });
 }
 

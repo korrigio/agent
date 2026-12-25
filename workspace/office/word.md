@@ -46,6 +46,38 @@ add_formula(sheet.add_paragraph(), sub("v", "0"), " = ", root(["2", sub("a", "x"
 sheet.save("Formeln.docx")
 ```
 
+## In the look of another document
+
+When a template of the teacher fits, or when they want a new sheet to look like an old one, begin
+with that file and not with an empty document. Look at its pages first. It is mostly a finished
+sheet: what belongs to its look comes along, its content never.
+
+```python
+import template
+look = template.load("Arbeitsblatt.docx")
+look.show()                                       # the header, the footer and the parts with their numbers
+sheet = look.start(keep=[1])                      # page, header, footer and fonts, and only the line for the name
+title = look.add(sheet, 0, "Das Klima der Erde")  # looks like part 0, here the title
+look.add(sheet, 2, "Beschreibe die Karte.")       # looks like part 2, a task, and is numbered like it
+table = look.add(sheet, 4)                        # the same table, empty
+template.write(table.cell(0, 0), "Klimazone")
+look.save(sheet, "Klima Arbeitsblatt.docx")       # names the old texts that are still in it
+```
+
+- Keep only what is on every sheet of this kind: the line for name, class and date, the logo, the
+  frame around the title. Never keep tasks, solutions or pictures of the old topic.
+- A kept part comes with its old words. Change them with `template.replace(sheet, old, new)`, which
+  also reaches the header and text boxes, for example an old topic, class or date there.
+- Give a text in several pieces when `show` puts a plus between them:
+  `look.add(sheet, 3, "Aufgabe 1:", " Miss …")`. Each piece gets the format of the piece in its
+  place.
+- Number, name and mark the tasks as the template does, with points and lines for the answers in the
+  same way. The part that you copy can also be an empty line or a line to write on.
+- Formulas and pictures go into a new part: `add_formula(look.add(sheet, 3, ""), …)`.
+- `save` prints what is the same as in the template. "Name:" and the school belong to the look.
+  Replace everything else, then look at the pages of both side by side.
+- For the rest, what the template shows counts more than the advice below.
+
 ## Worksheets for class
 
 - A4, at least 11 pt, a clear font, margins of about 2 cm. One look for all headings and tasks.
