@@ -951,7 +951,7 @@ it and `drain-findings.sh` works through it.
 
 ### 2026-12-25 — A calendar with exams, other dates and holidays
 
-* **ID:** f-20261225-05 · **Status:** open · **Area:** app · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20261225-05 · **Status:** handled · **Area:** app · **Root:** - · **Entry:** build · **Blocked:** none
 
 * **Defect:** the app knows no dates. An exam date can only stand as text in the memory, so nothing can be sorted, shown or counted by it, and the agent does not know the holidays. Read "Calendar and timetable" in `docs/CONCEPT.md` first; it is the specification.
 * **Felix, 2026-12-25:** "We can already start building new features like the calendar and the beta-untis integration. Because I will build those anyway."
@@ -964,6 +964,12 @@ it and `drain-findings.sh` works through it.
 * **Open question:** what exactly does the undo in the chat do when the teacher has changed the same date in the calendar meanwhile, and how long is it offered?
 * **Found by:** Felix, 2026-12-25; step 4 of `docs/CONCEPT.md`
 * **Impact class:** behaviour
+* **Done (2026-12-25, 6b26dfb):** the page "Kalender" with a month, the next dates and a form; dates with a class or none, over several days, with times and a note; the state is chosen in the calendar or in the settings; the tools `read_calendar`, `enter_date` and `delete_date`; the line in the chat with its undo; the next five dates and three holidays in every request; removing a class deletes its dates; the texts about OpenAI and Google name the dates; OpenHolidays is named beside the holidays and in `notices/Lizenzen.txt`.
+* **Open question, answered:** the undo takes back only the change of the agent, and only while the date is as the agent left it. If the teacher or another chat has changed it since, nothing happens and the line says so. It is offered as long as the chat and the class exist. Recorded as a decision of 2026-12-25 ("What does the undo of a date in the chat do …").
+* **Reused:** the grid of a month from `src/utils/coach/calendar.ts` of ChessRiddle Studio; its store has another shape (repeats, tasks) and was a reference. Korrigio and Hermes have no calendar that fits. From this app: the list of the classes became `src/ListMenu.tsx`, and the loader of Wikimedia Commons became `src-tauri/src/web.rs`.
+* **Found while building:** Mecklenburg-Vorpommern has different holidays for general and vocational schools, and some entries of Schleswig-Holstein are only for islands. Both are shown with that remark.
+* **Proof:** tests for every point of the finding; real answers for BY, MV and SH read on 2026-12-25; screenshots in Chrome with simulated data, light and dark, 1700x950, 1100x740 and 720x480. Not seen: the fields for days and times in the windows of macOS, Windows and WebKitGTK, and a chat with a real AI account.
+<!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"f7d18c6c1b8658c4d5a1ecb1695308b4298cef067ebf117938d5daa8bf2e7b81","header_sha256":"f50f4399dd4a81dcd7410166a1f6ad126ba90b223f855cec9fa491cfe7f4c984","header_status":"handled","input_sha256":"cb8e7e4c99d0fef564325a661cc307a785a3ad079306f46ec5ba950d41de61c3","kind":"mutation-receipt","operation":"dd351e4bb45646d84ab63d56004084a24ecf47a7834b1526c5278e067c8fab69","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-05"],"target":"f-20261225-05","v":1} -->
 
 ### 2026-12-25 — The timetable, entered by hand or read from a calendar link
 
