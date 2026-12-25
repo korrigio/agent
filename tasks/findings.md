@@ -195,6 +195,9 @@ it and `drain-findings.sh` works through it.
 * **Also to be tried with a real account (2026-12-25, f-20261225-08 and f-20261225-16):** does the agent make a PDF only when the teacher wants one, and offer to renew an old one after a change? Does it enter a trip as a date without lessons? One click each on "Zum Drucken öffnen" and "Als PDF speichern" in the installed app, on Windows above all.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"97db1e70db8a239103532e725af46d4f1a204431df0c0127460dc4c74f4df332","input_sha256":"220d423290367fda5f2c6355016225ea5bf316940a7482eda703f13fe948ba89","kind":"mutation-receipt","operation":"2428b64325c63acd48dccfe9b34bea5e8cdddf946b0fc396ba45620108507476","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-06"],"target":"f-20261223-06","v":1} -->
 
+* **2026-12-25, templates (f-20261225-09), to look at with a real account:** add one of your own worksheets under "Einstellungen" and "Vorlagen" and ask for a new sheet of this kind. Does the agent take the template on its own, keep the line for the name and the logo, number and write the tasks as you do, and leave nothing of the old topic? Does a sheet for which no template fits look as before? The same with a presentation. Then open the new file in Word or PowerPoint: does it open without a message about repairs?
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"4914b2c437a64a2c3f45d3a988429e87e84366619054ffee9954b49ab5528dda","input_sha256":"e5caf52ee4259060c4157008172a0549013e143d0de226604ef9aff89c623e30","kind":"mutation-receipt","operation":"f5c636b1a97b7be05d23eee8b1eadfbbbdc135bcea0e80774c3216fb33fd63f0","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-06"],"target":"f-20261223-06","v":1} -->
+
 ---
 
 ## 2026-12-23 — filed through the inbox spool
