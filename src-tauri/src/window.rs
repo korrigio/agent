@@ -1,5 +1,6 @@
 //! What the window can ask for. It names files only by their path in a class. Where a folder is, it can show but not say.
 
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -7,15 +8,18 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::ipc::{Channel, IpcResponse};
 use tauri::{Manager, State};
-use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_dialog::{DialogExt, FileDialogBuilder, FilePath};
 
 use crate::agent::{
     Added, Agent, ChatEntry, Comparison, Document, Drawing, FoundChat, MarkedPlace, Place,
     Progress, Section,
 };
 use crate::ai::{self, Account, Accounts, Ai, Choice};
-use crate::calendar::{EventDetails, FederalState, HolidaysProblem, Overview};
-use crate::files::{Class, Entry, FileService, Listing, Problem};
+use crate::backup::{
+    self, BackupProblem, BackupSize, Backups, FoundBackup, RestoreEnd, SavedBackup,
+};
+use crate::calendar::{Day, EventDetails, FederalState, HolidaysProblem, Overview};
+use crate::files::{Class, Entry, FileService, Listing, MissingFolder, Problem, find_missing};
 use crate::intake::{self, Drag, Drops, FileSource};
 use crate::messages::Clicks;
 use crate::settings::{Settings, SettingsFile};
@@ -37,16 +41,24 @@ pub(crate) const LICENCES: &str = "Lizenzen.txt";
 
 /// Lets the teacher choose a folder. Returns nothing when they cancel.
 async fn choose_folder(window: tauri::Window) -> Result<Option<PathBuf>, Problem> {
-    let choose = move || {
-        let dialog = window.dialog().file().set_title("Ordner auswählen");
-        dialog.set_parent(&window).blocking_pick_folder()
-    };
+    let choose = |dialog: Dialog| dialog.set_title("Ordner auswählen").blocking_pick_folder();
+    ask(window, choose).await
+}
+
+type Dialog = FileDialogBuilder<tauri::Wry>;
+
+/// Lets the teacher choose a place on the computer.
+async fn ask(
+    window: tauri::Window,
+    choose: impl FnOnce(Dialog) -> Option<FilePath> + Send + 'static,
+) -> Result<Option<PathBuf>, Problem> {
+    let choose = move || choose(window.dialog().file().set_parent(&window));
     let chosen = tauri::async_runtime::spawn_blocking(choose).await;
     let Some(chosen) = chosen.map_err(|_| Problem::Failed)? else {
         return Ok(None);
     };
     chosen.into_path().map(Some).map_err(|error| {
-        eprintln!("the dialog did not return a folder: {error}");
+        eprintln!("the dialog did not return a place: {error}");
         Problem::Failed
     })
 }
@@ -97,6 +109,30 @@ pub async fn link_folder(
     };
     files
         .with(move |files| files.link_folder(class, &folder))
+        .await
+}
+
+/// The folders of all classes that are not where they were.
+#[tauri::command]
+pub async fn missing_folders(files: Service<'_>) -> Result<Vec<MissingFolder>, Problem> {
+    let classes = files.with(|files| files.classes()).await?;
+    let missing = tauri::async_runtime::spawn_blocking(move || find_missing(&classes)).await;
+    missing.map_err(|_| Problem::Failed)
+}
+
+/// The teacher chooses where this folder is now, and the histories of its files go on. Nothing happens when they cancel.
+#[tauri::command]
+pub async fn find_folder(
+    window: tauri::Window,
+    files: Service<'_>,
+    class: u32,
+    name: String,
+) -> Result<(), Problem> {
+    let Some(folder) = choose_folder(window).await? else {
+        return Ok(());
+    };
+    files
+        .with(move |files| files.find_folder(class, &name, &folder))
         .await
 }
 
@@ -581,6 +617,86 @@ pub async fn end_dictation(speech: State<'_, Arc<Speech>>) -> Result<(), Problem
 pub async fn discard_dictation(speech: State<'_, Arc<Speech>>) -> Result<(), Problem> {
     speech.discard();
     Ok(())
+}
+
+/// How large a backup would be.
+#[tauri::command]
+pub async fn backup_size(backups: State<'_, Backups>) -> Result<BackupSize, BackupProblem> {
+    backups.size().await
+}
+
+/// Saves everything into one file where the teacher wants it. Tells how much is done, in percent, as soon as they have chosen
+/// the place. Returns nothing when they cancel.
+#[tauri::command]
+pub async fn save_backup(
+    window: tauri::Window,
+    backups: State<'_, Backups>,
+    with_versions: bool,
+    done: Channel<u32>,
+) -> Result<Option<SavedBackup>, BackupProblem> {
+    let today = Day::today(&rusqlite::Connection::open_in_memory()?)?;
+    let name = format!("Korrigio-Sicherung {today}.{}", backup::ENDING);
+    let choose = move |dialog: Dialog| {
+        let dialog = dialog.set_title("Sicherung speichern").set_file_name(name);
+        of_backups(dialog).blocking_save_file()
+    };
+    let Some(place) = ask(window, choose).await? else {
+        return Ok(None);
+    };
+    backups
+        .save(place, with_versions, each_once(done))
+        .await
+        .map(Some)
+}
+
+fn of_backups(dialog: Dialog) -> Dialog {
+    dialog.add_filter("Sicherung von Korrigio Agent", &[backup::ENDING])
+}
+
+/// Tells a number only when it is another one.
+fn each_once(done: Channel<u32>) -> impl Fn(u32) + Send + 'static {
+    let (tell, last) = (pass_on(done), Cell::new(None));
+    move |percent| {
+        if last.replace(Some(percent)) != Some(percent) {
+            tell(percent);
+        }
+    }
+}
+
+/// Checks a backup that the teacher chooses and makes it ready. Returns nothing when they cancel.
+#[tauri::command]
+pub async fn open_backup(
+    window: tauri::Window,
+    backups: State<'_, Backups>,
+    done: Channel<u32>,
+) -> Result<Option<FoundBackup>, BackupProblem> {
+    let choose =
+        |dialog: Dialog| of_backups(dialog.set_title("Sicherung auswählen")).blocking_pick_file();
+    let Some(file) = ask(window, choose).await? else {
+        return Ok(None);
+    };
+    backups.open(file, each_once(done)).await.map(Some)
+}
+
+/// The teacher does not want to restore the backup that was opened last.
+#[tauri::command]
+pub async fn close_backup(backups: State<'_, Backups>) -> Result<(), BackupProblem> {
+    backups.give_up().await
+}
+
+/// Puts the backup that was opened last in the place of everything that the app has, and starts the app again.
+#[tauri::command]
+pub async fn restore_backup(
+    app: tauri::AppHandle,
+    backups: State<'_, Backups>,
+) -> Result<(), BackupProblem> {
+    backups.restore(move || app.restart()).await
+}
+
+/// How a restore ended when the app was started. Nothing if there was none.
+#[tauri::command]
+pub async fn restore_end(backups: State<'_, Backups>) -> Result<Option<RestoreEnd>, Problem> {
+    Ok(backups.end)
 }
 
 /// Opens a web page. Nothing else: an address can also start a program.

@@ -7,13 +7,14 @@
 mod day;
 mod holidays;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
+use crate::backup::{self, BackupProblem};
 use crate::files::{Class, Problem};
 use crate::one_line;
 use crate::web::Web;
@@ -26,6 +27,9 @@ const MAX_TITLE: usize = 100;
 const MAX_NOTE: usize = 500;
 /// Days of one date.
 const MAX_DAYS: i64 = 366;
+
+/// What `open` makes.
+pub(crate) const FORMAT: i32 = 1;
 
 /// `before` and `after` are whole dates with their numbers.
 const TABLES: &str = "
@@ -239,6 +243,13 @@ impl Calendar {
         work(store).map_err(of_calendar)
     }
 
+    /// Copies the calendar as it is now into this new file.
+    pub(crate) fn copy_to(&self, file: &Path) -> Result<(), BackupProblem> {
+        let store = self.store.lock().unwrap_or_else(PoisonError::into_inner);
+        let store = store.as_ref().ok_or(Problem::CalendarUnavailable)?;
+        backup::copy_database(store, file)
+    }
+
     pub fn today(&self) -> Result<Day, Problem> {
         self.with(|store| Day::today(store))
     }
@@ -390,13 +401,19 @@ fn of_calendar(problem: Problem) -> Problem {
     }
 }
 
-fn open(file: &std::path::Path, classes: &[Class]) -> Result<Connection, Problem> {
+/// Opens the calendar in this folder once, which makes or converts it, and says how many dates it has.
+pub(crate) fn try_open(data: &Path, classes: &[Class]) -> Result<usize, Problem> {
+    let store = open(&data.join("calendar.db"), classes)?;
+    Ok(events(&store)?.len())
+}
+
+fn open(file: &Path, classes: &[Class]) -> Result<Connection, Problem> {
     let mut database = Connection::open(file)?;
     database.pragma_update(None, "synchronous", "FULL")?;
     let format: i32 = database.pragma_query_value(None, "user_version", |row| row.get(0))?;
     match format {
         0 => database.execute_batch(TABLES)?,
-        1 => {}
+        FORMAT => {}
         _ => {
             eprintln!("the calendar has the unknown format {format}");
             return Err(Problem::CalendarUnavailable);

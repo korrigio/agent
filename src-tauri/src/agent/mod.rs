@@ -24,7 +24,7 @@ mod tidy;
 mod tools;
 
 use std::future::Future;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
@@ -48,6 +48,7 @@ pub use search::{FoundChat, FoundMessage};
 pub use shared::State;
 use shared::Working;
 pub use show::{Comparison, Content, Document, Drawing, DrawnPage, Unshown};
+pub(crate) use store::FORMAT as CHATS_FORMAT;
 use store::{Chat, Contents, Enclosed, Step, WorkFile, short_name};
 
 /// Always complete: the model has to know how to plan before its first answer, and also after a long chat was shortened.
@@ -301,6 +302,11 @@ pub enum ChatState {
     Asks,
     Paused,
     Finished,
+}
+
+/// Opens the chats in this folder once, which makes or converts them, and says how many there are.
+pub(crate) fn try_open_chats(data: &Path, classes: &[Class]) -> Result<usize, Problem> {
+    store::Store::open(data, classes)?.checked_count()
 }
 
 /// The rest of the work after a message of the teacher was stored. Dropping it is like a crash: the chat can go on later.

@@ -1,4 +1,5 @@
 import {
+  Archive,
   Bell,
   Brain,
   CalendarDays,
@@ -12,12 +13,14 @@ import {
 } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { Accounts, type AccountsProps, NoAccountsYet } from "./Accounts.tsx";
+import { BackupPoint } from "./Backup.tsx";
 import { BarLink } from "./Bar.tsx";
 import type { Settings_Serialize as Settings, Wording } from "./bindings.ts";
 import { Holidays, type HolidaysProps } from "./Holidays.tsx";
 import { ModelChoice, Option } from "./ModelMenu.tsx";
 import { type Access, startingChoice } from "./models.ts";
 import { SpeechModel } from "./Speak.tsx";
+import type { Backup } from "./useBackup.ts";
 import type { Speech } from "./useSpeech.ts";
 
 /** One part of the settings. Only one of them is shown at a time. */
@@ -29,6 +32,7 @@ export type Point =
   | "speech"
   | "messages"
   | "calendar"
+  | "backup"
   | "licences";
 
 /** In the order of the menu. */
@@ -40,6 +44,7 @@ const POINTS: Record<Point, { name: string; icon: LucideIcon }> = {
   speech: { name: "Sprechen", icon: Mic },
   messages: { name: "Meldungen", icon: Bell },
   calendar: { name: "Kalender", icon: CalendarDays },
+  backup: { name: "Sicherung", icon: Archive },
   licences: { name: "Lizenzen", icon: Scale },
 };
 
@@ -64,6 +69,7 @@ export function SettingsPage(
     speech,
     notes,
     holidays,
+    backup,
     busy,
     onOpenLicences,
   }: {
@@ -87,6 +93,7 @@ export function SettingsPage(
     /** Everything that the agent remembers. */
     notes: ReactNode;
     holidays: HolidaysProps;
+    backup: Backup;
     busy: boolean;
     onOpenLicences: () => void;
   },
@@ -216,6 +223,10 @@ export function SettingsPage(
           : unreadable,
       )}
       {section("calendar", <Holidays {...holidays} />)}
+      {section(
+        "backup",
+        <BackupPoint backup={backup} isShown={!hidden && point === "backup"} />,
+      )}
       {section(
         "licences",
         <>

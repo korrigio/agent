@@ -2,7 +2,7 @@
 
 Status: 25 December 2026. The closed workspace, the app's window with the overview of the classes, the file service with
 history and undo, the connections to ChatGPT and Gemini, the page images, the agent with its tools, many chats at the same
-time, the visible memory and the calendar with dates and holidays exist, and the agent can tidy the folders of a class and
+time, the visible memory, the calendar with dates and holidays, and the backup with its way to another computer exist, and the agent can tidy the folders of a class and
 interview the teacher to fill the memory. On 24 December Felix began the first test with real accounts: ChatGPT and Gemini's free
 plan both read his material and suggested ideas for a lesson. A file made with a real account has not been judged yet. The sections
 "The window" and "Wording" and what is marked with "(planned)" were decided on that day. `tasks/findings.md` says which of it is
@@ -136,7 +136,7 @@ the first start this is closed until the teacher wants to know it. The explanati
 chats, those that wait for the teacher first.
 
 **Settings** has everything in one place, divided into points: AI accounts, model and thoroughness, memory, wording, speaking, messages of
-the computer, the calendar, and licences. A menu with an icon for each point stands on the right, in a small window above, and only the open point is shown.
+the computer, the calendar, the backup, and licences. A menu with an icon for each point stands on the right, in a small window above, and only the open point is shown.
 What goes on in a point, such as signing in, continues while the teacher looks at another one.
 
 A message of the computer says when the agent has finished, has a question or was stopped, for example by a limit, while the teacher does something else.
@@ -241,6 +241,27 @@ The app recognises exact copies by their content and removes them only when one 
 from the history. Files that are only similar are named and never removed. Folders that become empty disappear and
 come back with the undo. A file that only moves is not stored in the history: its content is in the folder the whole time. If
 the teacher edits it afterwards, taking the change back keeps their work.
+
+## Backup and a new computer
+
+Everything that the app has learned is on one computer. The settings therefore have the point "Sicherung": one click saves the
+classes, chats, memory, dates, settings and the older versions of the files into one file where the teacher wants it. Before that the
+app says how large it will be, and the teacher can leave out the older versions. Chats go on meanwhile. The file is read again
+after writing, and only then it gets its name.
+
+- **Not in it:** the access to the AI and the speech recognition, which are set up again on a new computer, and the teacher's lesson
+  files, which they save themselves. The file contains all chats and has no password, so it belongs in a safe place. The app does
+  not save it into a folder of a class, where the agent and colleagues could read it.
+- **Bringing it back** is offered on the first start and in the settings. The app checks the file and shows from when it is, what
+  is in it, in which folders the agent will work, and what it replaces. Then the app starts again. The state from before stays until the
+  restored one has been opened; if that fails, everything is as it was. An older version of the app can have made the file, but not a newer one.
+- **The files in the folders stay as they are.** What changed there after the backup counts as changed outside the app. Changes of the
+  agent after the backup can no longer be undone one by one. An answer that was not finished goes on with one click.
+- **Folders that are somewhere else:** the start page lists classes with a folder that is not there. The teacher chooses it once,
+  also after a change between Windows, macOS and Linux, and the history of its files goes on. This also helps when a
+  folder was only moved.
+
+There are no automatic backups, no cloud and no synchronising of two computers.
 
 ## First version
 

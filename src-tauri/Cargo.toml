@@ -47,6 +47,8 @@ tokio-util = "0.7"
 unicode-normalization = "0.1"
 url = "2"
 uuid = { version = "1", features = ["v4"] }
+# The file of a backup. Only what an ordinary ZIP needs.
+zip = { version = "9.10", default-features = false, features = ["deflate-flate2"] }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["fs", "process"] }

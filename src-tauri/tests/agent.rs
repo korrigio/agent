@@ -19,15 +19,19 @@ use korrigio_agent::agent::{
     Refusal, Section, SuggestedNote, Unshown, Waiting, Work,
 };
 use korrigio_agent::ai::{Ai, Choice, Effort, KeyStore, Model, Problem as AiProblem, Service};
+use korrigio_agent::backup::{self, Amount, BackupProblem, Backups, RestoreEnd, Start};
 use korrigio_agent::calendar::{
     Calendar, CalendarEvent, Day, EventDetails, EventKind, FederalState,
 };
-use korrigio_agent::files::{Change, FileChange, FileService, Files, Problem};
+use korrigio_agent::files::{Change, FileChange, FileService, Files, Problem, find_missing};
 use korrigio_agent::pages::{Area, Difference, Pages, Side};
 use korrigio_agent::workspace::Workspace;
 use serde_json::{Value, json};
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
+
+/// What gives access to both accounts. A backup must not have it.
+const ACCESS: [&str; 2] = ["refresh-geheim", "AIza-geheim"];
 
 /// Both accounts, Gemini's with this plan.
 struct Keys {
@@ -37,11 +41,11 @@ struct Keys {
 impl KeyStore for Keys {
     fn read(&self, name: &str) -> Result<Option<Vec<u8>>, AiProblem> {
         let chatgpt =
-            json!({ "client_id": "c", "subject": "s", "email": null, "refresh_token": "r" });
+            json!({ "client_id": "c", "subject": "s", "email": null, "refresh_token": ACCESS[0] });
         Ok(match name {
             "chatgpt" => Some(chatgpt.to_string().into()),
             "gemini" => Some(
-                json!({ "key": "key", "free": self.free })
+                json!({ "key": ACCESS[1], "free": self.free })
                     .to_string()
                     .into(),
             ),
@@ -6729,4 +6733,324 @@ async fn entering_a_date_twice_is_harmless() {
     let chat = world.resume().await;
     assert_eq!(changes_in(&chat), before);
     assert_eq!(world.events().await, events);
+}
+
+fn backups(world: &World) -> Backups {
+    let data = world.root.path().join("data");
+    Backups::new(
+        data,
+        world.agent.files.clone(),
+        world.agent.clone(),
+        Start::Normal,
+    )
+}
+
+/// Puts the state of a backup in the place of the present one and starts the app again.
+async fn restore(world: &mut World, file: &Path) -> Backups {
+    let own = backups(world);
+    let found = own.open(file.into(), |_| {}).await.unwrap();
+    let restarted = Arc::new(Mutex::new(false));
+    let note = restarted.clone();
+    own.restore(move || *note.lock().unwrap() = true)
+        .await
+        .unwrap();
+    assert!(*restarted.lock().unwrap());
+    drop(own);
+    world.agent = new_agent(Path::new("/unused"), &world.origin, small());
+    let data = world.root.path().join("data");
+    let start = backup::start(&data, Duration::from_secs(5));
+    assert_eq!(start, Start::Restored(found.made));
+    world.agent = new_agent(world.root.path(), &world.origin, small());
+    Backups::new(data, world.agent.files.clone(), world.agent.clone(), start)
+}
+
+/// Every entry of a backup as it was before it was compressed.
+fn unpacked(file: &Path) -> Vec<(String, Vec<u8>)> {
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(file).unwrap()).unwrap();
+    let mut entries = Vec::new();
+    for at in 0..zip.len() {
+        let mut entry = zip.by_index(at).unwrap();
+        let mut content = Vec::new();
+        std::io::Read::read_to_end(&mut entry, &mut content).unwrap();
+        entries.push((entry.name().unwrap().into_owned(), content));
+    }
+    entries
+}
+
+/// Where the only chat with this content in its working folder has it.
+fn works_with(work: &Path, content: &[u8]) -> PathBuf {
+    let chats = std::fs::read_dir(work).unwrap();
+    let files = chats.flat_map(|chat| std::fs::read_dir(chat.unwrap().path()).unwrap());
+    let mut files = files.map(|file| file.unwrap().path());
+    files
+        .find(|file| std::fs::read(file).unwrap() == content)
+        .expect("a chat has it")
+}
+
+fn has(content: &[u8], text: &str) -> bool {
+    content
+        .windows(text.len())
+        .any(|part| part == text.as_bytes())
+}
+
+/// The backup is made in the middle of an answer, and the chat goes on in it on another computer.
+#[tokio::test]
+async fn a_backup_from_the_middle_of_an_answer_goes_on_on_another_computer() {
+    let world = World::new(vec![
+        remember("teacher", "Unterrichtet Geografie.", "Geografie", json!({})),
+        python("open('8b/a.txt', 'w').write('eins')"),
+        save(&["8b/a.txt"]),
+        say("Fertig."),
+    ])
+    .await;
+    world
+        .finish("Ich unterrichte Geografie. Schreib a.txt.")
+        .await;
+    world
+        .enter_as_teacher(exam(Some(world.class), "Globus", "2027-01-18"))
+        .await;
+    world.then_in("Vergiss", vec![say("Gut.")]);
+    let (deleted, work) = world
+        .begin(None, "Vergiss diesen Satz über Zeitzonen.")
+        .await;
+    work.await.unwrap();
+    world.agent.delete(deleted).unwrap();
+
+    // The agent has changed the file and thinks about the next step.
+    let gate = Arc::new(Notify::new());
+    world.then(vec![
+        python("open('8b/a.txt', 'w').write('zwei')"),
+        after(&gate, python("open('8b/a.txt', 'w').write('drei')")),
+        save(&["8b/a.txt"]),
+        say("Drei."),
+    ]);
+    let own = backups(&world);
+    let file = world.root.path().join("Sicherung.korrigio");
+    let told = Arc::new(Mutex::new(Vec::new()));
+    let during = async {
+        requested(&world, 7).await;
+        assert_eq!(world.state(world.chat()).await, ChatState::Working);
+        let refused = own.restore(|| panic!("nothing was opened")).await;
+        assert_eq!(refused, Err(BackupProblem::App(Problem::Unknown)));
+        let note = told.clone();
+        let work = world.root.path().join("data/work");
+        let two = works_with(&work, b"zwei");
+        assert!(two.exists());
+        let go_on = gate.clone();
+        let tell = move |percent| {
+            note.lock().unwrap().push(percent);
+            // The stores are written first. Only then the agent goes on, and its next step deletes a content that the backup
+            // still has to write.
+            go_on.notify_one();
+            let end = std::time::Instant::now() + Duration::from_secs(30);
+            while two.exists() && std::time::Instant::now() < end {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            assert!(!two.exists());
+        };
+        let saved = own.save(file.clone(), true, tell).await.unwrap();
+        assert_eq!(saved.left_out, 0);
+    };
+    let (chat, ()) = tokio::join!(world.send("Mach drei daraus."), during);
+    assert_eq!(chat.pause, None);
+
+    let gate = Arc::new(Notify::new());
+    world.then(vec![after(&gate, say("Bitte."))]);
+    let during = async {
+        requested(&world, 10).await;
+        // As long as an agent works, nothing is replaced.
+        let found = own.open(file.clone(), |_| {}).await.unwrap();
+        assert_eq!(found.replaces, Some(found.holds));
+        let refused = own.restore(|| panic!("an agent works")).await;
+        assert_eq!(refused, Err(BackupProblem::App(Problem::AgentWorks)));
+        own.give_up().await.unwrap();
+        gate.notify_one();
+    };
+    let (chat, ()) = tokio::join!(world.send("Danke."), during);
+    assert_eq!(chat.pause, None);
+    assert_eq!(
+        std::fs::read_to_string(world.path("a.txt")).unwrap(),
+        "drei"
+    );
+    let told = std::mem::take(&mut *told.lock().unwrap());
+    assert!(told.is_sorted() && told.last() == Some(&100), "{told:?}");
+    let data = world.root.path().join("data");
+    assert!(!data.join("backup").exists() && !data.join("restore").exists());
+
+    let entries = unpacked(&file);
+    assert!(
+        entries
+            .iter()
+            .any(|(_, content)| has(content, "Unterrichtet Geografie"))
+    );
+    for (name, content) in &entries {
+        for secret in ACCESS.iter().chain(&["Zeitzonen"]) {
+            assert!(!has(content, secret), "{secret} is in {name}");
+        }
+    }
+
+    // The other computer has the folder in another place, with what was in it at the time of the backup.
+    let there = world.root.path().join("woanders");
+    std::fs::rename(world.path(""), &there).unwrap();
+    std::fs::write(there.join("a.txt"), "eins").unwrap();
+    let mut other = World::new(vec![]).await;
+    let file = world.root.path().join("Sicherung.korrigio");
+    let own = backups(&other);
+    let found = own.open(file.clone(), |_| {}).await.unwrap();
+    assert_eq!(
+        found.holds,
+        Amount {
+            classes: 1,
+            chats: 1,
+            events: 1
+        }
+    );
+    assert_eq!(
+        found.replaces,
+        Some(Amount {
+            classes: 1,
+            chats: 0,
+            events: 0
+        })
+    );
+    assert_eq!(found.folders.len(), 1);
+    assert!(!found.folders[0].is_there);
+    drop(own);
+    let own = restore(&mut other, &file).await;
+    assert_eq!(own.end, Some(RestoreEnd::Restored(found.made)));
+    drop(own);
+
+    let classes = other.agent.classes().await.unwrap();
+    let missing = find_missing(&classes);
+    assert_eq!(missing.len(), 1);
+    assert_eq!(missing[0].class_name, "8b");
+    let find = move |files: &mut Files| files.find_folder(missing[0].class, "8b", &there);
+    other.agent.files.with(find).await.unwrap();
+    assert_eq!(other.lines(other.class).await, ["Unterrichtet Geografie."]);
+    assert_eq!(other.events().await.len(), 1);
+    let chat = other.list().await[0].id;
+    *other.chat.lock().unwrap() = Some(chat);
+    assert_eq!(other.shown(chat).await.pause, Some(Pause::Interrupted));
+    // Its unsaved file is still there.
+    other.then(vec![save(&["8b/a.txt"]), say("Fertig.")]);
+    assert_eq!(other.resume().await.pause, None);
+    let there = world.root.path().join("woanders/a.txt");
+    assert_eq!(std::fs::read_to_string(&there).unwrap(), "zwei");
+    let class = other.class;
+    let undo = move |files: &mut Files| {
+        let listing = serde_json::to_value(files.list(class)?).unwrap();
+        files.undo(
+            class,
+            listing["last_change"]["answer"].as_u64().unwrap() as u32,
+        )
+    };
+    other.agent.files.with(undo).await.unwrap();
+    assert_eq!(std::fs::read_to_string(&there).unwrap(), "eins");
+}
+
+#[tokio::test]
+async fn a_backup_without_older_versions_offers_nothing_that_it_lacks() {
+    let mut world = World::new(vec![
+        python("open('8b/a.txt', 'w').write('x' * 3_000_000)"),
+        save(&["8b/a.txt"]),
+        python("open('8b/a.txt', 'w').write('neu')"),
+        save(&["8b/a.txt"]),
+        say("Fertig."),
+    ])
+    .await;
+    world.finish("Los.").await;
+    let own = backups(&world);
+    let size = serde_json::to_value(own.size().await.unwrap()).unwrap();
+    let [whole, without] = ["whole", "withoutVersions"].map(|it| size[it].as_u64().unwrap());
+    assert!(whole >= without + 3, "{size}");
+    let file = world.root.path().join("a.korrigio");
+    let saved = own.save(file.clone(), false, |_| {}).await.unwrap();
+    assert!(u64::from(saved.megabytes) <= without);
+    assert!(
+        unpacked(&file)
+            .iter()
+            .all(|(name, _)| !name.starts_with("versions/"))
+    );
+    drop(own);
+
+    drop(restore(&mut world, &file).await);
+    let class = world.class;
+    let listing = world
+        .agent
+        .files
+        .with(move |files| files.list(class))
+        .await
+        .unwrap();
+    let listing = serde_json::to_value(listing).unwrap();
+    assert_eq!(listing["last_change"], Value::Null);
+    let document = listing["files"][0]["document"].as_u64().unwrap() as u32;
+    let entries = world
+        .agent
+        .files
+        .with(move |files| files.entries(class, document));
+    let entries = entries.await.unwrap();
+    assert!(entries.len() == 2 && entries.iter().all(|entry| !entry.restorable));
+    assert_eq!(std::fs::read_to_string(world.path("a.txt")).unwrap(), "neu");
+}
+
+/// A backup without the chats or the dates would look like a whole one.
+#[tokio::test]
+async fn no_backup_is_made_without_one_of_the_stores() {
+    for (store, problem) in [
+        ("chats.db", Problem::HistoryUnavailable),
+        ("calendar.db", Problem::CalendarUnavailable),
+    ] {
+        let mut world = World::new(vec![]).await;
+        world.agent.classes().await.unwrap();
+        world.agent = new_agent(Path::new("/unused"), &world.origin, small());
+        std::fs::write(
+            world.root.path().join("data").join(store),
+            "kaputt".repeat(999),
+        )
+        .unwrap();
+        world.agent = new_agent(world.root.path(), &world.origin, small());
+        let file = world.root.path().join("a.korrigio");
+        let refused = backups(&world).save(file, true, |_| {}).await;
+        assert_eq!(refused, Err(BackupProblem::App(problem)));
+        let mut left = std::fs::read_dir(world.root.path()).unwrap();
+        assert!(left.all(|it| {
+            !it.unwrap()
+                .file_name()
+                .to_str()
+                .unwrap()
+                .contains("korrigio")
+        }));
+        assert!(!world.root.path().join("data/backup").exists());
+    }
+}
+
+/// This is when a backup is needed most.
+#[tokio::test]
+async fn a_backup_replaces_a_history_that_cannot_be_opened() {
+    let mut world = World::new(vec![say("Gut.")]).await;
+    world.finish("Hallo.").await;
+    let file = world.root.path().join("a.korrigio");
+    backups(&world)
+        .save(file.clone(), true, |_| {})
+        .await
+        .unwrap();
+    world.agent = new_agent(Path::new("/unused"), &world.origin, small());
+    std::fs::write(
+        world.root.path().join("data/history.db"),
+        "kaputt".repeat(999),
+    )
+    .unwrap();
+    world.agent = new_agent(world.root.path(), &world.origin, small());
+    let own = backups(&world);
+    let refused = own.save(file.clone(), true, |_| {}).await;
+    assert_eq!(
+        refused,
+        Err(BackupProblem::App(Problem::HistoryUnavailable))
+    );
+    let found = own.open(file.clone(), |_| {}).await.unwrap();
+    assert_eq!(found.replaces, None);
+    drop(own);
+    drop(restore(&mut world, &file).await);
+    assert_eq!(world.agent.classes().await.unwrap().len(), 1);
+    assert_eq!(world.list().await.len(), 1);
 }

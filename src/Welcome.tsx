@@ -10,8 +10,10 @@ import {
 import { type ReactNode, useState } from "react";
 import { ABOUT_AGENTS, AboutAgents } from "./AboutAgents.tsx";
 import { Accounts, type AccountsProps, NAMES } from "./Accounts.tsx";
+import { RestoreBackup } from "./Backup.tsx";
 import { BeginTalk, type TalkProps } from "./BeginTalk.tsx";
 import type { Class_Serialize as Class, Service } from "./bindings.ts";
+import type { Backup } from "./useBackup.ts";
 
 /** What a teacher has to know before the agent begins: what it can reach, what can be undone and where their content goes. */
 const FACTS: { icon: LucideIcon; title: string; text: string }[] = [
@@ -81,17 +83,19 @@ export function Help() {
 }
 
 /** The first start: the explanation and the steps until the first chat can begin. */
-export function Welcome({ accounts, connected, classes, busy, talk, onChooseFolder, onDone }: {
+export function Welcome({ accounts, connected, classes, busy, talk, backup, ...actions }: {
   accounts: AccountsProps;
   connected: Service[];
   classes: Class[];
   busy: boolean;
   /** Nothing without a connected AI. */
   talk: TalkProps | null;
+  backup: Backup;
   onChooseFolder: () => void;
   /** The teacher does not want to talk now. */
   onDone: () => void;
 }) {
+  const { onChooseFolder, onDone } = actions;
   const [withoutFolder, setWithoutFolder] = useState(false);
   const list = new Intl.ListFormat("de");
   const hasAi = connected.length > 0;
@@ -110,6 +114,14 @@ export function Welcome({ accounts, connected, classes, busy, talk, onChooseFold
           <AboutAgents />
         </details>
       </Explanation>
+      <section className="moving" aria-labelledby="moving">
+        <h2 id="moving">Hast du schon eine Sicherung?</h2>
+        <p>
+          Hast du Korrigio Agent auf einem anderen Computer benutzt, dann hole deine Klassen, Chats
+          und Termine zurück.
+        </p>
+        <RestoreBackup backup={backup} />
+      </section>
       <h2>In drei Schritten geht es los</h2>
       <ol className="first-steps">
         <FirstStep

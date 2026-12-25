@@ -1,4 +1,5 @@
 import { Channel } from "@tauri-apps/api/core";
+import { X } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Connect, NoAccountsYet, Notice, useAccounts } from "./Accounts.tsx";
 import { type AllAttached, forget } from "./Attached.tsx";
@@ -12,21 +13,25 @@ import {
   type FilesPanel_Serialize as FilesSettings,
   type Item_Serialize as Item,
   type MarkedPlace,
+  type RestoreEnd,
   type Service,
   type Settings_Serialize as Settings,
 } from "./bindings.ts";
 import { Chat } from "./Chat.tsx";
 import { LatestChats } from "./ChatList.tsx";
+import { IconButton } from "./IconButton.tsx";
 import { LooseChats } from "./LooseChats.tsx";
+import { MissingFolders } from "./MissingFolders.tsx";
 import type { Access } from "./models.ts";
 import { NewChat, newIn } from "./NewChat.tsx";
 import { Notes } from "./Notes.tsx";
 import { OpenClass } from "./OpenClass.tsx";
-import { compare } from "./Files.tsx";
+import { compare, time } from "./Files.tsx";
 import { FilesButton, filesOf, FilesPanel } from "./FilesPanel.tsx";
 import { ask, explain } from "./problems.ts";
 import { type Point, SettingsPage } from "./SettingsPage.tsx";
 import { useAction } from "./useAction.ts";
+import { useBackup } from "./useBackup.ts";
 import { useHolidays } from "./useHolidays.ts";
 import { useSpeech } from "./useSpeech.ts";
 import { Help, Welcome } from "./Welcome.tsx";
@@ -36,6 +41,20 @@ const NO_PLACES: MarkedPlace[] = [];
 const SERVICES: Service[] = ["chatGpt", "gemini"];
 /** The panel with the files as long as there are no settings, see `FilesPanel` in `src-tauri/src/settings.rs`. */
 const CLOSED: FilesSettings = { open: false, width: 440 };
+
+/** What the teacher reads once after the app has started with a backup. */
+function Restored({ end, onRead }: { end: RestoreEnd; onRead: () => void }) {
+  return (
+    <div role="status" className="restored">
+      <p>
+        {end.kind === "restored"
+          ? `Deine Sicherung vom ${time(end.made)} Uhr ist zurückgeholt.`
+          : "Die Sicherung ließ sich nicht zurückholen. In der App ist alles wie vorher."}
+      </p>
+      <IconButton icon={X} name="Schließen" label="Hinweis schließen" onClick={onRead} />
+    </div>
+  );
+}
 
 /** The bar with all classes and chats, and beside it one page. */
 export function App() {
@@ -64,6 +83,9 @@ export function App() {
   /** The files for them. */
   const [attached] = useState<AllAttached>(() => new Map());
   const speech = useSpeech(drafts);
+  const backup = useBackup();
+  /** How a restore ended at this start, until the teacher has read it. */
+  const [restoreEnd, setRestoreEnd] = useState<RestoreEnd | null>(null);
   const [choices] = useState(() => new Map<string, Choice>());
   /** The notices that were read since the app was started, also when that cannot be stored. */
   const [readNow, setReadNow] = useState<Service[]>([]);
@@ -115,6 +137,11 @@ export function App() {
     void ask(commands.readSettings(), explain).then((result) => {
       if ("message" in result) setSettingsProblem(result.message);
       else setSettings(stored.current = result.data);
+    });
+  }, []);
+  useEffect(() => {
+    void ask(commands.restoreEnd(), explain).then((result) => {
+      if ("data" in result) setRestoreEnd(result.data);
     });
   }, []);
   const stored = useRef<Settings | null>(null);
@@ -300,7 +327,6 @@ export function App() {
   };
 
   const page = (): ReactNode => {
-    if (!classes) return listProblem && <p role="alert">{listProblem}</p>;
     const noticeOfService = notice && (
       <Notice
         {...notice}
@@ -328,12 +354,15 @@ export function App() {
             speech={speech}
             notes={notesOf(null)}
             holidays={holidays}
+            backup={backup}
             busy={busy}
             onOpenLicences={openLicences}
           />
         </>
       );
     }
+    // The settings are there all the same: a backup helps when the classes cannot be read.
+    if (!classes) return listProblem && <p role="alert">{listProblem}</p>;
     if (notice) return noticeOfService;
     switch (view.kind) {
       case "help":
@@ -355,6 +384,7 @@ export function App() {
           busy={busy}
           onChooseFolder={create}
           talk={talkIn(null)}
+          backup={backup}
           onDone={() => {
             setIsIntroduced(true);
             void change(() => ({ introduced: true }))
@@ -387,6 +417,7 @@ export function App() {
             go({ kind: "chat", classId, chat });
           }}
         >
+          <MissingFolders classes={classes} onFound={renew} />
           <LatestChats chats={chats ?? NO_CHATS} classNames={classNames} onOpen={openChat} />
         </NewChat>
       );
@@ -445,6 +476,7 @@ export function App() {
       />
       <main className="sheet">
         {filed && !files.open && <FilesButton onOpen={() => arrange({ open: true })} />}
+        {restoreEnd && <Restored end={restoreEnd} onRead={() => setRestoreEnd(null)} />}
         {page()}
       </main>
       {filed && files.open && (
@@ -460,6 +492,7 @@ export function App() {
           onShow={(path) => setShown(path === null ? null : { classId: filed.id, path })}
           onWidth={(width) => arrange({ width })}
           onClose={() => arrange({ open: false })}
+          onChanged={renew}
         />
       )}
     </div>

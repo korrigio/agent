@@ -120,6 +120,12 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
   The app starts itself a second time to write it down (`speech/writer.rs`), while the teacher still speaks, and waits for the
   memory with `memory_to_write_down`. Only `speech/model.rs` loads something large from the internet: with the address, the size
   and the hash in `speech/lock.json`. The text only goes into the message field, never to the agent by itself (`src/useSpeech.ts`).
+- A backup and its way back are in `src-tauri/src/backup/`. What is in it is a fixed list there (`PLACES`, `archive::kind`): a new store or
+  folder of the app needs its place in it, its check in `prepare.rs` and a higher `archive::FORMAT`, and secrets never get one. All stores are copied while
+  the file service, the chats and the calendar are held, in this order. The file is untrusted: only rows come out of its databases, and every path is checked
+  (`src-tauri/src/files/copied.rs`). The states change places only at the start of the app and only by renaming (`exchange.rs`).
+- A folder that is somewhere else is found again with `Files::find_folder` (`src-tauri/src/files/moved.rs`), which changes only the app's notes about paths. Paths of
+  another system are only text there.
 - What the agent changed is compared page by page by what the pages look like (`src-tauri/src/pages/compare.rs`). The window
   undoes a change from there only when it is the last one in the class.
 - A list to choose from is a `ListMenu` (`src/ListMenu.tsx`), which `ClassMenu` uses as well. In the window everything about days is in

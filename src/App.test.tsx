@@ -5,6 +5,8 @@ import { App } from "./App.tsx";
 import type { Channel } from "@tauri-apps/api/core";
 import type {
   Account_Serialize as Account,
+  Amount,
+  BackupProblem_Serialize as BackupProblem,
   ChatEntry_Serialize as ChatEntry,
   Class_Serialize as Class,
   Entry_Serialize as Entry,
@@ -14,7 +16,7 @@ import type {
   Progress_Serialize as Progress,
   Settings_Serialize as Settings,
 } from "./bindings.ts";
-import { explain, explainAi } from "./problems.ts";
+import { explain, explainAi, explainBackup } from "./problems.ts";
 
 const TRUNCATED = /Du siehst nur einen Teil/;
 const UNREADABLE_PARTS = /lassen sich nicht öffnen. Sie fehlen hier/;
@@ -86,6 +88,14 @@ type Command =
   | "remove_class"
   | "link_folder"
   | "unlink_folder"
+  | "missing_folders"
+  | "find_folder"
+  | "backup_size"
+  | "save_backup"
+  | "open_backup"
+  | "close_backup"
+  | "restore_backup"
+  | "restore_end"
   | "list_files"
   | "show_history"
   | "restore_version"
@@ -113,7 +123,7 @@ type Command =
   | "search_chats";
 
 let calls: [string, unknown][];
-let answers: Record<Command, () => unknown>;
+let answers: Record<Command, (input?: unknown) => unknown>;
 let accounts: { chatGpt: Account; gemini: Account };
 let chats: ChatEntry[];
 /** Tells the window the chats as they are now. */
@@ -152,6 +162,14 @@ beforeEach(() => {
     remove_class: () => null,
     link_folder: () => null,
     unlink_folder: () => null,
+    missing_folders: () => [],
+    find_folder: () => null,
+    backup_size: () => ({ whole: 240, withoutVersions: 12 }),
+    save_backup: () => null,
+    open_backup: () => null,
+    close_backup: () => null,
+    restore_backup: () => null,
+    restore_end: () => null,
     list_files: () => listing,
     show_history: () => entries,
     restore_version: () => null,
@@ -211,7 +229,7 @@ beforeEach(() => {
       };
       return progress.onmessage({ kind: "now", value });
     }
-    return answers[command as Command]();
+    return answers[command as Command](input);
   });
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
@@ -592,6 +610,7 @@ test("a menu divides the settings, and only the open point is shown", async () =
     "Sprechen": /Zum Sprechen lädt die App einmal 672 MB/,
     "Meldungen": /^Wenn du gerade etwas anderes machst/,
     "Kalender": /^Wähle dein Bundesland/,
+    "Sicherung": /^Eine Sicherung ist eine einzige Datei/,
     "Lizenzen": /ist freie Software/,
   };
   const points = settingsMenu().getAllByRole("button");
@@ -1753,4 +1772,207 @@ test("missing chats are not taken for no results", async () => {
   await act(() => Promise.resolve());
   expect(alert()).toMatch(/^Deine Chats fehlen hier/);
   expect(screen.queryByText("Dazu gibt es keinen Chat.")).toBeNull();
+});
+
+const openPoint = async (name: string) => {
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Einstellungen" }));
+  fireEvent.click(await screen.findByRole("button", { name }));
+};
+/** Tells the page how much is done, and ends as the test wants it. */
+type Doing = { tell: (done: number) => void; end: (result: unknown) => void };
+const doing = (command: Command) => {
+  const now = {} as Doing;
+  answers[command] = (input) =>
+    new Promise((end) => {
+      const { done } = input as { done: Channel<number> };
+      Object.assign(now, { tell: (part: number) => done.onmessage(part), end });
+    });
+  return now;
+};
+
+const finish = (doing: Doing, result: unknown) =>
+  act(() => {
+    doing.end(result);
+    return Promise.resolve();
+  });
+
+test("saves a backup with or without older versions and says where it is", async () => {
+  const now = doing("save_backup");
+  await openPoint("Sicherung");
+  await screen.findByText("Die Datei wird höchstens 240 MB groß.");
+  expect(screen.getByText(/enthält alle deine Chats/)).toBeTruthy();
+  expect(screen.getByText(/KI-Zugänge und die Spracherkennung richtest du .* neu ein/))
+    .toBeTruthy();
+  fireEvent.click(button("Sicherung speichern"));
+  expect(called("save_backup")[0][1]).toMatchObject({ withVersions: true });
+  // The teacher is still choosing the place.
+  expect(screen.queryByRole("progressbar")).toBeNull();
+  expect(button("Sicherung speichern").disabled).toBe(true);
+  expect(button("Sicherung auswählen").disabled).toBe(true);
+  act(() => now.tell(34));
+  const progress = screen.getByRole("progressbar", { name: /gespeichert und geprüft: 34 %/ });
+  expect(progress.getAttribute("value")).toBe("34");
+
+  // It goes on while the teacher looks at something else.
+  fireEvent.click(button("Startseite"));
+  await screen.findByRole("heading", START);
+  await finish(now, { location: "/media/stick/a.korrigio", megabytes: 230, leftOut: 2 });
+  fireEvent.click(button("Einstellungen"));
+  await screen.findByText("Gespeichert und geprüft: /media/stick/a.korrigio (230 MB)");
+  expect(screen.getByText(/2 frühere Fassungen waren schon vorher beschädigt/)).toBeTruthy();
+
+  fireEvent.click(await screen.findByRole("checkbox", { name: /Frühere Fassungen .*228 MB/ }));
+  expect(screen.getByText("Die Datei wird höchstens 12 MB groß.")).toBeTruthy();
+  expect(screen.getByText(/ältere Änderungen .* nicht mehr rückgängig/)).toBeTruthy();
+  fireEvent.click(button("Sicherung speichern"));
+  expect(called("save_backup")[1][1]).toMatchObject({ withVersions: false });
+  expect(screen.queryByText(/Gespeichert und geprüft/)).toBeNull();
+  // The teacher has cancelled.
+  await finish(now, null);
+  expect(screen.queryByText(/Gespeichert und geprüft/)).toBeNull();
+  expect(alert()).toBeUndefined();
+});
+
+test("a small backup has nothing to choose, and what is wrong stands beside the button", async () => {
+  answers.backup_size = () => ({ whole: 3, withoutVersions: 3 });
+  answers.save_backup = () => Promise.reject({ kind: "badPlace", detail: "8b" });
+  await openPoint("Sicherung");
+  await screen.findByText("Die Datei wird höchstens 3 MB groß.");
+  expect(screen.queryByRole("checkbox", { name: /Frühere/ })).toBeNull();
+  await click("Sicherung speichern");
+  await vi.waitFor(() => expect(alert()).toMatch(/gehört zur Klasse „8b“/));
+  answers.open_backup = () => Promise.reject({ kind: "newer" });
+  await click("Sicherung auswählen");
+  await vi.waitFor(() => expect(alert()).toMatch(/neueren Version/));
+});
+
+const FOUND = {
+  made: AT,
+  holds: { classes: 2, chats: 41, events: 1 },
+  folders: [
+    { className: "8b Geografie", location: "C:\\Schule\\8b", isThere: false },
+    { className: "10c Mathe", location: "/home/ada/Mathe", isThere: true },
+  ],
+  replaces: { classes: 1, chats: 3, events: 0 } as Amount | null,
+};
+
+test("shows what is in a backup and what it replaces before it comes back", async () => {
+  const now = doing("open_backup");
+  await openPoint("Sicherung");
+  fireEvent.click(await screen.findByRole("button", { name: "Sicherung auswählen" }));
+  act(() => now.tell(7));
+  expect(screen.getByRole("progressbar", { name: "Die Sicherung wird geprüft: 7 %" })).toBeTruthy();
+  await finish(now, FOUND);
+  const found = within(screen.getByRole("region", { name: "Gefundene Sicherung" }));
+  expect(found.getByText(/^Sicherung vom 23.12.2026, /)).toBeTruthy();
+  expect(found.getByText("Darin sind 2 Klassen, 41 Chats und 1 Termin.")).toBeTruthy();
+  const [first, second] = found.getAllByRole("listitem").map((one) => one.textContent);
+  expect(first).toBe(
+    "8b GeografieC:\\Schule\\8bNicht auf diesem Computer. Du wählst ihn danach neu aus.",
+  );
+  expect(second).toBe("10c Mathe/home/ada/Mathe");
+  expect(alert()).toMatch(/ersetzt alles, .*: 1 Klasse, 3 Chats und 0 Termine/);
+  expect(found.getByText(/Deine Dateien in den Ordnern bleiben, wie sie sind/)).toBeTruthy();
+  await click("Abbrechen");
+  expect(called("close_backup").length).toBe(1);
+  expect(called("restore_backup").length).toBe(0);
+  expect(screen.queryByText(/Darin sind/)).toBeNull();
+
+  answers.open_backup = () => FOUND;
+  await click("Sicherung auswählen");
+  await screen.findByText(/Darin sind/);
+  answers.restore_backup = () => Promise.reject({ kind: "app", detail: { kind: "agentWorks" } });
+  await click("Alles zurückholen");
+  await screen.findByText(/Der Agent arbeitet gerade in einem Chat/);
+  // It can be tried again. Then the app ends, and nothing answers.
+  answers.restore_backup = () => new Promise(() => {});
+  fireEvent.click(button("Alles zurückholen"));
+  expect(button("Alles zurückholen").disabled).toBe(true);
+  expect(called("restore_backup").length).toBe(2);
+});
+
+test("a backup can be brought back on the first start and when nothing else can be read", async () => {
+  answers.read_settings = () => FIRST_START;
+  answers.list_classes = () => [];
+  answers.open_backup = () => ({ ...FOUND, replaces: { classes: 0, chats: 0, events: 0 } });
+  render(<App />);
+  await screen.findByRole("heading", WELCOME);
+  await click("Sicherung auswählen");
+  expect(await screen.findByText(/Darin sind 2 Klassen/)).toBeTruthy();
+  // There is nothing to lose.
+  expect(alert()).toBeUndefined();
+  cleanup();
+
+  answers.list_classes = fail({ kind: "historyUnavailable" });
+  answers.open_backup = () => ({ ...FOUND, replaces: null });
+  render(<App />);
+  await vi.waitFor(() => expect(alert()).toMatch(/aus einer Sicherung zurück/));
+  fireEvent.click(button("Einstellungen"));
+  fireEvent.click(await screen.findByRole("button", { name: "Sicherung" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Sicherung auswählen" }));
+  expect(await screen.findByText(/lässt sich nicht lesen. Es wird ersetzt/)).toBeTruthy();
+});
+
+test("says once how a restore ended", async () => {
+  answers.restore_end = () => ({ kind: "restored", made: AT });
+  render(<App />);
+  await screen.findByText(/^Deine Sicherung vom 23.12.2026, .* Uhr ist zurückgeholt.$/);
+  fireEvent.click(button("Hinweis schließen"));
+  expect(screen.queryByText(/zurückgeholt/)).toBeNull();
+  cleanup();
+  answers.restore_end = () => ({ kind: "asBefore" });
+  render(<App />);
+  await screen.findByText(/In der App ist alles wie vorher/);
+});
+
+test("the start page lists folders that are gone until they are found", async () => {
+  const gone = { class: 7, className: "8b Geografie", name: "8b", location: "C:\\Schule\\8b" };
+  answers.missing_folders = () => [gone, { ...gone, class: 2, className: "10c Mathe" }];
+  answers.find_folder = fail({ kind: "otherFolder", files: ["8b"] });
+  render(<App />);
+  await screen.findByRole("heading", { name: "2 Ordner fehlen" });
+  expect(screen.getAllByText("Bisher: C:\\Schule\\8b").length).toBe(2);
+  const name = "Ordner 8b der Klasse 8b Geografie auswählen";
+  await click(name);
+  expect(alert()).toMatch(/liegt keine der Dateien, .* „8b“/);
+  answers.find_folder = () => {
+    answers.missing_folders = () => [];
+    return null;
+  };
+  const read = called("list_classes").length;
+  await click(name);
+  expect(called("find_folder").at(-1)![1]).toEqual({ class: 7, name: "8b" });
+  await vi.waitFor(() => expect(screen.queryByRole("heading", { name: /Ordner fehl/ })).toBeNull());
+  expect(called("list_classes").length).toBeGreaterThan(read);
+});
+
+test("a folder that has moved is chosen again beside the chat", async () => {
+  answers.list_files = () => ({ ...listing, files: [], missing: ["Unterricht 8b"] });
+  await start();
+  answers.find_folder = () => {
+    const folders = [{ name: "Unterricht 8b", location: "/home/ada/neu" }];
+    answers.list_classes = () => [{ ...geography, folders }, maths];
+    answers.list_files = () => listing;
+    return null;
+  };
+  await click("Ordner auswählen");
+  expect(called("find_folder")).toEqual([["find_folder", { class: 7, name: "Unterricht 8b" }]]);
+  await vi.waitFor(() => expect(listed()).toEqual(closedFiles));
+  // The place of the folder is new everywhere.
+  await click("Klasse bearbeiten");
+  await screen.findByText("/home/ada/neu");
+});
+
+test("every problem with a backup has a sentence", () => {
+  const sentences: [BackupProblem, RegExp][] = [
+    [{ kind: "noSpace" }, /nicht genug Platz/],
+    [{ kind: "badPlace", detail: null }, /eigene Ordner der App/],
+    [{ kind: "foreign" }, /keine Sicherung von Korrigio Agent/],
+    [{ kind: "damaged" }, /unvollständig oder beschädigt/],
+    [{ kind: "app", detail: { kind: "calendarUnavailable" } }, /Kalender/],
+    [{ kind: "app", detail: { kind: "unfinished" } }, /noch nicht abgeschlossen/],
+  ];
+  for (const [problem, sentence] of sentences) expect(explainBackup(problem)).toMatch(sentence);
+  expect(explain({ kind: "noSpace" })).toMatch(/nicht genug Platz/);
 });

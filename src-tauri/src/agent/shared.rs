@@ -4,6 +4,7 @@
 //! once and in the right order, also when it opens a chat in the middle of an answer.
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use tokio::sync::{Notify, Semaphore, SemaphorePermit};
@@ -17,6 +18,7 @@ use super::{
     unless_stopped,
 };
 use crate::ai::Message;
+use crate::backup::BackupProblem;
 use crate::files::{Class, Problem};
 
 /// Programs of all chats together may use so many gigabytes, which leaves enough of a laptop with 8 for everything else.
@@ -239,6 +241,29 @@ impl Agent {
         work: impl FnOnce(&mut Store) -> Result<T, Problem>,
     ) -> Result<T, Problem> {
         work(self.shared().store()?)
+    }
+
+    /// Copies the chats and the calendar as they are at this moment. Nothing is stored in either of them meanwhile. The caller
+    /// holds the file service, so that the classes do not change either. Returns the contents of the working folders.
+    pub(crate) fn copy_stores(&self, folder: &Path) -> Result<Vec<String>, BackupProblem> {
+        let mut shared = self.shared();
+        let contents = shared.store()?.copy_to(folder)?;
+        self.calendar.copy_to(&folder.join("calendar.db"))?;
+        Ok(contents)
+    }
+
+    /// Refuses if the agent works in any chat.
+    pub(crate) fn check_all_idle(&self) -> Result<(), Problem> {
+        match self.shared().running.is_empty() {
+            true => Ok(()),
+            false => Err(Problem::AgentWorks),
+        }
+    }
+
+    /// How many chats and dates there are.
+    pub(crate) fn count(&self) -> Result<(usize, usize), Problem> {
+        let chats = self.store(|store| store.heads())?.len();
+        Ok((chats, self.calendar.overview(None)?.events.len()))
     }
 
     /// Stores a step and tells it to the window.

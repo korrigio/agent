@@ -2,6 +2,7 @@ import {
   ChevronRight,
   FolderClosed,
   FolderOpen,
+  FolderSearch,
   History as HistoryIcon,
   RotateCcw,
   Undo2,
@@ -63,11 +64,15 @@ const OF_CHAT = 5;
 const MAX_FOUND = 200;
 
 /** The files of a class: those of the chat first, then its folders, or what was searched for. */
-export function FileList({ listing, ofChat, ...actions }: {
-  listing: Listing;
-  /** Paths that the chat has used, the newest first. Not all of them have to be there. */
-  ofChat: string[];
-} & FileActions) {
+export function FileList({ listing, ofChat, onFindFolder, ...actions }:
+  & {
+    listing: Listing;
+    /** Paths that the chat has used, the newest first. Not all of them have to be there. */
+    ofChat: string[];
+    /** The teacher says where a folder is now. */
+    onFindFolder: (name: string) => void;
+  }
+  & FileActions) {
   const { folders, files, missing, gone } = listing;
   const [words, setWords] = useState("");
   /** The folders that the teacher has opened. */
@@ -119,10 +124,15 @@ export function FileList({ listing, ofChat, ...actions }: {
         </p>
       )}
       {missing.map((name) => (
-        <p role="status" key={name}>
-          Der Ordner „{name}“ ist gerade nicht erreichbar. Schließe das Laufwerk an. Hast du ihn
-          verschoben oder umbenannt? Dann füge ihn unter „Klasse bearbeiten“ neu hinzu.
-        </p>
+        <div role="status" key={name}>
+          <p>
+            Der Ordner „{name}“ ist gerade nicht erreichbar. Schließe das Laufwerk an. Hast du ihn
+            verschoben oder umbenannt? Dann wähle ihn neu aus.
+          </p>
+          <button type="button" disabled={actions.busy} onClick={() => onFindFolder(name)}>
+            <FolderSearch />Ordner auswählen
+          </button>
+        </div>
       ))}
       {found
         ? (

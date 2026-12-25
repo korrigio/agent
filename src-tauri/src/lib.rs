@@ -2,6 +2,7 @@
 
 pub mod agent;
 pub mod ai;
+pub mod backup;
 pub mod calendar;
 mod child;
 pub mod files;
@@ -20,14 +21,17 @@ use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::time::Duration;
 
 use tauri::utils::platform::{external_bin_dir, resource_dir};
 use tauri::webview::{NewWindowResponse, WebviewWindowBuilder};
 use tauri::{App, Env, Manager, PackageInfo, WindowEvent};
+use tauri_plugin_dialog::DialogExt;
 use tauri_specta::{Builder, ErrorHandlingMode, collect_commands};
 
 use agent::{Agent, Commons};
 use ai::{Ai, SystemKeyStore};
+use backup::{Backups, Start};
 use calendar::Calendar;
 use files::FileService;
 use intake::Drops;
@@ -67,9 +71,24 @@ pub fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// So long the app waits at its start for the one that has just prepared a restore, and for files that others have open.
+const BEFORE_RESTORE: Duration = Duration::from_secs(15);
+
+/// What the teacher reads when a restore can neither be finished nor taken back at the moment.
+const STUCK: &str = "Die Sicherung ist erst zum Teil zurückgeholt, weil ein anderes Programm Dateien der App benutzt. Es ist \
+nichts verloren. Starte den Computer neu und öffne Korrigio Agent dann noch einmal.";
+
 /// Makes the parts of the app and then its window.
 fn set_up(app: &mut App) -> Result<(), Box<dyn Error>> {
     let data = app.path().app_local_data_dir()?;
+    let start = backup::start(&data, BEFORE_RESTORE);
+    if start == Start::Stuck {
+        // Nothing may be opened now, so there is no window. The next start goes on.
+        let handle = app.handle().clone();
+        let message = app.dialog().message(STUCK).title("Korrigio Agent");
+        message.show(move |_| handle.exit(1));
+        return Ok(());
+    }
     let ai = Arc::new(Ai::new(SystemKeyStore {
         app: app.config().identifier.clone(),
     }));
@@ -85,10 +104,11 @@ fn set_up(app: &mut App) -> Result<(), Box<dyn Error>> {
         pages: supplied_pages(app.package_info(), find_libre_office(), &data.join("pages"))?,
         commons: Commons::default(),
         calendar: Calendar::new(data.clone()),
-        data,
+        data: data.clone(),
         limits: agent::Limits::default(),
         state: agent::State::default(),
     });
+    app.manage(Backups::new(data, files.clone(), agent.clone(), start));
     app.manage(agent.clone());
     app.manage(ai);
     app.manage(files);
@@ -123,6 +143,8 @@ fn commands() -> Builder<tauri::Wry> {
             window::rename_class,
             window::remove_class,
             window::link_folder,
+            window::missing_folders,
+            window::find_folder,
             window::unlink_folder,
             window::list_files,
             window::show_history,
@@ -169,6 +191,12 @@ fn commands() -> Builder<tauri::Wry> {
             window::renew_holidays,
             window::can_undo_event,
             window::undo_event,
+            window::backup_size,
+            window::save_backup,
+            window::open_backup,
+            window::close_backup,
+            window::restore_backup,
+            window::restore_end,
             window::speech_model,
             window::load_speech_model,
             window::stop_loading_speech_model,

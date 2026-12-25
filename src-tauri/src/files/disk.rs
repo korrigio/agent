@@ -13,6 +13,11 @@ use super::names;
 /// cannot try, and they save thousands of times.
 pub const SYNC: bool = !cfg!(test);
 
+/// Waits until a file is really on the disk.
+pub fn sync(file: &File) -> io::Result<()> {
+    if SYNC { file.sync_all() } else { Ok(()) }
+}
+
 /// Whether something has this name, also a link that leads nowhere.
 pub fn exists(path: &Path) -> io::Result<bool> {
     match fs::symlink_metadata(path) {
@@ -119,7 +124,7 @@ pub fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
     fs::create_dir_all(folder)?;
     let mut part = tempfile::NamedTempFile::new_in(folder)?;
     part.write_all(bytes)?;
-    part.as_file().sync_all()?;
+    sync(part.as_file())?;
     part.persist(path).map_err(|error| error.error)?;
     Ok(())
 }
@@ -142,7 +147,15 @@ pub fn write(path: &Path, bytes: &[u8], replaces: Option<&Path>) -> io::Result<(
         // Some network drives and USB sticks have no rights to set.
         let _ = file.set_permissions(fs::metadata(replaced)?.permissions());
     }
-    if SYNC { file.sync_all() } else { Ok(()) }
+    sync(&file)
+}
+
+/// Gives a finished file of the app its name, also in place of another one that the teacher wants to have replaced.
+pub fn replace(new: &Path, target: &Path) -> io::Result<()> {
+    point();
+    system::patiently(|| fs::rename(new, target))?;
+    sync_folders(new, target);
+    Ok(())
 }
 
 /// Puts `new` in the place of `target`, which is kept as `old`. When this fails halfway, all three are still
@@ -186,6 +199,15 @@ fn sync_folders(from: &Path, to: &Path) {
                 .map(|folder| folder?.sync_all());
         }
     }
+}
+
+/// Where the disk can be full. Tests make it so.
+pub fn room() -> io::Result<()> {
+    #[cfg(test)]
+    if testing::is_full() {
+        return Err(ErrorKind::StorageFull.into());
+    }
+    Ok(())
 }
 
 /// A moment at which the app can end or the teacher can change a file. Tests stop or act here.
@@ -373,10 +395,23 @@ mod testing {
 #[cfg(test)]
 pub mod testing {
     use std::cell::{Cell, RefCell};
+    use std::panic::{AssertUnwindSafe, catch_unwind};
 
     thread_local! {
         static WITHOUT_SWAP: Cell<bool> = const { Cell::new(false) };
         static ACTION: RefCell<Option<Box<dyn FnMut()>>> = const { RefCell::new(None) };
+        static ROOM: Cell<Option<usize>> = const { Cell::new(None) };
+    }
+
+    /// After so many more pieces the disk is full. Without a number it never is.
+    pub fn set_room(pieces: Option<usize>) {
+        ROOM.set(pieces);
+    }
+
+    pub fn is_full() -> bool {
+        let room = ROOM.get();
+        ROOM.set(room.map(|pieces| pieces.saturating_sub(1)));
+        room == Some(0)
     }
 
     /// Behaves like a file system that can neither exchange files nor refuse to replace one.
@@ -397,6 +432,26 @@ pub mod testing {
         if let Some(mut action) = ACTION.take() {
             action();
             ACTION.set(Some(action));
+        }
+    }
+
+    /// Ends the app at the point with this number, or never if there are fewer.
+    pub fn crash_at(point: usize, action: impl FnOnce()) -> bool {
+        struct Crash;
+        let passed = Cell::new(0);
+        at_every_point(Some(Box::new(move || {
+            if passed.get() == point {
+                // Unlike `panic!` this prints nothing.
+                std::panic::resume_unwind(Box::new(Crash));
+            }
+            passed.set(passed.get() + 1);
+        })));
+        let result = catch_unwind(AssertUnwindSafe(action));
+        at_every_point(None);
+        match result {
+            Ok(()) => false,
+            Err(cause) if cause.is::<Crash>() => true,
+            Err(cause) => std::panic::resume_unwind(cause),
         }
     }
 }

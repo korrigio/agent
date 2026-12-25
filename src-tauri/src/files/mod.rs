@@ -5,9 +5,11 @@
 //! Whatever lists, opens or changes files first settles what was left unfinished, for example by a crash.
 
 mod classes;
-mod disk;
+mod copied;
+pub(crate) mod disk;
 mod history;
 mod listing;
+mod moved;
 mod names;
 mod save;
 mod service;
@@ -18,6 +20,7 @@ use std::collections::HashSet;
 use std::fs::{self, File, TryLockError};
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use serde::Serialize;
 use specta::Type;
@@ -25,14 +28,16 @@ use specta::Type;
 use crate::workspace;
 use classes::paths;
 pub use classes::{Class, LinkedFolder};
+pub(crate) use copied::{check, convert, is_version, settle};
 pub(crate) use disk::{Unread, read_chosen, write_whole};
-use history::version_of_file;
+pub(crate) use history::FORMAT as HISTORY_FORMAT;
 use history::{
     Answer, AnswerKind, AnswerState, Document, Edit, Event, History, Place, Seen, Transition,
 };
 pub use history::{Entry, FileChange, LastChange, Version};
-pub(crate) use history::{now, version_of};
+pub(crate) use history::{now, version_of, version_of_file};
 pub use listing::{Found, ListedFile};
+pub use moved::{MissingFolder, find_missing};
 pub(crate) use names::{ADDED, comparable, portable};
 use save::{check_folders, missing_folders, problem_with};
 pub use service::FileService;
@@ -47,11 +52,30 @@ const MAX_SEARCHED: usize = 100_000;
 pub struct Files {
     history: History,
     data: PathBuf,
-    _lock: Lock,
+    _lock: Arc<Lock>,
 }
 
 /// Held as long as the app runs. A second app would take back what the first is just saving.
-struct Lock(File);
+pub(crate) struct Lock(File);
+
+/// Locks the app's own folder, which is made if needed.
+pub(crate) fn lock(data: &Path) -> Result<Lock, Problem> {
+    fs::create_dir_all(data).map_err(|cause| unavailable(data, cause))?;
+    let lock = File::create(data.join("lock")).map_err(|cause| unavailable(data, cause))?;
+    lock.try_lock().map_err(|error| match error {
+        TryLockError::WouldBlock => Problem::AlreadyRunning,
+        TryLockError::Error(cause) => unavailable(data, cause),
+    })?;
+    Ok(Lock(lock))
+}
+
+fn unavailable(data: &Path, cause: io::Error) -> Problem {
+    eprintln!("{} cannot be used:", data.display());
+    match Problem::from(cause) {
+        Problem::NoSpace => Problem::NoSpace,
+        _ => Problem::HistoryUnavailable,
+    }
+}
 
 impl Drop for Lock {
     fn drop(&mut self) {
@@ -77,7 +101,9 @@ pub enum Problem {
     /// These are not paths of visible files in a folder of the class.
     NotAllowed(Vec<String>),
     TooLarge(Vec<String>),
-    /// The system refused, for example because the disk is full.
+    /// The drive is full, or it does not take a file of this size.
+    NoSpace,
+    /// The system refused.
     Failed,
     /// An answer is only partly in the folder and could not be taken back yet. It is tried again.
     Unfinished,
@@ -87,6 +113,8 @@ pub enum Problem {
     FolderUnreadable(Vec<String>),
     /// The class has these folders already, and the new one lies inside them or contains them.
     FolderOverlaps(Vec<String>),
+    /// None of the files that the app knows from these folders is in the chosen one.
+    OtherFolder(Vec<String>),
     /// The agent works in this chat, or in one of this class.
     AgentWorks,
     /// The agent can remember no more lines here.
@@ -109,14 +137,23 @@ pub enum Problem {
 impl From<io::Error> for Problem {
     fn from(cause: io::Error) -> Self {
         eprintln!("a file operation failed: {cause}");
-        Self::Failed
+        match cause.kind() {
+            // USB sticks often take no file above 4 GB.
+            ErrorKind::StorageFull | ErrorKind::QuotaExceeded | ErrorKind::FileTooLarge => {
+                Self::NoSpace
+            }
+            _ => Self::Failed,
+        }
     }
 }
 
 impl From<rusqlite::Error> for Problem {
     fn from(cause: rusqlite::Error) -> Self {
         eprintln!("the history failed: {cause}");
-        Self::HistoryUnavailable
+        match cause.sqlite_error_code() {
+            Some(rusqlite::ErrorCode::DiskFull) => Self::NoSpace,
+            _ => Self::HistoryUnavailable,
+        }
     }
 }
 
@@ -183,21 +220,15 @@ impl Files {
     /// `data` is the app's own folder. Takes back what a crash left half saved, and removes versions that are
     /// too old.
     pub fn open(data: &Path) -> Result<Self, Problem> {
-        let unavailable = |cause: io::Error| {
-            eprintln!("{} cannot be used: {cause}", data.display());
-            Problem::HistoryUnavailable
-        };
-        fs::create_dir_all(data).map_err(unavailable)?;
-        let lock = File::create(data.join("lock")).map_err(unavailable)?;
-        lock.try_lock().map_err(|error| match error {
-            TryLockError::WouldBlock => Problem::AlreadyRunning,
-            TryLockError::Error(cause) => unavailable(cause),
-        })?;
-        let lock = Lock(lock);
+        Self::open_locked(data, lock(data)?.into())
+    }
+
+    /// For whoever has locked the app's own folder already.
+    pub(crate) fn open_locked(data: &Path, lock: Arc<Lock>) -> Result<Self, Problem> {
         let history = History::open(data)?;
         let mut files = Self {
             history,
-            data: fs::canonicalize(data).map_err(unavailable)?,
+            data: fs::canonicalize(data).map_err(|cause| unavailable(data, cause))?,
             _lock: lock,
         };
         files.settle()?;
@@ -694,9 +725,14 @@ impl Files {
     }
 
     fn waiting(&self, class: &Class, answer: u32) -> Result<Answer, Problem> {
-        let answer = self.history.answer(answer)?.ok_or(Problem::Unknown)?;
+        let mut answer = self.history.answer(answer)?.ok_or(Problem::Unknown)?;
         if answer.state != AnswerState::Waiting || !class.contains(&answer.plan) {
             return Err(Problem::Unknown);
+        }
+        for one in &mut answer.plan {
+            // Only the folders of the class are ever tidied up, whatever else is stored.
+            one.left_folders
+                .retain(|folder| class.contains_folder(folder));
         }
         Ok(answer)
     }
@@ -821,8 +857,8 @@ fn folders_above(class: &Class, file: Option<&Place>) -> Vec<PathBuf> {
     let Some(file) = file else {
         return Vec::new();
     };
-    let is_below = |folder: &&Path| class.folder_of(folder).is_some_and(|it| it.path != *folder);
-    let above = file.path.ancestors().skip(1).take_while(is_below);
+    let above = file.path.ancestors().skip(1);
+    let above = above.take_while(|folder| class.contains_folder(folder));
     let mut above: Vec<PathBuf> = above.map(Path::to_owned).collect();
     above.reverse();
     above

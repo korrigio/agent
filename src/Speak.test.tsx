@@ -32,6 +32,8 @@ beforeEach(() => {
     const given = input as Record<string, unknown>;
     calls.push([command, given]);
     switch (command) {
+      case "missing_folders":
+        return [];
       case "list_classes":
         return [CLASS];
       case "ai_accounts":

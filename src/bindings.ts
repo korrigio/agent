@@ -18,6 +18,10 @@ export const commands = {
 	removeClass: (_class: number, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("remove_class", { class: _class }, options)),
 	/** Adds a folder that the teacher chooses to the class. Nothing happens when they cancel. */
 	linkFolder: (_class: number, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("link_folder", { class: _class }, options)),
+	/** The folders of all classes that are not where they were. */
+	missingFolders: (options?: InvokeOptions) => typedError<MissingFolder[], Problem>(__TAURI_INVOKE("missing_folders", undefined, options)),
+	/** The teacher chooses where this folder is now, and the histories of its files go on. Nothing happens when they cancel. */
+	findFolder: (_class: number, name: string, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("find_folder", { class: _class, name }, options)),
 	/** Takes a folder out of the class. Its files stay where they are. */
 	unlinkFolder: (_class: number, name: string, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("unlink_folder", { class: _class, name }, options)),
 	listFiles: (_class: number, options?: InvokeOptions) => typedError<Listing_Serialize, Problem>(__TAURI_INVOKE("list_files", { class: _class }, options)),
@@ -110,6 +114,21 @@ export const commands = {
 	canUndoEvent: (change: number, options?: InvokeOptions) => typedError<boolean, Problem>(__TAURI_INVOKE("can_undo_event", { change }, options)),
 	/** Takes back a change of the agent in the calendar. Returns false if somebody has changed the same date since. */
 	undoEvent: (change: number, options?: InvokeOptions) => typedError<boolean, Problem>(__TAURI_INVOKE("undo_event", { change }, options)),
+	/** How large a backup would be. */
+	backupSize: (options?: InvokeOptions) => typedError<BackupSize, BackupProblem_Serialize>(__TAURI_INVOKE("backup_size", undefined, options)),
+	/**
+	 * Saves everything into one file where the teacher wants it. Tells how much is done, in percent, as soon as they have chosen
+	 * the place. Returns nothing when they cancel.
+	 */
+	saveBackup: (withVersions: boolean, done: Channel<number>, options?: InvokeOptions) => typedError<SavedBackup | null, BackupProblem_Serialize>(__TAURI_INVOKE("save_backup", { withVersions, done }, options)),
+	/** Checks a backup that the teacher chooses and makes it ready. Returns nothing when they cancel. */
+	openBackup: (done: Channel<number>, options?: InvokeOptions) => typedError<FoundBackup_Serialize | null, BackupProblem_Serialize>(__TAURI_INVOKE("open_backup", { done }, options)),
+	/** The teacher does not want to restore the backup that was opened last. */
+	closeBackup: (options?: InvokeOptions) => typedError<null, BackupProblem_Serialize>(__TAURI_INVOKE("close_backup", undefined, options)),
+	/** Puts the backup that was opened last in the place of everything that the app has, and starts the app again. */
+	restoreBackup: (options?: InvokeOptions) => typedError<null, BackupProblem_Serialize>(__TAURI_INVOKE("restore_backup", undefined, options)),
+	/** How a restore ended when the app was started. Nothing if there was none. */
+	restoreEnd: (options?: InvokeOptions) => typedError<RestoreEnd | null, Problem>(__TAURI_INVOKE("restore_end", undefined, options)),
 	speechModel: (options?: InvokeOptions) => typedError<SpeechModel, Problem>(__TAURI_INVOKE("speech_model", undefined, options)),
 	/** Loads the model and returns when it is ready. The window learns how many bytes there are. */
 	loadSpeechModel: (loaded: Channel<number>, options?: InvokeOptions) => typedError<null, LoadProblem>(__TAURI_INVOKE("load_speech_model", { loaded }, options)),
@@ -239,12 +258,60 @@ export type AiProblem =
 /**  The service refuses this content. */
 "blocked" | "cancelled" | "failed";
 
+/**  How much there is. */
+export type Amount = {
+	classes: number,
+	chats: number,
+	events: number,
+};
+
 /**  A part of a page in thousandths of its width and height, so that it does not depend on the size in which it is shown. */
 export type Area = {
 	left: number,
 	top: number,
 	width: number,
 	height: number,
+};
+
+/**  Why there is no backup, or why it cannot be restored. The present state is then as it was. */
+export type BackupProblem = BackupProblem_Serialize | BackupProblem_Deserialize;
+
+/**  Why there is no backup, or why it cannot be restored. The present state is then as it was. */
+export type BackupProblem_Deserialize =
+/**  The drive is full, or it does not take a file of this size. */
+{ kind: "noSpace" } |
+/**
+ *  The chosen place is in a folder of this class, where the agent and others can read it. Without a class it is in the
+ *  app's own folder.
+ */
+{ kind: "badPlace"; detail?: string | null } |
+/**  This file is no backup of this app. */
+{ kind: "foreign" } |
+/**  It is a backup, but not a complete and unchanged one. */
+{ kind: "damaged" } |
+/**  A newer version of the app has made it. */
+{ kind: "newer" } | { kind: "app"; detail: Problem };
+
+/**  Why there is no backup, or why it cannot be restored. The present state is then as it was. */
+export type BackupProblem_Serialize =
+/**  The drive is full, or it does not take a file of this size. */
+{ kind: "noSpace" } |
+/**
+ *  The chosen place is in a folder of this class, where the agent and others can read it. Without a class it is in the
+ *  app's own folder.
+ */
+{ kind: "badPlace"; detail: string | null } |
+/**  This file is no backup of this app. */
+{ kind: "foreign" } |
+/**  It is a backup, but not a complete and unchanged one. */
+{ kind: "damaged" } |
+/**  A newer version of the app has made it. */
+{ kind: "newer" } | { kind: "app"; detail: Problem };
+
+/**  In megabytes, because the window has no larger whole numbers. */
+export type BackupSize = {
+	whole: number,
+	withoutVersions: number,
 };
 
 /**  A date in the calendar. */
@@ -604,6 +671,29 @@ export type FilesPanel_Serialize = {
 
 export type Found = Found_Serialize | Found_Deserialize;
 
+/**  A checked backup that waits for the teacher to agree. */
+export type FoundBackup = FoundBackup_Serialize | FoundBackup_Deserialize;
+
+/**  A checked backup that waits for the teacher to agree. */
+export type FoundBackup_Deserialize = {
+	/**  Seconds since 1970. */
+	made: number,
+	holds: Amount,
+	folders: FoundFolder[],
+	/**  What the app has now and will not have any more. Nothing if it cannot be read. */
+	replaces?: Amount | null,
+};
+
+/**  A checked backup that waits for the teacher to agree. */
+export type FoundBackup_Serialize = {
+	/**  Seconds since 1970. */
+	made: number,
+	holds: Amount,
+	folders: FoundFolder[],
+	/**  What the app has now and will not have any more. Nothing if it cannot be read. */
+	replaces: Amount | null,
+};
+
 /**  A chat that contains all words. */
 export type FoundChat = FoundChat_Serialize | FoundChat_Deserialize;
 
@@ -619,6 +709,14 @@ export type FoundChat_Serialize = {
 	chat: number,
 	/**  The message with the words. Nothing if they are only in the name. */
 	message: FoundMessage | null,
+};
+
+/**  A folder to which the agent will have access. */
+export type FoundFolder = {
+	className: string,
+	location: string,
+	/**  It is on this computer. Otherwise the teacher chooses it afterwards. */
+	isThere: boolean,
 };
 
 export type FoundMessage = {
@@ -889,6 +987,15 @@ export type MarkedPlace = {
 	area: Area,
 };
 
+/**  A folder of a class that is not where it was. */
+export type MissingFolder = {
+	class: number,
+	className: string,
+	name: string,
+	/**  Where it was. */
+	location: string,
+};
+
 /**  The models that the teacher can choose. `src/models.ts` has their names and says what speaks for each of them. */
 export type Model = "astra" | "sol" | "helium" |
 /**  Only with billing. */
@@ -971,7 +1078,9 @@ export type Problem =
 { kind: "missing"; files: string[] } |
 /**  These are not paths of visible files in a folder of the class. */
 { kind: "notAllowed"; files: string[] } | { kind: "tooLarge"; files: string[] } |
-/**  The system refused, for example because the disk is full. */
+/**  The drive is full, or it does not take a file of this size. */
+{ kind: "noSpace" } |
+/**  The system refused. */
 { kind: "failed" } |
 /**  An answer is only partly in the folder and could not be taken back yet. It is tried again. */
 { kind: "unfinished" } |
@@ -981,6 +1090,8 @@ export type Problem =
 { kind: "folderUnreadable"; files: string[] } |
 /**  The class has these folders already, and the new one lies inside them or contains them. */
 { kind: "folderOverlaps"; files: string[] } |
+/**  None of the files that the app knows from these folders is in the chosen one. */
+{ kind: "otherFolder"; files: string[] } |
 /**  The agent works in this chat, or in one of this class. */
 { kind: "agentWorks" } |
 /**  The agent can remember no more lines here. */
@@ -1042,6 +1153,19 @@ export type Refused = {
 export type ReplacedNote = {
 	id: number,
 	text: string,
+};
+
+/**  How a restore ended at this start of the app. */
+export type RestoreEnd =
+/**  With the state of a backup from this time, in seconds since 1970. */
+{ kind: "restored"; made: number } | { kind: "asBefore" };
+
+export type SavedBackup = {
+	/**  Where it is. */
+	location: string,
+	megabytes: number,
+	/**  So many contents were missing or damaged before, and are not in it. */
+	leftOut: number,
 };
 
 /**  A place with its notes. */

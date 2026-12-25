@@ -47,9 +47,12 @@ COMMIT;
 /// the class comes to the topic again.
 const KEPT_SECONDS: u32 = 400 * 24 * 60 * 60;
 
+/// What `History::open` makes and converts to.
+pub const FORMAT: i32 = 2;
+
 pub struct History {
     pub(super) database: Connection,
-    versions: PathBuf,
+    pub(super) versions: PathBuf,
 }
 
 /// The SHA-256 of a content.
@@ -267,10 +270,7 @@ fn written(digest: &[u8]) -> Version {
 impl History {
     pub fn open(data: &Path) -> Result<Self, Problem> {
         let versions = data.join("versions");
-        fs::create_dir_all(&versions).map_err(|cause| {
-            eprintln!("{} cannot be used: {cause}", versions.display());
-            Problem::HistoryUnavailable
-        })?;
+        fs::create_dir_all(&versions).map_err(|cause| super::unavailable(&versions, cause))?;
         let mut database = Connection::open(data.join("history.db"))?;
         database.pragma_update(None, "synchronous", if disk::SYNC { "FULL" } else { "OFF" })?;
         database.pragma_update(None, "foreign_keys", true)?;
@@ -280,7 +280,7 @@ impl History {
                 classes::convert(&mut database)?;
             }
             1 => classes::convert(&mut database)?,
-            2 => {}
+            FORMAT => {}
             newer => {
                 let newer: i32 = newer;
                 eprintln!("the history has the unknown format {newer}");
@@ -369,7 +369,7 @@ impl History {
 
     /// The versions that can be restored, are in the folder or belong to an answer that can still be saved, taken back
     /// or undone.
-    fn needed_versions(&self) -> Result<HashSet<Version>, Problem> {
+    pub(super) fn needed_versions(&self) -> Result<HashSet<Version>, Problem> {
         let query = "SELECT version FROM entries WHERE version IS NOT NULL
                      UNION SELECT version FROM documents WHERE version IS NOT NULL";
         let mut query = self.database.prepare(query)?;
@@ -382,6 +382,19 @@ impl History {
             needed.extend(places.flatten().map(|place| place.version));
         }
         Ok(needed)
+    }
+
+    /// What answers that are not in the folders yet still have to save. It is nowhere else.
+    pub(super) fn waiting_versions(&self) -> Result<Vec<Version>, Problem> {
+        let query = format!("{SELECT_ANSWER} WHERE state IN (?, ?)");
+        let mut query = self.database.prepare(&query)?;
+        let answers = query.query_map([AnswerState::Waiting, AnswerState::Saving], answer)?;
+        let mut waiting = HashSet::new();
+        for answer in answers {
+            let new = answer?.plan.into_iter().filter_map(|one| one.to);
+            waiting.extend(new.map(|to| to.version));
+        }
+        Ok(waiting.into_iter().collect())
     }
 
     pub fn documents(&self) -> Result<Vec<Document>, Problem> {
@@ -722,11 +735,11 @@ pub fn now() -> u32 {
     u32::try_from(now.unwrap_or_default().as_secs()).unwrap_or(u32::MAX)
 }
 
-fn to_json(list: &[impl Serialize]) -> String {
+pub(super) fn to_json(list: &[impl Serialize]) -> String {
     serde_json::to_string(list).expect("all paths were checked to be text")
 }
 
-fn from_json<T: DeserializeOwned>(row: &Row<'_>, column: usize) -> rusqlite::Result<T> {
+pub(super) fn from_json<T: DeserializeOwned>(row: &Row<'_>, column: usize) -> rusqlite::Result<T> {
     serde_json::from_str(&row.get::<_, String>(column)?).map_err(|error| {
         let text = rusqlite::types::Type::Text;
         rusqlite::Error::FromSqlConversionFailure(column, text, error.into())

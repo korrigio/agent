@@ -1041,11 +1041,11 @@ button.more {
   color: var(--ink);
 }
 
-.edit ul {
+:is(.edit, .found-backup, .missing-folders) ul {
   width: 100%;
 }
 
-.edit li {
+:is(.edit, .found-backup, .missing-folders) li {
   display: flex;
   gap: 0.5rem;
   align-items: start;
@@ -1053,18 +1053,73 @@ button.more {
   overflow-wrap: anywhere;
 }
 
-.edit li > div {
+:is(.edit, .found-backup, .missing-folders) li > div {
   flex: 1;
   min-width: 0;
 }
 
-.edit li > .lucide {
+:is(.edit, .found-backup, .missing-folders) li > .lucide {
   margin-top: 0.1875rem;
   color: var(--teal);
 }
 
-.edit small {
+:is(.edit, .found-backup, .missing-folders) small {
   display: block;
+}
+
+/* What is in a backup before it comes back, and the folders that the teacher still has to choose. */
+:is(.found-backup, .missing-folders, .moving) {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  align-items: start;
+  width: 100%;
+}
+
+.found-backup {
+  padding: 0.875rem;
+  background: var(--raised);
+  border: 1px solid var(--edge);
+  border-radius: 0.5rem;
+}
+
+.missing-folders {
+  margin-top: 0.75rem;
+}
+
+:is(.missing-folders, .moving) > h2 {
+  font-size: 1.125rem;
+}
+
+.working {
+  width: 100%;
+}
+
+.working > progress {
+  margin-top: 0.5rem;
+}
+
+.settings h3 {
+  margin-top: 1rem;
+  font-size: 1.125rem;
+}
+
+/* What happened with a backup at this start, above every page. */
+.restored {
+  display: flex;
+  flex: none;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.5rem 0.875rem;
+  margin-bottom: 0.75rem;
+  background: var(--tint);
+  border-radius: 0.5rem;
+}
+
+.files-list [role="status"] > button,
+.settings [role="status"] > p + p {
+  margin-top: 0.5rem;
 }
 
 /* The sheet with the page: a chat, the start, the settings or the memory. */

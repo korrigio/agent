@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -15,8 +16,12 @@ use uuid::Uuid;
 use super::tools::EARLIER;
 use super::{Item, MarkedPlace, SEARCH_OFF, SentFile, notes, search, tidy};
 use crate::ai::{Choice, Message, Service, ToolCall};
-use crate::files::{Class, Problem, Version, now, version_of, write_whole};
+use crate::backup::{self, BackupProblem};
+use crate::files::{Class, Problem, Version, is_version, now, version_of, write_whole};
 use crate::one_line;
+
+/// What `Store::open` makes and converts to.
+pub(crate) const FORMAT: i32 = 7;
 
 /// Format 1. The current one is made from it step by step, also for a new database.
 const TABLES: &str = "
@@ -233,11 +238,7 @@ impl Contents {
 
     /// Deletes contents that no file has any more. What cannot be deleted now is deleted after a later step.
     fn tidy(&self, work: &Work) {
-        let needed: HashSet<&str> = (work.values())
-            .flat_map(|file| [Some(&file.content), file.base.as_ref()])
-            .flatten()
-            .map(String::as_str)
-            .collect();
+        let needed = needed(work);
         for entry in fs::read_dir(&self.0).into_iter().flatten().flatten() {
             let name = entry.file_name();
             if !name.to_str().is_some_and(|name| needed.contains(name)) {
@@ -245,6 +246,14 @@ impl Contents {
             }
         }
     }
+}
+
+/// The contents that belong to a working folder.
+fn needed(work: &Work) -> HashSet<Version> {
+    let contents = work
+        .values()
+        .flat_map(|file| [Some(&file.content), file.base.as_ref()]);
+    contents.flatten().cloned().collect()
 }
 
 /// The folder with the contents of all chats.
@@ -264,7 +273,7 @@ impl Store {
         database.pragma_update(None, "synchronous", "FULL")?;
         database.pragma_update(None, "foreign_keys", true)?;
         let format: i32 = database.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        if !(0..=7).contains(&format) {
+        if !(0..=FORMAT).contains(&format) {
             eprintln!("the chats have the unknown format {format}");
             return Err(Problem::HistoryUnavailable);
         }
@@ -306,6 +315,48 @@ impl Store {
             eprintln!("old contents of chats could not be removed: {problem:?}");
         }
         Ok(store)
+    }
+
+    /// Copies the chats as they are now into the new file `chats.db` in this folder. The contents of their working folders only
+    /// get a second name there, because a later step can delete the first one. Returns the names of all contents, also of
+    /// those that are not there any more.
+    pub fn copy_to(&self, folder: &Path) -> Result<Vec<String>, BackupProblem> {
+        backup::copy_database(&self.database, &folder.join("chats.db"))?;
+        let mut names = Vec::new();
+        for head in self.heads()? {
+            let contents = Contents::of(&self.data, &head.key).0;
+            let needed = needed(&read_work(&self.database, head.id)?);
+            if needed.is_empty() {
+                continue;
+            }
+            let chat = head.key.simple().to_string();
+            fs::create_dir_all(folder.join(WORK).join(&chat))?;
+            for content in needed {
+                let name = format!("{WORK}/{chat}/{content}");
+                let (from, to) = (contents.join(&content), folder.join(&name));
+                // Not every drive can give a file two names.
+                match fs::hard_link(&from, &to).or_else(|_| fs::copy(&from, &to).map(drop)) {
+                    Err(error) if error.kind() != ErrorKind::NotFound => return Err(error.into()),
+                    _ => names.push(name),
+                }
+            }
+        }
+        Ok(names)
+    }
+
+    /// How many chats there are. Refused if a content of a working folder has a name that the app never gives, because the store can
+    /// come from a file.
+    pub fn checked_count(&self) -> Result<usize, Problem> {
+        let heads = self.heads()?;
+        for head in &heads {
+            if !needed(&read_work(&self.database, head.id)?)
+                .iter()
+                .all(|it| is_version(it))
+            {
+                return Err(damaged("a working folder"));
+            }
+        }
+        Ok(heads.len())
     }
 
     /// All chats, the newest first.

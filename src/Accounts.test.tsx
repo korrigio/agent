@@ -28,6 +28,8 @@ beforeEach(() => {
     switch (command) {
       case "ai_accounts":
         return structuredClone(accounts);
+      case "missing_folders":
+        return [];
       case "list_classes":
         return [];
       case "read_settings":

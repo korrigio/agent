@@ -48,7 +48,7 @@ export function filesOf(items: Item[]): string[] {
 
 /** The files of the class on the right of a chat, and one of them as a document. */
 export function FilesPanel(
-  { known, chats, ofChat, shown, places, width, onShow, onMark, onWidth, onClose }: {
+  { known, chats, ofChat, shown, places, width, onShow, onMark, onWidth, onClose, onChanged }: {
     known: Class;
     /** A new list of them can mean that the agent has saved something. */
     chats: ChatEntry[];
@@ -63,6 +63,8 @@ export function FilesPanel(
     onShow: (path: string | null) => void;
     onWidth: (width: number) => void;
     onClose: () => void;
+    /** Reads the list of the classes again. */
+    onChanged: () => Promise<void>;
   },
 ) {
   const path = shown?.path ?? null;
@@ -101,8 +103,8 @@ export function FilesPanel(
   // The teacher comes back from Word or the file manager, where files can have changed.
   const change = useChanges(action, renew, chats);
 
-  // A folder was added to the class or taken out of it.
-  const folders = known.folders.map(({ name }) => name).join("/");
+  // A folder was added to the class, taken out of it or found in another place.
+  const folders = known.folders.map(({ name, location }) => `${name}/${location}`).join("//");
   const listedFolders = useRef(folders);
   useEffect(() => {
     if (listedFolders.current !== folders) void renew();
@@ -141,6 +143,8 @@ export function FilesPanel(
             onShow={onShow}
             onShowHistory={showHistory}
             onRestore={(entry) => change(() => commands.restoreVersion(id, entry))}
+            onFindFolder={(name) =>
+              change(() => commands.findFolder(id, name), () => void onChanged())}
           />
         )}
       </div>

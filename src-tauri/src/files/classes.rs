@@ -36,7 +36,17 @@ pub struct LinkedFolder {
 }
 
 fn as_the_teacher_knows_it<S: Serializer>(path: &Path, to: S) -> Result<S::Ok, S::Error> {
-    to.collect_str(&dunce::simplified(path).display())
+    to.serialize_str(&shown(path))
+}
+
+/// The place of a folder as the teacher knows it. It can come from another system.
+pub(super) fn shown(path: &Path) -> String {
+    let path = path.display().to_string();
+    match (path.strip_prefix(r"\\?\UNC\"), path.strip_prefix(r"\\?\")) {
+        (Some(on_server), _) => format!(r"\\{on_server}"),
+        (_, Some(on_drive)) => on_drive.into(),
+        _ => path,
+    }
 }
 
 /// Whether a folder is still where it was linked. The drive can be unplugged, or a link can lead elsewhere now.
@@ -45,6 +55,11 @@ pub fn is_there(folder: &Path) -> bool {
 }
 
 impl LinkedFolder {
+    /// Where it is, as the teacher knows it.
+    pub fn location(&self) -> String {
+        shown(&self.path)
+    }
+
     pub fn check(&self) -> Result<(), Problem> {
         match is_there(&self.path) {
             true => Ok(()),
@@ -82,6 +97,11 @@ impl Class {
     /// Whether everything that a plan touches is in the folders of this class.
     pub fn contains(&self, plan: &[Transition]) -> bool {
         paths(plan).all(|path| self.folder_of(path).is_some())
+    }
+
+    /// Whether this folder lies below a folder of the class.
+    pub fn contains_folder(&self, folder: &Path) -> bool {
+        (self.folder_of(folder)).is_some_and(|linked| linked.path != folder)
     }
 
     /// The folders in which these paths are.
@@ -128,7 +148,7 @@ fn free_name(folder: &Path, linked: &[LinkedFolder]) -> String {
 }
 
 /// The folder with all links resolved, if it can be read.
-fn readable(folder: &Path) -> Result<PathBuf, Problem> {
+pub(super) fn readable(folder: &Path) -> Result<PathBuf, Problem> {
     let resolved = fs::canonicalize(folder).and_then(|resolved| {
         fs::read_dir(&resolved)?;
         Ok(resolved)
@@ -206,7 +226,7 @@ impl Files {
 }
 
 impl History {
-    fn classes(&self) -> Result<Vec<Class>, Problem> {
+    pub(super) fn classes(&self) -> Result<Vec<Class>, Problem> {
         let mut query = self
             .database
             .prepare("SELECT id, name FROM classes ORDER BY id")?;

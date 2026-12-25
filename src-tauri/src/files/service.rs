@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use super::{Files, Problem};
+use crate::backup;
 
 pub struct FileService {
     /// The app's own folder.
@@ -30,6 +31,8 @@ impl FileService {
             let mut files = service.files.lock().unwrap_or_else(PoisonError::into_inner);
             let files = match &mut *files {
                 Some(files) => files,
+                // Whatever is done now would be lost when the next start exchanges the state.
+                _ if backup::is_marked(&service.data) => return Err(Problem::AlreadyRunning),
                 closed => closed.insert(Files::open(&service.data)?),
             };
             work(files)

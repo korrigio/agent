@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 use tempfile::TempDir;
 
-use super::disk::testing::{at_every_point, set_without_swap};
+use super::disk::testing::{at_every_point, crash_at, set_without_swap};
 use super::history::{Event, version_of};
 use super::*;
 
@@ -913,26 +913,6 @@ const RESTORE: Scenario = Scenario {
     prepare: |files| save(files, vec![edit("a", "a1", "a2")]).unwrap(),
     run: |files, _| restore(files, "a", "a1"),
 };
-
-/// Ends the app at the point with this number, or never if there are fewer.
-fn crash_at(point: usize, action: impl FnOnce()) -> bool {
-    struct Crash;
-    let passed = Cell::new(0);
-    at_every_point(Some(Box::new(move || {
-        if passed.get() == point {
-            // Unlike `panic!` this prints nothing.
-            std::panic::resume_unwind(Box::new(Crash));
-        }
-        passed.set(passed.get() + 1);
-    })));
-    let result = catch_unwind(AssertUnwindSafe(action));
-    at_every_point(None);
-    match result {
-        Ok(()) => false,
-        Err(cause) if cause.is::<Crash>() => true,
-        Err(cause) => std::panic::resume_unwind(cause),
-    }
-}
 
 /// Ends the app at every point of the operation. Then the repair at the next start is ended at its first
 /// point, then at its second and so on, until it gets through.
@@ -2432,4 +2412,222 @@ fn finds_the_newest_change_of_the_agent_to_a_file() {
     // A new file has nothing to compare with.
     save(&mut files, vec![create("e.txt", "1")]).unwrap();
     assert_eq!(change_of(&files, "e.txt", "1"), None);
+}
+
+/// Writes all paths below a folder into the history as another computer had them.
+fn write_paths(data: &Path, change: &dyn Fn(&str) -> String) {
+    let database = rusqlite::Connection::open(data.join("history.db")).unwrap();
+    for (table, column) in [("folders", "path"), ("documents", "path")] {
+        let read = format!("SELECT rowid, {column} FROM {table}");
+        let mut read = database.prepare(&read).unwrap();
+        let rows = read
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap();
+        for row in rows.collect::<Result<Vec<(i64, String)>, _>>().unwrap() {
+            let query = format!("UPDATE {table} SET {column} = ? WHERE rowid = ?");
+            database
+                .execute(&query, rusqlite::params![change(&row.1), row.0])
+                .unwrap();
+        }
+    }
+    let mut read = database
+        .prepare("SELECT id, folders, plan FROM answers")
+        .unwrap();
+    let rows = read
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+        .unwrap();
+    for row in rows
+        .collect::<Result<Vec<(i64, String, String)>, _>>()
+        .unwrap()
+    {
+        let changed = |json: &str| {
+            fn all(value: &mut serde_json::Value, change: &dyn Fn(&str) -> String) {
+                match value {
+                    serde_json::Value::String(text) => *text = change(text),
+                    serde_json::Value::Array(all_of) => {
+                        all_of.iter_mut().for_each(|it| all(it, change))
+                    }
+                    serde_json::Value::Object(all_of) => {
+                        all_of.values_mut().for_each(|it| all(it, change))
+                    }
+                    _ => {}
+                }
+            }
+            let mut value = serde_json::from_str(json).unwrap();
+            all(&mut value, change);
+            value.to_string()
+        };
+        let query = "UPDATE answers SET folders = ?, plan = ? WHERE id = ?";
+        database
+            .execute(
+                query,
+                rusqlite::params![changed(&row.1), changed(&row.2), row.0],
+            )
+            .unwrap();
+    }
+}
+
+/// The histories go on in a folder that comes from another computer, whatever system that has.
+#[test]
+fn a_folder_from_another_computer_keeps_its_histories() {
+    let changes: [(&str, &str, char); 3] = [
+        (r"\\?\C:\Schule\8b", r"C:\Schule\8b", '\\'),
+        ("/Users/ada/8b", "/Users/ada/8b", '/'),
+        ("/home/ada/8b", "/home/ada/8b", '/'),
+    ];
+    for (elsewhere, shown, sign) in changes {
+        let mut school = School::new(&[("8b/Globus/Übung.docx", "1"), ("8b/b.docx", "1")]);
+        let class = school.class(&["8b"]);
+        school
+            .save(class, vec![edit("8b/Globus/Übung.docx", "1", "2")])
+            .unwrap();
+        // This one also has a folder that comes and goes with it.
+        let moved = rename("8b/b.docx", "1", "8b/Neu/b.docx", None);
+        school.save(class, vec![moved]).unwrap();
+        let waiting = vec![create("8b/Neu/c.docx", "1")];
+        let waiting = school.files.prepare(class, "", waiting).unwrap();
+        let here = school.path("8b").canonicalize().unwrap();
+        let here = here.to_str().unwrap().to_owned();
+        let School { root, files } = school;
+        let data = root.path().join("data");
+        drop(files);
+        write_paths(&data, &|text| match text.strip_prefix(here.as_str()) {
+            // As a Mac stores it.
+            Some(below) => {
+                let below = below.replace(std::path::MAIN_SEPARATOR, &sign.to_string());
+                format!("{elsewhere}{}", below.replace('Ü', "U\u{308}"))
+            }
+            None => text.into(),
+        });
+
+        let mut files = Files::open(&data).unwrap();
+        let missing = find_missing(&files.classes().unwrap());
+        assert_eq!(missing.len(), 1);
+        assert_eq!(
+            (missing[0].name.as_str(), missing[0].location.as_str()),
+            ("8b", shown)
+        );
+        assert_eq!(files.list(class).unwrap().found.missing, ["8b"]);
+        files.find_folder(class, "8b", Path::new(&here)).unwrap();
+        assert!(find_missing(&files.classes().unwrap()).is_empty());
+
+        let listing = files.list(class).unwrap();
+        assert!(listing.gone.is_empty(), "{:?}", listing.gone);
+        let known = listing
+            .found
+            .files
+            .iter()
+            .filter(|file| file.document.is_some());
+        let mut known: Vec<_> = known.map(ListedFile::path).collect();
+        known.sort();
+        assert_eq!(known, ["8b/Globus/Übung.docx", "8b/Neu/b.docx"]);
+        files.save(class, waiting).unwrap();
+        for _ in 0..3 {
+            let last = files.list(class).unwrap().last_change.unwrap().answer;
+            files.undo(class, last).unwrap();
+        }
+        let read = |path: &str| fs::read_to_string(Path::new(&here).join(path)).unwrap();
+        assert_eq!(
+            (read("Globus/Übung.docx"), read("b.docx")),
+            ("1".into(), "1".into())
+        );
+        assert!(!Path::new(&here).join("Neu").exists());
+        // An older version comes back too.
+        let listed = files.list(class).unwrap().found.files;
+        let sheet = listed
+            .iter()
+            .find(|file| file.name == "Übung.docx")
+            .unwrap();
+        let entries = files.entries(class, sheet.document.unwrap()).unwrap();
+        let second = entries.iter().find(|entry| entry.event == Event::Edited);
+        files.restore(class, second.unwrap().id).unwrap();
+        assert_eq!(read("Globus/Übung.docx"), "2");
+    }
+}
+
+#[test]
+fn a_moved_folder_takes_the_folders_in_it_along() {
+    let mut school = School::new(&[
+        ("alt/8b/a", "1"),
+        ("alt/8b/Prüfungen/b", "1"),
+        ("neu/anderes", "1"),
+        ("9a/c", "1"),
+    ]);
+    let whole = school.class(&["alt/8b"]);
+    let part = school.class(&["alt/8b/Prüfungen", "9a"]);
+    school.save(whole, vec![edit("8b/a", "1", "2")]).unwrap();
+    school
+        .save(part, vec![edit("Prüfungen/b", "1", "2")])
+        .unwrap();
+    fs::rename(school.path("alt/8b"), school.path("neu/8b")).unwrap();
+    let old = school.files.classes().unwrap();
+
+    // None of the known files is there, so two histories would be mixed.
+    let wrong = school.path("neu");
+    let refused = school.files.find_folder(whole, "8b", &wrong);
+    assert_eq!(refused, Err(Problem::OtherFolder(vec!["8b".into()])));
+    let nowhere = school.path("nirgends");
+    assert_eq!(
+        school.files.find_folder(whole, "8b", &nowhere),
+        Err(unreadable(&["nirgends"]))
+    );
+    assert_eq!(
+        school.files.find_folder(whole, "9a", &wrong),
+        Err(Problem::Unknown)
+    );
+    assert_eq!(school.files.classes().unwrap(), old);
+
+    // The other class would have a folder inside another one.
+    let around = school.path("neu");
+    school.files.link_folder(part, &around).unwrap();
+    let old = school.files.classes().unwrap();
+    let new = school.path("neu/8b");
+    let refused = school.files.find_folder(whole, "8b", &new);
+    assert_eq!(refused, Err(Problem::FolderOverlaps(vec!["neu".into()])));
+    assert_eq!(school.files.classes().unwrap(), old);
+    school.files.unlink_folder(part, "neu").unwrap();
+
+    school.files.find_folder(whole, "8b", &new).unwrap();
+    assert!(find_missing(&school.files.classes().unwrap()).is_empty());
+    for class in [part, whole] {
+        let last = school.last(class).unwrap();
+        school.files.undo(class, last).unwrap();
+    }
+    assert_eq!(
+        (school.read("neu/8b/a"), school.read("neu/8b/Prüfungen/b")),
+        ("1".into(), "1".into())
+    );
+    // One that is there stays where it is.
+    let other = school.path("neu");
+    school.files.find_folder(whole, "8b", &other).unwrap();
+    assert_eq!(
+        school.files.class(whole).unwrap().folders[0].path,
+        new.canonicalize().unwrap()
+    );
+}
+
+#[test]
+fn a_moved_folder_without_known_files_can_be_any() {
+    let mut school = School::new(&[("alt/a", "1"), ("neu/b", "1")]);
+    let class = school.class(&["alt"]);
+    fs::remove_dir_all(school.path("alt")).unwrap();
+    let new = school.path("neu");
+    school.files.find_folder(class, "alt", &new).unwrap();
+    assert_eq!(school.listed(class), ["alt/b"]);
+}
+
+/// With another history, nobody could take back what is only partly in a folder.
+#[test]
+fn says_when_an_answer_is_still_partly_in_a_folder() {
+    let mut school = School::new(&[("8b/a", "1")]);
+    let class = school.class(&["8b"]);
+    let answer = vec![edit("8b/a", "1", "2")];
+    let answer = school.files.prepare(class, "", answer).unwrap();
+    crash_at(9, || school.files.save(class, answer).unwrap());
+    fs::rename(school.path("8b"), school.path("weg")).unwrap();
+    let mut school = school.restart();
+    assert_eq!(school.files.check_settled(), Err(Problem::Unfinished));
+    fs::rename(school.path("weg"), school.path("8b")).unwrap();
+    assert_eq!(school.files.check_settled(), Ok(()));
+    assert_eq!(school.read("8b/a"), "1");
 }

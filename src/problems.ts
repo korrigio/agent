@@ -1,5 +1,6 @@
 import type {
   AiProblem,
+  BackupProblem_Serialize as BackupProblem,
   DictationProblem,
   LoadProblem,
   Pause,
@@ -48,6 +49,8 @@ export function explain(problem: Problem): string {
         "Benenne die vorhandene Datei um und versuche es dann noch einmal.";
     case "missing":
       return `${quote(problem.files)} nicht mehr an der alten Stelle. Es wurde nichts geändert.`;
+    case "noSpace":
+      return "Dafür ist auf dem Laufwerk nicht genug Platz. Lösche etwas und versuche es noch einmal.";
     case "unfinished":
       return "Eine Änderung ist noch nicht abgeschlossen. Schließe die Dateien dieser Klasse in " +
         "anderen Programmen. Fehlt ein Laufwerk, dann verbinde es wieder. Versuche es danach noch " +
@@ -59,6 +62,9 @@ export function explain(problem: Problem): string {
     case "folderOverlaps":
       return `Dieser Ordner überschneidet sich mit ${names(problem.files)} aus dieser Klasse. ` +
         "Wähle einen anderen Ordner.";
+    case "otherFolder":
+      return `In diesem Ordner liegt keine der Dateien, die der Agent in ${names(problem.files)} ` +
+        "schon bearbeitet hat. Wähle den Ordner, in dem sie jetzt liegen.";
     case "alreadyRunning":
       return "Korrigio Agent ist schon geöffnet. Benutze das andere Fenster.";
     case "agentWorks":
@@ -81,7 +87,7 @@ export function explain(problem: Problem): string {
         "füge es mit der Büroklammer hinzu.";
     case "historyUnavailable":
       return "Die gespeicherten Fassungen und Chats lassen sich nicht laden. Starte die App noch " +
-        "einmal.";
+        "einmal. Hilft das nicht, dann hole sie in den Einstellungen aus einer Sicherung zurück.";
     case "noProgram":
       return "Für diese Datei gibt es auf deinem Computer kein passendes Programm.";
     // Also for what Tauri itself refuses, which is not one of the app's own problems.
@@ -233,6 +239,35 @@ const LOAD_PROBLEMS: Record<LoadProblem, string> = {
 
 /** What the teacher reads when the model for speech was not loaded. */
 export const explainLoading = (problem: LoadProblem): string => LOAD_PROBLEMS[problem] ?? FAILED;
+
+/** What the teacher reads when a backup was not saved or not restored. */
+export function explainBackup(problem: BackupProblem): string {
+  switch (problem.kind) {
+    case "noSpace":
+      return "Dafür ist auf dem Laufwerk nicht genug Platz, oder es nimmt so große Dateien nicht an. Es " +
+        "wurde nichts geändert. Schaffe Platz oder nimm ein anderes Laufwerk.";
+    case "badPlace":
+      return problem.detail === null
+        ? "Das ist der eigene Ordner der App. Wähle einen anderen Ort für die Sicherung."
+        : `Dieser Ordner gehört zur Klasse „${problem.detail}“. Dort könnten der Agent und alle, die den ` +
+          "Ordner mitbenutzen, deine Chats lesen. Wähle einen anderen Ort für die Sicherung.";
+    case "foreign":
+      return "Diese Datei ist keine Sicherung von Korrigio Agent. Der Name einer Sicherung endet auf " +
+        "„.korrigio“.";
+    case "damaged":
+      return "Diese Sicherung ist unvollständig oder beschädigt. Es wurde nichts geändert. Kopiere sie noch " +
+        "einmal von dort, wo du sie gespeichert hast, oder nimm eine andere.";
+    case "newer":
+      return "Diese Sicherung stammt von einer neueren Version von Korrigio Agent. Installiere zuerst die " +
+        "neueste Version und versuche es dann noch einmal.";
+    case "app":
+      return problem.detail.kind === "agentWorks"
+        ? "Der Agent arbeitet gerade in einem Chat. Warte, bis er fertig ist, oder halte ihn an."
+        : explain(problem.detail);
+    default:
+      return FAILED;
+  }
+}
 
 /** What the teacher reads when the agent stopped before it was finished. */
 export function explainPause(pause: Pause): string {

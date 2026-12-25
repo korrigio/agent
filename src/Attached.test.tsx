@@ -54,6 +54,8 @@ beforeEach(() => {
     calls.push([command, given]);
     if (refusals[command]) throw refusals[command];
     switch (command) {
+      case "missing_folders":
+        return [];
       case "list_classes":
         return [CLASS];
       case "list_files":

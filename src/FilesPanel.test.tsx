@@ -150,6 +150,8 @@ beforeEach(() => {
     calls.push([command, given]);
     if (refusals[command]) return Promise.reject(refusals[command]);
     switch (command) {
+      case "missing_folders":
+        return [];
       case "list_classes":
         return [geography, maths];
       case "ai_accounts":
