@@ -21,7 +21,7 @@ use crate::files::{Change, version_of};
 use crate::settings::Settings;
 use crate::{agent, files};
 
-/// All files below a folder with their contents.
+/// All files below a folder with their contents. The file that locks the folder has none, and Windows lets nobody read it.
 fn all(folder: &Path) -> BTreeMap<String, Vec<u8>> {
     let mut found = BTreeMap::new();
     let mut waiting = vec![folder.to_path_buf()];
@@ -32,7 +32,11 @@ fn all(folder: &Path) -> BTreeMap<String, Vec<u8>> {
                 waiting.push(path);
             } else {
                 let name = path.strip_prefix(folder).unwrap().to_str().unwrap();
-                found.insert(name.replace('\\', "/"), fs::read(&path).unwrap());
+                let content = match name {
+                    "lock" => Vec::new(),
+                    _ => fs::read(&path).unwrap(),
+                };
+                found.insert(name.replace('\\', "/"), content);
             }
         }
     }

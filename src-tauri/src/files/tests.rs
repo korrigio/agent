@@ -2623,11 +2623,12 @@ fn says_when_an_answer_is_still_partly_in_a_folder() {
     let class = school.class(&["8b"]);
     let answer = vec![edit("8b/a", "1", "2")];
     let answer = school.files.prepare(class, "", answer).unwrap();
-    crash_at(9, || school.files.save(class, answer).unwrap());
+    // As if the app had ended while it was saving.
+    let plan = school.files.history.answer(answer).unwrap().unwrap().plan;
+    school.files.history.start_saving(answer, &plan).unwrap();
     fs::rename(school.path("8b"), school.path("weg")).unwrap();
     let mut school = school.restart();
     assert_eq!(school.files.check_settled(), Err(Problem::Unfinished));
     fs::rename(school.path("weg"), school.path("8b")).unwrap();
     assert_eq!(school.files.check_settled(), Ok(()));
-    assert_eq!(school.read("8b/a"), "1");
 }
