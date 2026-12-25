@@ -896,3 +896,20 @@ it and `drain-findings.sh` works through it.
 * **Already built elsewhere (looked up 2026-12-25):** `src/ModelMenu.tsx` in this app is the nearest. Korrigio's `components/ui/select.tsx` (`~/Projekte/correction-app/frontend/web/src`) shows the wanted behaviour, but needs `radix-ui` and Tailwind, which this app does not have.
 * **Found by:** Felix in the second real test, 2026-12-25. The start page and the settings page come from f-20261224-02 (handled).
 * **Impact class:** behaviour
+
+---
+
+## 2026-12-25 — filed through the inbox spool
+
+### 2026-12-25 — Divide the settings with a menu instead of one long list
+
+* **ID:** f-20261225-03 · **Status:** open · **Area:** app · **Root:** - · **Entry:** lens · **Blocked:** none
+
+* **Defect:** the settings are one long page with seven sections below each other. The first two fill the window, so the teacher does not see that memory, wording, messages and speech exist without scrolling. The headings have no icons, so nothing helps to find a section. The scrollbar lies on the edge of the boxes.
+* **Felix, 2026-12-25 (build 2b2a6a9):** "I think the settings menu could be clearer because it's still a long list and I'm missing some icons there. Also a short menu, maybe on the right side a menu and then I go into the different points, something like this. Because like this is the list to scroll is just too long and missing could be more clear I think."
+* **Where:** `src/SettingsPage.tsx` (all sections), `src/style.css` (`.settings`, `.page`), `src/App.tsx:296` (page of the settings) and `:310` (page of the memory with its way back), `src/Bar.tsx` (`{ kind: "settings" }`), `src/Conversation.tsx:199` (the way from a chat to the accounts).
+* **Goal:** (1) A short menu stands on the right of the settings and stays there while the content scrolls. Each point has an icon from Lucide and a short name, the open one is marked, and only its content is shown. (2) The points, in this order: "KI-Zugänge", "Modell und Gründlichkeit", "Gedächtnis", "Schreibweise", "Sprechen", "Meldungen", "Lizenzen". The heading of each has the same icon as its point in the menu. (3) "Gedächtnis" shows the memory itself, without a page that has only a button. The way from a class to its memory stays. (4) Whoever comes from a chat because an AI is missing lands on "KI-Zugänge". Otherwise the settings open at the point that was open last, until the app is closed. (5) In a small window or with the file panel open, the menu stands above the content instead, and all points stay reachable without scrolling sideways. (6) "Modell und Gründlichkeit" stays in the menu without a connected AI and says that one has to be connected first. (7) Nothing overlaps the scrollbar. What happens in a point, such as signing in or loading the speech model, goes on when the teacher opens another one. (8) The paragraph about the settings under "The window" in `docs/CONCEPT.md` says this too.
+* **Proof:** tests that each point shows only its content, that the way from a chat leads to the accounts, that a sign-in that has begun and a problem while storing survive a change of the point, and that the menu works with the keyboard and tells a screen reader which point is open. Screenshots of every point in light and dark, in a small window and without a connected AI.
+* **Already built elsewhere (looked up 2026-12-25):** Korrigio, `~/Projekte/correction-app/frontend/web/src/components/settings/`: `settingsTabConfig.ts` (one list with names and icons, so that none is missing), `SettingsTabs.tsx`, `SettingsSectionHeader.tsx` (heading with an icon). ChessRiddle Studio, `~/Projekte/chessfable/src/components/settings/`: `SettingsPage.tsx` from line 1207 and `SettingsLayout.tsx` (menu beside the content that moves above it in a small window). Both need Tailwind or Mantine, so they are references for the behaviour and the choice of icons.
+* **Found by:** Felix in the second real test, 2026-12-25. The start page and the settings page come from f-20261224-02 (handled).
+* **Impact class:** behaviour
