@@ -34,6 +34,7 @@ import { useAction } from "./useAction.ts";
 import { useBackup } from "./useBackup.ts";
 import { useHolidays } from "./useHolidays.ts";
 import { useSpeech } from "./useSpeech.ts";
+import { Upcoming } from "./Upcoming.tsx";
 import { useTimetable } from "./useTimetable.ts";
 import { Help, Welcome } from "./Welcome.tsx";
 
@@ -168,6 +169,11 @@ export function App() {
   const timetable = useTimetable();
   const [span, setSpan] = useState<Span>("month");
   const loading = useHolidays(settings?.state ?? null, view.kind === "calendar");
+  /** Holidays take lessons out, so they are news about lessons too. */
+  const newsOfLessons = useMemo(
+    () => ({ holidays: loading.renewed, timetable: timetable.renewed }),
+    [loading.renewed, timetable.renewed],
+  );
 
   const connected = SERVICES.filter((service) => accounts?.[service].state === "connected");
   /** Whoever has a chat knows the app, also when it is older than the introduction. */
@@ -240,6 +246,12 @@ export function App() {
     const next = { ...files, ...changed };
     setArranged(next);
     void change(() => ({ files: next }));
+  };
+
+  /** Shows a document of this class beside the chat. */
+  const showFile = (classId: number, path: string, page?: number) => {
+    setShown({ classId, path, page });
+    if (!files.open) arrange({ open: true });
   };
 
   /** The message that the marked places beside this chat go with. */
@@ -446,6 +458,18 @@ export function App() {
           }}
         >
           <MissingFolders classes={classes} onFound={renew} />
+          <Upcoming
+            classNames={classNames}
+            chats={chats ?? NO_CHATS}
+            news={newsOfLessons}
+            onPrepare={(prepares) =>
+              go({ kind: "chat", classId: prepares.class, chat: null, prepares })}
+            onOpenChat={openChat}
+            onOpenFile={(chat, path) => {
+              openChat(chat);
+              if (chat.class !== null) showFile(chat.class, path);
+            }}
+          />
           <LatestChats chats={chats ?? NO_CHATS} classNames={classNames} onOpen={openChat} />
         </NewChat>
       );
@@ -458,6 +482,8 @@ export function App() {
           wanted={wanted}
           {...talking}
           marked={marked}
+          prepares={view.prepares}
+          onForget={() => go({ kind: "chat", classId: openId, chat: null })}
           onBegun={(chat) => go({ kind: "chat", classId: openId, chat })}
         />
       );
@@ -477,12 +503,7 @@ export function App() {
         }}
         onDeleted={() => onDeleted(chat)}
         onItems={onItems}
-        onOpenFile={known
-          ? (path, page) => {
-            setShown({ classId: known.id, path, page });
-            if (!files.open) arrange({ open: true });
-          }
-          : null}
+        onOpenFile={known ? (path, page) => showFile(known.id, path, page) : null}
       />
     );
   };

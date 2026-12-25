@@ -1,7 +1,7 @@
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { Place, Problem, Section } from "./bindings.ts";
+import type { Place, Problem, Remark, Section } from "./bindings.ts";
 import { Notes } from "./Notes.tsx";
 
 const line = (id: number, text: string, byTeacher = false) => ({ id, text, byTeacher });
@@ -15,15 +15,21 @@ const normal: Section[] = [
 ];
 
 let sections: Section[];
+/** Nothing if the calendar is broken. */
+let remarks: Remark[] | null;
 let calls: [string, unknown][];
 let refusal: Problem | null;
 
 beforeEach(() => {
   sections = normal;
+  remarks = [];
   calls = [];
   refusal = null;
   mockIPC((command, input) => {
     if (command === "read_notes") return sections;
+    if (command === "read_remarks") {
+      return remarks ?? Promise.reject({ kind: "calendarUnavailable" });
+    }
     calls.push([command, input]);
     return refusal ? Promise.reject(refusal) : null;
   });
@@ -56,6 +62,7 @@ test("shows everything that the chats of a class know", async () => {
     "Fach Geografie",
     "8b Geografie",
     "Unterrichtssequenz „Globus“",
+    "Wie die Stunden liefen",
   ]);
   expect(section("Über dich").getByRole("listitem").textContent).toMatch(/Bayern von dir/);
   expect(section("Fach Geografie").getByRole("listitem").textContent).not.toMatch(/von dir/);
@@ -132,4 +139,61 @@ test("asks for the subject of a class and can change it", async () => {
     ["set_subject", { class: 7, name: "Geografie" }],
     ["set_subject", { class: 7, name: "Erdkunde" }],
   ]);
+});
+
+const remark = (day: number, text: string): Remark => ({
+  lesson: { kind: "program", id: day },
+  class: 7,
+  day: `2027-01-${`${day}`.padStart(2, "0")}`,
+  begins: "08:00",
+  text,
+});
+const sentences = () => section("Wie die Stunden liefen").queryAllByRole("listitem");
+
+test("shows how the lessons went, and the teacher changes and deletes a sentence", async () => {
+  remarks = Array.from({ length: 12 }, (_, index) => remark(12 - index, `Satz ${12 - index}`));
+  await show();
+  await vi.waitFor(() => expect(sentences().length).toBe(10));
+  expect(sentences()[0].textContent).toBe("Di., 12. Jan. 2027: Satz 12");
+  fireEvent.click(button("2 frühere Sätze zeigen"));
+  expect(sentences().length).toBe(12);
+
+  fireEvent.click(button("Ändern: Satz 11"));
+  const changing = () => section("Wie die Stunden liefen").queryByRole("textbox");
+  expect(field()!.value).toBe("Satz 11");
+  write("Aufgabe 3 fehlt noch.");
+  refusal = { kind: "calendarUnavailable" };
+  fireEvent.click(button("Speichern"));
+  // What was written stays there.
+  await section("Wie die Stunden liefen").findByRole("alert");
+  expect(field()!.value).toBe("Aufgabe 3 fehlt noch.");
+  refusal = null;
+  calls = [];
+  fireEvent.click(button("Speichern"));
+  await vi.waitFor(() => expect(changing()).toBeNull());
+  const changed = remark(11, "Aufgabe 3 fehlt noch.");
+  expect(calls).toEqual([["write_remark", { remark: changed }]]);
+
+  calls = [];
+  fireEvent.click(button("Löschen: Satz 12"));
+  await vi.waitFor(() =>
+    expect(calls).toEqual([["delete_remark", { lesson: remark(12, "").lesson }]])
+  );
+});
+
+test("the memory works without the calendar", async () => {
+  remarks = null;
+  await show();
+  const broken = section("Wie die Stunden liefen");
+  await broken.findByRole("alert");
+  expect(broken.queryByText(/Der Agent kennt|Nach einer Stunde/)).toBeNull();
+  expect(screen.getAllByRole("alert").length).toBe(1);
+  expect(section("Unterrichtssequenz „Globus“").getByRole("listitem").textContent)
+    .toMatch(/Ziel: Orte angeben/);
+});
+
+test("the settings have no sentences about lessons", async () => {
+  remarks = [remark(1, "Gut.")];
+  await show(null);
+  expect(screen.queryByRole("region", { name: "Wie die Stunden liefen" })).toBeNull();
 });

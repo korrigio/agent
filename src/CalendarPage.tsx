@@ -122,9 +122,9 @@ export function CalendarPage({ classes, chats, holidays, timetable, span, onSpan
     <div className="calendar">
       <h1>Kalender</h1>
       <p>
-        Der Agent kennt die Ferien und die Termine und Stunden der Klasse, zu der ein Chat gehört.
-        Mit deinen Nachrichten gehen sie an OpenAI oder Google. Sagst du ihm im Chat einen Termin,
-        trägt er ihn hier ein.
+        Der Agent kennt die Ferien und die Termine und Stunden der Klasse, zu der ein Chat gehört,
+        und was du nach den Stunden schreibst. Mit deinen Nachrichten geht das an OpenAI oder
+        Google. Sagst du ihm im Chat einen Termin, trägt er ihn hier ein.
       </p>
       {message && <p role="alert">{message}</p>}
       <TimetableFailed timetable={timetable} onSettings={onSettings} />

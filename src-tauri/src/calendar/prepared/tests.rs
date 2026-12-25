@@ -291,7 +291,7 @@ fn what_was_said_about_a_lesson_counts_for_the_double_lesson() {
     let double = "1 2027-01-11 08:00-09:35 Held";
     let shown = coming(&calendar, MONDAY, "10:00");
     assert_eq!(over(&shown), [(double.into(), Some("Gut, aber laut."))]);
-    // Another class has it no more.
+    // When its lesson belongs to another class, the sentence does not go along.
     let other = of(2, at(1, "08:50", "09:35"));
     calendar.write_weekly(Some(second), other).unwrap();
     let shown = coming(&calendar, MONDAY, "10:00");
@@ -302,7 +302,7 @@ fn what_was_said_about_a_lesson_counts_for_the_double_lesson() {
 }
 
 #[test]
-fn another_lesson_or_a_moved_one_in_between() {
+fn a_double_lesson_ends_where_another_one_begins_and_can_be_moved() {
     let (_data, calendar) = calendar();
     let id = add(&calendar, &at(1, "08:00", "08:45"));
     add(&calendar, &at(1, "09:10", "09:55"));

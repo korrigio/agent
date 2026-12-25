@@ -89,6 +89,10 @@ export const inFull = form({ weekday: "long", day: "numeric", month: "long", yea
 export const inWords = form({ day: "numeric", month: "long", year: "numeric" });
 /** Mo., 18. Jan. 2027 */
 export const inShort = form({ weekday: "short", day: "numeric", month: "short", year: "numeric" });
+/** Montag, 18. Januar */
+export const weekdayAndDay = form({ weekday: "long", day: "numeric", month: "long" });
+/** Mo., 18. Jan. */
+export const shortDay = form({ weekday: "short", day: "numeric", month: "short" });
 /** 11. Jan. */
 export const dayAndMonth = form({ day: "numeric", month: "short" });
 const monthInWords = form({ month: "long", year: "numeric" });
@@ -108,7 +112,12 @@ export function nameOfWeek(monday: string): string {
 export const clock = (time: string) => time.replace(/^0/, "");
 
 /** When a date is, in one line: "Mo., 18. Jan. 2027, 8:00 bis 8:45 Uhr". */
-export function whenOf({ first, last, begins, ends }: CalendarEvent["details"]): string {
+export function whenOf(
+  { first, last, begins, ends }: Pick<
+    CalendarEvent["details"],
+    "first" | "last" | "begins" | "ends"
+  >,
+): string {
   if (first === last) {
     const times = [begins, ends].filter((time) => time !== null).map(clock).join(" bis ");
     return inShort(first) + (times && `, ${times} Uhr`);

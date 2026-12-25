@@ -1,5 +1,5 @@
-import { Check, Pencil, Plus, Trash2 } from "lucide-react";
-import { type FormEvent, useCallback, useState } from "react";
+import { Pencil, Plus, Trash2 } from "lucide-react";
+import { useCallback, useState } from "react";
 import { BeginTalk, type TalkProps } from "./BeginTalk.tsx";
 import {
   type ChatEntry_Serialize as ChatEntry,
@@ -9,8 +9,10 @@ import {
   type Section,
 } from "./bindings.ts";
 import { IconButton } from "./IconButton.tsx";
+import { LineEditor } from "./LineEditor.tsx";
 import { ICONS, keyOf, titleOf } from "./notePlaces.ts";
 import { ask, explain } from "./problems.ts";
+import { Remarks } from "./Remarks.tsx";
 import { useAction, useChanges } from "./useAction.ts";
 
 /** The app cuts off a longer line and refuses more of them, see `src-tauri/src/agent/notes.rs`. */
@@ -75,7 +77,7 @@ export function Notes({ classId, classNames, chats, talk }: {
   const write = ({ place, replaces, text }: Draft) =>
     change(() => commands.writeNote(place, replaces, text), () => setDraft(null));
   const editor = draft && (
-    <Editor
+    <LineEditor
       label={draft.replaces === null ? "Neue Zeile" : "Zeile ändern"}
       text={draft.text}
       maxLength={MAX_TEXT}
@@ -87,7 +89,7 @@ export function Notes({ classId, classNames, chats, talk }: {
   );
   const hasSubject = sections.some(({ place }) => place.kind === "subject");
   const subjectEditor = classId !== null && (subject !== null || !hasSubject) && (
-    <Editor
+    <LineEditor
       label="Welches Fach hat die Klasse?"
       text={subject ?? ""}
       maxLength={MAX_NAME}
@@ -196,40 +198,7 @@ export function Notes({ classId, classNames, chats, talk }: {
         );
       })}
       {!hasSubject && subjectEditor}
+      {classId !== null && <Remarks classId={classId} />}
     </div>
-  );
-}
-
-/** One line that the teacher writes. */
-function Editor({ label, text, maxLength, busy, onChange, onSave, onCancel }: {
-  label: string;
-  text: string;
-  maxLength: number;
-  busy: boolean;
-  onChange: (text: string) => void;
-  onSave: () => void;
-  /** Nothing if there is nothing to go back to. */
-  onCancel: (() => void) | null;
-}) {
-  const save = (event: FormEvent) => {
-    event.preventDefault();
-    onSave();
-  };
-  return (
-    <form onSubmit={save}>
-      <label>
-        {label}
-        <input
-          value={text}
-          maxLength={maxLength}
-          autoFocus={onCancel !== null}
-          onChange={(event) => onChange(event.target.value)}
-        />
-      </label>
-      <button type="submit" className="primary" disabled={busy || text.trim() === ""}>
-        <Check />Speichern
-      </button>
-      {onCancel && <button type="button" onClick={onCancel}>Abbrechen</button>}
-    </form>
   );
 }

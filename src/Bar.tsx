@@ -9,7 +9,11 @@ import {
   Users,
 } from "lucide-react";
 import type { ReactNode } from "react";
-import type { ChatEntry_Serialize as ChatEntry, Class_Serialize as Class } from "./bindings.ts";
+import type {
+  ChatEntry_Serialize as ChatEntry,
+  Class_Serialize as Class,
+  Occasion_Serialize as Occasion,
+} from "./bindings.ts";
 import { Brand } from "./Brand.tsx";
 import { OtherChats } from "./ChatList.tsx";
 import { FoundChats, useChatSearch } from "./ChatSearch.tsx";
@@ -26,6 +30,8 @@ export type View =
     chat: number | null;
     /** The place of a message that was searched for, among everything said and done in the chat. */
     item?: number | null;
+    /** The lesson or the exam that a new chat prepares. */
+    prepares?: Occasion;
     /** The class was just made and has only the name of its folder. */
     isNew?: boolean;
   }

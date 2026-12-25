@@ -2,6 +2,7 @@ import type { ChatEntry_Serialize as ChatEntry, Item_Serialize as Item } from ".
 import { ChatActions } from "./ChatActions.tsx";
 import { Conversation, type Talking } from "./Conversation.tsx";
 import type { OpenFile } from "./Items.tsx";
+import { LessonsOfChat } from "./LessonsOfChat.tsx";
 
 /** The open chat below its name. */
 export function Chat({ chat, entry, onDeleted, ...conversation }: {
@@ -17,7 +18,11 @@ export function Chat({ chat, entry, onDeleted, ...conversation }: {
     <>
       {entry && (
         <header className="chat-head">
-          <ChatActions chat={entry} onDeleted={onDeleted}>
+          <ChatActions
+            chat={entry}
+            more={entry.class !== null && <LessonsOfChat chat={chat} />}
+            onDeleted={onDeleted}
+          >
             <h2>{entry.name}</h2>
           </ChatActions>
         </header>

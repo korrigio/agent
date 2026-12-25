@@ -1,7 +1,14 @@
+import { CalendarCheck, X } from "lucide-react";
 import type { ReactNode } from "react";
-import type { Choice, Class_Serialize as Class } from "./bindings.ts";
+import type {
+  Choice,
+  Class_Serialize as Class,
+  Occasion_Serialize as Occasion,
+} from "./bindings.ts";
 import { ClassMenu } from "./ClassMenu.tsx";
 import type { Talking } from "./Conversation.tsx";
+import { whenOf } from "./days.ts";
+import { IconButton } from "./IconButton.tsx";
 import { MessageField, PlanInUse } from "./MessageField.tsx";
 import { ModelMenu, useChosen } from "./ModelMenu.tsx";
 import { serviceOf, startingChoice } from "./models.ts";
@@ -23,6 +30,8 @@ export function NewChat(
     choices,
     noticed,
     marked,
+    prepares,
+    onForget,
     onBegun,
     children,
   }: {
@@ -32,6 +41,10 @@ export function NewChat(
     classChoice?: { classes: Class[]; onChoose: (classId: number | null) => void };
     /** The model and thoroughness that the settings have for new chats. */
     wanted: Choice | null | undefined;
+    /** The lesson or the exam that the chat will prepare. */
+    prepares?: Occasion;
+    /** It shall not prepare this any more. */
+    onForget?: () => void;
     onBegun: (chat: number) => void;
     /** Stands below the message field. */
     children?: ReactNode;
@@ -48,6 +61,7 @@ export function NewChat(
     choice: next,
     access,
     noticed,
+    prepares: prepares?.parts ?? [],
     onBegun: (chat) => {
       choose(null);
       onBegun(chat);
@@ -62,6 +76,23 @@ export function NewChat(
         Agenten einfach, worum es geht. Ihr könnt auch erst eine Idee besprechen, ganz ohne Dateien.
       </p>
       {notice}
+      {prepares && (
+        <p className="for-lesson">
+          <CalendarCheck />
+          <span>
+            Für {prepares.title === null ? "die Stunde" : `die Prüfung „${prepares.title}“`}:{" "}
+            <strong>{whenOf(prepares)}</strong>
+          </span>
+          {onForget && (
+            <IconButton
+              icon={X}
+              name="Entfernen"
+              label={`Nicht für diese ${prepares.title === null ? "Stunde" : "Prüfung"}`}
+              onClick={onForget}
+            />
+          )}
+        </p>
+      )}
       <MessageField
         place={place}
         hidden={notice !== null}
@@ -69,7 +100,9 @@ export function NewChat(
         attached={attached}
         speech={speech}
         marked={marked}
-        placeholder="Nächste Woche beginne ich mit Kapitel 1.8. Was schlägst du vor?"
+        placeholder={prepares
+          ? "Das Thema ist Kapitel 1.8. Was schlägst du vor?"
+          : "Nächste Woche beginne ich mit Kapitel 1.8. Was schlägst du vor?"}
         below={
           <>
             {classChoice && classChoice.classes.length > 0 && (

@@ -91,6 +91,9 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
 - Lessons by hand are in `src-tauri/src/calendar/timetable.rs`: stored once with their weekday, and their days are calculated each time without the holidays. Those of the
   timetable program are in `import.rs`: each single lesson is stored with a number that stays the same as long as it is the same lesson (`compare`). What is missing in an answer is
   cancelled only when the answer is complete and covers its day.
+- What belongs to a lesson or an exam is in `src-tauri/src/calendar/prepared.rs`: the chats that prepare it, "Fertig" and the teacher's sentence about how it went. What is stored about a
+  preparation counts only while its lesson is there and has the same class. A date gets a new number with every change, so what changes one calls `renumber`. Only the teacher
+  writes these things. What the start page gets and what a request says of it is in `src-tauri/src/agent/upcoming.rs`; the sentences count as words of the teacher for notes, never for dates.
 - The link to the timetable is loaded only by `src-tauri/src/calendar/link.rs`, which logs only fixed words, checks every redirect and never leads from the internet into the teacher's
   own network. It is nowhere else than in the key store: not in a store, an error or the window. `ics.rs` reads the file; of the package `calcard` only the
   parser and the days of one single rule are right for our files. Of the texts in it only the title, names of classes and the room are kept, and only the room reaches the agent.

@@ -303,7 +303,7 @@ impl Calendar {
         self.with(|store| {
             let (day, clock): (String, String) =
                 store.query_row(query, [], |row| Ok((row.get(0)?, row.get(1)?)))?;
-            let day = Day::parse(&day).ok_or(Problem::Failed)?;
+            let day = Day::of_clock(&day)?;
             Ok(Now { day, clock })
         })
     }

@@ -36,7 +36,7 @@ const FACTS: { icon: LucideIcon; title: string; text: string }[] = [
     title: "Deine Inhalte gehen an OpenAI oder Google",
     text:
       "Die KI läuft nicht auf deinem Computer. Deine Nachrichten, alles, was der Agent liest, " +
-      "die Termine und Stunden der Klasse und seine Suchanfragen im Internet gehen bei ChatGPT an OpenAI und " +
+      "die Termine und Stunden der Klasse, was du über sie schreibst, und seine Suchanfragen im Internet gehen bei ChatGPT an OpenAI und " +
       "bei Gemini an Google.",
   },
 ];

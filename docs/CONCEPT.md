@@ -137,7 +137,7 @@ folder, and, if the teacher likes, a talk with the agent to get to know each oth
 cannot open any other folder, that every change can be undone, and that messages, what the agent reads, the dates and lessons of the class and its web searches go
 to OpenAI or Google. What an AI agent is and how it differs from a chat with an AI is explained there too, in a few sentences and with a picture; on
 the first start this is closed until the teacher wants to know it. The explanation stays available as "So funktioniert's". **Every later start** begins with a message field, a choice of the class and the latest
-chats, those that wait for the teacher first.
+chats, those that wait for the teacher first. With a timetable the next lessons stand between them, see "Calendar and timetable".
 
 **Settings** has everything in one place, divided into points: AI accounts, model and thoroughness, memory, wording, speaking, messages of
 the computer, the calendar, the backup, and licences. A menu with an icon for each point stands on the right, in a small window above, and only the open point is shown.
@@ -156,7 +156,6 @@ agent does not change the wording of existing texts because of this.
 ## Calendar and timetable
 
 The calendar belongs to the app and needs no account. Without internet it shows what it loaded last. It stands in the bar on the left as "Kalender".
-Dates, holidays, the timetable and what the agent does with them are built; the next lessons on the start page are planned (`tasks/findings.md`).
 
 - **Dates:** exams and other dates, each for one class or for none. The teacher enters them in the calendar or says them in the chat;
   then the chat says in one line what was entered, changed or deleted, and it can be undone as long as nobody has changed the same date since. Holidays and days off of
@@ -169,10 +168,14 @@ Dates, holidays, the timetable and what the agent does with them are built; the 
 - **When the link changes:** a lesson that is marked as cancelled is shown as cancelled, and a moved one at its new time. One that disappears counts as cancelled when the
   link still covers its day and nothing else has taken its place. If the link cannot be read, the last state stays, and the calendar says how old it is and why.
 - **What the agent knows:** the holidays, and the dates and lessons of the class of its chat: when the next lesson is, what is cancelled and
-  how many lessons are left before an exam. The app counts them, and it says when the number is not complete. The agent does not get dates and lessons of other classes or without a class, and of what
+  how many lessons are left before an exam. The app counts them, and it says when the number is not complete. The agent does not get dates, lessons and sentences about lessons of other classes or without a class, and of what
   the timetable program writes it only gets the rooms.
-- **The next lessons** stand on the start page, with what is prepared and what is missing. A click begins the preparation. After a
-  lesson the teacher can say in one sentence how it went, and the agent uses that when the topic comes again.
+- **The next lessons** stand on the start page below the message field: those of today and of the next day with a lesson, and the exams of the next two weeks. Each
+  shows the chats that prepare it and their files, or that nothing is prepared yet; only the teacher says that something is finished. A click begins a chat for this
+  lesson. A chat can also be given to lessons and exams later, to several as well, and it never needs one. Two lessons of a class in a row are one double lesson.
+- **How a lesson went:** after a lesson the start page has one line, "Wie lief es?", until the next lesson of this class begins. It can be ignored. The agent gets the last five of these
+  sentences of its class, looks up earlier ones when a topic comes again, and builds the next lesson on them. They belong to their lesson and not to the memory, whose
+  15 lines say what is true about a class in general. The teacher finds both under "Gedächtnis" and can change and delete them; the agent cannot.
 
 The link to a timetable is like a password: whoever has it can read the timetable. The app keeps it like the access to the AI, never shows it to the
 agent and does not take it into a backup.

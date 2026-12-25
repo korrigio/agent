@@ -169,7 +169,14 @@ test("a new chat begins with the first message", async () => {
   write(" Plane eine Stunde. ");
   await vi.waitFor(() => expect(events.onBegun).toHaveBeenCalledWith(4));
   expect(called("begin_chat")).toEqual([
-    ["begin_chat", { class: 3, choice: ASTRA, text: QUESTION.text, places: [], files: [], prepares: [] }],
+    ["begin_chat", {
+      class: 3,
+      choice: ASTRA,
+      text: QUESTION.text,
+      places: [],
+      files: [],
+      prepares: [],
+    }],
   ]);
   expect(input().value).toBe("");
   expect(called("send_message")).toEqual([]);

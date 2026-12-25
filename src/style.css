@@ -1257,8 +1257,140 @@ button.more {
   margin-top: 0.75rem;
 }
 
-.latest h2 {
+:is(.latest, .upcoming) h2 {
   font-size: 1.125rem;
+}
+
+/* The lesson or the exam that a new chat prepares. */
+.for-lesson {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  padding: 0.375rem 0.5rem 0.375rem 0.75rem;
+  background: var(--tint);
+  border-radius: 0.5rem;
+}
+
+.new-chat > .for-lesson {
+  color: inherit;
+}
+
+.for-lesson > .lucide {
+  color: var(--teal);
+}
+
+.for-lesson > span {
+  overflow-wrap: anywhere;
+}
+
+/* The next lessons and exams like a page of a teacher's calendar: the time on the left, and what is there for it. */
+.upcoming {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  width: 100%;
+  margin-top: 0.75rem;
+}
+
+.upcoming li {
+  display: grid;
+  grid-template-columns: 6rem minmax(0, 1fr) auto;
+  gap: 0.75rem;
+  align-items: start;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--edge);
+}
+
+.upcoming .when > * {
+  display: block;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.upcoming small {
+  font-size: 0.8125rem;
+  color: var(--ink-soft);
+}
+
+.upcoming li strong {
+  margin-right: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.upcoming .cancelled strong {
+  font-weight: 400;
+  text-decoration: line-through;
+}
+
+/* The buttons begin where the text above them does. */
+.prepared {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.25rem;
+  align-items: center;
+  margin-left: -0.5rem;
+}
+
+.prepared > button {
+  min-width: 0;
+  max-width: 100%;
+  padding: 0.125rem 0.5rem;
+  font-size: 0.875rem;
+}
+
+.prepared > button > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.prepared > .none {
+  color: var(--ink-soft);
+}
+
+.prepared > button:not(.none) > .lucide:not(.file-icon),
+.prepared > .none:is(:hover, :focus-visible) {
+  color: var(--teal);
+}
+
+.prepared > small {
+  padding: 0 0.5rem;
+}
+
+.finished {
+  display: flex;
+  gap: 0.375rem;
+  align-items: center;
+  font-size: 0.875rem;
+}
+
+/* One line with a button for each class. */
+.went {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem 0.5rem;
+  align-items: center;
+}
+
+.went > h2 {
+  margin-right: 0.25rem;
+}
+
+.went > button {
+  padding: 0.125rem 0.625rem;
+  font-size: 0.875rem;
+}
+
+.went > button > .lucide {
+  color: var(--teal);
+}
+
+.went > button[aria-expanded="true"] {
+  border-color: var(--teal);
+}
+
+.went + form {
+  margin-top: 0.5rem;
 }
 
 .latest .chats {
@@ -2059,7 +2191,7 @@ progress {
   overflow-wrap: anywhere;
 }
 
-.notes form {
+.line-editor {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
@@ -2067,7 +2199,7 @@ progress {
   width: 100%;
 }
 
-.notes label {
+.line-editor > label {
   flex: 1 1 100%;
 }
 
@@ -2562,6 +2694,33 @@ progress {
 
 .dialog::backdrop {
   background: var(--shadow);
+}
+
+.lessons-of-chat {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.lessons-of-chat ul {
+  max-height: 50vh;
+  overflow-y: auto;
+}
+
+.lessons-of-chat li > label {
+  display: flex;
+  gap: 0.625rem;
+  align-items: start;
+  padding: 0.25rem;
+}
+
+.lessons-of-chat input {
+  margin-top: 0.375rem;
+}
+
+.lessons-of-chat label small {
+  display: block;
+  color: var(--ink-soft);
 }
 
 .dialog > h2 {

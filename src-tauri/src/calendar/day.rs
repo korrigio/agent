@@ -36,7 +36,12 @@ impl Day {
     pub fn today(database: &Connection) -> Result<Self, Problem> {
         let query = "SELECT date('now', 'localtime')";
         let today: String = database.query_row(query, [], |row| row.get(0))?;
-        Self::parse(&today).ok_or_else(|| {
+        Self::of_clock(&today)
+    }
+
+    /// The day that the clock of the computer says. It fails when the clock is set to a year that no day here can have.
+    pub(super) fn of_clock(today: &str) -> Result<Self, Problem> {
+        Self::parse(today).ok_or_else(|| {
             eprintln!("the clock of the computer says {today}");
             Problem::Failed
         })

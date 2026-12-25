@@ -9,10 +9,12 @@ import { useAction } from "./useAction.ts";
 const MAX_NAME = 60;
 
 /** What can be done with a whole chat, beside its name in a list or above the open chat. */
-export function ChatActions({ chat, children, onDeleted }: {
+export function ChatActions({ chat, children, more, onDeleted }: {
   chat: ChatEntry;
   /** The name of the chat. While the teacher writes another one, the field takes its place. */
   children: ReactNode;
+  /** Another button beside the others. */
+  more?: ReactNode;
   onDeleted: () => void;
 }) {
   /** The new name while the teacher writes it. */
@@ -58,6 +60,7 @@ export function ChatActions({ chat, children, onDeleted }: {
           <div className="managed">
             {children}
             <div className="chat-actions">
+              {more}
               <IconButton
                 icon={Pencil}
                 name="Umbenennen"

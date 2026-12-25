@@ -12,6 +12,7 @@ import type {
   Entry_Serialize as Entry,
   Item_Serialize as Item,
   Listing_Serialize as Listing,
+  Preparation_Serialize as Preparation,
   Problem,
   Progress_Serialize as Progress,
   Settings_Serialize as Settings,
@@ -124,6 +125,9 @@ type Command =
   | "timetable_source"
   | "renew_timetable"
   | "assign_kinds"
+  | "read_upcoming"
+  | "read_occasions"
+  | "read_remarks"
   | "search_chats";
 
 let calls: [string, unknown][];
@@ -202,6 +206,9 @@ beforeEach(() => {
     timetable_source: () => null,
     renew_timetable: () => null,
     assign_kinds: () => null,
+    read_upcoming: () => ({ today: "2027-01-11", lessons: [], exams: [], over: [] }),
+    read_occasions: () => [],
+    read_remarks: () => [],
     search_chats: () => [],
   };
   mockIPC((command, input) => {
@@ -362,7 +369,7 @@ test("the first start explains the app and leads to the first class", async () =
     const fact of [
       /Andere Ordner kann er nicht öffnen/,
       /400 Tage/,
-      /die Termine und Stunden der Klasse .* an OpenAI .* an Google/,
+      /die Termine und Stunden der Klasse, was du über sie schreibst, .* an OpenAI .* an Google/,
     ]
   ) {
     expect(page()).toMatch(fact);
@@ -1037,6 +1044,7 @@ test("removes a class only after a question", async () => {
   await click("Klasse bearbeiten");
   await click("Klasse entfernen …");
   expect(alert()).toMatch(/ihre Termine und Stunden verschwinden aus dem Kalender/);
+  expect(alert()).toMatch(/was du über ihre Stunden geschrieben hast und welcher Chat zu welcher/);
   expect(alert()).toMatch(/Deine Dateien bleiben, wo sie sind/);
   await click("Behalten");
   expect(called("remove_class")).toEqual([]);
@@ -1049,6 +1057,122 @@ test("removes a class only after a question", async () => {
   await vi.waitFor(() => expect(called("timetable_source").length).toBeGreaterThan(looked));
   await screen.findByRole("heading", START);
   await vi.waitFor(() => expect(names()).toEqual(["10c Mathe"]));
+});
+
+const lesson: Preparation = {
+  occasion: {
+    parts: [{ kind: "weekly", id: 3, day: "2027-01-11" }, { kind: "program", id: 9 }],
+    class: 7,
+    title: null,
+    first: "2027-01-11",
+    last: "2027-01-11",
+    begins: "08:00",
+    ends: "09:30",
+    room: "R 203",
+    state: "held",
+    isFinished: false,
+  },
+  chats: [],
+  files: [],
+};
+const withLesson = (lesson: Preparation) => () => ({
+  today: "2027-01-11",
+  lessons: [lesson],
+  exams: [],
+  over: [],
+});
+
+test("prepares a lesson in a new chat, which begins with the first message", async () => {
+  answers.read_upcoming = withLesson(lesson);
+  render(<App />);
+  const choose = async () =>
+    fireEvent.click(await screen.findByRole("button", { name: "Noch nichts vorbereitet" }));
+  const chosen = () => screen.queryByText("Mo., 11. Jan. 2027, 8:00 bis 9:30 Uhr");
+  await choose();
+  expect(chosen()).toBeTruthy();
+  // It can be taken away, and with "Neuer Chat" it is not chosen either.
+  await click("Nicht für diese Stunde");
+  expect(chosen()).toBeNull();
+  await click("Startseite");
+  await choose();
+  expect(chosen()).toBeTruthy();
+  await click("Neuer Chat");
+  expect(chosen()).toBeNull();
+  await click("Startseite");
+  await choose();
+  expect(called("begin_chat")).toEqual([]);
+
+  answers.begin_chat = () => {
+    chats = [chat(1, { class: 7 })];
+    tellChats();
+    return 1;
+  };
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "Los." } });
+  await click("Senden");
+  await vi.waitFor(() => expect(called("begin_chat").length).toBe(1));
+  const { parts } = lesson.occasion;
+  expect(called("begin_chat")[0][1]).toMatchObject({ class: 7, text: "Los.", prepares: parts });
+});
+
+test("an exam is prepared in the same way", async () => {
+  const { occasion } = lesson;
+  const exam = { ...lesson, occasion: { ...occasion, title: "Globus", begins: null, ends: null } };
+  answers.read_upcoming = () => ({ ...withLesson(lesson)(), lessons: [], exams: [exam] });
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Noch nichts vorbereitet" }));
+  screen.getByText(/Für die Prüfung „Globus“/);
+  await click("Nicht für diese Prüfung");
+  expect(screen.queryByText(/Für die Prüfung/)).toBeNull();
+});
+
+test("the start page learns that the link to the timetable was read", async () => {
+  let end = () => {};
+  answers.renew_timetable = () => new Promise((done) => end = () => done(null));
+  render(<App />);
+  await screen.findByRole("heading", START);
+  await vi.waitFor(() => expect(called("renew_timetable").length).toBe(1));
+  await act(async () => {});
+  answers.read_upcoming = withLesson(lesson);
+  expect(screen.queryByRole("region", { name: "Nächste Stunden" })).toBeNull();
+  await act(() => Promise.resolve(end()));
+  await screen.findByRole("region", { name: "Nächste Stunden" });
+});
+
+test("opens a file of a lesson beside its chat", async () => {
+  chats = [chat(5, { class: 7, name: "Globus" })];
+  const path = "Unterricht 8b/Globus/1.9 Längengrade.pptx";
+  answers.read_settings = () => ({ ...SETTINGS, files: { open: false, width: 440 } });
+  answers.read_upcoming = withLesson({ ...lesson, chats: [5], files: [{ path, chat: 5 }] });
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "1.9 Längengrade.pptx" }));
+  await screen.findByRole("heading", { name: "Globus", level: 2 });
+  await vi.waitFor(() => expect(called("show_document")[0][1]).toMatchObject({ class: 7, path }));
+});
+
+test("a broken calendar leaves the start page as it is", async () => {
+  chats = [chat(5, { class: 7, name: "Globus" })];
+  answers.read_upcoming = fail({ kind: "calendarUnavailable" });
+  render(<App />);
+  const lessons = await screen.findByRole("region", { name: "Nächste Stunden" });
+  expect(within(lessons).getByRole("alert").textContent).toMatch(/Kalender/);
+  screen.getByRole("heading", START);
+  screen.getByRole("textbox");
+  within(screen.getByRole("region", { name: "Letzte Chats" })).getByText("Globus");
+});
+
+test("only a chat with a class can prepare lessons", async () => {
+  chats = [chat(5, { class: 7, name: "Globus" }), chat(6, { class: null, name: "Idee" })];
+  render(<App />);
+  const open = async (name: string) => {
+    const latest = await screen.findByRole("region", { name: "Letzte Chats" });
+    fireEvent.click(within(latest).getByText(name));
+    await screen.findByRole("heading", { name, level: 2 });
+  };
+  await open("Globus");
+  screen.getByRole("button", { name: "Stunden zuordnen" });
+  await click("Startseite");
+  await open("Idee");
+  expect(screen.queryByRole("button", { name: "Stunden zuordnen" })).toBeNull();
 });
 
 /** A timetable whose only kind of lessons has no class yet. */
