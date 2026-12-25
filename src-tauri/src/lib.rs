@@ -154,6 +154,8 @@ fn commands() -> Builder<tauri::Wry> {
             window::restore_version,
             window::undo_change,
             window::open_file,
+            window::save_pdf,
+            window::open_to_print,
             window::show_document,
             window::compare_change,
             window::draw_pages,

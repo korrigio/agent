@@ -15,9 +15,11 @@ import type {
   LastChange,
   ListedFile_Serialize as ListedFile,
   Listing_Serialize as Listing,
+  PdfOfDocument,
   Problem,
   Progress_Serialize as Progress,
   Settings_Serialize as Settings,
+  Unshown,
 } from "./bindings.ts";
 import { filesOf } from "./FilesPanel.tsx";
 import { explain } from "./problems.ts";
@@ -65,13 +67,21 @@ let lastChange: LastChange | null;
 let compared: Comparison | Problem | null;
 /** Why a command does not work. */
 let refusals: Record<string, Problem>;
+/** What `save_pdf` and `open_to_print` return, one after the other. */
+let pdfs: (PdfOfDocument | Unshown | null)[];
 
 const pages = (count: number, version = "a"): Document => ({
   stamp: version,
   change: null,
+  hasOldPdf: false,
   content: { kind: "pages", value: { version, sizes: Array.from({ length: count }, () => A4) } },
 });
-const only = (content: Content): Document => ({ stamp: "a", content, change: null });
+const only = (content: Content): Document => ({
+  stamp: "a",
+  content,
+  change: null,
+  hasOldPdf: false,
+});
 const range = (first: number, last: number) =>
   Array.from({ length: last - first + 1 }, (_, index) => first + index);
 const drawn = (first: number, last: number): Drawing => ({
@@ -113,6 +123,7 @@ beforeEach(() => {
   lastChange = null;
   compared = null;
   refusals = {};
+  pdfs = [];
   Element.prototype.scrollIntoView = () => Promise.resolve();
   vi.stubGlobal(
     "ResizeObserver",
@@ -186,6 +197,9 @@ beforeEach(() => {
         return draw(given.first as number, given.last as number, given.version as string);
       case "compare_change":
         return orFail(compared);
+      case "save_pdf":
+      case "open_to_print":
+        return pdfs.shift();
       case "begin_chat":
         return 5;
       default:
@@ -953,4 +967,106 @@ test("says when there is nothing to compare", async () => {
     await screen.findByText(expected);
     cleanup();
   }
+});
+
+const PDF = `${ROOT}/Plan.pdf`;
+const savedPdf: PdfOfDocument = { kind: "saved", value: PDF };
+
+test("saves the document as a PDF and says where it is", async () => {
+  pdfs = [savedPdf];
+  await showPlan();
+  await pagesOfPlan();
+  const [lists, reads] = [called("list_files").length, called("show_document").length];
+  await click("Als PDF speichern");
+  await screen.findByText(/^Neben dem Dokument liegt jetzt „Plan.pdf“/);
+  expect(called("save_pdf")).toEqual([{ class: 7, path: PLAN, replaces: null }]);
+  // The list has a new file, and there is something to undo.
+  expect(called("list_files").length).toBe(lists + 1);
+  await vi.waitFor(() => expect(called("show_document").length).toBe(reads + 1));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("offers to renew an old PDF and does nothing by itself", async () => {
+  shown = { ...pages(2), hasOldPdf: true };
+  pdfs = [savedPdf];
+  await showPlan();
+  await screen.findByText(/^Das PDF daneben zeigt noch eine frühere Fassung/);
+  await wait(5);
+  expect(called("save_pdf")).toEqual([]);
+  shown = pages(2);
+  await click("PDF erneuern");
+  await vi.waitFor(() => expect(screen.queryByText(/^Das PDF daneben/)).toBeNull());
+  expect(called("save_pdf").length).toBe(1);
+});
+
+test("asks before another PDF is replaced", async () => {
+  const foreign = (version: string): PdfOfDocument => ({
+    kind: "foreign",
+    value: { path: PDF, version },
+  });
+  pdfs = [foreign("x"), foreign("y"), foreign("z"), savedPdf];
+  await showPlan();
+  await click("Als PDF speichern");
+  const question = await screen.findByRole("dialog", { name: "Vorhandenes PDF ersetzen?" });
+  expect(question.textContent).toContain("„Plan.pdf“");
+  await click("Behalten");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(called("save_pdf").length).toBe(1);
+
+  await click("Als PDF speichern");
+  await click("Ersetzen");
+  // It was changed once more while the question was there.
+  await vi.waitFor(() => expect(called("save_pdf").length).toBe(3));
+  await click("Ersetzen");
+  await screen.findByText(/^Neben dem Dokument liegt jetzt „Plan.pdf“/);
+  expect(called("save_pdf").map(({ replaces }) => replaces)).toEqual([null, null, "y", "z"]);
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("opens a PDF for printing and says where to go on", async () => {
+  pdfs = [null, "locked"];
+  await showPlan();
+  await click("Zum Drucken öffnen");
+  await screen.findByText(/^Das PDF öffnet sich in deinem PDF-Programm/);
+  expect(called("open_to_print")).toEqual([{ class: 7, path: PLAN }]);
+  await click("Zum Drucken öffnen");
+  await screen.findByText(/^Diese Datei ist mit einem Passwort geschützt/);
+  expect(screen.queryByText(/^Das PDF öffnet sich/)).toBeNull();
+  refusals = { open_to_print: { kind: "noProgram" } };
+  await vi.waitFor(() => expect(button("Zum Drucken öffnen").disabled).toBe(false));
+  await click("Zum Drucken öffnen");
+  await screen.findByText(explain({ kind: "noProgram" }));
+  expect(screen.queryByText(/^Das PDF öffnet sich/)).toBeNull();
+});
+
+test("a PDF can be printed but not saved as one", async () => {
+  files = [PDF];
+  await start();
+  await click("Dateien");
+  await click("Plan.pdf");
+  await screen.findByRole("button", { name: "Zum Drucken öffnen" });
+  expect(screen.queryByRole("button", { name: "Als PDF speichern" })).toBeNull();
+});
+
+test("says why no PDF was saved", async () => {
+  const open: Problem = { kind: "open", files: ["Plan.pdf"] };
+  const large: Problem = { kind: "tooLarge", files: ["Plan.pdf"] };
+  pdfs = [{ kind: "nothing", value: "tooLarge" }];
+  await showPlan();
+  await click("Als PDF speichern");
+  await screen.findByText(/^Diese Datei ist zu groß/);
+  for (const problem of [open, large]) {
+    refusals = { save_pdf: problem };
+    await vi.waitFor(() => expect(button("Als PDF speichern").disabled).toBe(false));
+    await click("Als PDF speichern");
+    await screen.findByText(explain(problem));
+  }
+  expect(explain(large)).toContain("256 MB");
+});
+
+test("shows no buttons for a PDF of something without pages", async () => {
+  shown = only({ kind: "nothing", value: "damaged" });
+  await showPlan();
+  await screen.findByText(/^Diese Datei lässt sich hier nicht zeigen/);
+  expect(screen.queryByRole("button", { name: /PDF|Drucken/ })).toBeNull();
 });

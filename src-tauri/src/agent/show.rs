@@ -39,12 +39,15 @@ const PICTURES: &[(&str, &str)] = &[
 
 /// A file of the class as the window shows it.
 #[derive(Clone, Debug, PartialEq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
 pub struct Document {
-    /// Size and time of the file before it was read. With another one there is something new to show.
+    /// Size and time of the file and of the PDF beside it, before it was read. With another one there is something new to show.
     pub stamp: String,
     pub content: Content,
     /// What the agent has changed in it last. Only for a file with pages.
     pub change: Option<FileChange>,
+    /// The app made the PDF beside it from an earlier version.
+    pub has_old_pdf: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Type)]
@@ -191,7 +194,7 @@ impl Agent {
         let stamp = self.file_stamp(class, path.clone()).await?;
         let ending = ending_of(&path);
         let kind = PICTURES.iter().find(|(known, _)| *known == ending);
-        let mut change = None;
+        let (mut change, mut has_old_pdf) = (None, false);
         let content = if kind.is_none() && !has_pages(&path) {
             Content::Nothing(Unshown::UnknownKind)
         } else {
@@ -203,10 +206,14 @@ impl Agent {
                 (Ok(opened), Some((_, media_type))) => picture(media_type, &opened.file.bytes),
                 (Ok(opened), None) => {
                     let version = opened.version.clone();
-                    let find = move |files: &mut Files| files.change_of(class, &path, &version);
+                    let find = move |files: &mut Files| {
+                        let change = files.change_of(class, &path, &version)?;
+                        let old_pdf = files.outdated_pdf(class, &path, &version);
+                        Ok((change, old_pdf.is_some()))
+                    };
                     match self.pages_of(opened.version, &opened.file, left).await {
                         Ok(pages) => {
-                            change = self.files.with(find).await?;
+                            (change, has_old_pdf) = self.files.with(find).await?;
                             pages
                         }
                         Err(error) => Content::Nothing(error.into()),
@@ -218,6 +225,7 @@ impl Agent {
             stamp,
             content,
             change,
+            has_old_pdf,
         })
     }
 
@@ -243,7 +251,7 @@ impl Agent {
 
     /// The document as a PDF. Nearly every one needs less than one gigabyte. Only one that does not is converted with all of
     /// the memory, and waits for it.
-    async fn converted(&self, document: &File) -> Result<Arc<Pdf>, PagesError> {
+    pub(super) async fn converted(&self, document: &File) -> Result<Arc<Pdf>, PagesError> {
         if let Some(kept) = self.pages.kept(document) {
             return Ok(kept);
         }

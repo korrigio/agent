@@ -2,7 +2,10 @@ import {
   ArrowLeft,
   ExternalLink,
   FileDiff,
+  FileDown,
   LoaderCircle,
+  Printer,
+  RefreshCw,
   SquareDashedMousePointer,
   X,
   ZoomIn,
@@ -22,7 +25,9 @@ import { IconButton } from "./IconButton.tsx";
 import { Pages } from "./Pages.tsx";
 import { MAX_PLACES } from "./places.ts";
 import { ask, explain, explainUnshown } from "./problems.ts";
+import { ReplacePdf } from "./ReplacePdf.tsx";
 import { changeAnd, useAction } from "./useAction.ts";
+import { usePdf } from "./usePdf.ts";
 
 /** How often the app looks whether the file has changed, in milliseconds. */
 const INTERVAL = 1000;
@@ -108,7 +113,7 @@ export function DocumentView(
     /** The only change in the class that can be undone at the moment. Undefined until the app has looked. */
     lastChange: LastChange | null | undefined;
     onMark: (place: MarkedPlace) => void;
-    /** The teacher has undone something here. */
+    /** Something in the class can be different now, because the teacher has undone a change or saved a PDF here. */
     onChanged: () => Promise<void>;
     /** The file has this path again. */
     onRenamed: (path: string) => void;
@@ -164,6 +169,17 @@ export function DocumentView(
     });
   };
 
+  const pdf = usePdf({
+    classId,
+    path,
+    run,
+    onTried: async () => {
+      await onChanged();
+      readAgain();
+    },
+  });
+  const isPdf = path.toLowerCase().endsWith(".pdf");
+
   const isFull = places.length >= MAX_PLACES;
   const version = content?.kind === "pages" ? content.value.version : null;
   /** The number of a place is that at the message field. On another version it can be somewhere else. */
@@ -215,7 +231,7 @@ export function DocumentView(
         )}
       </div>
       {hasContent && content.kind === "pages" && (
-        <div className="document-tools">
+        <div className="document-tools together">
           <button
             type="button"
             aria-pressed={isMarking && !isComparing}
@@ -235,7 +251,33 @@ export function DocumentView(
               <FileDiff />Was hat sich geändert?
             </button>
           )}
+          <div className="document-tools together">
+            {!isPdf && (
+              <button type="button" disabled={busy} onClick={() => pdf.save()}>
+                <FileDown />Als PDF speichern
+              </button>
+            )}
+            <button type="button" disabled={busy} onClick={pdf.print}>
+              <Printer />Zum Drucken öffnen
+            </button>
+          </div>
         </div>
+      )}
+      {hasContent && shown?.hasOldPdf && (
+        <div className="document-tools" role="status">
+          Das PDF daneben zeigt noch eine frühere Fassung.
+          <button type="button" disabled={busy} onClick={() => pdf.save()}>
+            <RefreshCw />PDF erneuern
+          </button>
+        </div>
+      )}
+      {pdf.done && <p role="status">{pdf.done}</p>}
+      {pdf.foreign && (
+        <ReplacePdf
+          foreign={pdf.foreign}
+          onReplace={() => pdf.save(pdf.foreign?.version)}
+          onKeep={pdf.keep}
+        />
       )}
       {isMarking && !isComparing && version !== null && <p role="status">{markingHint()}</p>}
       {message && <p role="alert">{message}</p>}

@@ -131,6 +131,7 @@ keyboard reaches it.
   search, and the files of this chat first. A click shows the document there, so that one screen is enough. It
   renews itself when the file changes. Editing happens in Word or PowerPoint, one click away. The teacher
   can mark a place on a page and say what should change there, and can compare a page before and after a change of the agent.
+  The document can be saved as a PDF or opened for printing there.
 
 **The first start** explains in a few sentences what the app does, and leads through three steps: connect an AI, choose a
 folder, and, if the teacher likes, a talk with the agent to get to know each other. It says why a folder is needed, that the agent
@@ -240,8 +241,15 @@ document, and the app shows where it is and what happened to it.
 ```
 
 This is the order for new classes. In an existing folder, the agent follows the teacher's own order
-and naming, for example `3.7_Beschleunigung.pptx` beside `3.7_AB Beschleunigung.docx`. If a PDF copy
-of a changed document lies beside it, the app offers to renew it.
+and naming, for example `3.7_Beschleunigung.pptx` beside `3.7_AB Beschleunigung.docx`.
+
+**PDF and printing.** One click saves a document as a PDF beside it, with the same name and the same pages as in the panel. The
+agent does it too when the teacher asks, for one document or several. A PDF is in the history and can be undone like every change. When the
+document changes later, the app offers in one line to renew the PDF that it made, and never does it by itself. A PDF that comes from elsewhere,
+or that somebody has changed since, is only replaced after a question to the teacher; when its document changes, the agent only says that it is
+out of date. For printing the PDF opens in the teacher's own program for PDFs, on every system in the same way: Windows has no dialog of its own
+for a finished PDF, and there the teacher finds both sides, several pages on a sheet and their printers as always. Nothing is left in the folder.
+The app has no settings for printing.
 
 Existing folders stay as they are. When they are confusing, the agent offers once to tidy them, and the teacher can ask for it
 at any time. The agent then makes a plan for all files of the class. The teacher sees in the chat which folders are new, what
@@ -292,6 +300,7 @@ There are no automatic backups, no cloud and no synchronising of two computers.
 - A calendar with exam dates, other dates, holidays and the timetable, by hand or from a calendar link
 - One current file per document, with a history of its versions (see "Files and versions")
 - Undo for every change to a file
+- Saving documents as PDF, and opening them for printing in the teacher's program for PDFs
 - AI accounts: sign-in with ChatGPT, or Google Gemini with an API key. Paid accounts are the main case.
   Gemini's free plan is offered for trying the app out: a key without billing has no web search,
   a daily limit and no choice of the model. When it is connected, the app says so, names the daily limit, says that it may not be

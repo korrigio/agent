@@ -77,14 +77,8 @@ beforeEach(() => {
     return command === "read_calendar" ? structuredClone(overview) : answers[command] ?? null;
   });
   vi.spyOn(console, "error").mockImplementation(() => {});
-  // jsdom can neither scroll nor open a dialog.
+  // jsdom cannot scroll.
   Element.prototype.scrollIntoView = () => Promise.resolve();
-  HTMLDialogElement.prototype.showModal = function () {
-    this.open = true;
-  };
-  HTMLDialogElement.prototype.close = function () {
-    this.open = false;
-  };
 });
 afterEach(() => {
   cleanup();

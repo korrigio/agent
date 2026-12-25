@@ -616,6 +616,10 @@ fn refuses_a_changed_list() {
 #[test]
 fn refuses_a_database_that_the_app_has_not_written() {
     let elsewhere = tempfile::tempdir().unwrap();
+    let content = "a".repeat(64);
+    let of_pdfs = |version: &str, made_from: &str| {
+        format!("INSERT INTO pdfs VALUES ('{version}', '{made_from}', 'docx')")
+    };
     let plan = |field: &str, value: Value| {
         format!(
             "UPDATE answers SET plan = json_set(plan, '$[0].{field}', json('{value}')) WHERE id = 1"
@@ -649,6 +653,8 @@ fn refuses_a_database_that_the_app_has_not_written() {
         (HISTORY, plan("made_folders", json!([out]))),
         (HISTORY, plan("left_folders", json!([out]))),
         (HISTORY, "UPDATE answers SET plan = '{ half'".into()),
+        (HISTORY, of_pdfs("../a", &content)),
+        (HISTORY, of_pdfs(&content, "../a")),
         (
             HISTORY,
             "CREATE TRIGGER t AFTER INSERT ON entries BEGIN DELETE FROM classes; END".into(),
@@ -669,7 +675,7 @@ fn refuses_a_database_that_the_app_has_not_written() {
         (CALENDAR, "CREATE VIEW v AS SELECT 1".into()),
         (CALENDAR, "DROP TABLE changes".into()),
     ];
-    let newer = [(HISTORY, 3), (CHATS, 8), (CALENDAR, 4)]
+    let newer = [(HISTORY, 4), (CHATS, 8), (CALENDAR, 4)]
         .map(|(store, format)| (store, format!("PRAGMA user_version = {format}")));
     let damaged = damaged.into_iter().map(|it| (it, BackupProblem::Damaged));
     let all = damaged.chain(newer.into_iter().map(|it| (it, BackupProblem::Newer)));
@@ -719,7 +725,7 @@ fn reads_what_older_versions_have_written() {
     // As the first version of the history, see `converts_the_history_of_the_first_version` in the file service.
     desk.database(HISTORY)
         .execute_batch(
-            "DROP TABLE folders; DROP TABLE classes; CREATE TABLE folder (path TEXT NOT NULL);
+            "DROP TABLE pdfs; DROP TABLE folders; DROP TABLE classes; CREATE TABLE folder (path TEXT NOT NULL);
              ALTER TABLE answers RENAME COLUMN folders TO folder;
              UPDATE answers SET folder = folder ->> '$[0]'; PRAGMA user_version = 1;",
         )

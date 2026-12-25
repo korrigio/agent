@@ -52,7 +52,8 @@ pub(crate) fn check(copy: &Connection) -> Result<(), BackupProblem> {
     )?;
     all(
         "SELECT version FROM documents WHERE version IS NOT NULL
-         UNION ALL SELECT version FROM entries WHERE version IS NOT NULL",
+         UNION ALL SELECT version FROM entries WHERE version IS NOT NULL
+         UNION ALL SELECT version FROM pdfs UNION ALL SELECT made_from FROM pdfs",
         &is_version,
     )?;
     let mut query = copy.prepare("SELECT folders, plan FROM answers")?;

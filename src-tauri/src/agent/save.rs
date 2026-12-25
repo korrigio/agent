@@ -137,8 +137,14 @@ impl Agent {
             }
         }
 
+        let saved = (planned.iter()).map(|one| (one.to.clone(), one.file.content.clone()));
+        let old_pdfs = match chat.class {
+            Some(class) => self.outdated_pdfs(class, saved.collect()).await,
+            None => String::new(),
+        };
         let files: Vec<String> = planned.into_iter().map(|one| one.to).collect();
         let mut text = format!("Saved in the teacher's folders: {}.", files.join(", "));
+        text += &old_pdfs;
         if !unchecked.is_empty() {
             text += &format!(
                 " The pages of {} could not be shown. Tell the teacher that nobody has checked the layout.",

@@ -15,8 +15,8 @@ use axum::http::{StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use korrigio_agent::agent::{
     self, Added, Agent, ChatEntry, ChatState, Chosen, Commons, Comparison, Content, Conversation,
-    Document, Drawing, FoundChat, Item, Limits, Live, MarkedPlace, News, Pause, Place, Progress,
-    Refusal, Section, SuggestedNote, Unshown, Waiting, Work,
+    Document, Drawing, FoundChat, Item, Limits, Live, MarkedPlace, News, Pause, PdfOfDocument,
+    Place, Progress, Refusal, Section, SuggestedNote, Unshown, Waiting, Work,
 };
 use korrigio_agent::ai::{Ai, Choice, Effort, Model, Problem as AiProblem, Service};
 use korrigio_agent::backup::{self, Amount, BackupProblem, Backups, RestoreEnd, Start};
@@ -24,7 +24,9 @@ use korrigio_agent::calendar::{
     Calendar, CalendarEvent, Day, EventDetails, EventKind, FederalState, GoesTo, KindChoice, Part,
     Remark, WeeklyDetails, Weeks,
 };
-use korrigio_agent::files::{Change, FileChange, FileService, Files, Problem, find_missing};
+use korrigio_agent::files::{
+    Change, FileChange, FileService, Files, ForeignPdf, Problem, find_missing,
+};
 use korrigio_agent::key_store::{KeyStore, Refused};
 use korrigio_agent::pages::{Area, Difference, Pages, Side};
 use korrigio_agent::workspace::Workspace;
@@ -7574,4 +7576,276 @@ async fn a_backup_replaces_a_history_that_cannot_be_opened() {
     drop(restore(&mut world, &file).await);
     assert_eq!(world.agent.classes().await.unwrap().len(), 1);
     assert_eq!(world.list().await.len(), 1);
+}
+
+fn make_pdfs(documents: &[&str]) -> Reply {
+    call("make_pdfs", json!({ "documents": documents }))
+}
+
+impl World {
+    async fn save_pdf(&self, path: &str, replaces: Option<String>) -> PdfOfDocument {
+        let saving = self.agent.save_pdf(self.class, path.into(), replaces);
+        saving.await.unwrap()
+    }
+
+    /// The files in the last step in which something was saved.
+    fn saved_last(chat: &Conversation) -> (String, Vec<String>) {
+        let saved = |item: &Item| match item {
+            Item::Saved {
+                description, files, ..
+            } => Some((description.clone(), files.clone())),
+            _ => None,
+        };
+        chat.items.iter().rev().find_map(saved).unwrap()
+    }
+}
+
+/// The name that a PDF would show in place of its own.
+const OWN_NAME: &str = "onlyoffice.pdf";
+
+#[tokio::test]
+async fn the_teacher_saves_a_document_as_a_pdf() {
+    let world = World::new(vec![]).await;
+    let sheet = numbered(&world, 2).await;
+    std::fs::write(world.path("1.8 Übung.docx"), &sheet).unwrap();
+    assert!(!world.look_at("8b/1.8 Übung.docx").await.has_old_pdf);
+    let made = PdfOfDocument::Saved("8b/1.8 Übung.pdf".into());
+    assert_eq!(world.save_pdf("8b/1.8 Übung.docx", None).await, made);
+    let first = std::fs::read(world.path("1.8 Übung.pdf")).unwrap();
+    assert!(first.starts_with(b"%PDF") && !has(&first, OWN_NAME));
+
+    // It has the same pages as the document in the panel.
+    let version = |bytes: &[u8]| {
+        let name = "x.pdf".into();
+        korrigio_agent::workspace::File {
+            name,
+            bytes: bytes.into(),
+        }
+    };
+    let look = async |file: korrigio_agent::workspace::File| {
+        let seen = world.agent.pages.look(&file, 1..=5).await.unwrap();
+        seen.pictures
+            .into_iter()
+            .map(|page| page.jpeg)
+            .collect::<Vec<_>>()
+    };
+    let shown = korrigio_agent::workspace::File {
+        name: "x.docx".into(),
+        bytes: sheet,
+    };
+    let pages = look(version(&first)).await;
+    assert_eq!(pages.len(), 2);
+    assert!(pages == look(shown).await);
+
+    // The document changes, and the window learns that the PDF is old, and when it is not any more.
+    let stamp = || {
+        world
+            .agent
+            .file_stamp(world.class, "8b/1.8 Übung.docx".into())
+    };
+    std::fs::write(world.path("1.8 Übung.docx"), numbered(&world, 3).await).unwrap();
+    let old = world.look_at("8b/1.8 Übung.docx").await;
+    assert!(old.has_old_pdf);
+    assert_eq!(stamp().await.unwrap(), old.stamp);
+    assert_eq!(world.save_pdf("8b/1.8 Übung.docx", None).await, made);
+    assert_ne!(stamp().await.unwrap(), old.stamp);
+    assert!(!world.look_at("8b/1.8 Übung.docx").await.has_old_pdf);
+    let second = std::fs::read(world.path("1.8 Übung.pdf")).unwrap();
+    assert!(second != first);
+
+    // Another PDF is only replaced when the teacher wants it.
+    std::fs::write(world.path("1.8 Übung.pdf"), "fremd").unwrap();
+    let PdfOfDocument::Foreign(ForeignPdf { path, version }) =
+        world.save_pdf("8b/1.8 Übung.docx", None).await
+    else {
+        panic!("it was replaced");
+    };
+    assert_eq!(path, "8b/1.8 Übung.pdf");
+    assert_eq!(
+        std::fs::read(world.path("1.8 Übung.pdf")).unwrap(),
+        b"fremd"
+    );
+    assert_eq!(
+        world.save_pdf("8b/1.8 Übung.docx", Some(version)).await,
+        made
+    );
+    assert!(
+        std::fs::read(world.path("1.8 Übung.pdf"))
+            .unwrap()
+            .starts_with(b"%PDF")
+    );
+}
+
+#[tokio::test]
+async fn says_why_there_is_no_pdf() {
+    let world = World::new(vec![]).await;
+    let locked = Path::new(REPOSITORY).join("src-tauri/tests/documents/gesperrt.docx");
+    std::fs::copy(locked, world.path("a.docx")).unwrap();
+    for (name, reason) in [
+        ("a.docx", Unshown::Locked),
+        ("b.docx", Unshown::Damaged),
+        ("c.pdf", Unshown::UnknownKind),
+        ("d.txt", Unshown::UnknownKind),
+    ] {
+        if name != "a.docx" {
+            std::fs::write(world.path(name), "x").unwrap();
+        }
+        let made = world.save_pdf(&format!("8b/{name}"), None).await;
+        assert_eq!(made, PdfOfDocument::Nothing(reason), "{name}");
+    }
+    assert_eq!(world.files(), ["a.docx", "b.docx", "c.pdf", "d.txt"]);
+    let print = |name: &str| world.agent.pdf_to_print(world.class, name.into());
+    assert_eq!(print("8b/a.docx").await, Ok(Err(Unshown::Locked)));
+    let missing = Problem::Missing(vec!["8b/weg.docx".into()]);
+    assert_eq!(print("8b/weg.docx").await, Err(missing));
+}
+
+#[tokio::test]
+async fn a_pdf_for_printing_has_the_name_of_the_document_and_is_not_in_the_folder() {
+    let world = World::new(vec![]).await;
+    std::fs::write(world.path("Blatt.docx"), numbered(&world, 1).await).unwrap();
+    std::fs::write(world.path("Karte.PDF"), "%PDF").unwrap();
+    let print = |name: &str| world.agent.pdf_to_print(world.class, name.into());
+    let first = print("8b/Blatt.docx").await.unwrap().unwrap();
+    // The first one can still be open in a program that lets nobody write into it.
+    let second = print("8b/Blatt.docx").await.unwrap().unwrap();
+    assert_ne!(first, second);
+    for file in [&first, &second] {
+        assert!(
+            file.ends_with("Blatt.pdf") && file.starts_with(world.root.path().join("data/pages"))
+        );
+        let content = std::fs::read(file).unwrap();
+        assert!(content.starts_with(b"%PDF") && !has(&content, OWN_NAME));
+    }
+    assert_eq!(world.files(), ["Blatt.docx", "Karte.PDF"]);
+    let own = print("8b/Karte.PDF").await.unwrap().unwrap();
+    assert_eq!(own, world.path("Karte.PDF").canonicalize().unwrap());
+}
+
+#[tokio::test]
+async fn the_agent_makes_pdfs_and_offers_to_renew_them() {
+    let world = World::new(vec![
+        make_pdfs(&["8b/a.docx", "8b/b.docx"]),
+        make_pdfs(&["8b/b.docx", "8b/a.docx", "8b/a.docx"]),
+        say("Fertig."),
+    ])
+    .await;
+    std::fs::write(world.path("a.docx"), numbered(&world, 1).await).unwrap();
+    std::fs::write(world.path("b.docx"), numbered(&world, 2).await).unwrap();
+    let chat = world.finish("Mach mir PDFs davon.").await;
+    let saved = "Saved in the teacher's folders: 8b/a.pdf, 8b/b.pdf.";
+    assert_eq!(world.results(), [saved, saved], "twice is harmless");
+    let step = (
+        "2 PDFs erstellt.".into(),
+        vec!["8b/a.pdf".into(), "8b/b.pdf".into()],
+    );
+    assert_eq!(World::saved_last(&chat), step);
+    let before = std::fs::read(world.path("a.pdf")).unwrap();
+
+    // A change makes one of them old. The agent learns it, and nothing happens by itself.
+    let change = r#"
+from docx import Document
+document = Document("8b/a.docx")
+document.paragraphs[0].runs[0].text = "Neu"
+document.save("8b/a.docx")
+"#;
+    world.then(vec![
+        call("open_files", json!({ "paths": ["8b/a.docx"] })),
+        python(change),
+        make_pdfs(&["8b/a.docx"]),
+        look("8b/a.docx"),
+        save(&["8b/a.docx"]),
+        say("Soll ich das PDF erneuern?"),
+    ]);
+    world.finish("Ändere die Überschrift.").await;
+    let results = world.results();
+    assert!(
+        results[4].contains("a version that is not saved"),
+        "{results:#?}"
+    );
+    let told = "Out of date now: 8b/a.pdf, which the app made";
+    assert!(results[6].contains(told), "{results:#?}");
+    assert!(std::fs::read(world.path("a.pdf")).unwrap() == before);
+
+    world.then(vec![make_pdfs(&["8b/a.docx"]), say("Fertig.")]);
+    let chat = world.finish("Ja.").await;
+    let step = ("PDF erstellt.".into(), vec!["8b/a.pdf".into()]);
+    assert_eq!(World::saved_last(&chat), step);
+    assert!(std::fs::read(world.path("a.pdf")).unwrap() != before);
+}
+
+#[tokio::test]
+async fn the_agent_saves_no_pdf_when_one_of_them_is_not_possible() {
+    let good = "8b/a.docx";
+    let world = World::new(vec![
+        make_pdfs(&[good, "8b/kaputt.docx"]),
+        make_pdfs(&[good, "8b/weg.docx", "8b/karte.pdf"]),
+        make_pdfs(&[]),
+        make_pdfs(&[good, "8b/fremd.docx"]),
+        make_pdfs(&[good, "8b/a.odt"]),
+        say("Das geht nicht."),
+    ])
+    .await;
+    let sheet = numbered(&world, 1).await;
+    for name in ["a.docx", "fremd.docx"] {
+        std::fs::write(world.path(name), &sheet).unwrap();
+    }
+    let odt = Path::new(REPOSITORY).join("src-tauri/tests/documents/blatt.odt");
+    std::fs::copy(odt, world.path("a.odt")).unwrap();
+    for name in ["kaputt.docx", "karte.pdf", "fremd.pdf"] {
+        std::fs::write(world.path(name), "x").unwrap();
+    }
+    let before = world.files();
+    let chat = world.finish("Mach mir PDFs.").await;
+    let results = world.results();
+    for (result, reason) in [
+        (0, "8b/kaputt.docx: the document is damaged"),
+        (1, "8b/weg.docx is not in the teacher's folders"),
+        (1, "8b/karte.pdf: no PDF can be made of this kind of file"),
+        (2, "Name 1 to 20 documents"),
+        (3, "The app has not made 8b/fremd.pdf from these documents"),
+        (4, "it would be the PDF of two of these documents"),
+    ] {
+        assert!(results[result].contains(reason), "{results:#?}");
+    }
+    assert_eq!(world.files(), before);
+    assert_eq!(count(&chat, |item| matches!(item, Item::Saved { .. })), 0);
+
+    // What the teacher has to solve pauses the chat, which goes on afterwards.
+    world.then(vec![make_pdfs(&[good]), say("Fertig.")]);
+    world.finish("Dann nur das erste.").await;
+    std::fs::write(world.path("a.docx"), numbered(&world, 2).await).unwrap();
+    std::fs::write(world.path(".~lock.a.pdf#"), "").unwrap();
+    world.then(vec![make_pdfs(&[good]), say("Fertig.")]);
+    let chat = world.send("Erneuere es.").await;
+    let open = Problem::Open(vec!["8b/a.pdf".into()]);
+    assert_eq!(chat.pause, Some(Pause::Files(open)));
+    std::fs::remove_file(world.path(".~lock.a.pdf#")).unwrap();
+    assert_eq!(world.resume().await.pause, None);
+
+    // Without a class there are no files.
+    world.then(vec![make_pdfs(&[good]), say("Zu welcher Klasse?")]);
+    let (_, work) = world.begin(None, "Mach ein PDF.").await;
+    work.await.unwrap();
+    assert!(
+        world
+            .results()
+            .last()
+            .unwrap()
+            .contains("belongs to no class")
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn stopping_ends_a_pdf_that_is_just_being_made() {
+    let mut world = World::new(vec![make_pdfs(&["8b/a.docx"])]).await;
+    std::fs::write(world.path("a.docx"), numbered(&world, 1).await).unwrap();
+    let (begun, _) = world.convert_when_told();
+    let (chat, work) = world.begin(Some(world.class), "Mach ein PDF.").await;
+    until_there(&begun).await;
+    world.agent.stop(chat);
+    work.await.unwrap();
+    assert_eq!(world.shown(chat).await.pause, Some(Pause::Stopped));
+    assert_eq!(world.files(), ["a.docx"]);
 }

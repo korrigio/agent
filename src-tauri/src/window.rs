@@ -11,8 +11,8 @@ use tauri::{Manager, State};
 use tauri_plugin_dialog::{DialogExt, FileDialogBuilder, FilePath};
 
 use crate::agent::{
-    Added, Agent, ChatEntry, Comparison, Document, Drawing, FoundChat, MarkedPlace, Place,
-    Preparation, Progress, Section, Upcoming,
+    Added, Agent, ChatEntry, Comparison, Document, Drawing, FoundChat, MarkedPlace, PdfOfDocument,
+    Place, Preparation, Progress, Section, Unshown, Upcoming,
 };
 use crate::ai::{self, Account, Accounts, Ai, Choice};
 use crate::backup::{
@@ -22,7 +22,9 @@ use crate::calendar::{
     Day, EventDetails, FederalState, HolidaysProblem, KindChoice, LessonChange, Letter, Overview,
     Part, Remark, TimetableProblem, TimetableSource, Week, WeeklyDetails,
 };
-use crate::files::{Class, Entry, FileService, Listing, MissingFolder, Problem, find_missing};
+use crate::files::{
+    Class, Entry, FileService, Listing, MissingFolder, Problem, Version, find_missing,
+};
 use crate::intake::{self, Drag, Drops, FileSource};
 use crate::messages::Clicks;
 use crate::settings::{Settings, SettingsFile};
@@ -172,6 +174,15 @@ pub async fn undo_change(files: Service<'_>, class: u32, answer: u32) -> Result<
     files.with(move |files| files.undo(class, answer)).await
 }
 
+/// `name` is for the log.
+fn open_in_program(file: &Path, name: &str) -> Result<(), Problem> {
+    let opened = tauri_plugin_opener::open_path(dunce::simplified(file), None::<&str>);
+    opened.map_err(|error| {
+        eprintln!("{name} could not be opened: {error}");
+        Problem::NoProgram
+    })
+}
+
 /// Opens a document in its program, or shows any other file in the file manager.
 #[tauri::command]
 pub async fn open_file(files: Service<'_>, class: u32, path: String) -> Result<(), Problem> {
@@ -179,17 +190,41 @@ pub async fn open_file(files: Service<'_>, class: u32, path: String) -> Result<(
         .with(move |files| {
             let file = files.locate(class, &path)?;
             let file = dunce::simplified(&file);
-            let opened = if is_document(file) {
-                tauri_plugin_opener::open_path(file, None::<&str>)
-            } else {
-                tauri_plugin_opener::reveal_item_in_dir(file)
-            };
-            opened.map_err(|error| {
-                eprintln!("{path} could not be opened: {error}");
+            if is_document(file) {
+                return open_in_program(file, &path);
+            }
+            tauri_plugin_opener::reveal_item_in_dir(file).map_err(|error| {
+                eprintln!("{path} could not be shown: {error}");
                 Problem::NoProgram
             })
         })
         .await
+}
+
+/// Saves a document as a PDF beside it. `replaces` is the version of another PDF there that the teacher wants to have replaced.
+#[tauri::command]
+pub async fn save_pdf(
+    agent: TheAgent<'_>,
+    class: u32,
+    path: String,
+    replaces: Option<Version>,
+) -> Result<PdfOfDocument, Problem> {
+    agent.save_pdf(class, path, replaces).await
+}
+
+/// Opens the PDF of a document in the teacher's program for PDFs, where they can print it. Windows has no dialog of its own for
+/// a finished PDF, and so it is the same on every system. Returns why the document cannot be converted.
+#[tauri::command]
+pub async fn open_to_print(
+    agent: TheAgent<'_>,
+    class: u32,
+    path: String,
+) -> Result<Option<Unshown>, Problem> {
+    let file = match agent.pdf_to_print(class, path).await? {
+        Ok(file) => file,
+        Err(reason) => return Ok(Some(reason)),
+    };
+    open_in_program(&file, "a PDF to be printed").map(|()| None)
 }
 
 /// Reads a document or a picture for the panel beside the chat. Nothing if the teacher has gone on to another one before it was
@@ -247,11 +282,7 @@ pub async fn open_licences(app: tauri::AppHandle) -> Result<(), Problem> {
         Problem::Failed
     })?;
     let file = resources.join(LICENCES);
-    let opened = tauri_plugin_opener::open_path(dunce::simplified(&file), None::<&str>);
-    opened.map_err(|error| {
-        eprintln!("the licences could not be opened: {error}");
-        Problem::NoProgram
-    })
+    open_in_program(&file, LICENCES)
 }
 
 #[tauri::command]

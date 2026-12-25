@@ -92,6 +92,15 @@ pub enum PagesError {
     App(String),
 }
 
+impl Pdf {
+    /// What the teacher gets as a file.
+    pub async fn content(&self) -> io::Result<Vec<u8>> {
+        Ok(convert::without_own_name(
+            tokio::fs::read(&self.file).await?,
+        ))
+    }
+}
+
 impl From<io::Error> for PagesError {
     fn from(error: io::Error) -> Self {
         Self::App(error.to_string())
@@ -142,6 +151,15 @@ impl Pages {
             pictures: drawn.pictures,
             converted_by: pdf.converted_by,
         })
+    }
+
+    /// Puts a PDF with this name into the app's own folder, for a program of the teacher. It stays until the app is started
+    /// again. The one from before can still be open, so each one gets a folder of its own.
+    pub async fn lay_out(&self, pdf: &Pdf, name: &str) -> io::Result<PathBuf> {
+        let content = pdf.content().await?;
+        let folder = tempfile::tempdir_in(self.kept.folder().await?)?;
+        tokio::fs::write(folder.path().join(name), content).await?;
+        Ok(folder.keep().join(name))
     }
 
     /// The document as a PDF, if it was looked at not long ago.

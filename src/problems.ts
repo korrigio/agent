@@ -49,6 +49,8 @@ export function explain(problem: Problem): string {
         "Benenne die vorhandene Datei um und versuche es dann noch einmal.";
     case "missing":
       return `${quote(problem.files)} nicht mehr an der alten Stelle. Es wurde nichts geändert.`;
+    case "tooLarge":
+      return `${quote(problem.files)} zu groß. Die App kann nur Dateien bis 256 MB speichern.`;
     case "noSpace":
       return "Dafür ist auf dem Laufwerk nicht genug Platz. Lösche etwas und versuche es noch einmal.";
     case "unfinished":

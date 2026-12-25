@@ -23,7 +23,8 @@ use crate::workspace::{self, File, Outcome, WorkspaceError};
 const MAX_WORK_BYTES: u64 = 200 * 1024 * 1024;
 const MAX_WORK_FILES: usize = 500;
 const MAX_LISTED: usize = 1_000;
-const MAX_OPENED: usize = 20;
+/// Files of the teacher in one call.
+pub const MAX_OPENED: usize = 20;
 /// Characters of all texts of one call together, and at least of each.
 const TEXTS: usize = 60_000;
 const SHORTEST_TEXT: usize = 3_000;
@@ -43,6 +44,7 @@ pub const EARLIER: &str = "vorher";
 const NEED_CLASS: &[&str] = &[
     "list_files",
     "save",
+    "make_pdfs",
     "find_copies",
     "offer_tidying",
     "plan_tidying",
@@ -206,6 +208,14 @@ pub fn tools() -> Vec<Tool> {
                 },
             }),
             &["description"],
+        ),
+        tool(
+            "make_pdfs",
+            "Makes PDFs of documents in the teacher's folders (docx, pptx, ppsx, odt, doc, ppt), as they are saved there, and \
+             puts each beside its document with the same name. All of them or none. Only when the teacher wants PDFs. They can \
+             undo it with one click.",
+            json!({ "documents": texts("Paths of the documents, at most 20.") }),
+            &["documents"],
         ),
         tool(
             "find_pictures",
@@ -415,6 +425,7 @@ impl Agent {
             "run_python" => with!(arguments => self.run_python(chat, arguments, stop)),
             "look_at_pages" => with!(arguments => self.look_at_pages(chat, arguments, stop)),
             "save" => with!(arguments => self.save(chat, arguments, stop)),
+            "make_pdfs" => with!(arguments => self.make_pdfs(chat, arguments, stop)),
             "find_pictures" => with!(arguments => self.find_pictures(arguments, stop)),
             "fetch_picture" => with!(arguments => self.fetch_picture(chat, arguments, stop)),
             "find_copies" => self.find_copies(chat, stop).await,

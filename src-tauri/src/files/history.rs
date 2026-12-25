@@ -16,9 +16,9 @@ use sha2::{Digest, Sha256};
 use specta::Type;
 
 use super::classes::{self, Class};
-use super::{Problem, disk};
+use super::{Problem, disk, pdfs};
 
-/// Format 1. `classes::convert` makes the current one from it, also for a new database.
+/// Format 1. `classes::convert` and `pdfs::TABLE` make the current one from it, also for a new database.
 const TABLES: &str = "
 BEGIN;
 CREATE TABLE folder (path TEXT NOT NULL);
@@ -48,7 +48,7 @@ COMMIT;
 const KEPT_SECONDS: u32 = 400 * 24 * 60 * 60;
 
 /// What `History::open` makes and converts to.
-pub const FORMAT: i32 = 2;
+pub const FORMAT: i32 = 3;
 
 pub struct History {
     pub(super) database: Connection,
@@ -128,6 +128,8 @@ pub enum Event {
     Kept,
     Restored,
     Undone,
+    /// The app made this PDF from the document beside it.
+    Converted,
 }
 stored_as_text!(Event);
 
@@ -137,6 +139,8 @@ pub enum AnswerKind {
     Agent,
     Restore,
     Undo,
+    /// PDFs of documents, wanted by the teacher or made by the agent.
+    Pdf,
 }
 stored_as_text!(AnswerKind);
 
@@ -178,7 +182,8 @@ pub struct Transition {
     pub document: Option<u32>,
     pub from: Option<Place>,
     pub to: Option<Place>,
-    /// The file with the same content that stays when this one is removed as a copy.
+    /// Another file that has to stay as it is: the one with the same content when this one is removed as a copy, or the
+    /// document from which this PDF was made.
     #[serde(default)]
     pub same: Option<Place>,
     /// It goes from one linked folder to another. They can be on two drives, where a file cannot simply be renamed.
@@ -203,7 +208,7 @@ pub struct Entry {
     pub event: Event,
     /// Seconds since 1970.
     pub at: u32,
-    /// What the agent wrote about its answer.
+    /// What the agent wrote about its answer, or which PDFs were made.
     pub description: Option<String>,
     /// The file was taken away, so there is nothing to restore.
     pub removed: bool,
@@ -215,7 +220,7 @@ pub struct Entry {
     pub version: Option<Version>,
 }
 
-/// The newest answer of the agent that can be undone.
+/// The newest answer of the agent, or the newest PDFs, that can be undone.
 #[derive(Debug, Serialize, Type)]
 pub struct LastChange {
     pub answer: u32,
@@ -274,18 +279,19 @@ impl History {
         let mut database = Connection::open(data.join("history.db"))?;
         database.pragma_update(None, "synchronous", if disk::SYNC { "FULL" } else { "OFF" })?;
         database.pragma_update(None, "foreign_keys", true)?;
-        match database.pragma_query_value(None, "user_version", |row| row.get(0))? {
-            0 => {
-                database.execute_batch(TABLES)?;
-                classes::convert(&mut database)?;
-            }
-            1 => classes::convert(&mut database)?,
-            FORMAT => {}
-            newer => {
-                let newer: i32 = newer;
-                eprintln!("the history has the unknown format {newer}");
-                return Err(Problem::HistoryUnavailable);
-            }
+        let format: i32 = database.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        if !(0..=FORMAT).contains(&format) {
+            eprintln!("the history has the unknown format {format}");
+            return Err(Problem::HistoryUnavailable);
+        }
+        if format < 1 {
+            database.execute_batch(TABLES)?;
+        }
+        if format < 2 {
+            classes::convert(&mut database)?;
+        }
+        if format < 3 {
+            database.execute_batch(pdfs::TABLE)?;
         }
         Ok(Self { database, versions })
     }
@@ -601,10 +607,14 @@ impl History {
     pub fn last_change(&self, class: &Class) -> Result<Option<LastChange>, Problem> {
         let query = "SELECT answers.id, description, max(entries.at), plan FROM answers
                      JOIN entries ON entries.answer = answers.id
-                     WHERE answers.kind = ? AND NOT undone AND state <> ?
+                     WHERE answers.kind IN (?, ?) AND NOT undone AND state <> ?
                      GROUP BY answers.id ORDER BY max(entries.id) DESC";
         let mut query = self.database.prepare(query)?;
-        let mut answers = query.query(params![AnswerKind::Agent, AnswerState::Expired])?;
+        let mut answers = query.query(params![
+            AnswerKind::Agent,
+            AnswerKind::Pdf,
+            AnswerState::Expired
+        ])?;
         while let Some(row) = answers.next()? {
             if class.contains(&from_json::<Vec<Transition>>(row, 3)?) {
                 return Ok(Some(LastChange {
@@ -660,10 +670,11 @@ impl History {
     pub fn entries(&self, document: u32) -> Result<Vec<Entry>, Problem> {
         let query = "SELECT entries.id, entries.kind, at, description, version
                      FROM entries LEFT JOIN answers
-                     ON answers.id = entries.answer AND answers.kind = ?
+                     ON answers.id = entries.answer AND answers.kind IN (?, ?)
                      WHERE document = ? ORDER BY entries.id DESC";
         let mut query = self.database.prepare(query)?;
-        let entries = query.query_map(params![AnswerKind::Agent, document], |row| {
+        let kinds = (AnswerKind::Agent, AnswerKind::Pdf);
+        let entries = query.query_map(params![kinds.0, kinds.1, document], |row| {
             let version: Option<Version> = row.get(4)?;
             Ok(Entry {
                 id: row.get(0)?,

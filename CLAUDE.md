@@ -136,6 +136,10 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
   (`src-tauri/src/files/copied.rs`). The states change places only at the start of the app and only by renaming (`exchange.rs`).
 - A folder that is somewhere else is found again with `Files::find_folder` (`src-tauri/src/files/moved.rs`), which changes only the app's notes about paths. Paths of
   another system are only text there.
+- PDFs of documents are in `src-tauri/src/files/pdfs.rs` and `src-tauri/src/agent/pdfs.rs`. A content is a PDF of the app because its hash is in the
+  table `pdfs`, wherever the file is; every other PDF is only replaced when the teacher has said so in the window, for exactly this version, and never by
+  the agent. A PDF that leaves the app goes through `Pdf::content`, which takes the converter's own file name out of it. The PDF beside a document never keeps
+  anybody from the document.
 - What the agent changed is compared page by page by what the pages look like (`src-tauri/src/pages/compare.rs`). The window
   undoes a change from there only when it is the last one in the class.
 - What lies over a page to be filled in is a `Dialog` (`src/Dialog.tsx`).

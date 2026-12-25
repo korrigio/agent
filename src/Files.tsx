@@ -339,6 +339,7 @@ const EVENTS: Record<Entry["event"], string> = {
   kept: "Außerhalb der App bearbeitet",
   restored: "Wiederhergestellt",
   undone: "Rückgängig gemacht",
+  converted: "Als PDF gespeichert",
 };
 
 function Versions({ entries, busy, onRestore }: {

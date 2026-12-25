@@ -772,7 +772,8 @@ button.more {
   background: var(--page);
 }
 
-.document > :not(.pages) {
+/* A question lies in the middle of the window. */
+.document > :not(.pages, .dialog) {
   margin: 0 1rem;
 }
 
@@ -788,6 +789,10 @@ button.more {
   justify-content: space-between;
   font-size: 0.875rem;
   color: var(--ink-soft);
+}
+
+.document-tools.together {
+  justify-content: start;
 }
 
 .document-tools > button {
@@ -2727,7 +2732,7 @@ progress {
   margin-bottom: 0.875rem;
 }
 
-.dialog > form {
+.dialog > :is(form, .question) {
   display: flex;
   flex-direction: column;
   gap: 0.875rem;

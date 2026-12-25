@@ -31,6 +31,13 @@ export const commands = {
 	undoChange: (_class: number, answer: number, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("undo_change", { class: _class, answer }, options)),
 	/** Opens a document in its program, or shows any other file in the file manager. */
 	openFile: (_class: number, path: string, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("open_file", { class: _class, path }, options)),
+	/** Saves a document as a PDF beside it. `replaces` is the version of another PDF there that the teacher wants to have replaced. */
+	savePdf: (_class: number, path: string, replaces: string | null, options?: InvokeOptions) => typedError<PdfOfDocument, Problem>(__TAURI_INVOKE("save_pdf", { class: _class, path, replaces }, options)),
+	/**
+	 * Opens the PDF of a document in the teacher's program for PDFs, where they can print it. Windows has no dialog of its own for
+	 * a finished PDF, and so it is the same on every system. Returns why the document cannot be converted.
+	 */
+	openToPrint: (_class: number, path: string, options?: InvokeOptions) => typedError<Unshown | null, Problem>(__TAURI_INVOKE("open_to_print", { class: _class, path }, options)),
 	/**
 	 * Reads a document or a picture for the panel beside the chat. Nothing if the teacher has gone on to another one before it was
 	 * ready.
@@ -537,20 +544,24 @@ export type Document = Document_Serialize | Document_Deserialize;
 
 /**  A file of the class as the window shows it. */
 export type Document_Deserialize = {
-	/**  Size and time of the file before it was read. With another one there is something new to show. */
+	/**  Size and time of the file and of the PDF beside it, before it was read. With another one there is something new to show. */
 	stamp: string,
 	content: Content,
 	/**  What the agent has changed in it last. Only for a file with pages. */
 	change?: FileChange_Deserialize | null,
+	/**  The app made the PDF beside it from an earlier version. */
+	hasOldPdf: boolean,
 };
 
 /**  A file of the class as the window shows it. */
 export type Document_Serialize = {
-	/**  Size and time of the file before it was read. With another one there is something new to show. */
+	/**  Size and time of the file and of the PDF beside it, before it was read. With another one there is something new to show. */
 	stamp: string,
 	content: Content,
 	/**  What the agent has changed in it last. Only for a file with pages. */
 	change: FileChange_Serialize | null,
+	/**  The app made the PDF beside it from an earlier version. */
+	hasOldPdf: boolean,
 };
 
 /**  What happens with files that somebody drags over the window. */
@@ -607,7 +618,7 @@ export type Entry_Deserialize = {
 	event: Event,
 	/**  Seconds since 1970. */
 	at: number,
-	/**  What the agent wrote about its answer. */
+	/**  What the agent wrote about its answer, or which PDFs were made. */
 	description?: string | null,
 	/**  The file was taken away, so there is nothing to restore. */
 	removed: boolean,
@@ -623,7 +634,7 @@ export type Entry_Serialize = {
 	event: Event,
 	/**  Seconds since 1970. */
 	at: number,
-	/**  What the agent wrote about its answer. */
+	/**  What the agent wrote about its answer, or which PDFs were made. */
 	description: string | null,
 	/**  The file was taken away, so there is nothing to restore. */
 	removed: boolean,
@@ -642,7 +653,9 @@ export type Event =
 /**  Changed by the teacher, or by somebody else in a shared folder. */
 "outside" |
 /**  Also from outside, but the app took it aside, and it never replaced the version in the folder. */
-"kept" | "restored" | "undone";
+"kept" | "restored" | "undone" |
+/**  The app made this PDF from the document beside it. */
+"converted";
 
 /**  What the teacher or the agent says about a date. */
 export type EventDetails = EventDetails_Serialize | EventDetails_Deserialize;
@@ -732,6 +745,12 @@ export type FilesPanel_Serialize = {
 	open: boolean,
 	/**  In pixels. The window makes it smaller where there is less room. */
 	width: number,
+};
+
+/**  A PDF beside a document that the app has not made from it, or that was changed since. */
+export type ForeignPdf = {
+	path: string,
+	version: string,
 };
 
 export type Found = Found_Serialize | Found_Deserialize;
@@ -970,7 +989,7 @@ export type KindChoice = {
 	goesTo: GoesTo,
 };
 
-/**  The newest answer of the agent that can be undone. */
+/**  The newest answer of the agent, or the newest PDFs, that can be undone. */
 export type LastChange = {
 	answer: number,
 	description: string,
@@ -1231,6 +1250,15 @@ export type Pause =
 { kind: "stopped" } |
 /**  The app was closed or crashed. */
 { kind: "interrupted" } | { kind: "tooManySteps" } | { kind: "ai"; problem: AiProblem } | { kind: "files"; problem: Problem };
+
+/**  What became of the PDF that the teacher wanted. */
+export type PdfOfDocument =
+/**  It lies beside the document, with this path. */
+{ kind: "saved"; value: string } |
+/**  Another one is in the way. Only the teacher can say that it is replaced. */
+{ kind: "foreign"; value: ForeignPdf } |
+/**  The document cannot be converted. */
+{ kind: "nothing"; value: Unshown };
 
 /**  What a note is about. */
 export type Place = { kind: "teacher" } | { kind: "subject"; name: string } | { kind: "class"; class: number } | { kind: "series"; class: number; name: string };

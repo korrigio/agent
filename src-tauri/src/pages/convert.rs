@@ -14,6 +14,9 @@ use super::{Pages, PagesError};
 /// The converter's number for "PDF".
 const PDF: u32 = 513;
 
+/// The converter writes this name into the PDF as its title when the document has none, and PDF programs show it.
+const PDF_NAME: &str = "onlyoffice.pdf";
+
 /// How the converter ends when it would need a password.
 const PASSWORD_NEEDED: i32 = 90;
 
@@ -83,7 +86,7 @@ impl Pages {
         limits: Limits,
     ) -> Result<Option<PathBuf>, PagesError> {
         let fonts = self.fonts().await?;
-        let pdf = folder.join("onlyoffice.pdf");
+        let pdf = folder.join(PDF_NAME);
         // Without the last option the converter fetches linked pictures from the web, and a document made in the
         // closed workspace could send data out.
         let task = format!(
@@ -191,6 +194,19 @@ impl Pages {
         let ended = run(command, limits).await?;
         Ok(made(pdf, Converter::LibreOffice, &ended).await)
     }
+}
+
+/// Takes the name of the converter's own file out of a PDF, so that programs show the name that the PDF gets. A title of the
+/// document stays. Spaces of the same length keep every position in the file right.
+pub(super) fn without_own_name(mut pdf: Vec<u8>) -> Vec<u8> {
+    let title = format!(
+        r#"<dc:title><rdf:Alt><rdf:li xml:lang="x-default">{PDF_NAME}</rdf:li></rdf:Alt></dc:title>"#
+    );
+    let title = title.as_bytes();
+    if let Some(at) = pdf.windows(title.len()).position(|part| part == title) {
+        pdf[at..at + title.len()].fill(b' ');
+    }
+    pdf
 }
 
 /// The PDF, if the program made one.

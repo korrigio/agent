@@ -914,6 +914,23 @@ const RESTORE: Scenario = Scenario {
     run: |files, _| restore(files, "a", "a1"),
 };
 
+/// Renews one PDF and makes a new one.
+const PDFS: Scenario = Scenario {
+    folders: &[""],
+    files: &[("Blatt.docx", "d1"), ("Folien.pptx", "p1")],
+    prepare: |files| {
+        save_pdfs(files, vec![pdf("Blatt.docx", "d1", "alt")]).unwrap();
+        save(files, vec![edit("Blatt.docx", "d1", "d2")]).unwrap()
+    },
+    run: |files, _| {
+        let new = vec![
+            pdf("Blatt.docx", "d2", "neu"),
+            pdf("Folien.pptx", "p1", "folien"),
+        ];
+        save_pdfs(files, new).map(drop)
+    },
+};
+
 /// Ends the app at every point of the operation. Then the repair at the next start is ended at its first
 /// point, then at its second and so on, until it gets through.
 fn survives_a_crash_everywhere(scenario: &Scenario, without_swap: bool) {
@@ -1006,6 +1023,12 @@ fn survives_a_crash_while_tidying() {
 fn survives_a_crash_while_tidying_without_swap() {
     survives_a_crash_everywhere(&TIDY, true);
     survives_a_crash_everywhere(&UNDO_TIDY, true);
+}
+
+#[test]
+fn survives_a_crash_while_saving_pdfs() {
+    survives_a_crash_everywhere(&PDFS, false);
+    survives_a_crash_everywhere(&PDFS, true);
 }
 
 #[test]
@@ -2046,7 +2069,7 @@ fn converts_the_history_of_the_first_version() {
     let database = rusqlite::Connection::open(desk.data.path().join("history.db")).unwrap();
     database
         .execute_batch(
-            "DROP TABLE folders; DROP TABLE classes; CREATE TABLE folder (path TEXT NOT NULL);
+            "DROP TABLE pdfs; DROP TABLE folders; DROP TABLE classes; CREATE TABLE folder (path TEXT NOT NULL);
              ALTER TABLE answers RENAME COLUMN folders TO folder;
              UPDATE answers SET folder = folder ->> '$[0]', plan = replace(plan, '\"copied\":false,', '');
              PRAGMA user_version = 1;",
@@ -2631,4 +2654,283 @@ fn says_when_an_answer_is_still_partly_in_a_folder() {
     assert_eq!(school.files.check_settled(), Err(Problem::Unfinished));
     fs::rename(school.path("weg"), school.path("8b")).unwrap();
     assert_eq!(school.files.check_settled(), Ok(()));
+}
+
+/// A PDF with this text, made from a document that had this content.
+fn pdf(document: &str, made_from: &str, text: &str) -> NewPdf {
+    NewPdf {
+        document: document.into(),
+        made_from: version_of(made_from.as_bytes()),
+        bytes: text.into(),
+        replaces: None,
+    }
+}
+
+fn save_pdfs(files: &mut Lessons, mut pdfs: Vec<NewPdf>) -> Result<SavedPdfs, Problem> {
+    for pdf in &mut pdfs {
+        pdf.document = files.inside(&pdf.document);
+    }
+    let saved = files.files.save_pdfs(files.class, pdfs);
+    Ok(match files.plain(saved)? {
+        SavedPdfs::Saved(paths) => {
+            SavedPdfs::Saved(paths.iter().map(|path| files.short(path)).collect())
+        }
+        SavedPdfs::Foreign(foreign) => {
+            let short = |pdf: ForeignPdf| ForeignPdf {
+                path: files.short(&pdf.path),
+                ..pdf
+            };
+            SavedPdfs::Foreign(foreign.into_iter().map(short).collect())
+        }
+    })
+}
+
+fn saved(paths: &[&str]) -> Result<SavedPdfs, Problem> {
+    Ok(SavedPdfs::Saved(named(paths)))
+}
+
+fn foreign(path: &str, text: &str) -> Result<SavedPdfs, Problem> {
+    Ok(SavedPdfs::Foreign(vec![ForeignPdf {
+        path: path.into(),
+        version: version_of(text.as_bytes()),
+    }]))
+}
+
+/// Whether the app would offer to renew the PDF of a document that has this content.
+fn is_old(files: &Lessons, document: &str, text: &str) -> bool {
+    let version = version_of(text.as_bytes());
+    let old = files
+        .files
+        .outdated_pdf(files.class, &files.inside(document), &version);
+    old.is_some()
+}
+
+#[test]
+fn saves_a_pdf_renews_it_and_undoes_both() {
+    let (desk, mut files) = Desk::new(&[("Globus/1.8 Blatt.docx", "d1")]);
+    let blatt = "Globus/1.8 Blatt.docx";
+    let made = saved(&["Globus/1.8 Blatt.pdf"]);
+    assert!(!is_old(&files, blatt, "d1"), "there is none yet");
+    assert_eq!(save_pdfs(&mut files, vec![pdf(blatt, "d1", "eins")]), made);
+    assert_eq!(desk.read("Globus/1.8 Blatt.pdf"), "eins");
+    assert!(!is_old(&files, blatt, "d1"));
+    let change = files.list().unwrap().last_change.unwrap();
+    assert_eq!(change.description, "PDF von „1.8 Blatt.docx“ gespeichert");
+    let events = history(&mut files, "1.8 Blatt.pdf");
+    assert_eq!(events, [some(Event::Converted, "eins")]);
+    let id = document(&mut files, "1.8 Blatt.pdf");
+    let entry = files.entries(id).unwrap().remove(0);
+    assert_eq!(entry.description, Some(change.description));
+
+    // Once more: nothing happens, whatever the converter wrote this time.
+    let before = stored(&desk);
+    let again = save_pdfs(&mut files, vec![pdf(blatt, "d1", "eins, später")]);
+    assert_eq!(again, made);
+    assert_eq!(desk.read("Globus/1.8 Blatt.pdf"), "eins");
+    assert_eq!(stored(&desk), before);
+
+    // The teacher changes the document, and the PDF is renewed.
+    desk.write(blatt, "d2");
+    assert!(is_old(&files, blatt, "d2"));
+    assert_eq!(save_pdfs(&mut files, vec![pdf(blatt, "d2", "zwei")]), made);
+    assert_eq!(desk.read("Globus/1.8 Blatt.pdf"), "zwei");
+    assert!(!is_old(&files, blatt, "d2"));
+    // It is no change of the agent whose pages can be compared.
+    assert_eq!(change_of(&files, "Globus/1.8 Blatt.pdf", "zwei"), None);
+
+    // Undone it is out of date again, and then it is gone.
+    let undo = |files: &mut Lessons| {
+        let answer = files.list().unwrap().last_change.unwrap().answer;
+        files.undo(answer).unwrap();
+    };
+    undo(&mut files);
+    assert_eq!(desk.read("Globus/1.8 Blatt.pdf"), "eins");
+    assert!(is_old(&files, blatt, "d2"));
+    undo(&mut files);
+    assert_eq!(desk.all().len(), 2, "the folder and the document");
+    assert!(!is_old(&files, blatt, "d2"));
+    assert!(files.list().unwrap().last_change.is_none());
+}
+
+#[test]
+fn replaces_a_foreign_pdf_only_when_the_teacher_wants_exactly_that() {
+    let (desk, mut files) = Desk::new(&[("a.docx", "d1"), ("a.pdf", "fremd"), ("b.docx", "b1")]);
+    let refused = foreign("a.pdf", "fremd");
+    assert!(!is_old(&files, "a.docx", "d1"));
+    let both = || vec![pdf("b.docx", "b1", "b"), pdf("a.docx", "d1", "eins")];
+    assert_eq!(save_pdfs(&mut files, both()), refused);
+    assert_eq!(desk.all().len(), 3, "nothing was saved");
+
+    let replacing = |replaced: &str, text: &str| {
+        vec![NewPdf {
+            replaces: Some(version_of(replaced.as_bytes())),
+            ..pdf("a.docx", "d1", text)
+        }]
+    };
+    // The teacher has agreed to another one.
+    desk.write("a.pdf", "noch fremder");
+    let saving = save_pdfs(&mut files, replacing("fremd", "eins"));
+    assert_eq!(saving, foreign("a.pdf", "noch fremder"));
+    let saving = save_pdfs(&mut files, replacing("noch fremder", "eins"));
+    assert_eq!(saving, saved(&["a.pdf"]));
+    assert_eq!(desk.read("a.pdf"), "eins");
+    assert_eq!(
+        history(&mut files, "a.pdf"),
+        [
+            some(Event::Converted, "eins"),
+            some(Event::Original, "noch fremder")
+        ]
+    );
+
+    // With something written into it, it is not the one of the app any more.
+    desk.write("a.pdf", "eins mit Notizen");
+    desk.write("a.docx", "d2");
+    assert!(!is_old(&files, "a.docx", "d2"));
+    let saving = save_pdfs(&mut files, vec![pdf("a.docx", "d2", "zwei")]);
+    assert_eq!(saving, foreign("a.pdf", "eins mit Notizen"));
+}
+
+#[test]
+fn tells_two_documents_with_the_same_name_apart() {
+    let (desk, mut files) = Desk::new(&[("a.docx", "gleich"), ("a.pptx", "gleich")]);
+    let both = vec![pdf("a.docx", "gleich", "w"), pdf("a.pptx", "gleich", "p")];
+    let taken = Err(Problem::NameTaken(named(&["a.pdf"])));
+    assert_eq!(save_pdfs(&mut files, both), taken);
+    assert_eq!(desk.all().len(), 2);
+
+    // On Windows and macOS these are the same name.
+    desk.write("Ä.docx", "gleich");
+    desk.write("ä.pptx", "gleich");
+    let both = vec![pdf("Ä.docx", "gleich", "w"), pdf("ä.pptx", "gleich", "p")];
+    let taken = Err(Problem::NameTaken(named(&["ä.pdf"])));
+    assert_eq!(save_pdfs(&mut files, both), taken);
+
+    save_pdfs(&mut files, vec![pdf("a.docx", "gleich", "w")]).unwrap();
+    assert!(is_old(&files, "a.docx", "neuer"));
+    assert!(!is_old(&files, "a.pptx", "neuer"));
+    let saving = save_pdfs(&mut files, vec![pdf("a.pptx", "gleich", "p")]);
+    assert_eq!(saving, foreign("a.pdf", "w"));
+}
+
+#[test]
+fn saves_no_pdf_when_something_is_in_the_way() {
+    let (desk, mut files) = Desk::new(&[
+        ("a.docx", "d1"),
+        ("b.docx", "b1"),
+        ("b.pdf/Seite.txt", ""),
+        ("c.PDF", "c1"),
+    ]);
+    let new = |document: &str, made_from: &str| vec![pdf(document, made_from, "neu")];
+    let taken = Err(Problem::NameTaken(named(&["b.pdf"])));
+    assert_eq!(save_pdfs(&mut files, new("b.docx", "b1")), taken);
+    assert!(!is_old(&files, "b.docx", "b1"));
+    let itself = Err(Problem::NotAllowed(named(&["c.PDF"])));
+    assert_eq!(save_pdfs(&mut files, new("c.PDF", "c1")), itself);
+    let large = NewPdf {
+        bytes: vec![b' '; MAX_FILE_BYTES as usize + 1],
+        ..pdf("a.docx", "d1", "")
+    };
+    let saving = save_pdfs(&mut files, vec![large]);
+    assert!(matches!(saving, Err(Problem::TooLarge(_))), "{saving:?}");
+
+    // The document has changed or gone while it was converted.
+    let changed = Err(Problem::Changed(named(&["a.docx"])));
+    assert_eq!(save_pdfs(&mut files, new("a.docx", "d0")), changed);
+    let missing = Err(Problem::Missing(named(&["weg.docx"])));
+    assert_eq!(save_pdfs(&mut files, new("weg.docx", "d1")), missing);
+    assert_eq!(desk.all().len(), 5);
+
+    // The document may be open, and the PDF that is replaced not.
+    desk.write(".~lock.a.docx#", "");
+    assert_eq!(
+        save_pdfs(&mut files, new("a.docx", "d1")),
+        saved(&["a.pdf"])
+    );
+    desk.write("a.docx", "d2");
+    desk.write(".~lock.a.pdf#", "");
+    let open = Err(Problem::Open(named(&["a.pdf"])));
+    let saving = save_pdfs(&mut files, vec![pdf("a.docx", "d2", "noch neuer")]);
+    assert_eq!(saving, open);
+    assert!(is_old(&files, "a.docx", "d2"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_pdf_that_cannot_be_read_does_not_disturb_its_document() {
+    use std::os::unix::fs::symlink;
+    let (desk, files) = Desk::new(&[("a.docx", "d1"), ("b.docx", "d1")]);
+    let stamp = |name: &str| files.files.stamp(files.class, &files.inside(name));
+    let alone = stamp("a.docx").unwrap();
+    symlink("nirgends", desk.folder.path().join("a.pdf")).unwrap();
+    assert_eq!(stamp("a.docx"), Ok(alone.clone()));
+    assert!(!is_old(&files, "a.docx", "d1"));
+    // Outside the folder of the class.
+    let outside = desk.data.path().join("geheim.pdf");
+    fs::write(&outside, "geheim").unwrap();
+    symlink(&outside, desk.folder.path().join("b.pdf")).unwrap();
+    assert!(stamp("b.docx").is_ok() && !is_old(&files, "b.docx", "d1"));
+    // The stamp tells when there is a PDF.
+    desk.delete("a.pdf");
+    desk.write("a.pdf", "x");
+    assert_ne!(stamp("a.docx"), Ok(alone));
+}
+
+/// The teacher saves the PDF or its document at every point. Nothing they wrote and no old PDF may be missing afterwards.
+#[test]
+fn survives_the_teacher_while_saving_pdfs() {
+    const TEXT: &str = "von der Lehrkraft";
+    for without_swap in [false, true] {
+        set_without_swap(without_swap);
+        for name in ["Blatt.pdf", "Folien.pdf", "Blatt.docx"] {
+            for point in 0.. {
+                let (desk, mut files) = Desk::with_folders(PDFS.folders, PDFS.files);
+                let input = (PDFS.prepare)(&mut files);
+                let file = desk.folder.path().join(name);
+                let passed = Rc::new(Cell::new(0));
+                let counter = passed.clone();
+                let replaced = Rc::new(RefCell::new(None));
+                let by_teacher = replaced.clone();
+                at_every_point(Some(Box::new(move || {
+                    if counter.get() == point {
+                        *by_teacher.borrow_mut() = fs::read_to_string(&file).ok();
+                        fs::write(&file, TEXT).unwrap();
+                    }
+                    counter.set(counter.get() + 1);
+                })));
+                let result = (PDFS.run)(&mut files, input);
+                at_every_point(None);
+                let case = format!("{name}, point {point}: {result:?}");
+                assert_ne!(result, Err(Problem::Unfinished), "{case}");
+                files.list().unwrap();
+                let all = desk.all();
+                assert!(!all.keys().any(|name| name.ends_with(".tmp")), "{case}");
+                let is_kept = |text: &str| {
+                    all.values().any(|found| found == text) || is_in_history(&files, text)
+                };
+                assert!(passed.get() <= point || is_kept(TEXT), "{case}: {all:?}");
+                let old = replaced.borrow().as_deref() == Some("alt");
+                assert!(old || is_kept("alt"), "{case}: {all:?}");
+                if passed.get() <= point {
+                    break;
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn converts_the_history_from_before_the_pdfs() {
+    let (desk, mut files) = Desk::new(&[("a.docx", "1")]);
+    save(&mut files, vec![edit("a.docx", "1", "2")]).unwrap();
+    drop(files);
+    let database = rusqlite::Connection::open(desk.data.path().join("history.db")).unwrap();
+    let back = "DROP TABLE pdfs; PRAGMA user_version = 2;";
+    database.execute_batch(back).unwrap();
+    drop(database);
+    let mut files = desk.open().unwrap();
+    assert_eq!(history(&mut files, "a.docx").len(), 2);
+    let saving = save_pdfs(&mut files, vec![pdf("a.docx", "2", "neu")]);
+    assert_eq!(saving, saved(&["a.pdf"]));
+    let files = restart(&desk, files);
+    assert!(is_old(&files, "a.docx", "3"));
 }

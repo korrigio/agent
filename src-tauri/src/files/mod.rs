@@ -11,6 +11,7 @@ mod history;
 mod listing;
 mod moved;
 mod names;
+mod pdfs;
 mod save;
 mod service;
 #[cfg(test)]
@@ -39,6 +40,7 @@ pub(crate) use history::{now, version_of, version_of_file};
 pub use listing::{Found, ListedFile};
 pub use moved::{MissingFolder, find_missing};
 pub(crate) use names::{ADDED, comparable, portable};
+pub use pdfs::{ForeignPdf, NewPdf, SavedPdfs};
 use save::{check_folders, missing_folders, problem_with};
 pub use service::FileService;
 
@@ -357,14 +359,22 @@ impl Files {
         })
     }
 
-    /// Size and time of a file. As long as they stay the same, its content does too.
+    /// Size and time of a file, and of the PDF beside a document. As long as they stay the same, the contents do too.
     pub fn stamp(&self, class: u32, path: &str) -> Result<String, Problem> {
         let class = self.class(class)?;
         let file = self.existing(&class, path)?;
         let found = fs::metadata(&file).map_err(|cause| problem_with(&class, &file, cause))?;
         // Some drives have no usable times. Then only the size tells.
-        let seen = Seen::of(&found).map(|seen| seen.to_string());
-        Ok(seen.unwrap_or_else(|| found.len().to_string()))
+        let seen = |found: &fs::Metadata| {
+            let seen = Seen::of(found).map(|seen| seen.to_string());
+            seen.unwrap_or_else(|| found.len().to_string())
+        };
+        let mut stamp = seen(&found);
+        // Without one, or when it cannot be looked at, the document is there all the same.
+        if let Some(pdf) = pdfs::beside(&file).and_then(|pdf| fs::metadata(pdf).ok()) {
+            stamp = format!("{stamp}, {}", seen(&pdf));
+        }
+        Ok(stamp)
     }
 
     /// Where a file is, to open it in its program.
