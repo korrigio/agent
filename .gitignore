@@ -13,6 +13,8 @@ tasks/plans/
 .env*
 !.env.example
 .claude/settings.local.json
+# Copies of the project in which other Claude sessions work. They must not dirty the tree a drain checks.
+.claude/worktrees/
 # Findings ledger runtime state. `tasks/findings.md` and `tasks/decisions.md` are
 # tracked; everything the spool, the locks, the receipts and the answer channel
 # create is not, so none of it can dirty the tree a drain checks.
