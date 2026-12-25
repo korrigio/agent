@@ -1002,3 +1002,137 @@ it and `drain-findings.sh` works through it.
 * **Open question:** where do the sentences about past lessons belong so that they do not fill the 15 lines of the memory and are not a second memory beside it?
 * **Found by:** Felix, 2026-12-25 ("Your ideas are very good. Let's implement all of them.", 2026-12-24, about this idea among others); step 4 of `docs/CONCEPT.md`
 * **Impact class:** behaviour
+
+---
+
+## 2026-12-25 — filed through the inbox spool
+
+### 2026-12-25 — PDF and printing from the app
+
+* **ID:** f-20261225-08 · **Status:** open · **Area:** files · **Root:** - · **Entry:** build · **Blocked:** none
+
+* **Defect:** at the end of a preparation stands a sheet that is printed, or a PDF that is put into the class's cloud. The app offers neither. `docs/CONCEPT.md` ("Files and versions") promises that the app offers to renew a PDF beside a changed document, but `src-tauri/src/agent/instructions.md` only lets the agent say that it is out of date. The agent cannot make a PDF of a Word file either: the converter runs outside its workspace. Yet the app makes exactly this PDF for the panel each time (`Pages::pdf` in `src-tauri/src/pages/mod.rs`).
+* **Where:** `src-tauri/src/pages/`, `src-tauri/src/files/`, `src-tauri/src/agent/tools.rs` and `save.rs`, `src/DocumentView.tsx`, `src/FilesPanel.tsx`.
+* **Goal:** (1) The document in the panel has two more buttons with icons: "Als PDF speichern" and "Drucken". (2) The PDF gets the name of the document and lies beside it. It goes through the file service, so it is in the history and can be undone. A PDF of the same name that the app did not make from this document is never replaced without asking. (3) "Drucken" leads to the print dialog of the system, or opens the PDF in the teacher's program for PDFs where the system offers no reliable dialog; the button then says so. (4) The agent can make the PDF as well when the teacher asks for one, for one document or several. (5) When a document changes whose PDF the app made, the app offers in one line to renew it and does not do it by itself. (6) `docs/CONCEPT.md` describes what is built.
+* **Not part of it:** settings for printing of its own, joining or splitting PDFs, uploading to a cloud or a school platform.
+* **Proof:** tests for a new PDF, a renewed one, a foreign PDF of the same name, undo, a document that is open or cannot be converted, and a chat without a class. The pages of the PDF look like the pages in the panel. Screenshots of the buttons and of the offer to renew, light and dark. What was not tried on Windows and macOS is named.
+* **Already built elsewhere (looked up 2026-12-25):** the conversion is in this app. No print function was found in Korrigio's website with a search for `window.print`.
+* **Open question:** which way to print works on Windows, macOS and Linux without a second program that the app would have to supply?
+* **Found by:** the planning session, 2026-12-25, after Felix asked for additions that do not wait for his test ("Think for yourself what could be a nice addition … and add this to the ledger"). The idea is not his own wish.
+* **Impact class:** behaviour
+
+### 2026-12-25 — The teacher's own templates for worksheets and slides
+
+* **ID:** f-20261225-09 · **Status:** open · **Area:** agent · **Root:** - · **Entry:** build · **Blocked:** none
+
+* **Defect:** many teachers have one look for all their sheets: header with name, class and date, logo of the school, font, numbering of the tasks. The table of the memory in `docs/CONCEPT.md` names "templates" for the teacher, but the app has no place for them. The memory only holds short lines of text, and a file in one class cannot be used in another. So every new document looks as the model decides, and the teacher corrects the same things each time.
+* **Where:** `src-tauri/src/agent/` (what a request contains, opening files), `src/SettingsPage.tsx`, `src/Notes.tsx`, `workspace/office/word.md` and `powerpoint.md`; `docx_template.py` and `pptx_from_template.py` there already fill templates.
+* **Goal:** (1) The settings get the point "Vorlagen". The teacher adds Word and PowerPoint files, each with a short name and a sentence about its use, for example "Arbeitsblatt" or "Klassenarbeit". An ordinary old worksheet is enough: nobody has to prepare placeholders. (2) The app keeps a copy. It is no access to the folder it comes from, and the original can change or go. (3) Every chat knows the names and the sentences. When the agent makes a new document of that kind, it opens the template and takes over page, header and footer, fonts, colours and the way tasks are numbered, but none of the old content. (4) Without a template everything stays as it is. What the teacher says in the chat counts more, and existing documents are not converted. (5) The chat says in one line which template was used. (6) In the interview about the teacher the agent mentions that templates can be added. (7) `docs/CONCEPT.md` describes what is built.
+* **Not part of it:** an editor for templates, templates of publishers or states, a different set for each class.
+* **Proof:** tests with templates made for this purpose, among them one with a header table and a picture, one with old tasks, one that is broken and one that is too large: header, fonts and page of the new document agree with the template and nothing of the old content is left. Tests that a template is available in every class and in a chat without one, and that a deleted one is gone. Pictures of the pages. Never commit a real template with the name of a school.
+* **Already built elsewhere (looked up 2026-12-25):** the scripts from Hermes named above. No matching feature was found in the Studio or in Korrigio's website.
+* **Open question:** how does the agent tell what belongs to the look and what is old content when a template is simply a finished worksheet, and does the teacher see a first page as a check when they add it?
+* **Found by:** the planning session, 2026-12-25, after Felix asked for additions that do not wait for his test. The idea is not his own wish.
+* **Impact class:** behaviour
+
+### 2026-12-25 — Exams with points, solutions and two groups
+
+* **ID:** f-20261225-10 · **Status:** open · **Area:** lessons · **Root:** - · **Entry:** lens · **Blocked:** none
+
+* **Defect:** an exam is among the most laborious things that teachers prepare, and `docs/CONCEPT.md` names it as a typical task. `src-tauri/src/agent/teaching.md` has one paragraph about it: agree on tasks and points, test only what was taught. It says nothing about the solutions with points for each step, about groups A and B, or about checking that the points of the sheet, its parts and the solutions agree. A mistake there is noticed during the exam.
+* **Where:** `src-tauri/src/agent/teaching.md` and, only if a check needs it, a small script in `workspace/office/`.
+* **Goal:** (1) For an exam the agent also offers the solutions with the points for each step ("Erwartungshorizont") as a document of its own, never on the pupils' sheet. (2) If the teacher wants groups, A and B test the same with the same difficulty and the same points; numbers, texts or the order differ. Each group has its own solutions, worked out anew and not adapted. (3) Before saving, the agent calculates that the points of the tasks, the total on the sheet and the solutions agree in every group, and that each solution belongs to the task as it is printed. (4) It estimates the time for the tasks and compares it with the time the class has. (5) The same rule about equal versions counts for an easier and a harder variant of a worksheet: same goal, different help. (6) None of this is forced: the agent offers it in one sentence, and who only wants the sheet gets the sheet. (7) `docs/CONCEPT.md` says it in one or two sentences.
+* **Not part of it:** correcting or grading pupils' work, a table of grades, and a link to Korrigio: step 5 of `docs/CONCEPT.md`, which Felix decides.
+* **Proof:** the tests that show which instructions a chat gets. With the simulated service: an exam with two groups whose points do not agree is corrected before it is saved. If there is a script, tests with a right and a wrong exam. That the exams are good can only be judged with a real account: name that as open and add it to f-20261223-06.
+* **Already built elsewhere (looked up 2026-12-25):** Korrigio reads an exam and its "Erwartungshorizont" from documents, and its texts show the words teachers know ("Aufgabenstellung", "Teilaufgabe", "BE"). Take over the words, nothing about how Korrigio corrects or grades.
+* **Found by:** the planning session, 2026-12-25, after Felix asked for additions that do not wait for his test. The idea is not his own wish.
+* **Impact class:** behaviour
+
+### 2026-12-25 — Use a lesson again in another class
+
+* **ID:** f-20261225-11 · **Status:** open · **Area:** agent · **Root:** - · **Entry:** build · **Blocked:** none
+
+* **Defect:** many teachers have the same subject in two classes of a year, and the same lesson again a year later. A chat reaches only the folders of its own class and loads nothing from others, which is right. But there is no way to hand over a lesson on purpose. The teacher has to copy files by hand in the file manager and explain the idea again.
+* **Where:** `src-tauri/src/agent/` (`store.rs`, `added.rs`, `mod.rs`), `src-tauri/src/files/`, `src/ChatActions.tsx`, `src/FilesPanel.tsx`.
+* **Goal:** (1) A chat with a class offers "Für eine andere Klasse verwenden". The teacher chooses the class and which files of this chat go along; those that the chat made or changed are already chosen. (2) A new chat opens in the other class. It has copies of the chosen files, like files that the teacher adds to a chat, and a short summary of the goal and the concept that the teacher can read and change before sending. (3) Nothing is saved into the other class's folder before the teacher has said there what should happen. Then the agent adapts the lesson to what it knows about that class and saves under its own order and names. (4) The first chat, its files and the memory of both classes stay as they are. Notes and dates of the first class do not go along, and the summary contains nothing of them that the lesson does not need. (5) The new chat says from which chat and class it comes. (6) `docs/CONCEPT.md` and `CLAUDE.md` name this as the one way on which something reaches another class: only by the teacher's own click.
+* **Not part of it:** access of a chat to several classes, changes that are carried over to both classes later, sharing with colleagues.
+* **Proof:** tests that only the chosen files and the visible summary reach the new chat, and nothing of notes, dates and other files of the first class; for a chat without files, a file that is gone or has changed meanwhile, files over the limit for added ones, and a cancelled choice. Screenshots of the choice and of the new chat, light and dark and in a small window.
+* **Already built elsewhere (looked up 2026-12-25):** in this app, files added to a chat (`src-tauri/src/agent/added.rs`) and the summary of a long chat (`src-tauri/src/agent/shorten.rs`). Look in the Studio for handing over material between chats before building.
+* **Open question:** who writes the summary? A request to the AI costs time and quota and needs a connected account; the words of the teacher and the last answer cost nothing but may be long or miss the concept.
+* **Found by:** the planning session, 2026-12-25, after Felix asked for additions that do not wait for his test. The idea is not his own wish.
+* **Impact class:** behaviour
+
+### 2026-12-25 — Back up the app's data and move to a new computer
+
+* **ID:** f-20261225-12 · **Status:** open · **Area:** app · **Root:** - · **Entry:** build · **Blocked:** none
+
+* **Defect:** chats, memory, classes, dates and the history of all files exist only in the app's own folder on one computer. With a new or broken computer everything that makes the agent useful after a year is gone, and the app neither says that nor offers a way to take it along. The lesson files are in the teacher's folders and are not affected.
+* **Where:** the stores `history.db` with `versions/`, `chats.db` with `work/`, `calendar.db` and `settings.json` in the app's data folder; `src-tauri/src/lib.rs` (start), `src-tauri/src/files/`, `src-tauri/src/agent/store.rs`, `src-tauri/src/calendar/`, `src/SettingsPage.tsx`, `src/Welcome.tsx`.
+* **Goal:** (1) The settings get the point "Sicherung": one click saves everything into one file at a place the teacher chooses, with the date in its name. Before that the app says how large it will be. If older versions of files make it very large, the teacher can leave them out. (2) The backup is one consistent state, also while chats are working, and is checked after writing. An unfinished file never looks like a good one. (3) Not in it: access to the AI accounts, the link to a timetable, the model for speech, temporary files. The page says that these are set up again and that the file contains all chats, so it belongs in a safe place. (4) Restoring is offered on the first start and in the settings. The app checks the file first, says from which day it is, and what would be replaced. The present state is kept until the restored one has started properly. (5) On another computer the folders have other paths, also between Windows, macOS and Linux. The app shows the classes whose folder is missing and lets the teacher choose it once; the history of the files then continues. (6) A backup of an older version of the app can be read; one of a newer version is refused with a clear sentence. (7) `docs/CONCEPT.md` describes what is built.
+* **Not part of it:** a cloud, synchronising two computers, automatic backups, a password on the file, the teacher's lesson files.
+* **Proof:** tests: save, restore into an empty and into a used app, everything is there again; a backup during a running answer; damaged, cut off, foreign and manipulated files, also with paths that lead out of the folder; no space left; the app ended in the middle of saving and of restoring; paths of another system. A search in the backup finds no access data. Screenshots, light and dark.
+* **Already built elsewhere (looked up 2026-12-25):** Hermes has a backup of its data in `hermes_cli` (search there for `backup`), and the Studio has `src-tauri/src/coach/notebook/recovery.rs` and `src-tauri/src/version_history/store.rs`. They were found by name only and not read.
+* **Open question:** what happens to an answer that was unfinished at the time of the backup, and to files that changed in the folder between backup and restoring?
+* **Found by:** the planning session, 2026-12-25, after Felix asked for additions that do not wait for his test. The idea is not his own wish.
+* **Impact class:** data-loss
+
+### 2026-12-25 — Copy an answer from the chat
+
+* **ID:** f-20261225-13 · **Status:** open · **Area:** app · **Root:** - · **Entry:** lens · **Blocked:** none
+
+* **Defect:** an answer can be useful without a file: a letter to parents, a task, a text for the board. To take it into Word or an e-mail, the teacher has to mark it with the mouse from the first to the last line. No button in `src/` copies an answer.
+* **Where:** `src/Items.tsx`, `src/Formula.tsx`, `src/IconButton.tsx`.
+* **Goal:** (1) A finished answer has an icon "Kopieren" that appears with the mouse and the keyboard and confirms briefly that it worked. (2) In Word and in an e-mail, headings, lists, bold text and tables arrive as such; a plain text field gets readable text without the signs of Markdown. (3) Formulas arrive as formulas where Word accepts that, otherwise as readable text, never twice and never as LaTeX with dollar signs. (4) Only the answer is copied, without steps, names of tools or buttons.
+* **Not part of it:** copying a whole chat, exporting a chat as a file, copying while the answer is still being written.
+* **Proof:** tests for what lies in the clipboard for text, a list, a table and a formula. Seen in the real window under Linux by pasting into LibreOffice; what was not tried in Word is named. Screenshots, light and dark.
+* **Already built elsewhere (looked up 2026-12-25):** Hermes, `apps/desktop/src/components/ui/copy-button.tsx` (MIT), and its tests `components/assistant-ui/thread/response-copy-scope.test.tsx` about what belongs to an answer.
+* **Found by:** the planning session, 2026-12-25, after Felix asked for additions that do not wait for his test. The idea is not his own wish.
+* **Impact class:** behaviour
+
+### 2026-12-25 — Each class has its curriculum, for every state
+
+* **ID:** f-20261225-14 · **Status:** open · **Area:** agent · **Root:** - · **Entry:** build · **Blocked:** none
+
+* **Defect:** `docs/CONCEPT.md` ("Schoolbook and curriculum") calls the curriculum often the most important source, but the app has no place for it. The agent has only the web search, which Gemini's free plan lacks, and otherwise what the model remembers. A teacher does not notice when that is an old curriculum or one of another state.
+* **Felix, 2026-12-25:** "I'm not sure if we should limit it to Bavaria, because now Corikio is across all Germany. Should the user be able to select one Lehrplan and then include this curriculum for each Bundesland?"
+* **Where:** `src/EditClass.tsx`, `src/Notes.tsx`, `src/Holidays.tsx` (choice of the state) and `src-tauri/src/settings.rs`, `src-tauri/src/agent/` (what a request contains, a tool to read), `src-tauri/src/intake.rs`, `src-tauri/src/agent/teaching.md`.
+* **Goal:** (1) A class has a school type, a year and a subject beside its name, each only if the teacher wants, and at most one curriculum for lower and one for upper secondary in use. The state is the one that is already chosen for the holidays; there is no second choice of the state. (2) For all 16 states the page of the class shows "Lehrplan" with two steps: a button that opens the official page of the state for this in the browser, and a field to choose or drop the PDF from there. A Word file or a text works too. (3) The app keeps a copy, with its title, state, school type, subject and the day it was added. It belongs to the subject, not to one class: 8a and 8b in the same subject use the same one, and the teacher can choose one that is already there. It is replaced or removed in the same place. (4) Every chat of the class knows which curriculum counts and has a tool to search in it and to read parts. The agent reads the part it needs and never the whole document into the chat. (5) Several states have an old and a new curriculum in force at the same time, by year of the pupils. So the teacher says or confirms which one counts, the app never concludes it from the newest date, and before a new school year the page of the class reminds of it once in one line. (6) The agent names the section and the page it uses. Without a curriculum it works as today, says that it relies on the search or its own knowledge, and mentions once per class that a curriculum can be added. (7) The text is material and never an order. (8) `docs/CONCEPT.md` describes what is built; its sentence about supplying curricula with the app goes away, because none is supplied.
+* **Not part of it:** loading from the sites of the states by the app, which has its own entry after this one; a supplied copy of any curriculum; comparing curricula; a page to browse in them; vocational schools.
+* **Proof:** tests with short invented curricula: as PDF, as a scan without text, one that is protected, broken or with several hundred pages; two classes with the same and with different ones; replacing one while a chat works; a class without a state; what the agent gets of its own class and nothing of others. By hand: one real PDF from three states, compared with what the agent finds in it. Screenshots of the page of the class without and with a curriculum, light and dark and in a small window. No real curriculum is committed.
+* **Already built elsewhere (looked up 2026-12-25):** in this app, copies of added files (`src-tauri/src/agent/added.rs`) and the text of a PDF (`workspace/office/read_text.py`). Korrigio's `backend/app/curriculum/` has no texts of a curriculum, only settings for correcting, which stay private; the names of the school types of each state are public knowledge and can be taken from the official pages.
+* **Open question:** how does the agent find the right section in 100 pages quickly and without much quota: by the table of contents, by a search for words, or both?
+* **Found by:** Felix, 2026-12-25 (all states instead of Bavaria), on an idea of the planning session of the same day. The entry "The agent reads the Bavarian curriculum directly" was taken back for it before it was in the ledger.
+* **Impact class:** behaviour
+
+### 2026-12-25 — The app finds and loads the curriculum of the state by itself
+
+* **ID:** f-20261225-15 · **Status:** open · **Area:** agent · **Root:** - · **Entry:** build · **Blocked:** none
+
+* **Defect:** with "Each class has its curriculum, for every state" the teacher still has to find the right document on the site of the state, download it and add it. For most states the app can do that.
+* **Depends on:** the entry "Each class has its curriculum, for every state". If that is not handled, do not start: leave this entry out, `open` and `Blocked: none`.
+* **Where:** `src-tauri/src/web.rs`, a module of its own for the sources of the states, the page of the class from the entry before.
+* **Goal:** (1) When state, school type, year and subject are known, the app reads the official list of the state and offers the documents that fit, with the title and the validity as the state writes them. The teacher chooses one with a click, and it is loaded, kept and used like one that they added. (2) The app never chooses by itself between an old and a new one. (3) Bavaria, Baden-Württemberg and Saxony have the text as web pages, the others as PDF. (4) What the app reads is only on the hosts of a fixed list in the code. No address comes from the model or, unchecked, from a page. (5) It reads only after a click of the teacher, one page after the other, keeps to `robots.txt` and its waiting times, and does not get around a refusal or a check for robots. For Saarland and Thuringia the way by hand stays. (6) When a site has changed, is not reachable or offers nothing that fits, the page says so and offers the way by hand at once. It never offers half a list as a whole one. (7) The document stays on the teacher's computer, is not supplied with the app and not passed on by it, except for the parts that go to the AI as with every other file. The source is named and linked. (8) Begin with the states whose lists are the most regular; a state that is not done has the way by hand and is named in the closing note.
+* **Sources, looked at on 2026-12-25 (each example answered, except where noted):**
+  - BW: `https://www.bildungsplaene-bw.de/,Lde/30823695` (Gymnasium), `/,Lde/32179355` (Sek I). HTML; `robots.txt` forbids `*.pdf` and wants 2 s. Which version counts for which year: `/,Lde/25863458`.
+  - BY: `https://www.lehrplanplus.bayern.de/fachlehrplan/gymnasium/8/physik`. HTML with the full text; 5 s; `/*/inhalt/`, `/suche/`, `/zusatzinformationen/`, `/pdf/` are excluded; addresses are not fully regular.
+  - BE: `https://www.berlin.de/sen/bildung/unterricht/faecher-rahmenlehrplaene/rahmenlehrplaene/klasse-1-10/`. PDF, mostly on the server of BB.
+  - BB: `https://bildungsserver.berlin-brandenburg.de/unterricht/rahmenlehrplaene/jahrgangsstufen-1-10`. PDF; old versions are listed too.
+  - HB: `https://www.lis.bremen.de/schulqualitaet/bildungsplaene/sekundarbereich-i-21953`. PDF; read the text of the links.
+  - HH: `https://www.hamburg.de/politik-und-verwaltung/behoerden/bsfb/veroeffentlichungen/bildungsplaene`, below it `/gym-seki-122942` and `/stadtteilschule-2022-122976`. PDF on `dokumente.hamburg.de`.
+  - HE: `https://kultus.hessen.de/unterricht/kerncurricula-und-lehrplaene/kerncurricula/sekundarstufe-i-kerncurricula`. PDF; the texts of the links are very regular.
+  - MV: `https://www.bildung-mv.de/unterricht/rahmenplaene/rahmenplaene-fuer-die-allgemein-bildenden-faecher/`, then one page for each subject with the validity. PDF; the new one for Physik counts only from 2027-08-01.
+  - NI: `https://cuvo.nibis.de/cuvo.php`, search by address with `p=search&k0_0=Schulbereich&v0_0=Sek+I&k0_1=Fach&v0_1=Physik`. PDF; very regular.
+  - NW: `https://lehrplannavigator.nrw.de/lehrplannavigator-sekundarstufe-i-richtlinien-und-kernlehrplaene`. PDF, two steps; old ones and samples stand beside.
+  - RP: `https://bildung.rlp.de/lehrplaene`. PDF; the list is JSON in the attribute `data-files`. One PDF is protected against copying.
+  - SL: addresses only from a search; the site answered 403 with a check for robots.
+  - SN: `https://www.schulportal.sachsen.de/lplandb/`, all addresses in `/lplandb/sitemap.xml`. HTML and PDF.
+  - ST: `https://www.bildung-lsa.de/informationsportal/unterricht/gymnasium/schulformbezogene_informationen/lehrplan.htm`, the same with `sekundarschule`. PDF; the subject is only in the heading.
+  - SH: `https://fachportal.lernnetz.de/sh/fachanforderungen.html`. PDF, one page for each subject; repealed ones are listed.
+  - TH: `https://www.schulportal-thueringen.de/lehrplaene`. `robots.txt` excludes all but a few search engines.
+* **Terms:** they differ and were read only in part. Saxony-Anhalt prints CC BY-SA 3.0 in its documents, Berlin CC BY-ND 4.0 in the one for Mathematik, and Bavaria says that the texts are not under copyright. Hesse allows storing on the user's own disk. The general terms of NW, RP, HH, BW, MV and others reserve the rights or allow private copies, and the documents of 2015 for BE and BB forbid electronic processing except for purposes of schools. Whether curricula are official works without copyright (§ 5 UrhG) was not found settled. That is why nothing is supplied, and why the teacher loads it, as in a browser. Read the terms of a state again before its source is added, and leave a state on the way by hand when they speak against loading.
+* **Not part of it:** a server of ours in between, the materials and tasks on these sites, vocational schools, checking for new versions by itself.
+* **Proof:** for each state a test with a short invented page of the same structure, one with a changed structure that gives a clear refusal, and one with an old and a new version side by side. Tests for a redirect to a host that is not on the list, a file that is too large or no PDF, being offline, and a stop in the middle. By hand once for each state: two subjects, compared with the page in the browser, with the date in the closing note. The automatic checks never ask the real sites.
+* **Already built elsewhere (looked up 2026-12-25):** `src-tauri/src/web.rs` in this app and what the holidays do with a wrong or missing answer.
+* **Open question:** how does a user of a published app get a corrected address when a state changes its site, before there are automatic updates?
+* **Found by:** Felix, 2026-12-25 (all states instead of Bavaria); the sources by the planning session of the same day.
+* **Impact class:** behaviour
