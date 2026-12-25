@@ -763,7 +763,7 @@ it and `drain-findings.sh` works through it.
 ## 2026-12-24 — filed through the inbox spool
 
 ### 2026-12-24 — Say when the agent has finished or has a question
-* **ID:** f-20261224-11 · **Status:** open · **Area:** app · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261224-11 · **Status:** handled · **Area:** app · **Root:** - · **Entry:** lens · **Blocked:** none
 
 * **Defect:** a task can take minutes. A teacher who does something else meanwhile notices only by looking into the window that the agent has finished, asks something or was stopped by a limit. Proposed to Felix on 2026-12-24, who agreed: "Your ideas are very good. Let's implement all of them."
 * **Where:** `src-tauri/src/agent/shared.rs` (where a step is stored and told), `src-tauri/src/lib.rs`, the page for settings.
@@ -777,6 +777,16 @@ it and `drain-findings.sh` works through it.
 
 * **Already built elsewhere (looked up 2026-12-24, places only, not read in detail):** Hermes (`~/.hermes/hermes-agent`): `apps/desktop/electron/notification-ipc.ts`, `apps/desktop/electron/notification-linux.ts`, `agent/notification_presentation.py`: when a message is shown and what it says. Read these first and reuse what fits, or use it as a reference; see "Reuse before building" in `CLAUDE.md`.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"3f05b9f4aa9e40783eb799a26948e9ec73cc3da2064f07284f02a385741118c6","input_sha256":"a02a7c6d603b7f86473af1d13511e6f8cb61e477453513dc2fe823c1434c775e","kind":"mutation-receipt","operation":"be1929f556e744fe4a894ed38cde7e31cb3cce16a39ef0d06daef0dead7baf8a","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-11"],"target":"f-20261224-11","v":1} -->
+
+* **Done (2026-12-25):** when a chat has finished, has a question or cannot go on, and the teacher does not see it, the computer shows a message. A chat counts as seen only when the window shows it and is in front; before, an open chat behind another program counted too. The message has the name of the chat and one sentence, nothing of the content. As long as a chat is called like its first message, it is "Ein neuer Chat". Chats that end together, or within 20 seconds after a message, share one ("In 3 Chats gibt es etwas Neues"). A click brings the window to the front and opens the chat, or the start page for several. A chat that the teacher stopped themselves causes none. The settings have "Meldungen des Computers", switched on at first. If the system refuses, only a line is logged.
+* **Commits:** 27d2438, b465aca, d03566d (the first did not compile on Windows and macOS: run 51692865663).
+* **Decision:** d-20261225-01.
+* **Reuse:** Hermes' `notification-linux.ts` was the model for Linux: ask what the service can do, the action "default", tell messages of other programs apart, listen before showing. No code was copied. Studio and Korrigio have nothing for it.
+* **Proof:** tests for each state, seen and unseen, stopped, answered, deleted, unnamed, several at once, the pause, switched off, the window in the background, the click, and the Linux service (clicks on other messages, a message that goes away, a refusal). Ten single faults in the code each turned a test red. The built app was driven on a private desktop (KWin, Wayland) with a small message service: one message for one chat behind another window, one for two more, a click opened the chat and the window came to the front. Plasma 6.6.6 accepted the same message on the real desktop.
+* **Not proven:** nobody has seen a message on Windows or macOS; there the code is compiled and its library was read. Windows shows messages only for the installed app. The clicks and both systems belong to the trial on real computers before a release (`docs/CONCEPT.md`, "Build order").
+* **CI:** run 51694113033 on d03566d green in all six jobs on Windows, macOS and Linux.
+* **Review:** five rounds by agy (Gemini, another family than the author); adopted r1=10 r2=5 r3=0, for the licence file 0, for the import 0. The one real mistake that the lenses did not find was the missing import for Windows and macOS: the check of these parts had used a stand-in for tauri instead of the library itself.
+<!-- ledger-meta {"command":"close","effect_lines":8,"effect_sha256":"28e969f5c6174c7bad4b35eb6919d4952f92f964b40dec0774e39c5122be6901","header_sha256":"f027733f0cac9e5e91262a6d4070f25ef40e30d737358a3ae46c12095f37d85c","header_status":"handled","input_sha256":"77f7df75576fc03294f2a9e1ad872f94bfeafe990e6e93f01d1c656466fb6d59","kind":"mutation-receipt","operation":"3f8e1f9aa1e49c7b7f81211e215e17971bd1b62a182ee4bcbcfe74b90c3546cc","options":{"section":null},"request_id_sha256":null,"results":["f-20261224-11"],"target":"f-20261224-11","v":1} -->
 
 ---
 
