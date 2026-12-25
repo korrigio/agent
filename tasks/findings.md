@@ -1054,7 +1054,7 @@ it and `drain-findings.sh` works through it.
 
 ### 2026-12-25 — Exams with points, solutions and two groups
 
-* **ID:** f-20261225-10 · **Status:** open · **Area:** lessons · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261225-10 · **Status:** handled · **Area:** lessons · **Root:** - · **Entry:** lens · **Blocked:** none
 
 * **Defect:** an exam is among the most laborious things that teachers prepare, and `docs/CONCEPT.md` names it as a typical task. `src-tauri/src/agent/teaching.md` has one paragraph about it: agree on tasks and points, test only what was taught. It says nothing about the solutions with points for each step, about groups A and B, or about checking that the points of the sheet, its parts and the solutions agree. A mistake there is noticed during the exam.
 * **Where:** `src-tauri/src/agent/teaching.md` and, only if a check needs it, a small script in `workspace/office/`.
@@ -1064,6 +1064,16 @@ it and `drain-findings.sh` works through it.
 * **Already built elsewhere (looked up 2026-12-25):** Korrigio reads an exam and its "Erwartungshorizont" from documents, and its texts show the words teachers know ("Aufgabenstellung", "Teilaufgabe", "BE"). Take over the words, nothing about how Korrigio corrects or grades.
 * **Found by:** the planning session, 2026-12-25, after Felix asked for additions that do not wait for his test. The idea is not his own wish.
 * **Impact class:** behaviour
+
+**Handled 2026-12-25** in 5190c13, drain session 15593661-4470-4984-9c67-7216b322d3c4.
+
+- **Built:** `teaching.md` has a section "Exams" with all six points of the goal, and a rule about an easier and a harder version of a worksheet. `docs/CONCEPT.md` says it in two sentences.
+- **No script for the check:** the agent reads its finished files with `read_text` and adds up in Python. A script would have to know every way in which teachers write points and lay out a sheet, and would be wrong without a sign when it does not.
+- **Repaired on the way:** `read_text` left out the headers and footers of a first page and of even pages, where an exam often has its group or its total. Now it reads those that the document shows, each once.
+- **Tests:** with the simulated service, four files of an exam with two groups; in the solutions of group B the total is right and the tasks are not. Python finds it in the finished files, and only the corrected ones are saved. The rules are in the instructions that a chat gets. Headers and footers for two sections in every combination, seen red for four faults.
+- **Reuse:** only the words from Korrigio ("Erwartungshorizont", "BE"), nothing about how it corrects.
+- **Not proven:** whether the exams are good and a real model keeps to the rules. What to look at is noted in f-20261223-06.
+<!-- ledger-meta {"command":"close","effect_lines":8,"effect_sha256":"e119782f2042cf48c24a37defe9bd1beb955ac4b145ed4d25780c21b8a7b2e1e","header_sha256":"a890c056cf173b4d2cf976a02d67e8d70599d9d311628c377268648ca47d4747","header_status":"handled","input_sha256":"cd965cfdb77be14a910394ac440cd7f5558cd622d5afc4646131627bd0644307","kind":"mutation-receipt","operation":"05b830aa63b953e7d9d882ba80e1596e687589098a588815176998408070f544","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-10"],"target":"f-20261225-10","v":1} -->
 
 ### 2026-12-25 — Use a lesson again in another class
 
