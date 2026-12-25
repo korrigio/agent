@@ -1,5 +1,14 @@
-import { CircleCheck, FolderOpen, FolderPlus, type LucideIcon, Send, Undo2 } from "lucide-react";
+import {
+  ChevronRight,
+  CircleCheck,
+  FolderOpen,
+  FolderPlus,
+  type LucideIcon,
+  Send,
+  Undo2,
+} from "lucide-react";
 import { type ReactNode, useState } from "react";
+import { ABOUT_AGENTS, AboutAgents } from "./AboutAgents.tsx";
 import { Accounts, type AccountsProps, NAMES } from "./Accounts.tsx";
 import { BeginTalk, type TalkProps } from "./BeginTalk.tsx";
 import type { Class_Serialize as Class, Service } from "./bindings.ts";
@@ -29,13 +38,17 @@ const FACTS: { icon: LucideIcon; title: string; text: string }[] = [
   },
 ];
 
-function Explanation() {
+function Explanation({ children }: {
+  /** What an agent is. It stands where the word is used first. */
+  children: ReactNode;
+}) {
   return (
     <>
       <p>
         Hier bereitest du deinen Unterricht mit einem KI-Agenten vor. Ihr besprecht das Ziel und die
         Idee, und der Agent erstellt die Dateien, die du dafür brauchst.
       </p>
+      {children}
       <ul className="facts">
         {FACTS.map(({ icon: Icon, title, text }) => (
           <li key={title}>
@@ -56,7 +69,12 @@ export function Help() {
   return (
     <div className="page">
       <h1>So funktioniert's</h1>
-      <Explanation />
+      <Explanation>
+        <section className="about-agents" aria-labelledby="about-agents">
+          <h2 id="about-agents">{ABOUT_AGENTS}</h2>
+          <AboutAgents />
+        </section>
+      </Explanation>
     </div>
   );
 }
@@ -82,7 +100,15 @@ export function Welcome({ accounts, connected, classes, busy, talk, onChooseFold
   return (
     <div className="page">
       <h1>Willkommen bei Korrigio Agent</h1>
-      <Explanation />
+      <Explanation>
+        <details className="about-agents">
+          <summary>
+            <ChevronRight />
+            {ABOUT_AGENTS}
+          </summary>
+          <AboutAgents />
+        </details>
+      </Explanation>
       <h2>In drei Schritten geht es los</h2>
       <ol className="first-steps">
         <FirstStep

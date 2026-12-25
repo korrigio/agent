@@ -131,7 +131,8 @@ keyboard reaches it.
 **The first start** explains in a few sentences what the app does, and leads through three steps: connect an AI, choose a
 folder, and, if the teacher likes, a talk with the agent to get to know each other. It says why a folder is needed, that the agent
 cannot open any other folder, that every change can be undone, and that messages, what the agent reads and its web searches go to OpenAI or
-Google. The explanation stays available as "So funktioniert's". **Every later start** begins with a message field, a choice of the class and the latest
+Google. What an AI agent is and how it differs from a chat with an AI is explained there too, in a few sentences and with a picture; on
+the first start this is closed until the teacher wants to know it. The explanation stays available as "So funktioniert's". **Every later start** begins with a message field, a choice of the class and the latest
 chats, those that wait for the teacher first.
 
 **Settings** has everything in one place, divided into points: AI accounts, model and thoroughness, memory, wording, speaking, messages of

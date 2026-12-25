@@ -503,12 +503,57 @@ test("somebody who used the app before is not introduced to it", async () => {
   await vi.waitFor(() => expect(called("write_settings").length).toBe(1));
 });
 
-test("explains itself again", async () => {
+/** The only thing that a screen reader gets for the picture. */
+const PICTURE = {
+  name:
+    "KI-Chat: Du stellst eine Frage, die KI antwortet mit einem Text. KI-Agent: Du gibst einen " +
+    "Auftrag, die KI liest Material, erstellt eine Datei und prüft das Ergebnis, wenn nötig " +
+    "mehrmals. Dann bekommst du die fertige Datei.",
+};
+
+test("explains itself again, beginning with what an agent is", async () => {
   answers.list_classes = () => [];
   render(<App />);
   await click("So funktioniert's");
   await screen.findByRole("heading", { name: "So funktioniert's", level: 1 });
-  screen.getByText(/Andere Ordner kann er nicht öffnen/);
+  const chapter = screen.getByRole("region", { name: "Was ist ein KI-Agent?" });
+  within(chapter).getByText(/^Ein KI-Agent nutzt dieselbe KI, aber er kann auch handeln/);
+  within(chapter).getByText(/^Auch ein Agent macht Fehler/);
+  const picture = within(chapter).getByRole("img", PICTURE);
+  expect(picture.children.length).toBe(1);
+  expect(picture.children[0].ariaHidden).toBe("true");
+  const rows = [...picture.querySelectorAll(".way")];
+  expect(rows.map((row) => [...row.querySelectorAll(".step")].map((one) => one.textContent)))
+    .toEqual([
+      ["Frage", "KI", "Text"],
+      ["Auftrag", "KI", "Material lesen", "Datei erstellen", "Ergebnis prüfen", "Fertige Datei"],
+    ]);
+  expect([...picture.querySelectorAll("strong")].map((one) => one.textContent))
+    .toEqual(["KI-Chat", "KI-Agent"]);
+  expect(chapter.textContent).not.toMatch(/LLM|Sprachmodell|Internet/);
+  const fact = screen.getByText(/Andere Ordner kann er nicht öffnen/);
+  expect(chapter.compareDocumentPosition(fact)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  const intro = screen.getByText(/^Hier bereitest du deinen Unterricht mit einem KI-Agenten vor/);
+  expect(chapter.compareDocumentPosition(intro)).toBe(Node.DOCUMENT_POSITION_PRECEDING);
+});
+
+test("the first start explains what an agent is as soon as the teacher asks", async () => {
+  answers.read_settings = () => FIRST_START;
+  render(<App />);
+  await screen.findByRole("heading", WELCOME);
+  const question = screen.getByText("Was ist ein KI-Agent?");
+  const chapter = question.closest("details")!;
+  // The system opens it with the keyboard as well.
+  expect(question).toBe(chapter.querySelector(":scope > summary"));
+  const intro = screen.getByText(/^Hier bereitest du deinen Unterricht mit einem KI-Agenten vor/);
+  expect(intro.nextElementSibling).toBe(chapter);
+  expect(chapter.open).toBe(false);
+  fireEvent.click(question);
+  expect(chapter.open).toBe(true);
+  within(chapter).getByText(/^Ein KI-Agent nutzt dieselbe KI, aber er kann auch handeln/);
+  within(chapter).getByRole("img", PICTURE);
+  fireEvent.click(question);
+  expect(chapter.open).toBe(false);
 });
 
 const settingsMenu = () =>
@@ -633,6 +678,10 @@ test("what has begun in a point of the settings goes on beside another one", asy
   await click("Meldungen");
   fireEvent.click(screen.getByRole("checkbox"));
   await screen.findByRole("alert");
+  // The problem of the wording also stays when this one is over.
+  answers.write_settings = () => null;
+  fireEvent.click(screen.getByRole("checkbox"));
+  await vi.waitFor(() => expect(alert()).toBeUndefined());
   await click("Schreibweise");
   expect(alert()).toBe(explain({ kind: "failed" }));
 });
