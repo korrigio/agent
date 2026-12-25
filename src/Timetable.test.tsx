@@ -73,6 +73,8 @@ beforeEach(() => {
   vi.useFakeTimers({
     toFake: ["Date", "setInterval", "clearInterval"],
     now: new Date(2027, 0, 13, 12),
+    // `waitFor` looks again with `setInterval`. In a clock that stands still it would only see changes of the page.
+    shouldAdvanceTime: true,
   });
   calls = [];
   refusals = {};
@@ -126,6 +128,9 @@ const choose = (menu: RegExp, option: string) => {
   fireEvent.click(screen.getByRole("combobox", { name: menu }));
   fireEvent.click(screen.getByRole("option", { name: option }));
 };
+
+/** As long as the app reads a timetable, its buttons do nothing. */
+const free = (name: string) => waitFor(() => expect(button(name).disabled).toBe(false));
 
 const onSettings = vi.fn();
 
@@ -514,11 +519,11 @@ test("the calendar asks for the classes and says why the link could not be read"
   fireEvent.click(dialog.getByRole("button", { name: "Schließen" }));
 
   delete refusals.renew_timetable;
-  const before = called("read_week").length;
   click("Noch einmal versuchen");
   await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   expect(called("renew_timetable").at(-1)).toEqual({ isWanted: true });
-  await waitFor(() => expect(called("read_week").length).toBeGreaterThan(before));
+  const wanted = calls.findLastIndex(([name]) => name === "renew_timetable");
+  await waitFor(() => expect(calls.slice(wanted).map(([name]) => name)).toContain("read_week"));
 });
 
 test("a lesson of the program with its class needs nothing more", async () => {
@@ -591,6 +596,7 @@ test("connects a link, which does not stay in the window", async () => {
   expect(screen.getByLabelText<HTMLInputElement>("Kalender-Link").value).toBe("");
   type("Kalender-Link", "falsch");
   refusals.connect_timetable = "notALink";
+  await free("Verbinden");
   click("Verbinden");
   await screen.findByText(/kein Kalender-Link/);
   click("Abbrechen");
@@ -694,6 +700,8 @@ test("on another computer the link is asked for once more", async () => {
 test("a file is chosen, and a timetable is removed after one question", async () => {
   render(<Point />);
   await screen.findByLabelText("Kalender-Link");
+  // The app looks before and after it has read the link.
+  await waitFor(() => expect(called("timetable_source").length).toBe(2));
   // The teacher closes the dialog without a file.
   answers.import_timetable = false;
   const looked = called("timetable_source").length;
@@ -710,6 +718,7 @@ test("a file is chosen, and a timetable is removed after one question", async ()
   await screen.findByText("Aus der Datei „Plan.ics“");
   expect(screen.queryByRole("button", { name: "Jetzt aktualisieren" })).toBeNull();
 
+  await free("Entfernen …");
   click("Entfernen …");
   click("Behalten");
   expect(called("remove_timetable")).toEqual([]);

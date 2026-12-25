@@ -79,7 +79,8 @@ beforeEach(() => {
   offered = [];
   [broken, refusal, late] = [null, null, null];
   calls = [];
-  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  // `findBy…` looks again with `setInterval`. In a clock that stands still it would only see changes of the page.
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"], shouldAdvanceTime: true });
   Element.prototype.scrollIntoView = () => {};
   mockIPC((command, input) => {
     if (command === "read_upcoming") {
