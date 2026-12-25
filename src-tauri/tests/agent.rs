@@ -899,6 +899,88 @@ async fn creates_checks_corrects_and_saves_a_lesson_with_chatgpt() {
     creates_a_lesson(Service::ChatGpt).await;
 }
 
+/// The instructions want the agent to add up the points in the finished files. Here it can: in the solutions of group B the total
+/// is right and the points of the tasks are not. That is found and corrected before anything is saved.
+#[tokio::test]
+async fn an_exam_whose_points_do_not_agree_is_corrected_before_it_is_saved() {
+    let files = [
+        "8b/Prüfung A.docx",
+        "8b/Prüfung B.docx",
+        "8b/Erwartungshorizont A.docx",
+        "8b/Erwartungshorizont B.docx",
+    ];
+    let write = |file: &str, points: [u32; 2]| {
+        let texts = [
+            format!("{file}: Gesamt 10 BE"),
+            format!("1. Beschreibe die Karte. ({} BE)", points[0]),
+            format!("2. Erkläre den Unterschied. ({} BE)", points[1]),
+        ];
+        let blocks = texts.map(|text| json!({ "type": "paragraph", "text": text }));
+        format!(
+            "import json, office\njson.dump({}, open('spec.json', 'w'))\n\
+             office.run('docx_create', 'spec.json', '{file}')\nos.remove('spec.json')\n",
+            json!({ "blocks": blocks })
+        )
+    };
+    let compare = format!(
+        r#"
+import re, read_text
+def check_points(file):
+    text = read_text.text(file)
+    tasks = [int(it) for it in re.findall(r"\((\d+) BE\)", text)]
+    # The points of each task, and whether they give the total that is written there.
+    return tasks, sum(tasks) == int(re.search(r"Gesamt (\d+) BE", text)[1])
+sheet = check_points({:?})
+for file in {files:?}:
+    print(file, check_points(file) == sheet and sheet[1])
+"#,
+        files[0]
+    );
+    let first: String = files[..3].iter().map(|file| write(file, [4, 6])).collect();
+    let mut replies = vec![
+        python(&(first + &write(files[3], [5, 5]))),
+        python(&compare),
+        python(&write(files[3], [4, 6])),
+        python(&compare),
+    ];
+    replies.extend(files.map(look));
+    replies.extend([save(&files), say("Fertig.")]);
+    let world = World::new(replies).await;
+    world
+        .finish("Eine Prüfung mit zwei Gruppen und Erwartungshorizont, bitte.")
+        .await;
+    let results = world.results();
+    for (result, last) in [(&results[1], "False"), (&results[3], "True")] {
+        for (file, agrees) in files.iter().zip(["True", "True", "True", last]) {
+            assert!(result.contains(&format!("{file} {agrees}")), "{results:?}");
+        }
+    }
+    assert_eq!(world.files().len(), 4);
+    for file in files {
+        let saved = world.teacher(&read_lines(file)).await;
+        for part in [file, "Gesamt 10 BE", "(4 BE)", "(6 BE)"] {
+            assert!(saved.contains(part), "{file}: {saved}");
+        }
+        assert!(!saved.contains("(5 BE)"), "{file}: {saved}");
+    }
+    // Whether a real model keeps to it, only a real account can show.
+    let instructions = world.requests()[0]["systemInstruction"].to_string();
+    for rule in [
+        "**Offer, do not force.**",
+        "**Points.**",
+        "**Time.**",
+        "**Solutions**",
+        "**Groups A and B**",
+        "**Check before you save.**",
+        "An easier and a harder version",
+    ] {
+        assert!(
+            instructions.contains(rule),
+            "{rule} is not in the instructions"
+        );
+    }
+}
+
 #[tokio::test]
 async fn builds_on_what_the_teacher_changed_in_between() {
     let world = World::new(vec![

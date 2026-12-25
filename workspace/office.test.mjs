@@ -156,3 +156,43 @@ os.symlink("/office", "neu/link")
     Object.keys(files),
   );
 });
+
+Deno.test("reads the headers and footers that the pages show, each once", async () => {
+  const { output } = await succeed(`
+from docx import Document
+import read_text
+def show(first, even):
+    """The first and the second section have a first page of their own or not. Only the footer of its first page belongs to the
+    second section, everything else comes from the first one."""
+    sheet = Document()
+    sheet.add_section()
+    sections = sheet.sections
+    sections[0].header.paragraphs[0].text = "oben"
+    sections[0].footer.paragraphs[0].text = "unten"
+    sections[0].first_page_header.paragraphs[0].text = "erste oben"
+    sections[0].even_page_header.paragraphs[0].text = "gerade oben"
+    sections[0].first_page_footer.paragraphs[0].text = "erste unten"
+    sections[0].even_page_footer.paragraphs[0].text = "gerade unten"
+    sections[1].first_page_footer.is_linked_to_previous = False
+    sections[1].first_page_footer.paragraphs[0].text = "zweite unten"
+    for section, value in zip(sections, first):
+        section.different_first_page_header_footer = value
+    sheet.settings.odd_and_even_pages_header_footer = even
+    sheet.save("a.docx")
+    print(*read_text.text("a.docx").strip().split("\\n"), sep=", ")
+show([False, False], False)
+show([False, False], True)
+show([True, False], False)
+show([False, True], False)
+show([True, True], False)
+`);
+  const expected = [
+    "--- header ---, oben, --- footer ---, unten",
+    "--- header ---, oben, --- header ---, gerade oben, --- footer ---, unten, --- footer ---, gerade unten",
+    "--- header ---, oben, --- header ---, erste oben, --- footer ---, unten, --- footer ---, erste unten",
+    "--- header ---, oben, --- header ---, erste oben, --- footer ---, unten, --- footer ---, zweite unten",
+    "--- header ---, oben, --- header ---, erste oben, --- footer ---, unten, --- footer ---, erste unten, --- footer ---, zweite unten",
+    "",
+  ].join("\n");
+  check(output === expected, output);
+});

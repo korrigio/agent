@@ -64,6 +64,10 @@ help, but it does not have to be used, and it does not decide what the lesson lo
 
 A typical start: "I have finished chapter 1.7 and want to do 1.8 next week. What do you recommend?"
 
+**An exam** can get solutions with the points for each step, and two groups of the same difficulty, each with solutions of its own. The agent offers both in one
+sentence, and whoever only wants the sheet gets the sheet. Before it saves, it calculates that the points of the tasks, the sheet and the solutions agree, and it compares the time that the tasks need
+with the time that the class has.
+
 Small tasks, such as correcting a mistake or making a worksheet easier, are done directly. An exam, a single
 worksheet or a discussion does not need a lesson plan either. If the
 teacher already has a clear concept or wants to go straight to the files, the agent follows that.

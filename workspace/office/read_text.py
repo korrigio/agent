@@ -88,13 +88,30 @@ def _docx(path):
         if name == "Heading" and level.isdigit():
             headings[style.style_id] = int(level)
     yield from _lines(document.element.body, headings)
-    for title, parts in (
-        ("header", [section.header for section in document.sections]),
-        ("footer", [section.footer for section in document.sections]),
-    ):
-        for part in parts:
-            if not part.is_linked_to_previous and any(lines := list(_lines(part._element))):
-                yield from (f"--- {title} ---", *lines)
+    for title, parts in _headers_and_footers(document):
+        seen = []
+        for element in (part._element for part in parts):
+            # A section without its own has that of the section before.
+            if element not in seen:
+                seen.append(element)
+                if any(lines := list(_lines(element))):
+                    yield from (f"--- {title} ---", *lines)
+
+
+def _headers_and_footers(document):
+    """Those that the pages show. The ones for a first page and for even pages can be stored without being shown."""
+    has_even = document.settings.odd_and_even_pages_header_footer
+    headers, footers = [], []
+    for section in document.sections:
+        headers.append(section.header)
+        footers.append(section.footer)
+        if section.different_first_page_header_footer:
+            headers.append(section.first_page_header)
+            footers.append(section.first_page_footer)
+        if has_even:
+            headers.append(section.even_page_header)
+            footers.append(section.even_page_footer)
+    return ("header", headers), ("footer", footers)
 
 
 def _pptx(path):
