@@ -4,6 +4,7 @@ import { Conversation, type Talking } from "./Conversation.tsx";
 import { HandOver, type HandOverProps } from "./HandOver.tsx";
 import type { OpenFile } from "./Items.tsx";
 import { LessonsOfChat } from "./LessonsOfChat.tsx";
+import type { ReadingPosition } from "./readingPosition.ts";
 
 /** The open chat below its name. */
 export function Chat({ chat, entry, handOver, onDeleted, ...conversation }: {
@@ -13,6 +14,7 @@ export function Chat({ chat, entry, handOver, onDeleted, ...conversation }: {
   handOver: HandOverProps;
   onDeleted: () => void;
   place: { item?: number | null };
+  positions: Map<number, ReadingPosition>;
   onItems: (chat: number, items: Item[]) => void;
   onOpenFile: OpenFile;
 } & Talking) {

@@ -30,6 +30,7 @@ import { compare, time } from "./Files.tsx";
 import { FeedbackPanel, useFeedback } from "./Feedback.tsx";
 import { FilesButton, filesOf, FilesPanel } from "./FilesPanel.tsx";
 import { ask, explain } from "./problems.ts";
+import type { ReadingPosition } from "./readingPosition.ts";
 import { type Point, SettingsPage } from "./SettingsPage.tsx";
 import { useAction, useLatest } from "./useAction.ts";
 import { useBackup } from "./useBackup.ts";
@@ -94,6 +95,8 @@ export function App() {
   /** How a restore ended at this start, until the teacher has read it. */
   const [restoreEnd, setRestoreEnd] = useState<RestoreEnd | null>(null);
   const [choices] = useState(() => new Map<string, Choice>());
+  /** Where the teacher was in each chat that they opened since the app was started. */
+  const [positions] = useState(() => new Map<number, ReadingPosition>());
   /** The notices that were read since the app was started, also when that cannot be stored. */
   const [readNow, setReadNow] = useState<Service[]>([]);
   /** The first start is over, also when that cannot be stored. */
@@ -283,6 +286,7 @@ export function App() {
   const onDeleted = (deleted: number) => {
     forget(attached.get(`${deleted}`) ?? []);
     attached.delete(`${deleted}`);
+    positions.delete(deleted);
     setView((now) =>
       now.kind === "chat" && now.chat === deleted
         ? { kind: "chat", classId: openId, chat: null }
@@ -536,6 +540,7 @@ export function App() {
         chat={chat}
         entry={entry}
         place={view}
+        positions={positions}
         handOver={{
           classes,
           items: itemsOfChat,

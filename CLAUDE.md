@@ -126,6 +126,8 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
   front (`src/Conversation.tsx`).
 - What the teacher sets is in `src-tauri/src/settings.rs`. Every field there has a default, so that the file of an older
   version still counts; the window shows them in `src/SettingsPage.tsx`.
+- Where the teacher is in a chat is in `src/Transcript.tsx` and `src/readingPosition.ts`: at the end, which goes along, or at a line, which stays where it is
+  whatever changes. Nothing else scrolls a chat. Every message and list of steps has its place in `data-item`, and a running answer the one that it will have when it is finished.
 - What the teacher looks at beside a chat is in `src-tauri/src/agent/show.rs`; it uses little of the shared memory, so that
   the agent does not wait. The PDFs from which pages are drawn are kept in `src-tauri/src/pages/kept.rs` until the app is
   started again. The window asks every second whether the shown file has changed (`src/DocumentView.tsx`).

@@ -80,10 +80,10 @@ export function Items({ items, onOpenFile, onOpenLink }: {
   onOpenLink: OpenLink;
 }) {
   return inGroups(items).map((group, index) => {
-    if (Array.isArray(group)) {
+    if ("steps" in group) {
       return (
-        <ul className="steps" key={index}>
-          {withoutRepeats(group).map((step, position) => {
+        <ul className="steps" data-item={group.place} key={index}>
+          {withoutRepeats(group.steps).map((step, position) => {
             const Icon = STEPS[step.kind];
             return (
               <li key={position}>
@@ -188,20 +188,19 @@ function Origin({ of: { chat, class: className, summary } }: { of: ChatOrigin })
   );
 }
 
-type Said = {
-  said: Extract<Item, { kind: "teacher" | "agent" }>;
-  /** Its place among all items, where a search leads to. */
-  place: number;
-};
+/** With the place of the message or the first step among all items. A search leads there, and reading goes on there. */
+type Group =
+  & ({ said: Extract<Item, { kind: "teacher" | "agent" }> } | { steps: Step[] })
+  & { place: number };
 
 /** Messages, and between them lists of steps. */
-function inGroups(items: Item[]): (Said | Step[])[] {
-  const groups: (Said | Step[])[] = [];
+function inGroups(items: Item[]): Group[] {
+  const groups: Group[] = [];
   for (const [place, item] of items.entries()) {
     const last = groups.at(-1);
     if (item.kind === "teacher" || item.kind === "agent") groups.push({ said: item, place });
-    else if (Array.isArray(last)) last.push(item);
-    else groups.push([item]);
+    else if (last && "steps" in last) last.steps.push(item);
+    else groups.push({ steps: [item], place });
   }
   return groups;
 }

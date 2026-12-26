@@ -146,8 +146,6 @@ let clickMessage: (chat: number | null) => void;
 let watching: Problem | null;
 /** What else was said and done in every chat. */
 let more: Item[];
-/** Tells the next step in the open chat. */
-let tell: (step: Progress) => void;
 /** A chat in which only its name was said. */
 const chat = (id: number, rest: Partial<ChatEntry> = {}): ChatEntry => ({
   id,
@@ -257,7 +255,6 @@ beforeEach(() => {
     }
     if (command === "open_chat") {
       const { chat, progress } = input as { chat: number; progress: Channel<Progress> };
-      tell = (step) => progress.onmessage(step);
       const known = chats.find(({ id }) => id === chat)!;
       const live = known.state === "working" ? { text: "", waiting: null } : null;
       const said = [{
@@ -1760,6 +1757,29 @@ test("moves between chats while the agent works", async () => {
   await screen.findByRole("heading", { name: "8b Erdkunde" });
 });
 
+test("a chat is found again where the teacher was", async () => {
+  chats = [chat(1), chat(2)];
+  const sizes = { clientHeight: 200, scrollHeight: 1000 };
+  for (const [name, value] of Object.entries(sizes)) {
+    Object.defineProperty(HTMLElement.prototype, name, { configurable: true, get: () => value });
+  }
+  try {
+    render(<App />);
+    await openChat("Chat 1");
+    const latest = () => screen.queryByRole("button", { name: "Neueste" });
+    const box = document.querySelector(".conversation")!;
+    box.scrollTop = 300;
+    fireEvent.scroll(box);
+    expect(latest()).not.toBeNull();
+    await openChat("Chat 2");
+    expect(latest()).toBeNull();
+    await openChat("Chat 1");
+    expect(latest()).not.toBeNull();
+  } finally {
+    for (const name of Object.keys(sizes)) Reflect.deleteProperty(HTMLElement.prototype, name);
+  }
+});
+
 test("a new chat opens as soon as it has begun", async () => {
   await start();
   answers.begin_chat = () => {
@@ -2142,7 +2162,7 @@ test("a late answer to earlier words does not replace the newest one", async () 
     .toEqual([expect.stringMatching(/^Chat 2/)]);
 });
 
-test("a search leads to an answer between other steps, and stays there", async () => {
+test("a search leads to an answer between other steps", async () => {
   chats = [chat(1)];
   const answer = (text: string): Item => ({
     kind: "agent",
@@ -2162,11 +2182,6 @@ test("a search leads to an answer between other steps, and stays there", async (
   search("erstens");
   fireEvent.click(await screen.findByRole("button", { name: /^Chat 1tens/ }));
   await vi.waitFor(() => expect(sought()).toBe("Erstens."));
-  // The next step of the agent does not scroll away.
-  const log = screen.getByRole("log");
-  Object.defineProperty(log, "scrollHeight", { value: 1000 });
-  act(() => tell({ kind: "item", value: { kind: "listed" } }));
-  expect(log.scrollTop).toBe(0);
   answers.search_chats = found(5);
   search("zweitens");
   await vi.waitFor(() => expect(called("search_chats").length).toBe(2));

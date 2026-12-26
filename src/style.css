@@ -1231,22 +1231,53 @@ button.more {
 }
 
 .conversation {
-  display: flex;
   flex: 1;
-  flex-direction: column;
-  gap: 1rem;
   align-self: center;
   /* Wider than the message field, so that the scrollbar has room beside what is said. */
   width: calc(100% + 2rem);
   max-width: 46rem;
   min-height: 0;
-  padding: 0 1rem 1rem;
   overflow-y: auto;
+  /* `Transcript.tsx` keeps the line that is read in its place. The browser would move it a second time. */
+  overflow-anchor: none;
 }
 
-/* Otherwise long texts would be squeezed instead of scrolling. */
-.conversation > * {
-  flex: none;
+.said {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 0 1rem 1rem;
+}
+
+/* The way back to the question is also there at the end, where nothing can be scrolled away from under it. */
+.said.has-way-back {
+  padding-bottom: 3.5rem;
+}
+
+/* Above the lower edge of the chat, where it takes no room. */
+.ways-in-chat {
+  position: sticky;
+  bottom: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.ways-in-chat > div {
+  position: absolute;
+  bottom: 0.75rem;
+  display: flex;
+  gap: 0.5rem;
+  justify-content: center;
+  width: 100%;
+}
+
+.ways-in-chat button {
+  padding: 0.25rem 0.75rem;
+  font-size: 0.875rem;
+  pointer-events: auto;
+  border-color: var(--edge);
+  border-radius: 1rem;
+  box-shadow: 0 0.125rem 0.5rem var(--shadow);
 }
 
 /* A page that is read from top to bottom. */

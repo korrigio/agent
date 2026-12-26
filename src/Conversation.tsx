@@ -26,6 +26,8 @@ import {
 } from "./models.ts";
 import type { Marked } from "./places.ts";
 import { ask, explain, explainAi, explainPause } from "./problems.ts";
+import { positionIn, type ReadingPosition } from "./readingPosition.ts";
+import { Transcript, type TranscriptHandle } from "./Transcript.tsx";
 import { type Noticed, useNotice } from "./useNotice.tsx";
 import type { Speech } from "./useSpeech.ts";
 
@@ -59,9 +61,6 @@ const WAITING: Record<Waiting, string> = {
     "Ein anderer Chat rechnet gerade. Der Agent macht hier weiter, sobald dein Computer genug " +
     "Speicher frei hat.",
 };
-
-/** Nearer to the end than this, the text scrolls along. */
-const NEAR_END = 80;
 
 /** What every place needs where the teacher talks with the agent. */
 export type Talking = {
@@ -99,12 +98,15 @@ export function Conversation(
     marked,
     onConnect,
     place,
+    positions,
     onItems,
     onOpenFile,
   }: {
     chat: number;
     /** The message to begin with, as its place among all items. Another object means that it is wanted again. */
     place?: { item?: number | null };
+    /** Where the teacher was in each chat. */
+    positions: Map<number, ReadingPosition>;
     /** Everything said and done in the chat, now and after every step. */
     onItems: (chat: number, items: Item[]) => void;
     onOpenFile: OpenFile;
@@ -112,8 +114,7 @@ export function Conversation(
 ) {
   const [talk, setTalk] = useState<Talk | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const list = useRef<HTMLDivElement>(null);
-  const atEnd = useRef(true);
+  const transcript = useRef<TranscriptHandle>(null);
 
   useEffect(() => {
     let isShown = true;
@@ -137,19 +138,12 @@ export function Conversation(
     };
   }, [chat]);
 
-  useEffect(() => {
-    if (atEnd.current && list.current) list.current.scrollTop = list.current.scrollHeight;
-  }, [talk]);
-
   const items = talk?.items;
   const isLoaded = items !== undefined;
   useEffect(() => {
     if (!isLoaded || typeof place?.item !== "number") return;
-    const message = list.current?.querySelector<HTMLElement>(`[data-item="${place.item}"]`);
+    const message = transcript.current?.toItem(place.item);
     if (!message) return;
-    // Otherwise the next step of the agent would scroll away from it.
-    atEnd.current = false;
-    message.scrollIntoView({ block: "center" });
     message.classList.add("sought");
     return () => message.classList.remove("sought");
   }, [isLoaded, place]);
@@ -170,7 +164,7 @@ export function Conversation(
   const goOn = async (choice: Choice, command: () => ReturnType<typeof commands.sendMessage>) => {
     setProblem(null);
     if (!await mayGoTo(serviceOf(choice))) return false;
-    atEnd.current = true;
+    transcript.current?.toEnd();
     const result = await ask(command(), explain);
     if ("message" in result) {
       setProblem(result.message);
@@ -204,16 +198,14 @@ export function Conversation(
 
   return (
     <>
-      <div
-        className="conversation"
-        role="log"
-        ref={list}
-        onScroll={({ currentTarget: { scrollHeight, scrollTop, clientHeight } }) => {
-          atEnd.current = scrollHeight - scrollTop - clientHeight < NEAR_END;
-        }}
-      >
+      <Transcript position={positionIn(positions, chat)} ref={transcript}>
         <Items items={items ?? []} onOpenFile={onOpenFile} onOpenLink={openLink} />
-        {live?.text && <Markdown text={live.text} sources={[]} onOpenLink={openLink} />}
+        {live?.text && (
+          // The place that the finished answer will have, so that the teacher's line is found in it again.
+          <div data-item={talk?.items.length}>
+            <Markdown text={live.text} sources={[]} onOpenLink={openLink} />
+          </div>
+        )}
         {live && !live.text && (
           <p role="status" className="status">
             <LoaderCircle />
@@ -252,7 +244,7 @@ export function Conversation(
             </div>
           </div>
         )}
-      </div>
+      </Transcript>
       {notice}
       <MessageField
         hidden={notice !== null}

@@ -13,7 +13,7 @@ import type {
 } from "./bindings.ts";
 import { Conversation } from "./Conversation.tsx";
 import { NewChat } from "./NewChat.tsx";
-import type { Speech } from "./useSpeech.ts";
+import { agent, SILENT, talk } from "./testChat.ts";
 
 const QUESTION: Item = {
   kind: "teacher",
@@ -22,13 +22,6 @@ const QUESTION: Item = {
   places: [],
   files: [],
 };
-const agent = (text: string, rest: Partial<Extract<Item, { kind: "agent" }>> = {}): Item => ({
-  kind: "agent",
-  text,
-  sources: [],
-  searchSuggestions: null,
-  ...rest,
-});
 const saved: Item = {
   kind: "saved",
   description: "Blatt erstellt.",
@@ -38,12 +31,6 @@ const saved: Item = {
 const ASTRA: Choice = { model: "astra", effort: "balanced" };
 const HELIUM: Choice = { model: "helium", effort: "balanced" };
 const BOTH: Service[] = ["chatGpt", "gemini"];
-const talk = (items: Item[], pause: Pause | null = null): Talk => ({
-  choice: ASTRA,
-  items,
-  live: null,
-  pause,
-});
 const working = (items: Item[], text = ""): Talk => ({
   ...talk(items),
   live: { text, waiting: null },
@@ -103,23 +90,6 @@ const button = (name: string) => screen.getByRole<HTMLButtonElement>("button", {
 const log = () => screen.getByRole("log").textContent;
 const alert = () => screen.queryByRole("alert")?.textContent;
 
-/** Nobody speaks here, see Speak.test.tsx. */
-const SILENT: Speech = {
-  model: null,
-  loaded: null,
-  loadProblem: null,
-  speaking: null,
-  offeredIn: null,
-  problems: new Map(),
-  field: { current: null },
-  load: vi.fn(),
-  stopLoading: vi.fn(),
-  remove: vi.fn(),
-  closeOffer: vi.fn(),
-  begin: vi.fn(),
-  end: vi.fn(),
-};
-
 const talking = (connected: Service[], freeGemini: boolean) => ({
   access: { connected, freeGemini },
   drafts,
@@ -140,7 +110,13 @@ async function show(
     return render(<NewChat classId={3} wanted={wanted} {...props} onBegun={events.onBegun} />);
   }
   render(
-    <Conversation chat={4} {...props} onItems={events.onItems} onOpenFile={events.onOpenFile} />,
+    <Conversation
+      chat={4}
+      {...props}
+      positions={new Map()}
+      onItems={events.onItems}
+      onOpenFile={events.onOpenFile}
+    />,
   );
   await vi.waitFor(() => expect(screen.queryByRole("button", { name: /^Modell/ })).not.toBeNull());
 }
@@ -384,6 +360,7 @@ test("says why a chat cannot be shown", async () => {
     <Conversation
       chat={4}
       {...talking(["chatGpt"], false)}
+      positions={new Map()}
       onItems={events.onItems}
       onOpenFile={events.onOpenFile}
     />,
@@ -638,6 +615,7 @@ test("names saved files without a link when their class is gone", async () => {
     <Conversation
       chat={4}
       {...talking(["chatGpt"], false)}
+      positions={new Map()}
       onItems={events.onItems}
       onOpenFile={null}
     />,
