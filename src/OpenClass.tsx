@@ -6,7 +6,7 @@ import {
   commands,
 } from "./bindings.ts";
 import { BarLink, type View } from "./Bar.tsx";
-import { ChatList } from "./ChatList.tsx";
+import { ChatList, latestOf } from "./ChatList.tsx";
 import { EditClass } from "./EditClass.tsx";
 import { IconButton } from "./IconButton.tsx";
 import { ask, explain } from "./problems.ts";
@@ -44,11 +44,14 @@ export function OpenClass({ known, isNew, page, onChanged, onRemoved, ...props }
   const change = changeAnd(run, onChanged);
   const title = useRef<HTMLDivElement>(null);
 
-  // It can lie outside the visible part of the list when one of its chats was opened elsewhere.
+  // It can lie outside the visible part of the bar when one of its chats was opened elsewhere. The latest chats stand
+  // above the classes and mark the open one, so there the bar stays where it is.
+  // Only another open chat moves the bar, never news in the list.
   useEffect(() => {
+    if (latestOf(chats).some((one) => one.id === chat)) return;
     // Newer browsers return something here, which React would take for the end of the effect.
     title.current?.scrollIntoView({ block: "nearest" });
-  }, []);
+  }, [chat]);
 
   const remove = () =>
     run(async () => {

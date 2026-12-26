@@ -19,7 +19,6 @@ import {
 } from "./bindings.ts";
 import { Chat } from "./Chat.tsx";
 import { CurriculumPage, NewSchoolYear } from "./CurriculumPage.tsx";
-import { LatestChats } from "./ChatList.tsx";
 import { IconButton } from "./IconButton.tsx";
 import { LooseChats } from "./LooseChats.tsx";
 import { MissingFolders } from "./MissingFolders.tsx";
@@ -205,7 +204,7 @@ export function App() {
     setNotice(null);
     setView(next);
   }, [setProblem]);
-  // The teacher has clicked a message of the computer. If it is about several chats, the start page has the list of them.
+  // The teacher has clicked a message of the computer. If it is about several chats, the bar has the list of them.
   useEffect(() => {
     const clicked = new Channel<number | null>((chat) =>
       go(chat === null ? { kind: "start" } : { kind: "chat", classId: null, chat })
@@ -495,7 +494,6 @@ export function App() {
               if (chat.class !== null) showFile(chat.class, path);
             }}
           />
-          <LatestChats chats={chats ?? NO_CHATS} classNames={classNames} onOpen={openChat} />
         </NewChat>
       );
     }
@@ -570,6 +568,7 @@ export function App() {
         busy={busy}
         onGo={go}
         onOpenChat={openChat}
+        onDeleted={onDeleted}
         onCreate={create}
       />
       <main className="sheet">

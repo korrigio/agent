@@ -137,7 +137,9 @@ The app looks like a part of Korrigio: the same logo with the name "Korrigio Age
 same set (Lucide). Icons help to recognise things at a glance. Where an icon stands alone, its meaning appears when the mouse or the
 keyboard reaches it.
 
-- **Left: classes and chats.** The same bar on every page, also with the settings and "So funktioniert's". A chat is renamed
+- **Left: chats and classes.** The same bar on every page, also with the settings and "So funktioniert's". The latest chats of all
+  classes stand at the top, those that wait for the teacher first, so that one click changes between classes. Older chats stay below them
+  while they work, wait for the teacher or have something new. Then come the classes, and the open one has all its chats. A chat is renamed
   and deleted right there. A search finds words in all chats.
 - **Middle: the chat.** Formulas look like formulas. An answer can be copied with one click and keeps its headings, lists,
   tables and formulas in Word and in an e-mail. Photos and files can be dragged in, pasted or chosen, also before the first message
@@ -157,8 +159,8 @@ keyboard reaches it.
 folder, and, if the teacher likes, a talk with the agent to get to know each other. It says why a folder is needed, that the agent
 cannot open any other folder, that every change can be undone, and that messages, what the agent reads, the dates and lessons of the class and its web searches go
 to OpenAI or Google. What an AI agent is and how it differs from a chat with an AI is explained there too, in a few sentences and with a picture; on
-the first start this is closed until the teacher wants to know it. The explanation stays available as "So funktioniert's". **Every later start** begins with a message field, a choice of the class and the latest
-chats, those that wait for the teacher first. With a timetable the next lessons stand between them, see "Calendar and timetable".
+the first start this is closed until the teacher wants to know it. The explanation stays available as "So funktioniert's". **Every later start** begins with a message field and a choice of the class.
+With a timetable the next lessons stand below them, see "Calendar and timetable".
 
 **Settings** has everything in one place, divided into points: AI accounts, model and thoroughness, memory, wording, templates, speaking, messages of
 the computer, the calendar, the backup, and licences. A menu with an icon for each point stands on the right, in a small window above, and only the open point is shown.

@@ -222,6 +222,11 @@ const called = (command: string) =>
 const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>("button", { name });
 const click = async (name: string | RegExp) =>
   fireEvent.click(await screen.findByRole("button", { name }));
+/** Opens a chat from the latest ones in the bar. An open class shows its chats a second time. */
+const openChat = async (name: string) => {
+  const latest = within(await screen.findByRole("region", { name: "Letzte Chats" }));
+  fireEvent.click(await latest.findByRole("button", { name: new RegExp(`^${name}`) }));
+};
 const panel = () => screen.queryByRole("complementary", { name: "Dateien" });
 const rows = () =>
   [...document.querySelectorAll(".folder > button, .file > :first-child")].map((row) =>
@@ -237,7 +242,7 @@ const wait = (seconds: number) => act(() => vi.advanceTimersByTimeAsync(seconds 
 async function start(name = "Chat 4") {
   render(<App />);
   await click("8b Geografie");
-  await click(new RegExp(`^${name}`));
+  await openChat(name);
   await screen.findByText("Plane eine Stunde.");
 }
 
@@ -316,7 +321,7 @@ test("there is a panel beside a new chat, and none without a class", async () =>
   await click("Gedächtnis");
   expect(panel()).toBeNull();
   await click("Ohne Klasse");
-  await click(/^Chat 5/);
+  await openChat("Chat 5");
   await screen.findByText("Plane eine Stunde.");
   expect(panel()).toBeNull();
   expect(screen.queryByRole("button", { name: "Dateien" })).toBeNull();
@@ -364,7 +369,7 @@ test("the files of the chat come first", async () => {
   ];
   render(<App />);
   await click("8b Geografie");
-  await click(/^Chat 4/);
+  await openChat("Chat 4");
   await click("Dateien");
   const used = await screen.findByRole("region", { name: "In diesem Chat" });
   const names = () => within(used).getAllByRole("listitem").map((one) => one.textContent);
@@ -378,7 +383,7 @@ test("the files of the chat come first", async () => {
   expect(names()[0]).toBe("7.docxNeu");
   // Another chat has its own.
   items = [{ kind: "teacher", origin: null, text: "Etwas anderes.", places: [], files: [] }];
-  await click(/^Chat 5/);
+  await openChat("Chat 5");
   await screen.findByText("Etwas anderes.");
   expect(screen.queryByRole("region", { name: "In diesem Chat" })).toBeNull();
 });
@@ -403,7 +408,7 @@ test("a click in the chat opens the panel with the document", async () => {
   await pagesOfPlan();
   expect(called("show_document")).toEqual([{ class: 7, path: PLAN }]);
   // It stays while the teacher goes to another chat of the class, but not in another class.
-  await click(/^Chat 5/);
+  await openChat("Chat 5");
   await pagesOfPlan();
   await click("10c Mathe");
   await vi.waitFor(() => expect(called("list_files").at(-1)).toEqual({ class: 2 }));
@@ -755,9 +760,9 @@ test("places wait for their chat, and only ten fit into a message", async () => 
   const pages = await pagesOfPlan();
   await click("Stelle markieren");
   fireEvent.keyDown(pages, { key: "Enter" });
-  await click(/^Chat 5/);
+  await openChat("Chat 5");
   await vi.waitFor(() => expect(marks()).toEqual([]));
-  await click(/^Chat 4/);
+  await openChat("Chat 4");
   await vi.waitFor(() => expect(marks()[0].length).toBe(1));
   for (let press = 0; press < 12; press += 1) {
     fireEvent.keyDown(await pagesOfPlan(), { key: "Enter" });

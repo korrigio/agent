@@ -15,7 +15,7 @@ import type {
   Occasion_Serialize as Occasion,
 } from "./bindings.ts";
 import { Brand } from "./Brand.tsx";
-import { OtherChats } from "./ChatList.tsx";
+import { LatestChats } from "./ChatList.tsx";
 import { FoundChats, useChatSearch } from "./ChatSearch.tsx";
 import { SearchField } from "./SearchField.tsx";
 
@@ -43,7 +43,7 @@ export type View =
   | { kind: "settings" }
   | { kind: "help" };
 
-/** The left side of every page: all classes, and below the open one its chats. */
+/** The left side of every page: the latest chats of all classes, then the classes, and below the open one its chats. */
 export function Bar({ view, classes, chats, open, problem, chatsProblem, busy, ...actions }: {
   view: View;
   /** Nothing until they are loaded. */
@@ -60,9 +60,10 @@ export function Bar({ view, classes, chats, open, problem, chatsProblem, busy, .
   onGo: (view: View) => void;
   /** With the place of a message in it, if there is one to show. */
   onOpenChat: (chat: ChatEntry, item?: number | null) => void;
+  onDeleted: (chat: number) => void;
   onCreate: () => void;
 }) {
-  const { classNames, onGo, onOpenChat, onCreate } = actions;
+  const { classNames, onGo, onOpenChat, onDeleted, onCreate } = actions;
   const link = (icon: LucideIcon, name: string, to: View, isHere = view.kind === to.kind) => (
     <BarLink icon={icon} name={name} isHere={isHere} onClick={() => onGo(to)} />
   );
@@ -101,14 +102,13 @@ export function Bar({ view, classes, chats, open, problem, chatsProblem, busy, .
         )}
         {/* The lists stay as they are until the search is over. */}
         <div className="lists" hidden={isSearching}>
-          {/* The start page has them in the middle, see `LatestChats`. */}
-          {view.kind !== "start" && (
-            <OtherChats
-              chats={chats.filter((chat) => chat.class !== open?.classId)}
-              classNames={classNames}
-              onOpen={onOpenChat}
-            />
-          )}
+          <LatestChats
+            chats={chats}
+            open={view.kind === "chat" ? view.chat : null}
+            classNames={classNames}
+            onOpen={onOpenChat}
+            onDeleted={onDeleted}
+          />
           {classes && (
             <section aria-label="Klassen">
               <div className="section-head">

@@ -222,7 +222,7 @@ small {
   height: 100vh;
 }
 
-/* Only the classes scroll, so that the ways to the other pages are always there. */
+/* Only the chats and classes scroll, so that the ways to the other pages are always there. */
 .bar {
   --surface: var(--page);
   --raised: var(--sheet);
@@ -1263,12 +1263,7 @@ button.more {
   font-size: 0.875rem;
 }
 
-.latest {
-  width: 100%;
-  margin-top: 0.75rem;
-}
-
-:is(.latest, .upcoming) h2 {
+.upcoming h2 {
   font-size: 1.125rem;
 }
 
@@ -1449,10 +1444,6 @@ button.more {
 
 .went + form {
   margin-top: 0.5rem;
-}
-
-.latest .chats {
-  margin-right: 0;
 }
 
 :is(.facts, .agent-picture) {

@@ -1,6 +1,6 @@
 import type { Channel } from "@tauri-apps/api/core";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App } from "./App.tsx";
 import type { Dictation, DictationProblem, LoadProblem } from "./bindings.ts";
@@ -131,8 +131,8 @@ async function speak() {
 }
 
 async function openChat(name: string) {
-  if (!screen.queryByRole("button", { name: new RegExp(`^${name}`) })) await click("8b");
-  await press(await screen.findByRole("button", { name: new RegExp(`^${name}`) }));
+  const latest = within(await screen.findByRole("region", { name: "Letzte Chats" }));
+  await press(await latest.findByRole("button", { name: new RegExp(`^${name}`) }));
   await screen.findByText("Hallo.");
 }
 

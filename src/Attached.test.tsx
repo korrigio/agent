@@ -124,9 +124,10 @@ async function start() {
   await screen.findByLabelText("Nachricht");
 }
 
+/** Opens a chat from the latest ones in the bar. */
 async function openChat(name: string) {
-  await click("8b");
-  await click(new RegExp(`^${name}`));
+  const latest = within(await screen.findByRole("region", { name: "Letzte Chats" }));
+  fireEvent.click(await latest.findByRole("button", { name: new RegExp(`^${name}`) }));
   await screen.findByText("Hallo.");
 }
 
@@ -259,10 +260,10 @@ test("files stay when a message cannot be sent, and in their chat", async () => 
   await screen.findByText(/^Dieser Chat hat keinen Platz mehr dafür/);
   await wait(["Tafel.jpg"]);
 
-  await click(/^Chat 5/);
+  await openChat("Chat 5");
   await vi.waitFor(() => expect(called("open_chat").length).toBe(2));
   await wait([]);
-  await click(/^Chat 4/);
+  await openChat("Chat 4");
   await wait(["Tafel.jpg"]);
   refusals = {};
   await click("Senden");
@@ -276,11 +277,11 @@ test("files that come after the teacher went to another chat wait in theirs", as
   let ready = (_: Partial<Added>) => {};
   answers = [new Promise((done) => ready = done)];
   await click(ADD);
-  await click(/^Chat 5/);
+  await openChat("Chat 5");
   await vi.waitFor(() => expect(called("open_chat").length).toBe(2));
   await act(() => Promise.resolve(ready({ files: [PHOTO] })));
   expect(waiting()).toEqual([]);
-  await click(/^Chat 4/);
+  await openChat("Chat 4");
   await wait(["Tafel.jpg"]);
 });
 
@@ -377,6 +378,6 @@ test("names what was read in a chat whose class is gone", async () => {
     { kind: "opened", files: ["8b/Plan.docx"], added: ["Angehängt/Blatt.docx"] },
   ];
   await start();
-  await click(/^Chat 4/);
+  await openChat("Chat 4");
   await screen.findByText("Gelesen: „Plan.docx“, „Blatt.docx“");
 });
