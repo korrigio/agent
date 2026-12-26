@@ -1195,7 +1195,7 @@ it and `drain-findings.sh` works through it.
 
 ### 2026-12-25 — Each class has its curriculum, for every state
 
-* **ID:** f-20261225-14 · **Status:** open · **Area:** agent · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20261225-14 · **Status:** handled · **Area:** agent · **Root:** - · **Entry:** build · **Blocked:** none
 
 * **Defect:** `docs/CONCEPT.md` ("Schoolbook and curriculum") calls the curriculum often the most important source, but the app has no place for it. The agent has only the web search, which Gemini's free plan lacks, and otherwise what the model remembers. A teacher does not notice when that is an old curriculum or one of another state.
 * **Felix, 2026-12-25:** "I'm not sure if we should limit it to Bavaria, because now Corikio is across all Germany. Should the user be able to select one Lehrplan and then include this curriculum for each Bundesland?"
@@ -1207,6 +1207,14 @@ it and `drain-findings.sh` works through it.
 * **Open question:** how does the agent find the right section in 100 pages quickly and without much quota: by the table of contents, by a search for words, or both?
 * **Found by:** Felix, 2026-12-25 (all states instead of Bavaria), on an idea of the planning session of the same day. The entry "The agent reads the Bavarian curriculum directly" was taken back for it before it was in the ledger.
 * **Impact class:** behaviour
+* **Handled 2026-12-26** in 259caa5 (core and tools) and 57d55e6 (page and documents), decision d-20261226-02.
+* **Built:** each class has a page "Lehrplan" with school type, year and subject, the official page of each of the 16 states, and choosing or dropping a PDF, Word or text file. The app keeps up to 20 curricula in `chats.db` (format 9) with the text of every page. The teacher says which one counts for lower and for upper secondary; from 1 July on the class asks once whether that is still right. Chats get `search_curriculum` and `read_curriculum`. Without a curriculum the agent goes on as before and mentions once per class that one can be added.
+* **Open question answered:** by both, table of contents and search. Of four real documents one had no bookmarks, one had useless ones, and printed page numbers can differ from those of the file.
+* **Found on the way and repaired:** official PDFs are often encrypted without needing a password (Hamburg); the app could read none of them, also not when a teacher added one to a chat. `pycryptodome` in the closed workspace reads them.
+* **Proof by hand, 2026-12-26:** four real documents of three states (Hamburg Physik 46 pages, Lower Saxony 110 and 17, Rhineland-Palatinate 220 pages and 17 MB) were added and searched with the tools; the hits lay on the right pages, which was compared with the text of the documents. None is committed. Screenshots with made-up answers in Chrome, without and with a curriculum, light and dark and in a small window; the built app was not clicked through.
+* **Known limits:** Saarland's page refuses programs, so its address is only confirmed by search results. How well a real model uses the two tools is part of f-20261223-06. Loading from the sites of the states is f-20261225-15.
+* **Rejected:** see d-20261226-02.
+<!-- ledger-meta {"command":"close","effect_lines":7,"effect_sha256":"2e2b04817306964fcc6097f77f4f146437bc7169c264233c3dcb26ce81206b2c","header_sha256":"4110305195a61f87e245181617b0edf50aeaf52f3283a1b1ae68b4677bff42a8","header_status":"handled","input_sha256":"270c3c95c210222fdaf9db53ed436d6d4242ac3a2f7692a447834f589640f7a3","kind":"mutation-receipt","operation":"bf420dde952686b31763c0af23a9176cbe86815b2e3769387e75ead367508455","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-14"],"target":"f-20261225-14","v":1} -->
 
 ### 2026-12-25 — The app finds and loads the curriculum of the state by itself
 
