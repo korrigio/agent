@@ -1339,3 +1339,20 @@ it and `drain-findings.sh` works through it.
 * **Not part of it:** automatic error reports, statistics about use, answers inside the app, the agent writing feedback for the teacher.
 * **Found by:** Felix, 2026-12-26.
 * **Impact class:** behaviour
+
+---
+
+## 2026-12-26 — filed through the inbox spool
+
+### 2026-12-26 — Scrolling in a chat as in ChessRiddle Studio
+
+* **ID:** f-20261226-03 · **Status:** open · **Area:** app · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Defect:** when the teacher scrolls up while an answer is being written, the chat jumps down again. Felix saw it on 2026-12-26: "when I scroll up during the answer is written, then I want the screen to be fixed and not going down because I already decided that I want to read something that's further above on purpose." He also misses two buttons that the Studio has: up to his question, and down to the latest. He wants "the same chat behavior".
+* **Where:** `src/Conversation.tsx` (`NEAR_END`, `atEnd`, the effect on `talk`, `onScroll`), `.conversation` in `src/style.css`.
+* **Cause, read in the code and not measured:** everything nearer to the end than 80 px counts as being at the end, and every piece of the answer then sets the place to the end again. A slow or smooth scroll upwards never gets past these 80 px between two pieces. Besides, a piece can arrive before the browser has reported the scrolling. First show this with a test that fails.
+* **Goal:** (1) As soon as the teacher scrolls up, nothing moves any more, however much is written, also when the finished answer takes the place of the running one, when a step of the agent, a pause or a picture appears, and when the message field or the window changes its size. The line that they read stays where it is. (2) Who is at the end goes along as now. Coming back to the end, by scrolling or with the button, turns it on again. (3) Sending a message always leads to the end. (4) The button "Zum Neuesten" appears when the teacher is not at the end. (5) The button "Zur Frage" appears when the message that the shown answer belongs to is out of view above, and leads to its beginning. (6) Both float at the lower edge of the chat, take no room, cover no text at the end, and can be reached with the keyboard. (7) A place that was opened from the search stays in view, as now. (8) Changing to another chat and back finds the place again where the teacher was, as in the Studio.
+* **Already built elsewhere (looked up 2026-12-26):** ChessRiddle Studio has all of it, after several repairs of the same kind: `src/components/panels/coach/AiTranscriptFrame.tsx` and `transcriptPosition.ts` with their tests, the look in `CoachPanel.module.css` (`toEndDock`, `toEnd`). Take the logic from there instead of writing it new: 24 px instead of 80, reading the place before React changes the page (WebKit sets it to 0 while an answer is replaced), telling a teacher's scrolling from the browser's own correction when the text gets shorter, an anchor for the line that is read, and a `ResizeObserver`. Leave out what belongs to reading aloud and to the panel around the frame. The code is GPL-3.0 and keeps its notice, as `CLAUDE.md` says. This app has no Mantine: the buttons are its own.
+* **Failure scenario:** a teacher reads the beginning of a long answer while the rest is still being written, and the text is pulled away again and again.
+* **Proof:** the Studio's tests, taken over for this chat, among them a small scroll of less than 80 px, a piece that arrives before the scroll event, the finished answer in place of the running one, a clamp by the browser that is not taken for the teacher, sending after scrolling up, a place from the search, and both buttons. Then by hand in the built app on Linux, which uses WebKit as the teacher's app does, with a simulated service that writes slowly: scroll up with the wheel and the scrollbar, wait, and compare two screenshots.
+* **Found by:** Felix, 2026-12-26, with the app of the same day.
+* **Impact class:** behaviour
