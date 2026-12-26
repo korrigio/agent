@@ -35,7 +35,8 @@ const show = (...items: Item[]) =>
 const buttons = () => screen.getAllByRole("button", { name: "Antwort kopieren" });
 /** What lies in the clipboard after a click. */
 const copy = async (index = 0) => {
-  await act(async () => fireEvent.click(buttons()[index]!));
+  fireEvent.click(buttons()[index]!);
+  await act(async () => await Promise.resolve());
   const [command, content] = calls.at(-1)!;
   expect(command).toBe("copy_answer");
   return content as { html: string; text: string };

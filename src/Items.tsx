@@ -131,7 +131,7 @@ function Answer({ said, place, onOpenLink }: {
     // Within the promise, so that a failure while reading the answer is told as well.
     const write = async () => {
       const { html, text } = copied(section.current!.querySelector(".markdown")!);
-      return commands.copyAnswer(html, text);
+      return await commands.copyAnswer(html, text);
     };
     setCopy({ failed: "message" in await ask(write(), () => NOT_COPIED) });
   };
