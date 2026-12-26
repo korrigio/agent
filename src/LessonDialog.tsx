@@ -11,7 +11,7 @@ import {
 import { clock, inFull, isDay, shortDay, whenOf, YEARS } from "./days.ts";
 import { Dialog, Wrong } from "./Dialog.tsx";
 import { LineEditor } from "./LineEditor.tsx";
-import { ChatButton, chatsOf, type Ways } from "./Prepared.tsx";
+import { ChatButton, chatsOf, type Ways, type WaysOfLesson } from "./Prepared.tsx";
 import { EXAMPLE, MAX_REMARK, newRemark } from "./Remarks.tsx";
 import { PreparationOf, useSituation } from "./Situation.tsx";
 import { TimesAndRoom, wrongWithTimes } from "./WeeklyForm.tsx";
@@ -55,7 +55,7 @@ export function LessonDialog(
     /** Goes to everything that the agent remembers about the class. */
     onNotes: (classId: number) => void;
     onClose: () => void;
-  } & Ways,
+  } & WaysOfLesson,
 ) {
   const { day, begins, ends, room, number, state, title, origin } = lesson;
   const [target, setTarget] = useState<Pick<Lesson, "day" | "begins" | "ends" | "room"> | null>(

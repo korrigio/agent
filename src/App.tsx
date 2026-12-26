@@ -272,10 +272,10 @@ export function App() {
   };
 
   /** Where the start page and the calendar lead from a lesson or an exam. */
-  const prepare = (prepares: Occasion) =>
-    go({ kind: "chat", classId: prepares.class, chat: null, prepares });
+  const prepare = (prepares: Occasion, isSubstitution = false) =>
+    go({ kind: "chat", classId: prepares.class, chat: null, prepares, isSubstitution });
   const ways: Ways = {
-    onPrepare: prepare,
+    onPrepare: (occasion) => prepare(occasion),
     onOpenChat: openChat,
     onOpenFile: (chat, path, occasion) => {
       if (chat) openChat(chat);
@@ -286,7 +286,9 @@ export function App() {
 
   const itemsOfChat = said !== null && said.chat === chat ? said.items : NO_ITEMS;
   /** What the teacher took along into this class for a new chat. */
-  const handover = openId === null ? undefined : handovers.all.get(openId);
+  const taken = openId === null ? undefined : handovers.all.get(openId);
+  /** With a lesson chosen, the new chat is about that one. The other waits until the class is opened without it. */
+  const handover = view.kind === "chat" && view.prepares ? undefined : taken;
   /** The message that the marked places beside this chat go with. */
   const message = chat === null ? handover?.place ?? newIn(openId) : `${chat}`;
   const places = (filed && marks.get(message)) || NO_PLACES;
@@ -459,6 +461,7 @@ export function App() {
               void change(() => ({ calendarSpan }));
             }}
             onNotes={(classId) => go({ kind: "notes", classId })}
+            onSubstitute={(occasion) => prepare(occasion, true)}
             {...ways}
             onSettings={openCalendarSettings}
           />
@@ -533,9 +536,10 @@ export function App() {
           {...talking}
           marked={marked}
           prepares={view.prepares}
+          isSubstitution={view.isSubstitution}
           onForget={() => go({ kind: "chat", classId: openId, chat: null })}
           onBegun={(chat) => {
-            if (openId !== null) handovers.onSent(openId);
+            if (openId !== null && handover) handovers.onSent(openId);
             go({ kind: "chat", classId: openId, chat });
           }}
         >

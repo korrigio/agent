@@ -73,7 +73,11 @@ let broken: Problem | null;
 /** Why nothing is stored. */
 let refusal: Problem | null;
 let calls: [string, unknown][];
-const events = { onPrepare: vi.fn(), onOpenChat: vi.fn(), onOpenFile: vi.fn() };
+const events = {
+  onPrepare: vi.fn(),
+  onOpenChat: vi.fn(),
+  onOpenFile: vi.fn(),
+};
 
 beforeEach(() => {
   known = { today: TODAY, lessons: [], exams: [], over: [] };

@@ -8,7 +8,7 @@ import {
 } from "./bindings.ts";
 import { ChooseFile } from "./ChooseFile.tsx";
 import { whenOf } from "./days.ts";
-import { chatsOf, Finished, Prepared, type Ways } from "./Prepared.tsx";
+import { chatsOf, Finished, Prepared, type Ways, type WaysOfLesson } from "./Prepared.tsx";
 import { useAction, useChanges, useReading } from "./useAction.ts";
 
 /** Where the teacher stands with this exam or with this lesson, which is on this day. Without a part there is nothing to read. */
@@ -37,15 +37,18 @@ export function useSituation({ part, day, news, onChanged }: {
 }
 
 /** What there is for a lesson or an exam, and what the teacher can do about it. */
-export function PreparationOf({ situation, chats, busy, hasUnsaved = false, change, ...ways }:
-  & {
-    situation: Situation;
-    chats: ChatEntry[];
-    /** Something on this page is not stored yet, so the teacher does not leave it from here. */
-    hasUnsaved?: boolean;
-  }
-  & Pick<ReturnType<typeof useSituation>, "busy" | "change">
-  & Ways) {
+export function PreparationOf(
+  { situation, chats, busy, hasUnsaved = false, change, onSubstitute, ...ways }:
+    & {
+      situation: Situation;
+      chats: ChatEntry[];
+      /** Something on this page is not stored yet, so the teacher does not leave it from here. */
+      hasUnsaved?: boolean;
+    }
+    & Pick<ReturnType<typeof useSituation>, "busy" | "change">
+    & Ways
+    & Partial<Pick<WaysOfLesson, "onSubstitute">>,
+) {
   const [choosing, setChoosing] = useState(false);
   const heading = useId();
   const { preparation, isOver } = situation;
@@ -98,6 +101,16 @@ export function PreparationOf({ situation, chats, busy, hasUnsaved = false, chan
             onChange={(isFinished) =>
               void change(() => commands.setFinished(classId, parts, isFinished))}
           />
+          {onSubstitute && (
+            <button
+              type="button"
+              className="link"
+              title="Material, mit dem eine Kollegin oder ein Kollege ohne dich zurechtkommt"
+              onClick={() => onSubstitute(occasion)}
+            >
+              Vertretung vorbereiten
+            </button>
+          )}
         </div>
       )}
       {isComing && choosing && (

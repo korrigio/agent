@@ -97,7 +97,13 @@ let week: MarkedWeek;
 let situation: Situation;
 let files: unknown;
 let refusals: Record<string, Problem>;
-const ways = { onPrepare: vi.fn(), onOpenChat: vi.fn(), onOpenFile: vi.fn(), onNotes: vi.fn() };
+const ways = {
+  onPrepare: vi.fn(),
+  onSubstitute: vi.fn(),
+  onOpenChat: vi.fn(),
+  onOpenFile: vi.fn(),
+  onNotes: vi.fn(),
+};
 const onSpan = vi.fn();
 
 beforeEach(() => {
@@ -269,6 +275,8 @@ test("a class of which nothing is known gets only the way to begin", async () =>
   expect(button("Stunde vorbereiten").className).toBe("primary");
   click("Stunde vorbereiten");
   expect(ways.onPrepare).toHaveBeenCalledWith(occasion);
+  click("Vertretung vorbereiten");
+  expect(ways.onSubstitute).toHaveBeenCalledWith(occasion);
 });
 
 test("shows where the class stands", async () => {
@@ -322,7 +330,7 @@ test("shows chats, files and the tick, and changes them", async () => {
   situation = {
     ...nothing,
     preparation: {
-      occasion,
+      occasion: { ...occasion, isFinished: true },
       chats: [1],
       chosen: [
         slides,
@@ -334,8 +342,13 @@ test("shows chats, files and the tick, and changes them", async () => {
   };
   await open();
   expect(has("Stunde vorbereiten")).toBe(false);
+  // Also when the teacher has prepared it for themselves.
+  button("Vertretung vorbereiten");
   click("Folien.pptx");
-  expect(ways.onOpenFile).toHaveBeenCalledWith(globe, slides.path, occasion);
+  expect(ways.onOpenFile).toHaveBeenCalledWith(globe, slides.path, {
+    ...occasion,
+    isFinished: true,
+  });
   dialog().getByText("nicht gefunden");
   dialog().getByText("gerade nicht erreichbar");
   expect(has("Weg.pdf")).toBe(false);
@@ -356,7 +369,7 @@ test("shows chats, files and the tick, and changes them", async () => {
   );
   fireEvent.click(dialog().getByRole("checkbox", { name: "Fertig" }));
   await vi.waitFor(() =>
-    expect(called("set_finished")).toEqual([{ class: 7, parts, isFinished: true }])
+    expect(called("set_finished")).toEqual([{ class: 7, parts, isFinished: false }])
   );
 });
 
@@ -408,6 +421,7 @@ test("a past lesson asks how it went", async () => {
   await open(/^10c Mathe, .*14:00/);
   expect(headings()).toEqual(["Wie lief es?"]);
   expect(has("Stunde vorbereiten") || has("Datei hinzufügen")).toBe(false);
+  expect(has("Vertretung vorbereiten")).toBe(false);
   fireEvent.change(dialog().getByRole("textbox"), { target: { value: "Gut." } });
   const remark = { lesson: occasion.parts[0], class: 7, day: DAY, begins: "08:00", text: "Gut." };
   situation = { ...situation, remark };
@@ -468,6 +482,7 @@ test("an exam shows its preparation above the form, which is stored first", asyn
   await screen.findByRole("heading", { name: "Für diese Prüfung" });
   expect(called("read_situation")[0]).toEqual({ part: date, day: "2027-01-20" });
   const prepare = () => button("Prüfung vorbereiten");
+  expect(has("Vertretung vorbereiten")).toBe(false);
   expect(prepare().disabled).toBe(false);
   const write = (text: string) =>
     fireEvent.change(dialog().getByLabelText("Titel"), { target: { value: text } });

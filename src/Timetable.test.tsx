@@ -157,6 +157,7 @@ function Page({ only = classes }: { only?: typeof classes }) {
       onSettings={onSettings}
       onNotes={() => {}}
       onPrepare={() => {}}
+      onSubstitute={() => {}}
       onOpenChat={() => {}}
       onOpenFile={() => {}}
     />

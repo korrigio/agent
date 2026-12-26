@@ -1005,6 +1005,15 @@ for file in {files:?}:
         "**Groups A and B**",
         "**Check before you save.**",
         "An easier and a harder version",
+        "# A lesson for a colleague",
+        "Ask at most one question",
+        "**One short page for the colleague:**",
+        "names of pupils, why the teacher is away",
+        "what your notes say about the class or single pupils",
+        "It needs no goal and concept to be agreed first.",
+        "always belong to it, without anybody asking for them",
+        "No experiment, no special room",
+        "something extra for those who are quick",
     ] {
         assert!(
             instructions.contains(rule),

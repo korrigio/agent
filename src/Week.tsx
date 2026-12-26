@@ -29,7 +29,7 @@ import { EventButton } from "./EventButton.tsx";
 import { nameOfHoliday } from "./Holidays.tsx";
 import { IconButton } from "./IconButton.tsx";
 import { LessonDialog } from "./LessonDialog.tsx";
-import { inWords, ReadinessMark, readinessOf, type Ways } from "./Prepared.tsx";
+import { inWords, ReadinessMark, readinessOf, type WaysOfLesson } from "./Prepared.tsx";
 import { useAction, useChanges, useReading } from "./useAction.ts";
 import { WeeklyForm } from "./WeeklyForm.tsx";
 
@@ -83,7 +83,7 @@ export function Week(
     onSettings: () => void;
     /** Goes to everything that the agent remembers about a class. */
     onNotes: (classId: number) => void;
-  } & Ways,
+  } & WaysOfLesson,
 ) {
   const [monday, setMonday] = useState(() => mondayOf(today()));
   const [open, setOpen] = useState<Open | null>(null);

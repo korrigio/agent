@@ -2,6 +2,7 @@ import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App } from "./App.tsx";
+import { mondayOf, today } from "./days.ts";
 import type { Channel } from "@tauri-apps/api/core";
 import type {
   Account_Serialize as Account,
@@ -13,6 +14,7 @@ import type {
   HandedOver_Serialize as HandedOver,
   Item_Serialize as Item,
   Listing_Serialize as Listing,
+  Part,
   Preparation_Serialize as Preparation,
   Problem,
   Progress_Serialize as Progress,
@@ -133,6 +135,7 @@ type Command =
   | "assign_kinds"
   | "read_upcoming"
   | "read_occasions"
+  | "read_situation"
   | "read_remarks"
   | "search_chats";
 
@@ -238,6 +241,7 @@ beforeEach(() => {
     assign_kinds: () => null,
     read_upcoming: () => ({ today: "2027-01-11", lessons: [], exams: [], over: [] }),
     read_occasions: () => [],
+    read_situation: fail({ kind: "lessonGone" }),
     read_remarks: () => [],
     search_chats: () => [],
   };
@@ -1282,6 +1286,54 @@ test("a chosen file without a chat opens beside a new chat for its lesson", asyn
   await vi.waitFor(() =>
     expect(called("show_document")[0][1]).toMatchObject({ path: "8b/Globus/Karte.pdf" })
   );
+});
+
+test("a substitution begins with its task, also with words of the teacher", async () => {
+  // The week of today is open.
+  const day = mondayOf(today());
+  const origin: Part = { kind: "weekly", id: 3, day };
+  const occasion = { ...lesson.occasion, parts: [origin], first: day, last: day };
+  const { class: of, begins, ends, room, state } = occasion;
+  const shown = { origin, class: of, title: null, number: null, day, begins, ends, room, state };
+  answers.read_calendar = () => ({ events: [], holidays: null, marks: [], hasTimetable: true });
+  answers.read_week = () => ({ lessons: [shown], letter: null, weekly: [], marks: [] });
+  answers.read_situation = () => ({
+    preparation: { ...lesson, occasion },
+    isOver: false,
+    remark: null,
+    before: null,
+    notes: [],
+    exam: null,
+  });
+  await start();
+  const task = "Bereite diese Stunde für eine Vertretung vor.";
+  const open = async (name: string) => {
+    await click("Kalender");
+    fireEvent.click(await screen.findByRole("button", { name: /^8b Geografie, .*9:30 Uhr/ }));
+    fireEvent.click(await screen.findByRole("button", { name }));
+  };
+  const write = (value: string) =>
+    fireEvent.change(screen.getByRole("textbox", { name: "Nachricht" }), { target: { value } });
+  const texts = () => called("begin_chat").map(([, input]) => (input as { text: string }).text);
+  answers.begin_chat = fail({ kind: "failed" });
+  await open("Vertretung vorbereiten");
+  screen.getByText(/^Vertretung für die Stunde/);
+  await click("Vertretung vorbereiten");
+  await vi.waitFor(() => expect(texts()).toEqual([task]));
+  await screen.findByRole("alert");
+  write("Sie üben Karten.");
+  await click("Senden");
+  await vi.waitFor(() => expect(texts()[1]).toBe(`${task}\nSie üben Karten.`));
+  expect(called("begin_chat")[1][1]).toMatchObject({ background: { prepares: occasion.parts } });
+  await screen.findByRole("alert");
+  // It belongs only to what was opened with it: not without the lesson, and not when the teacher prepares it for themselves.
+  await click("Nicht für diese Stunde");
+  await click("Senden");
+  await vi.waitFor(() => expect(texts()[2]).toBe("Sie üben Karten."));
+  await open("Stunde vorbereiten");
+  expect(screen.queryByText(/^Vertretung für/)).toBeNull();
+  await click("Senden");
+  await vi.waitFor(() => expect(texts()[3]).toBe("Sie üben Karten."));
 });
 
 test("the calendar stays as the teacher wants to see it", async () => {
@@ -2656,6 +2708,30 @@ test("says which files cannot come along and goes on without them", async () => 
   await isClosed();
   expect(called("hand_over").at(-1)![1]).toEqual({ chat: 5, files: [] });
   expect(ofOtherClass()).not.toBeNull();
+});
+
+test("what was taken along waits while a chosen lesson is prepared", async () => {
+  const occasion = { ...lesson.occasion, class: 2 };
+  answers.read_upcoming = withLesson({ ...lesson, occasion });
+  answers.begin_chat = () => 9;
+  await openGlobus();
+  await openChoice();
+  await click(PREPARE);
+  await isClosed();
+  expect(ofOtherClass()).not.toBeNull();
+  await click("Startseite");
+  await click("Noch nichts vorbereitet");
+  expect(ofOtherClass()).toBeNull();
+  expect(message()).toBe("");
+  await click("Vorschlag für diese Stunde");
+  await vi.waitFor(() => expect(called("begin_chat").length).toBe(1));
+  expect(called("begin_chat")[0][1]).toMatchObject({
+    background: { prepares: occasion.parts, origin: null },
+  });
+  // It is still there afterwards, with its files.
+  await click("Neuer Chat");
+  await vi.waitFor(() => expect(ofOtherClass()).not.toBeNull());
+  screen.getByText("Blatt.docx");
 });
 
 test("a chat without files and one without a summary can be taken along too", async () => {

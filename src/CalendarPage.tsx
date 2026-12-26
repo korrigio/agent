@@ -35,7 +35,7 @@ import { EventButton } from "./EventButton.tsx";
 import { EventForm } from "./EventForm.tsx";
 import { Holidays, type HolidaysProps, nameOfHoliday } from "./Holidays.tsx";
 import { IconButton } from "./IconButton.tsx";
-import type { Ways } from "./Prepared.tsx";
+import type { WaysOfLesson } from "./Prepared.tsx";
 import { isUndecided, TimetableFailed } from "./Timetable.tsx";
 import { useAction, useChanges, useReading } from "./useAction.ts";
 import { useMinute } from "./useMinute.ts";
@@ -60,20 +60,22 @@ const SPANS: Record<CalendarSpan, string> = { month: "Monat", week: "Woche" };
 
 /** A month with all dates and holidays, and the dates that come next, or a week with the lessons too. */
 export function CalendarPage(
-  { classes, chats, holidays, timetable, span, onSpan, onSettings, onNotes, ...ways }: {
-    classes: Class[];
-    /** A new list can mean that the agent has entered something. */
-    chats: ChatEntry[] | null;
-    holidays: HolidaysProps;
-    timetable: Timetable;
-    /** How much the teacher wants to see. Nothing as long as they have not chosen. */
-    span: CalendarSpan | null;
-    onSpan: (span: CalendarSpan) => void;
-    /** Goes to the calendar in the settings. */
-    onSettings: () => void;
-    /** Goes to everything that the agent remembers about a class. */
-    onNotes: (classId: number) => void;
-  } & Ways,
+  { classes, chats, holidays, timetable, span, onSpan, onSettings, onNotes, onSubstitute, ...ways }:
+    & {
+      classes: Class[];
+      /** A new list can mean that the agent has entered something. */
+      chats: ChatEntry[] | null;
+      holidays: HolidaysProps;
+      timetable: Timetable;
+      /** How much the teacher wants to see. Nothing as long as they have not chosen. */
+      span: CalendarSpan | null;
+      onSpan: (span: CalendarSpan) => void;
+      /** Goes to the calendar in the settings. */
+      onSettings: () => void;
+      /** Goes to everything that the agent remembers about a class. */
+      onNotes: (classId: number) => void;
+    }
+    & WaysOfLesson,
 ) {
   const [month, setMonth] = useState(() => monthOf(today()));
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -175,6 +177,7 @@ export function CalendarPage(
           chats={chats ?? NO_CHATS}
           marks={marks}
           onNotes={onNotes}
+          onSubstitute={onSubstitute}
           {...ways}
           state={state}
           events={events}

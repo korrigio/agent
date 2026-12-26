@@ -117,6 +117,7 @@ function Page(
       onSettings={() => {}}
       onNotes={() => {}}
       onPrepare={() => {}}
+      onSubstitute={() => {}}
       onOpenChat={() => {}}
       onOpenFile={() => {}}
     />

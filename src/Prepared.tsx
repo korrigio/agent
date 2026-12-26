@@ -44,6 +44,12 @@ export type Ways = {
   onOpenFile: (chat: ChatEntry | null, path: string, occasion: Occasion) => void;
 };
 
+/** Where they can go from a lesson. */
+export type WaysOfLesson = Ways & {
+  /** Begins a chat that prepares this lesson for a colleague who takes it. */
+  onSubstitute: (occasion: Occasion) => void;
+};
+
 /** How far this lesson or exam is prepared, if that matters. */
 export const readinessOf = (marks: Mark[], part: Part): Readiness | null => {
   const isSame = (one: Part) =>
@@ -89,7 +95,7 @@ export function Prepared(
     children?: ReactNode;
     /** Takes off a file that the teacher has chosen. */
     onTakeOff?: (path: string) => void;
-  } & Omit<Ways, "onPrepare">,
+  } & Pick<Ways, "onOpenChat" | "onOpenFile">,
 ) {
   const [showsAll, setShowsAll] = useState(false);
   const { occasion, chosen, files: saved } = preparation;

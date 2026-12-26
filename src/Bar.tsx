@@ -33,6 +33,8 @@ export type View =
     item?: number | null;
     /** The lesson or the exam that a new chat prepares. */
     prepares?: Occasion;
+    /** A colleague takes this lesson. */
+    isSubstitution?: boolean;
     /** The class was just made and has only the name of its folder. */
     isNew?: boolean;
   }

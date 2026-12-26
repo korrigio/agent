@@ -220,6 +220,8 @@ The calendar belongs to the app and needs no account. Without internet it shows 
   icon and in words whether there is nothing yet, something is begun, or the teacher has ticked it, and one line says for how many lessons nothing is there. What is over only shows that something was there,
   and what needs no preparation has no mark. A click on a lesson shows at once and without an AI where the teacher stands: the lesson before it and how it went, what the agent has noted about the
   class and its current teaching sequence, the chats and files for this lesson, and the next exam. From there the preparation begins, also without typing. A past lesson has its "Wie lief es?" there.
+- **A lesson that a colleague takes:** from a lesson that is still to come, or in any chat, the teacher can have a substitution prepared. The agent suggests something at once and asks at most one question: a sheet that
+  explains itself and continues what the class did last, its solutions, and one short page for the colleague, without names of pupils and without the reason. The app sends nothing to anybody.
 - **Files for a lesson:** besides the files that its chats have saved, the teacher can choose files of the class for a lesson or an exam, for example an old presentation that is used as it is. Choosing and
   taking off never changes the file. When the app moves it, it still belongs to the lesson; when it is gone, the lesson says so.
 - **How a lesson went:** after a lesson the start page has one line, "Wie lief es?", until the next lesson of this class begins. It can be ignored. The agent gets the last five of these

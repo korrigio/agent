@@ -19,6 +19,9 @@ import type { Handover } from "./useHandovers.ts";
 /** Where a message for a new chat in a class waits until it is sent. */
 export const newIn = (classId: number | null) => `new in ${classId}`;
 
+/** Every first message about a substitution begins with it. What follows from it is in `src-tauri/src/agent/teaching.md`. */
+const SUBSTITUTION = "Bereite diese Stunde für eine Vertretung vor.";
+
 /** A chat before its first message, on the start page or in a class. */
 export function NewChat(
   {
@@ -33,6 +36,7 @@ export function NewChat(
     noticed,
     marked,
     prepares,
+    isSubstitution = false,
     onForget,
     from,
     onBegun,
@@ -46,6 +50,8 @@ export function NewChat(
     wanted: Choice | null | undefined;
     /** The lesson or the exam that the chat will prepare. */
     prepares?: Occasion;
+    /** It prepares this lesson for a colleague who takes it. */
+    isSubstitution?: boolean;
     /** It shall not prepare this any more. */
     onForget?: () => void;
     /** What the teacher took along from another class. */
@@ -94,7 +100,7 @@ export function NewChat(
         <p className="for-lesson">
           <CalendarCheck />
           <span>
-            Für die {thing}
+            {isSubstitution ? "Vertretung für die" : "Für die"} {thing}
             {prepares.title !== null && ` „${prepares.title}“`}: <strong>{whenOf(prepares)}</strong>
           </span>
           {onForget && (
@@ -115,11 +121,13 @@ export function NewChat(
         attached={attached}
         speech={speech}
         marked={marked}
-        placeholder={prepares
+        placeholder={isSubstitution
+          ? "Sie üben gerade Längengrade. Das Buch haben alle dabei."
+          : prepares
           ? "Das Thema ist Kapitel 1.8. Was schlägst du vor?"
           : "Nächste Woche beginne ich mit Kapitel 1.8. Was schlägst du vor?"}
         suggestion={prepares && !from
-          ? {
+          ? isSubstitution ? { label: "Vertretung vorbereiten", text: SUBSTITUTION } : {
             label: `Vorschlag für diese ${thing}`,
             text: `Mach mir einen Vorschlag für diese ${thing}.`,
           }
@@ -139,7 +147,11 @@ export function NewChat(
             <ModelMenu choice={next} access={access} onChoose={choose} />
           </>
         }
-        onSend={begin}
+        onSend={(message) => {
+          const { text } = message;
+          const needsTask = isSubstitution && text !== SUBSTITUTION;
+          return begin(needsTask ? { ...message, text: `${SUBSTITUTION}\n${text}` } : message);
+        }}
       >
         {problem && <p role="alert">{problem}</p>}
       </MessageField>
