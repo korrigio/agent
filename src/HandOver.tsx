@@ -1,5 +1,5 @@
 import { ArrowRight, CopyPlus, LoaderCircle, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { forget } from "./Attached.tsx";
 import {
   type ChatEntry_Serialize as ChatEntry,
@@ -16,7 +16,8 @@ import { nameOf } from "./Files.tsx";
 import { usedFiles } from "./FilesPanel.tsx";
 import { IconButton } from "./IconButton.tsx";
 import { ask, explain, explainAi, explainRefused } from "./problems.ts";
-import { useAction, useLatest } from "./useAction.ts";
+import { useAction } from "./useAction.ts";
+import { useClassFiles } from "./useClassFiles.ts";
 import type { Handover } from "./useHandovers.ts";
 
 /** The app cuts off a longer one, see `MAX_SUMMARY` in `src-tauri/src/agent/handover.rs`. */
@@ -83,28 +84,10 @@ function Choice({ chat, others, items, onReady, onClose }: {
   onClose: () => void;
 } & Taking) {
   const [classId, setClassId] = useState(others.length === 1 ? others[0].id : null);
-  const [listing, setListing] = useState<Listing | null>(null);
-  /** Why files of the class may be missing in the list. */
-  const [listProblem, setListProblem] = useState<string | null>(null);
+  const { listing, problem: listProblem, renew } = useClassFiles(chat.class);
   /** What the teacher has ticked or not, where it differs from what is ticked at first. */
   const [ticked, setTicked] = useState<ReadonlyMap<string, boolean>>(new Map());
   const { busy, problem, setProblem, run } = useAction();
-
-  const own = chat.class;
-  const begin = useLatest();
-  const renew = useCallback(async () => {
-    if (own === null) return;
-    const isLast = begin();
-    const result = await ask(commands.listFiles(own), explain);
-    if (!isLast()) return;
-    if ("message" in result) return setListProblem(result.message);
-    const { missing } = result.data;
-    setListProblem(
-      missing.length > 0 ? explain({ kind: "folderUnreadable", files: missing }) : null,
-    );
-    setListing(result.data);
-  }, [own, begin]);
-  useEffect(() => void renew(), [renew]);
 
   /** What arrives after the teacher has closed the dialog is not wanted any more. */
   const isWanted = useRef(true);

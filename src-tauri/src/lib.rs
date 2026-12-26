@@ -232,6 +232,8 @@ fn commands() -> Builder<tauri::Wry> {
             window::remove_timetable,
             window::assign_kinds,
             window::read_upcoming,
+            window::read_situation,
+            window::choose_file,
             window::read_occasions,
             window::set_prepares,
             window::set_finished,

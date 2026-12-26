@@ -33,7 +33,7 @@ pub use import::{
     EntryKind, Example, GoesTo, KindChoice, SourceKind, TimetableProblem, TimetableSource,
 };
 use link::Links;
-pub use prepared::{Coming, Now, Occasion, Over, Part, Planned, Remark};
+pub use prepared::{ChosenPath, Coming, Look, Now, Occasion, Over, Part, Planned, Remark};
 pub use timetable::{
     ClassLessons, Lesson, LessonChange, LessonState, Letter, Origin, Week, WeeklyDetails,
     WeeklyLesson, Weeks,
@@ -46,7 +46,7 @@ const MAX_NOTE: usize = 500;
 const MAX_DAYS: i64 = 366;
 
 /// What `open` makes.
-pub(crate) const FORMAT: i32 = 4;
+pub(crate) const FORMAT: i32 = 5;
 
 /// The tables are the same as in format 3. A version of the app that knows only that one would count the lessons on days without
 /// lessons.
@@ -521,10 +521,14 @@ fn open(file: &Path, classes: &[Class]) -> Result<Connection, Problem> {
     if format < 4 {
         database.execute_batch(NO_LESSONS)?;
     }
+    if format < 5 {
+        database.execute_batch(prepared::CHOSEN)?;
+    }
     let change = database.transaction()?;
     let query = "SELECT class FROM events WHERE class IS NOT NULL UNION SELECT class FROM changes
                  UNION SELECT class FROM weekly UNION SELECT class FROM kinds WHERE class IS NOT NULL
-                 UNION SELECT class FROM prepared UNION SELECT class FROM remarks";
+                 UNION SELECT class FROM prepared UNION SELECT class FROM chosen
+                 UNION SELECT class FROM remarks";
     let named: Vec<u32> = (change.prepare(query)?)
         .query_map([], |row| row.get(0))?
         .collect::<Result<_, _>>()?;

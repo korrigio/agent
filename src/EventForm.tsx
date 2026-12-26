@@ -1,6 +1,7 @@
 import { Check, Trash2 } from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
 import type {
+  ChatEntry_Serialize as ChatEntry,
   Class_Serialize as Class,
   EventDetails_Serialize as EventDetails,
   EventKind,
@@ -10,6 +11,8 @@ import { isDay, plusDays, YEARS } from "./days.ts";
 import { DeleteQuestion } from "./DeleteQuestion.tsx";
 import { Dialog, Wrong } from "./Dialog.tsx";
 import { Option } from "./ModelMenu.tsx";
+import type { Ways } from "./Prepared.tsx";
+import { PreparationOf, useSituation } from "./Situation.tsx";
 
 /** The app refuses longer ones, and dates of more days, see `src-tauri/src/calendar/mod.rs`. */
 const MAX_TITLE = 100;
@@ -37,18 +40,47 @@ function wrongWith({ title, first, last, begins, ends }: EventDetails): string |
 }
 
 /** A date that the teacher enters or changes, over the page of the calendar. */
-export function EventForm({ details, classes, problem, busy, onSave, onDelete, onClose }: {
-  /** What it begins with. */
-  details: EventDetails;
-  classes: Class[];
-  /** Why the app has not stored or deleted it. */
-  problem: string | null;
-  busy: boolean;
-  onSave: (details: EventDetails) => void;
-  /** Nothing for a new date. */
-  onDelete: (() => void) | null;
-  onClose: () => void;
-}) {
+export function EventForm(
+  {
+    id,
+    details,
+    chats,
+    news,
+    classes,
+    problem,
+    busy,
+    onChanged,
+    onSave,
+    onDelete,
+    onClose,
+    ...ways
+  }: {
+    /** Nothing for a new date. */
+    id: number | null;
+    /** What it begins with. */
+    details: EventDetails;
+    chats: ChatEntry[];
+    /** Another one means that something about an exam can be different. */
+    news: unknown;
+    classes: Class[];
+    /** Why the app has not stored or deleted it. */
+    problem: string | null;
+    busy: boolean;
+    /** Something was changed that the calendar shows too. */
+    onChanged: () => void;
+    onSave: (details: EventDetails) => void;
+    /** Nothing for a new date. */
+    onDelete: (() => void) | null;
+    onClose: () => void;
+  } & Ways,
+) {
+  const isPrepared = id !== null && details.kind === "exam" && details.class !== null;
+  const { situation, problem: situationProblem, ...changing } = useSituation({
+    part: isPrepared ? { kind: "date", id } : null,
+    day: details.first,
+    news,
+    onChanged,
+  });
   const [draft, setDraft] = useState(details);
   /** The field for the last day is empty as long as it is only one. */
   const [last, setLast] = useState(details.last === details.first ? "" : details.last);
@@ -68,8 +100,24 @@ export function EventForm({ details, classes, problem, busy, onSave, onDelete, o
     if (reason === null) onSave(complete);
   };
   const message = wrong ?? problem;
+  const isStored = JSON.stringify({ ...draft, last: last || draft.first }) ===
+    JSON.stringify(details);
   return (
     <Dialog title={onDelete ? "Termin ändern" : "Neuer Termin"} onClose={onClose}>
+      {isPrepared && (
+        <div className="about-lesson">
+          <Wrong message={situationProblem} />
+          {situation && (
+            <PreparationOf
+              situation={situation}
+              chats={chats}
+              hasUnsaved={!isStored}
+              {...changing}
+              {...ways}
+            />
+          )}
+        </div>
+      )}
       <form onSubmit={save}>
         <label>
           Titel

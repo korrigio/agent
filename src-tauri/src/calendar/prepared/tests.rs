@@ -499,7 +499,7 @@ fn a_removed_class_takes_everything_with_it() {
     let id = add(&calendar, &monday());
     let count = |calendar: &Calendar| {
         let count = calendar.with(|store| {
-            let query = "SELECT (SELECT count(*) FROM prepared), (SELECT count(*) FROM remarks)";
+            let query = "SELECT (SELECT count(*) FROM prepared) + (SELECT count(*) FROM chosen), (SELECT count(*) FROM remarks)";
             Ok(store.query_row(query, [], |row| Ok((row.get(0)?, row.get(1)?)))?)
         });
         count.unwrap()
@@ -509,7 +509,7 @@ fn a_removed_class_takes_everything_with_it() {
             let lesson = weekly(id, &format!("2027-01-0{class}"));
             let parts = [lesson.clone()];
             calendar.prepare(class, &parts, "chat", true).unwrap();
-            calendar.set_finished(class, &parts, true).unwrap();
+            calendar.choose(class, &parts, &file("a", 0)).unwrap();
             let remark = Remark {
                 class,
                 ..remark(lesson, MONDAY, "Gut.")
@@ -569,7 +569,9 @@ fn a_calendar_of_format_2_goes_on() {
     let (data, calendar) = calendar();
     let id = add(&calendar, &monday());
     let old = calendar.with(|store| {
-        store.execute_batch("DROP TABLE prepared; DROP TABLE remarks; PRAGMA user_version = 2;")?;
+        store.execute_batch(
+            "DROP TABLE prepared; DROP TABLE remarks; DROP TABLE chosen; PRAGMA user_version = 2;",
+        )?;
         Ok(())
     });
     old.unwrap();
@@ -597,4 +599,244 @@ fn looks_for_the_next_lesson_over_a_week_without_one() {
     letter.unwrap();
     let shown = coming(&calendar, "2027-01-12", "08:00");
     assert_eq!(texts(&shown.lessons), ["1 2027-01-25 08:00-08:45 Held"]);
+}
+
+fn look(calendar: &Calendar, part: &Part, day: &str) -> Result<Look, Problem> {
+    let day = Day::parse(day).unwrap();
+    calendar.look(part, day, Some(FederalState::BY), &now(MONDAY, "09:00"))
+}
+
+/// The lesson before this one, as `text` writes it, and what was said about it.
+fn before(calendar: &Calendar, part: &Part, day: &str) -> Option<(String, Option<String>)> {
+    let before = look(calendar, part, day).unwrap().before;
+    before.map(|(one, remark)| (text(&one.occasion), remark.map(|remark| remark.text)))
+}
+
+#[test]
+fn finds_the_lesson_before() {
+    let (_data, calendar) = calendar();
+    let id = add(&calendar, &monday());
+    let second = add(&calendar, &at(1, "08:45", "09:30"));
+    let other = add(&calendar, &of(2, at(1, "07:00", "07:45")));
+    free(&calendar, "Ferien", None, "2026-12-21", "2027-01-08");
+    let held = |day: &str| format!("1 {day} 08:00-09:30 Held");
+    // The first one after the holidays, and what was said about its second half counts for both.
+    let said = remark(weekly(second, "2026-12-14"), "2026-12-14", "Zu laut.");
+    calendar.write_remark(&said).unwrap();
+    assert_eq!(
+        before(&calendar, &weekly(id, MONDAY), MONDAY),
+        Some((held("2026-12-14"), Some("Zu laut.".into())))
+    );
+    // Weeks ahead it is the one before it in the timetable, also from the second half.
+    let later = weekly(second, "2027-03-15");
+    assert_eq!(
+        before(&calendar, &later, "2027-03-15"),
+        Some((held("2027-03-08"), None))
+    );
+    // One that is cancelled does not count.
+    for lesson in [id, second] {
+        cancel(&calendar, lesson, "2027-03-08");
+    }
+    assert_eq!(
+        before(&calendar, &later, "2027-03-15").unwrap().0,
+        held("2027-03-01")
+    );
+    // The first of the school year has none, and the other class is none of them.
+    let first = weekly(id, "2026-08-03");
+    assert_eq!(before(&calendar, &first, "2026-08-03"), None);
+    let foreign = before(&calendar, &weekly(other, MONDAY), MONDAY).unwrap();
+    assert_eq!(foreign.0, "2 2026-12-14 07:00-07:45 Held");
+}
+
+#[test]
+fn looks_at_one_lesson_or_exam() {
+    let (_data, calendar) = calendar();
+    let id = add(&calendar, &monday());
+    let lesson = weekly(id, MONDAY);
+    calendar
+        .write_remark(&remark(lesson.clone(), MONDAY, "Gut."))
+        .unwrap();
+    let found = look(&calendar, &lesson, MONDAY).unwrap();
+    assert!(found.is_over);
+    assert_eq!(found.remark.unwrap().text, "Gut.");
+    // It is found where it is now.
+    let moved = LessonChange::Moved {
+        day: "2027-01-13".into(),
+        begins: "10:00".into(),
+        ends: "10:45".into(),
+        room: String::new(),
+    };
+    calendar.change_lesson(id, MONDAY, Some(moved)).unwrap();
+    let found = look(&calendar, &lesson, "2027-01-13").unwrap();
+    assert!(!found.is_over);
+    assert_eq!(
+        text(&found.planned.occasion),
+        "1 2027-01-13 10:00-10:45 Moved"
+    );
+    calendar.delete_weekly(id).unwrap();
+    assert_eq!(look(&calendar, &lesson, MONDAY), Err(Problem::LessonGone));
+
+    calendar.write(None, exam("Globus", "2027-01-18")).unwrap();
+    let part = Part::Date {
+        id: only_event(&calendar),
+    };
+    let found = look(&calendar, &part, "2027-01-18").unwrap();
+    assert_eq!((found.is_over, found.before), (false, None));
+    let Part::Date { id } = part else {
+        unreachable!()
+    };
+    let changed = exam("Karte", "2027-01-18");
+    calendar.write(Some(id), changed).unwrap();
+    assert_eq!(
+        look(&calendar, &part, "2027-01-18"),
+        Err(Problem::EventChanged)
+    );
+}
+
+#[test]
+fn a_week_has_its_lessons_with_what_is_prepared() {
+    let (_data, calendar) = calendar();
+    let id = add(&calendar, &monday());
+    let second = add(&calendar, &at(1, "08:45", "09:30"));
+    add(&calendar, &of(2, at(3, "08:00", "08:45")));
+    let gone = add(&calendar, &at(5, "08:00", "08:45"));
+    cancel(&calendar, gone, "2027-01-15");
+    let week = |day: &str| {
+        let day = Day::parse(day).unwrap();
+        let state = Some(FederalState::BY);
+        calendar.planned_week(state, day).unwrap()
+    };
+    // Only one half is ticked.
+    calendar
+        .set_finished(1, &[weekly(id, MONDAY)], true)
+        .unwrap();
+    let shown = week("2027-01-17");
+    assert_eq!(
+        texts(&shown),
+        [
+            "1 2027-01-11 08:00-09:30 Held",
+            "2 2027-01-13 08:00-08:45 Held",
+            "1 2027-01-15 08:00-08:45 Cancelled",
+        ]
+    );
+    assert!(!shown[0].occasion.is_finished);
+    calendar
+        .set_finished(1, &[weekly(second, MONDAY)], true)
+        .unwrap();
+    assert!(week(MONDAY)[0].occasion.is_finished);
+    free(&calendar, "Ferien", None, "2027-02-08", "2027-02-12");
+    assert_eq!(texts(&week("2027-02-10")), Vec::<String>::new());
+    assert_eq!(week("2027-06-07").len(), 3);
+}
+
+#[test]
+fn a_chat_keeps_a_lesson_that_is_far_away() {
+    let (_data, calendar) = calendar();
+    let id = add(&calendar, &monday());
+    let far = weekly(id, "2027-04-26");
+    calendar.prepare(1, &[far], "chat", true).unwrap();
+    let last = |chat: &str| {
+        let known = calendar.occasions(1, chat, None, &now(MONDAY, "07:00"));
+        texts(&known.unwrap()).pop().unwrap()
+    };
+    assert_eq!(last("chat"), "1 2027-04-26 08:00-08:45 Held");
+    assert_eq!(last("other"), "1 2027-03-08 08:00-08:45 Held");
+}
+
+fn file(path: &str, since: u32) -> ChosenPath {
+    ChosenPath {
+        path: path.into(),
+        since,
+    }
+}
+
+#[test]
+fn chosen_files_stay_with_their_lesson_and_exam() {
+    let (_data, calendar) = calendar();
+    let id = add(&calendar, &monday());
+    let second = add(&calendar, &at(1, "08:45", "09:30"));
+    let parts = [weekly(id, "2027-01-18"), weekly(second, "2027-01-18")];
+    let (one, two) = (file("8b/Globus.pptx", 3), file("8b/Karte.pdf", 4));
+    // Twice is harmless, and a file can belong to several lessons.
+    for _ in 0..2 {
+        calendar.choose(1, &parts, &one).unwrap();
+        calendar.choose(1, &parts[1..], &two).unwrap();
+        calendar
+            .choose(1, &[weekly(id, "2027-01-25")], &two)
+            .unwrap();
+    }
+    let on = |day: &str| {
+        let mut lessons = coming(&calendar, day, "07:00").lessons;
+        assert_eq!(lessons[0].occasion.first, day);
+        lessons.remove(0).files
+    };
+    assert_eq!(on("2027-01-18"), [one.clone(), two.clone()]);
+    assert_eq!(on("2027-01-25"), std::slice::from_ref(&two));
+    // The same name later can be another file.
+    let later = file("8b/Globus.pptx", 9);
+    calendar.choose(1, &parts[..1], &later).unwrap();
+    assert_eq!(
+        calendar.chosen(1, &parts[..1]).unwrap(),
+        [one.clone(), later.clone()]
+    );
+    calendar.leave_out(1, &parts, &[one, later]).unwrap();
+    assert_eq!(on("2027-01-18"), std::slice::from_ref(&two));
+    assert!(calendar.chosen(2, &parts).unwrap().is_empty());
+
+    // Another weekday, another class and back.
+    calendar.delete_weekly(id).unwrap();
+    let on_tuesday = |class| of(class, at(2, "08:45", "09:30"));
+    calendar.write_weekly(Some(second), on_tuesday(1)).unwrap();
+    assert_eq!(on("2027-01-19"), std::slice::from_ref(&two));
+    calendar.write_weekly(Some(second), on_tuesday(2)).unwrap();
+    assert_eq!(on("2027-01-19"), []);
+
+    calendar.write(None, exam("Globus", "2027-01-18")).unwrap();
+    let old = only_event(&calendar);
+    calendar.choose(1, &[Part::Date { id: old }], &two).unwrap();
+    let changed = exam("Karte", "2027-01-20");
+    calendar.write(Some(old), changed).unwrap();
+    assert_eq!(calendar.planned_exams().unwrap()[0].files, [two]);
+}
+
+/// The table is new in format 5.
+#[test]
+fn a_calendar_of_format_4_goes_on() {
+    let (data, calendar) = calendar();
+    let id = add(&calendar, &monday());
+    let lesson = [weekly(id, MONDAY)];
+    calendar.prepare(1, &lesson, "chat", true).unwrap();
+    let old = calendar.with(|store| {
+        store.execute_batch("DROP TABLE chosen; PRAGMA user_version = 4;")?;
+        Ok(())
+    });
+    old.unwrap();
+    drop(calendar);
+    let calendar = Calendar::new(data.path().into(), Arc::new(Memory::default()));
+    calendar.open(&classes(&[1])).unwrap();
+    let globe = file("8b/Globus.pptx", 0);
+    calendar.choose(1, &lesson, &globe).unwrap();
+    let shown = coming(&calendar, MONDAY, "07:00").lessons.remove(0);
+    assert_eq!(
+        (shown.chats, shown.files),
+        (vec!["chat".to_owned()], vec![globe])
+    );
+}
+
+#[test]
+fn knows_whether_there_is_a_timetable() {
+    let (_data, calendar) = calendar();
+    assert!(!calendar.has_timetable().unwrap());
+    let query = |query: &str| {
+        let done = calendar.with(|store| Ok(store.execute(query, [])?));
+        done.unwrap();
+    };
+    add(&calendar, &monday());
+    // Whenever the test runs, this year is not over and the other one is.
+    query("UPDATE weekly SET last = '2099-07-31'");
+    assert!(calendar.has_timetable().unwrap());
+    query("UPDATE weekly SET last = '2020-07-31'");
+    assert!(!calendar.has_timetable().unwrap());
+    query("INSERT INTO source (kind, name, read, others) VALUES ('file', 'a.ics', 0, 0)");
+    assert!(calendar.has_timetable().unwrap());
 }

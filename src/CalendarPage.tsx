@@ -10,13 +10,14 @@ import {
 import { useCallback, useMemo, useState } from "react";
 import {
   type CalendarEvent_Serialize as CalendarEvent,
+  type CalendarSpan,
   type ChatEntry_Serialize as ChatEntry,
   type Class_Serialize as Class,
   commands,
   type EventDetails_Serialize as EventDetails,
   type EventKind,
   type Holiday_Serialize as Holiday,
-  type Overview_Serialize as Overview,
+  type Mark,
 } from "./bindings.ts";
 import {
   inFull,
@@ -34,9 +35,10 @@ import { EventButton } from "./EventButton.tsx";
 import { EventForm } from "./EventForm.tsx";
 import { Holidays, type HolidaysProps, nameOfHoliday } from "./Holidays.tsx";
 import { IconButton } from "./IconButton.tsx";
-import { ask, explain } from "./problems.ts";
+import type { Ways } from "./Prepared.tsx";
 import { isUndecided, TimetableFailed } from "./Timetable.tsx";
-import { useAction, useChanges, useLatest } from "./useAction.ts";
+import { useAction, useChanges, useReading } from "./useAction.ts";
+import { useMinute } from "./useMinute.ts";
 import type { Timetable } from "./useTimetable.ts";
 import { Week } from "./Week.tsx";
 
@@ -52,25 +54,27 @@ const ICONS: Record<EventKind, LucideIcon> = {
 /** What the form is about: a date that is there, or a new one. */
 type Draft = { replaces: number | null; details: EventDetails };
 
-/** How much of the calendar is shown. */
-export type Span = "month" | "week";
-const SPANS: Record<Span, string> = { month: "Monat", week: "Woche" };
+const NO_CHATS: ChatEntry[] = [];
+const NO_MARKS: Mark[] = [];
+const SPANS: Record<CalendarSpan, string> = { month: "Monat", week: "Woche" };
 
 /** A month with all dates and holidays, and the dates that come next, or a week with the lessons too. */
-export function CalendarPage({ classes, chats, holidays, timetable, span, onSpan, onSettings }: {
-  classes: Class[];
-  /** A new list can mean that the agent has entered something. */
-  chats: ChatEntry[] | null;
-  holidays: HolidaysProps;
-  timetable: Timetable;
-  span: Span;
-  onSpan: (span: Span) => void;
-  /** Goes to the calendar in the settings. */
-  onSettings: () => void;
-}) {
-  const [overview, setOverview] = useState<Overview | null>(null);
-  /** Why the dates may be out of date. */
-  const [listProblem, setListProblem] = useState<string | null>(null);
+export function CalendarPage(
+  { classes, chats, holidays, timetable, span, onSpan, onSettings, onNotes, ...ways }: {
+    classes: Class[];
+    /** A new list can mean that the agent has entered something. */
+    chats: ChatEntry[] | null;
+    holidays: HolidaysProps;
+    timetable: Timetable;
+    /** How much the teacher wants to see. Nothing as long as they have not chosen. */
+    span: CalendarSpan | null;
+    onSpan: (span: CalendarSpan) => void;
+    /** Goes to the calendar in the settings. */
+    onSettings: () => void;
+    /** Goes to everything that the agent remembers about a class. */
+    onNotes: (classId: number) => void;
+  } & Ways,
+) {
   const [month, setMonth] = useState(() => monthOf(today()));
   const [draft, setDraft] = useState<Draft | null>(null);
   const action = useAction();
@@ -78,23 +82,21 @@ export function CalendarPage({ classes, chats, holidays, timetable, span, onSpan
 
   const { state, loading } = holidays;
   const { renewed } = loading;
-  const begin = useLatest();
-  const renew = useCallback(async () => {
-    const isLast = begin();
-    const result = await ask(commands.readCalendar(state), explain);
-    if (!isLast()) return;
-    if ("message" in result) return setListProblem(result.message);
-    setListProblem(null);
-    setOverview(result.data);
-  }, [state, begin]);
-  const news = useMemo(() => ({ chats, renewed }), [chats, renewed]);
+  const question = useCallback(() => commands.readCalendar(state), [state]);
+  const { answer: overview, problem: listProblem, renew } = useReading(question);
+  const minute = useMinute();
+  const news = useMemo(() => ({ chats, renewed, minute }), [chats, renewed, minute]);
   const events = overview?.events ?? [];
+  const marks = overview?.marks ?? NO_MARKS;
+  /** With a timetable the week says more. Neither is shown before the app knows that. */
+  const byItself = overview?.hasTimetable ? "week" : overview || listProblem ? "month" : null;
+  const shown = span ?? byItself;
   /** The dates without lessons as a text, which stays the same as long as nothing about them has changed. */
   const noLessons = JSON.stringify(events.filter(({ details }) => details.kind === "noLessons"));
   /** Holidays and dates without lessons take lessons out, so they are news for them too. */
   const newsForWeek = useMemo(
-    () => ({ renewed, timetable: timetable.renewed, noLessons }),
-    [renewed, timetable.renewed, noLessons],
+    () => ({ renewed, timetable: timetable.renewed, noLessons, minute }),
+    [renewed, timetable.renewed, noLessons, minute],
   );
   const change = useChanges(action, renew, news);
 
@@ -138,8 +140,9 @@ export function CalendarPage({ classes, chats, holidays, timetable, span, onSpan
       <h1>Kalender</h1>
       <p>
         Der Agent kennt die Ferien und die Termine und Stunden der Klasse, zu der ein Chat gehört,
-        und was du nach den Stunden schreibst. Mit deinen Nachrichten geht das an OpenAI oder
-        Google. Sagst du ihm im Chat einen Termin, trägt er ihn hier ein.
+        und was du nach den Stunden schreibst. Bereitet ein Chat eine Stunde vor, kennt er auch die
+        Stunde davor mit dem Namen ihres Chats und ihren Dateien. Mit deinen Nachrichten geht das an
+        OpenAI oder Google. Sagst du ihm im Chat einen Termin, trägt er ihn hier ein.
       </p>
       {message && <p role="alert">{message}</p>}
       <TimetableFailed timetable={timetable} onSettings={onSettings} />
@@ -155,20 +158,24 @@ export function CalendarPage({ classes, chats, holidays, timetable, span, onSpan
       )}
       {!hasState && choice}
       <div className="spans" role="group" aria-label="Ansicht">
-        {(Object.keys(SPANS) as Span[]).map((one) => (
+        {(Object.keys(SPANS) as CalendarSpan[]).map((one) => (
           <button
             type="button"
             key={one}
-            aria-pressed={one === span}
+            aria-pressed={one === shown}
             onClick={() => onSpan(one)}
           >
             {SPANS[one]}
           </button>
         ))}
       </div>
-      {span === "week" && (
+      {shown === "week" && (
         <Week
           classes={classes}
+          chats={chats ?? NO_CHATS}
+          marks={marks}
+          onNotes={onNotes}
+          {...ways}
           state={state}
           events={events}
           free={known?.days ?? []}
@@ -179,7 +186,7 @@ export function CalendarPage({ classes, chats, holidays, timetable, span, onSpan
           onSettings={onSettings}
         />
       )}
-      <div className="month-and-next" hidden={span === "week"}>
+      <div className="month-and-next" hidden={shown !== "month"}>
         <section aria-labelledby="month">
           <div className="month-head">
             <h2 id="month" aria-live="polite">{nameOfMonth(month)}</h2>
@@ -219,6 +226,7 @@ export function CalendarPage({ classes, chats, holidays, timetable, span, onSpan
                       free={known?.days.filter((one) => isOn(day, one)) ?? []}
                       events={events.filter(({ details }) => isOn(day, details))}
                       nameOfClass={nameOfClass}
+                      marks={marks}
                       onEnter={enter}
                       onEdit={edit}
                     />
@@ -265,6 +273,11 @@ export function CalendarPage({ classes, chats, holidays, timetable, span, onSpan
       {hasState && choice}
       {draft && (
         <EventForm
+          id={draft.replaces}
+          chats={chats ?? NO_CHATS}
+          news={news}
+          onChanged={renew}
+          {...ways}
           details={draft.details}
           classes={classes}
           problem={problem}
@@ -282,19 +295,22 @@ export function CalendarPage({ classes, chats, holidays, timetable, span, onSpan
 }
 
 /** One day of the month. A click beside the dates enters a new one. */
-function Day({ day, isMonday, isOutside, isToday, free, events, nameOfClass, onEnter, onEdit }: {
-  day: string;
-  isMonday: boolean;
-  /** It belongs to the month before or after. */
-  isOutside: boolean;
-  isToday: boolean;
-  /** The holidays on this day. */
-  free: Holiday[];
-  events: CalendarEvent[];
-  nameOfClass: (id: number | null) => string;
-  onEnter: (day: string) => void;
-  onEdit: (event: CalendarEvent) => void;
-}) {
+function Day(
+  { day, isMonday, isOutside, isToday, free, events, marks, nameOfClass, onEnter, onEdit }: {
+    day: string;
+    isMonday: boolean;
+    /** It belongs to the month before or after. */
+    isOutside: boolean;
+    isToday: boolean;
+    /** The holidays on this day. */
+    free: Holiday[];
+    events: CalendarEvent[];
+    marks: Mark[];
+    nameOfClass: (id: number | null) => string;
+    onEnter: (day: string) => void;
+    onEdit: (event: CalendarEvent) => void;
+  },
+) {
   // In every week once is enough to read. The others say it to screen readers.
   const named = free.filter(({ first }) => first === day || isMonday);
   const names = free.map((one) => `, ${nameOfHoliday(one)}`).join("");
@@ -320,6 +336,7 @@ function Day({ day, isMonday, isOutside, isToday, free, events, nameOfClass, onE
           event={event}
           day={day}
           className={nameOfClass(event.details.class)}
+          marks={marks}
           onEdit={onEdit}
         />
       ))}

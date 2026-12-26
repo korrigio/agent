@@ -7,7 +7,7 @@ import type {
   FederalState,
   Holiday_Serialize as Holiday,
   HolidaysProblem,
-  Overview_Serialize as Overview,
+  MarkedDates_Serialize as Overview,
   Problem,
 } from "./bindings.ts";
 import { CalendarPage } from "./CalendarPage.tsx";
@@ -68,7 +68,7 @@ beforeEach(() => {
   answers = {};
   slow = Promise.resolve(null);
   waiting = null;
-  overview = { events: [], holidays: null };
+  overview = { events: [], holidays: null, marks: [], hasTimetable: false };
   mockIPC((command, input) => {
     calls.push([command, input]);
     if (command === "read_calendar" && waiting) return new Promise((go) => waiting?.push(go));
@@ -115,6 +115,10 @@ function Page(
       span={span}
       onSpan={() => {}}
       onSettings={() => {}}
+      onNotes={() => {}}
+      onPrepare={() => {}}
+      onOpenChat={() => {}}
+      onOpenFile={() => {}}
     />
   );
 }
@@ -408,7 +412,7 @@ test("a broken calendar is not a change by somebody else", async () => {
 
 test("a late answer about the state before shows nothing", async () => {
   const only = (name: string) => ({
-    events: [],
+    ...overview,
     holidays: withHolidays(holiday(name, "2027-01-20", "2027-01-20")),
   });
   const { rerender } = await show({ state: "BY" });

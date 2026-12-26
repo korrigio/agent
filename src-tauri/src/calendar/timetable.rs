@@ -219,6 +219,16 @@ impl Calendar {
         })
     }
 
+    /// Whether lessons can be expected: a timetable program is connected, or a lesson by hand belongs to a school year that is not over.
+    pub fn has_timetable(&self) -> Result<bool, Problem> {
+        self.with(|store| {
+            let today = Day::today(store)?;
+            let query = "SELECT count(*) FROM source";
+            let sources: u32 = store.query_row(query, [], |row| row.get(0))?;
+            Ok(sources > 0 || weekly(store)?.iter().any(|row| row.last >= today))
+        })
+    }
+
     /// The lessons of one class from the first day to the last one.
     pub fn lessons_of(
         &self,

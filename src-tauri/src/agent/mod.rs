@@ -68,7 +68,10 @@ pub use show::{Comparison, Content, Document, Drawing, DrawnPage, Unshown};
 pub(crate) use store::FORMAT as CHATS_FORMAT;
 use store::{Chat, Contents, Enclosed, Step, WorkFile, short_name};
 pub use templates::{ENDINGS as TEMPLATE_ENDINGS, Template, TemplateKind, TemplateProblem};
-pub use upcoming::{Preparation, SavedFile, Upcoming};
+pub use upcoming::{
+    ChosenFile, Mark, MarkedDates, MarkedWeek, Preparation, Readiness, SavedFile, Situation,
+    Upcoming,
+};
 
 /// Always complete: the model has to know how to plan before its first answer, and also after a long chat was shortened.
 /// What it needs only for making documents is in `workspace/office/` and is read before the first file.

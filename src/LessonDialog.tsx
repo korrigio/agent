@@ -1,32 +1,75 @@
-import { ArrowRight, CalendarX2, Check, Pencil, Undo2 } from "lucide-react";
+import { ArrowRight, CalendarX2, Check, Pencil, Trash2, Undo2 } from "lucide-react";
 import { useState } from "react";
-import type { Lesson_Serialize as Lesson, LessonChange } from "./bindings.ts";
-import { clock, inFull, isDay, YEARS } from "./days.ts";
+import {
+  type ChatEntry_Serialize as ChatEntry,
+  commands,
+  type Lesson_Serialize as Lesson,
+  type LessonChange,
+  type Section,
+  type Situation_Serialize as Situation,
+} from "./bindings.ts";
+import { clock, inFull, isDay, shortDay, whenOf, YEARS } from "./days.ts";
 import { Dialog, Wrong } from "./Dialog.tsx";
+import { LineEditor } from "./LineEditor.tsx";
+import { ChatButton, chatsOf, type Ways } from "./Prepared.tsx";
+import { EXAMPLE, MAX_REMARK, newRemark } from "./Remarks.tsx";
+import { PreparationOf, useSituation } from "./Situation.tsx";
 import { TimesAndRoom, wrongWithTimes } from "./WeeklyForm.tsx";
 
-/** What can be done with one lesson on one day. */
+/** So many lines of the memory stand for the class and for its series, the last ones. The memory has all of them. */
+const NOTES = 3;
+
+/** Where the teacher stands with one lesson on one day, and what can be done with it. */
 export function LessonDialog(
-  { lesson, className, problem, busy, onChange, onEdit, onAssign, onClose }: {
+  {
+    lesson,
+    chats,
+    news,
+    className,
+    problem,
+    busy,
+    onChange,
+    onChanged,
+    onEdit,
+    onAssign,
+    onNotes,
+    onClose,
+    ...ways
+  }: {
     lesson: Lesson;
+    chats: ChatEntry[];
+    /** Another one means that something about the lesson can be different. */
+    news: unknown;
     /** Nothing if it belongs to no class yet. */
     className: string | null;
     problem: string | null;
     busy: boolean;
     /** Stores what is different for this lesson, or that it takes place as always. */
     onChange: (change: LessonChange | null) => void;
+    /** Something was changed that the week shows too. */
+    onChanged: () => void;
     /** Goes to the lesson of the normal week. */
     onEdit: () => void;
     /** Goes to where the entries of the timetable program get their classes. */
     onAssign: () => void;
+    /** Goes to everything that the agent remembers about the class. */
+    onNotes: (classId: number) => void;
     onClose: () => void;
-  },
+  } & Ways,
 ) {
   const { day, begins, ends, room, number, state, title, origin } = lesson;
   const [target, setTarget] = useState<Pick<Lesson, "day" | "begins" | "ends" | "room"> | null>(
     null,
   );
   const [wrong, setWrong] = useState<string | null>(null);
+  // Without a class nothing belongs to it.
+  const part = className === null ? null : origin;
+  const { situation, problem: situationProblem, ...changing } = useSituation({
+    part,
+    day,
+    news,
+    onChanged,
+  });
   const aim = (next: typeof target) => {
     setWrong(null);
     setTarget(next);
@@ -100,8 +143,19 @@ export function LessonDialog(
         )}
         {!target && (
           <>
+            <Wrong message={situationProblem} />
+            {situation && (
+              <>
+                <Standing situation={situation} chats={chats} onNotes={onNotes} {...ways} />
+                <PreparationOf situation={situation} chats={chats} {...changing} {...ways} />
+                {situation.exam && <NextExam exam={situation.exam} />}
+                {situation.isOver && state !== "cancelled" && (
+                  <HowItWent situation={situation} {...changing} />
+                )}
+              </>
+            )}
             <Wrong message={problem} />
-            <div className="actions">
+            <div className="actions of-lesson">
               {origin.kind === "weekly" && state === "held" && (
                 <button
                   type="button"
@@ -145,5 +199,117 @@ export function LessonDialog(
         )}
       </div>
     </Dialog>
+  );
+}
+
+/** The lesson before this one, and what the agent remembers about the class. */
+function Standing({ situation, chats, onOpenChat, onNotes }: {
+  situation: Situation;
+  chats: ChatEntry[];
+  onNotes: (classId: number) => void;
+} & Pick<Ways, "onOpenChat">) {
+  const { before, notes, preparation } = situation;
+  const { class: classId } = preparation.occasion;
+  if (classId === null || (!before && notes.length === 0)) return null;
+  return (
+    <section aria-labelledby="standing">
+      <h3 id="standing">Hier stehst du</h3>
+      {before && (
+        <div className="before">
+          <p>Die Stunde davor war am {shortDay(before.preparation.occasion.first)}</p>
+          {chatsOf(before.preparation, chats).map((chat) => (
+            <ChatButton key={chat.id} chat={chat} onOpen={onOpenChat} />
+          ))}
+          {before.remark && <blockquote>{before.remark.text}</blockquote>}
+        </div>
+      )}
+      {notes.map((section) => <Remembered key={JSON.stringify(section.place)} section={section} />)}
+      {(notes.length > 0 || before?.remark) && (
+        <button
+          type="button"
+          className="link"
+          onClick={() => onNotes(classId)}
+        >
+          Alles, was sich der Agent merkt
+        </button>
+      )}
+    </section>
+  );
+}
+
+function Remembered({ section: { place, notes } }: { section: Section }) {
+  return (
+    <div className="remembered">
+      <h4>
+        {place.kind === "series" ? `Unterrichtssequenz „${place.name}“` : "Über die Klasse"}
+      </h4>
+      <ul>{notes.slice(-NOTES).map(({ id, text }) => <li key={id} title={text}>{text}</li>)}</ul>
+    </div>
+  );
+}
+
+function NextExam({ exam: { event, lessons, isMinimum } }: {
+  exam: NonNullable<Situation["exam"]>;
+}) {
+  const number = lessons === 1 ? "1 Stunde" : `${lessons} Stunden`;
+  return (
+    <section aria-labelledby="next-exam">
+      <h3 id="next-exam">Nächste Prüfung</h3>
+      <p>
+        <strong>{event.details.title}</strong>, {whenOf(event.details)}. Von jetzt an{" "}
+        {lessons === 1 && !isMinimum ? "ist" : "sind"} es bis dahin {isMinimum && "mindestens "}
+        {number}.
+      </p>
+    </section>
+  );
+}
+
+/** What the teacher says about a lesson that is over. */
+function HowItWent({ situation, busy, change }: {
+  situation: Situation;
+} & Pick<ReturnType<typeof useSituation>, "busy" | "change">) {
+  const { remark, preparation } = situation;
+  /** While the teacher writes. */
+  const [text, setText] = useState<string | null>(null);
+  const known = remark ?? newRemark(preparation.occasion);
+  if (!known) return null;
+  return (
+    <section aria-labelledby="went">
+      <h3 id="went">Wie lief es?</h3>
+      {remark && text === null
+        ? (
+          <>
+            <blockquote>{remark.text}</blockquote>
+            <div className="actions">
+              <button type="button" onClick={() => setText(remark.text)}>
+                <Pencil />Ändern
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void change(() => commands.deleteRemark(remark.lesson))}
+              >
+                <Trash2 />Löschen
+              </button>
+            </div>
+          </>
+        )
+        : (
+          <LineEditor
+            label="In einem Satz"
+            placeholder={EXAMPLE}
+            text={text ?? ""}
+            maxLength={MAX_REMARK}
+            busy={busy}
+            onChange={setText}
+            onSave={() =>
+              void change(
+                () => commands.writeRemark({ ...known, text: text ?? "" }),
+                () => setText(null),
+              )}
+            onCancel={remark ? () => setText(null) : null}
+          />
+        )}
+    </section>
   );
 }

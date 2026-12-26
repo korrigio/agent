@@ -4,17 +4,18 @@ import { useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type {
   CalendarEvent_Serialize as CalendarEvent,
+  CalendarSpan,
   EntryKind_Serialize as EntryKind,
   GoesTo,
   Holiday_Serialize as Holiday,
   Lesson_Serialize as Lesson,
+  MarkedWeek_Serialize as Week,
   Problem,
   TimetableProblem,
   TimetableSource_Serialize as TimetableSource,
-  Week_Serialize as Week,
   WeeklyLesson_Serialize as WeeklyLesson,
 } from "./bindings.ts";
-import { CalendarPage, type Span } from "./CalendarPage.tsx";
+import { CalendarPage } from "./CalendarPage.tsx";
 import { TimetablePoint } from "./Timetable.tsx";
 import { useTimetable } from "./useTimetable.ts";
 
@@ -83,7 +84,7 @@ beforeEach(() => {
   source = null;
   events = [];
   holidays = [];
-  week = { lessons: [], letter: null, weekly: [] };
+  week = { lessons: [], letter: null, weekly: [], marks: [] };
   mockIPC((command, input) => {
     calls.push([command, input]);
     if (command in waiting) return new Promise((go) => waiting[command].push(go));
@@ -92,6 +93,8 @@ beforeEach(() => {
       case "read_calendar":
         return {
           events,
+          marks: [],
+          hasTimetable: false,
           holidays: {
             loaded: "2027-01-02",
             first: "2025-08-01",
@@ -136,7 +139,7 @@ const onSettings = vi.fn();
 
 /** The calendar as the app shows it. */
 function Page({ only = classes }: { only?: typeof classes }) {
-  const [span, setSpan] = useState<Span>("month");
+  const [span, setSpan] = useState<CalendarSpan | null>("month");
   const timetable = useTimetable();
   return (
     <CalendarPage
@@ -152,6 +155,10 @@ function Page({ only = classes }: { only?: typeof classes }) {
       span={span}
       onSpan={setSpan}
       onSettings={onSettings}
+      onNotes={() => {}}
+      onPrepare={() => {}}
+      onOpenChat={() => {}}
+      onOpenFile={() => {}}
     />
   );
 }

@@ -210,11 +210,18 @@ The calendar belongs to the app and needs no account. Without internet it shows 
 - **When the link changes:** a lesson that is marked as cancelled is shown as cancelled, and a moved one at its new time. One that disappears counts as cancelled when the
   link still covers its day and nothing else has taken its place. If the link cannot be read, the last state stays, and the calendar says how old it is and why.
 - **What the agent knows:** the holidays, and the dates and lessons of the class of its chat: when the next lesson is, what is cancelled and
-  how many lessons are left before an exam. The app counts them, and it says when the number is not complete. The agent does not get dates, lessons and sentences about lessons of other classes or without a class, and of what
+  how many lessons are left before an exam. The app counts them, and it says when the number is not complete. A chat that prepares a lesson also knows the files that the teacher has chosen for it, and the lesson
+  before it with the name of its chat and its files, so that it can go on from there. The agent does not get dates, lessons and sentences about lessons of other classes or without a class, and of what
   the timetable program writes it only gets the rooms.
 - **The next lessons** stand on the start page below the message field: those of today and of the next day with a lesson, and the exams of the next two weeks. Each
   shows the chats that prepare it and their files, or that nothing is prepared yet; only the teacher says that something is finished. A click begins a chat for this
   lesson. A chat can also be given to lessons and exams later, to several as well, and it never needs one. Two lessons of a class in a row are one double lesson.
+- **What still needs preparing:** the calendar begins with the week as soon as lessons are known, until the teacher chooses the month. Each lesson that is still to come, and each exam, shows with an
+  icon and in words whether there is nothing yet, something is begun, or the teacher has ticked it, and one line says for how many lessons nothing is there. What is over only shows that something was there,
+  and what needs no preparation has no mark. A click on a lesson shows at once and without an AI where the teacher stands: the lesson before it and how it went, what the agent has noted about the
+  class and its current teaching sequence, the chats and files for this lesson, and the next exam. From there the preparation begins, also without typing. A past lesson has its "Wie lief es?" there.
+- **Files for a lesson:** besides the files that its chats have saved, the teacher can choose files of the class for a lesson or an exam, for example an old presentation that is used as it is. Choosing and
+  taking off never changes the file. When the app moves it, it still belongs to the lesson; when it is gone, the lesson says so.
 - **How a lesson went:** after a lesson the start page has one line, "Wie lief es?", until the next lesson of this class begins. It can be ignored. The agent gets the last five of these
   sentences of its class, looks up earlier ones when a topic comes again, and builds the next lesson on them. They belong to their lesson and not to the memory, whose
   15 lines say what is true about a class in general. The teacher finds both under "Gedächtnis" and can change and delete them; the agent cannot.

@@ -80,6 +80,7 @@ const SETTINGS: Settings = {
   files: { open: true, width: 440 },
   silent: false,
   state: null,
+  calendarSpan: null,
 };
 const FIRST_START: Settings = { ...SETTINGS, introduced: false, noticed: [] };
 
@@ -1169,7 +1170,9 @@ test("removes a class only after a question", async () => {
   await click("Klasse bearbeiten");
   await click("Klasse entfernen …");
   expect(alert()).toMatch(/ihre Termine und Stunden verschwinden aus dem Kalender/);
-  expect(alert()).toMatch(/was du über ihre Stunden geschrieben hast und welcher Chat zu welcher/);
+  expect(alert()).toMatch(
+    /was du über ihre Stunden geschrieben hast und welche Chats und Dateien zu/,
+  );
   expect(alert()).toMatch(/Deine Dateien bleiben, wo sie sind/);
   await click("Behalten");
   expect(called("remove_class")).toEqual([]);
@@ -1198,6 +1201,7 @@ const lesson: Preparation = {
     isFinished: false,
   },
   chats: [],
+  chosen: [],
   files: [],
 };
 const withLesson = (lesson: Preparation) => () => ({
@@ -1241,6 +1245,63 @@ test("prepares a lesson in a new chat, which begins with the first message", asy
     text: "Los.",
     background: { prepares: parts },
   });
+});
+
+test("the agent begins with a suggestion without a word of the teacher", async () => {
+  answers.read_upcoming = withLesson(lesson);
+  render(<App />);
+  await screen.findByRole("button", { name: "Noch nichts vorbereitet" });
+  const suggest = () => screen.queryByRole("button", { name: /^Vorschlag für diese/ });
+  expect(suggest()).toBeNull();
+  await click("Noch nichts vorbereitet");
+  expect(suggest()!.textContent).toBe("Vorschlag für diese Stunde");
+  const write = (value: string) =>
+    fireEvent.change(screen.getByRole("textbox"), { target: { value } });
+  write("Ich habe");
+  expect(suggest()).toBeNull();
+  write(" ");
+  answers.begin_chat = fail({ kind: "failed" });
+  await click("Vorschlag für diese Stunde");
+  await screen.findByRole("alert");
+  await click("Vorschlag für diese Stunde");
+  await vi.waitFor(() => expect(called("begin_chat").length).toBe(2));
+  expect(called("begin_chat")[1][1]).toMatchObject({
+    class: 7,
+    text: "Mach mir einen Vorschlag für diese Stunde.",
+    background: { prepares: lesson.occasion.parts },
+  });
+});
+
+test("a chosen file without a chat opens beside a new chat for its lesson", async () => {
+  const chosen = [{ path: "8b/Globus/Karte.pdf", whereabouts: "there" as const }];
+  answers.read_upcoming = withLesson({ ...lesson, chosen });
+  render(<App />);
+  await screen.findByRole("button", { name: "Chat beginnen" });
+  await click("Karte.pdf");
+  screen.getByText("Mo., 11. Jan. 2027, 8:00 bis 9:30 Uhr");
+  await vi.waitFor(() =>
+    expect(called("show_document")[0][1]).toMatchObject({ path: "8b/Globus/Karte.pdf" })
+  );
+});
+
+test("the calendar stays as the teacher wants to see it", async () => {
+  answers.read_calendar = () => ({ events: [], holidays: null, marks: [], hasTimetable: true });
+  answers.read_week = () => ({ lessons: [], letter: null, weekly: [], marks: [] });
+  await start();
+  await click("Kalender");
+  const pressed = async (name: string) =>
+    (await screen.findByRole("button", { name })).getAttribute("aria-pressed");
+  await vi.waitFor(async () => expect(await pressed("Woche")).toBe("true"));
+  await click("Monat");
+  expect(await pressed("Monat")).toBe("true");
+  await vi.waitFor(() =>
+    expect(called("write_settings").at(-1)![1]).toMatchObject({
+      settings: { calendarSpan: "month" },
+    })
+  );
+  await click("Startseite");
+  await click("Kalender");
+  expect(await pressed("Monat")).toBe("true");
 });
 
 test("an exam is prepared in the same way", async () => {

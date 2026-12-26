@@ -28,6 +28,15 @@ pub struct Settings {
     pub silent: bool,
     /// Whose holidays the calendar shows. Without it there are none.
     pub state: Option<FederalState>,
+    /// How much of the calendar the teacher wants to see. Without a choice it follows from whether there is a timetable.
+    pub calendar_span: Option<CalendarSpan>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum CalendarSpan {
+    Month,
+    Week,
 }
 
 /// The panel with the files beside a chat, as the teacher left it.
@@ -112,6 +121,7 @@ mod tests {
             },
             silent: true,
             state: Some(FederalState::BY),
+            calendar_span: Some(CalendarSpan::Month),
             ..introduced.clone()
         };
         for settings in [&introduced, &all] {

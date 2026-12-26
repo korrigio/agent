@@ -76,3 +76,27 @@ export const changeAnd =
       onDone();
       return null;
     });
+
+type Question<T> = () => Promise<{ status: "ok"; data: T } | { status: "error"; error: Problem }>;
+
+/**
+ * Something that is read again and again. The last answer stays when a later question fails, together with the reason, and a
+ * reason that stays is only logged once. Without a question there is nothing. `question` has to stay the same as long as it
+ * asks for the same.
+ */
+export function useReading<T>(question: Question<T> | null) {
+  const [answer, setAnswer] = useState<T | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const logged = useRef<string | null>(null);
+  const begin = useLatest();
+  const renew = useCallback(async () => {
+    if (!question) return;
+    const isLast = begin();
+    const result = await ask(question(), explain, logged.current);
+    if (!isLast()) return;
+    const message = "message" in result ? result.message : null;
+    setProblem(logged.current = message);
+    if ("data" in result) setAnswer(result.data);
+  }, [question, begin]);
+  return { answer, problem, renew };
+}

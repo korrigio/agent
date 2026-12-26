@@ -84,8 +84,9 @@ export function EditClass({ name, folders, naming, busy, ...actions }: {
               >
                 Die Klasse verschwindet aus der App, ihre Termine und Stunden verschwinden aus dem
                 Kalender, und der Agent vergisst, was er sich zu ihr gemerkt hat. Auch weg ist, was
-                du über ihre Stunden geschrieben hast und welcher Chat zu welcher Stunde gehört.
-                Ihre Chats findest du dann unter „Ohne Klasse“. Deine Dateien bleiben, wo sie sind.
+                du über ihre Stunden geschrieben hast und welche Chats und Dateien zu welcher Stunde
+                gehören. Ihre Chats findest du dann unter „Ohne Klasse“. Deine Dateien bleiben, wo
+                sie sind.
               </DeleteQuestion>
             )
             : (

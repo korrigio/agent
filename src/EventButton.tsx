@@ -1,16 +1,21 @@
-import type { CalendarEvent_Serialize as CalendarEvent } from "./bindings.ts";
+import type { CalendarEvent_Serialize as CalendarEvent, Mark } from "./bindings.ts";
 import { beginOn, whenOf } from "./days.ts";
+import { inWords, ReadinessMark, readinessOf } from "./Prepared.tsx";
 
 /** A date on one of its days. A click changes it. */
-export function EventButton({ event, day, className, onEdit }: {
+export function EventButton({ event, day, className, marks, onEdit }: {
   event: CalendarEvent;
   day: string;
   /** The class to which it belongs, or that it has none. */
   className: string;
+  /** What is prepared for the exams. */
+  marks: Mark[];
   onEdit: (event: CalendarEvent) => void;
 }) {
   const { title, kind } = event.details;
-  const about = `${title}, ${className}, ${whenOf(event.details)}`;
+  const readiness = kind === "exam" ? readinessOf(marks, { kind: "date", id: event.id }) : null;
+  const about = [title, className, whenOf(event.details), inWords(readiness)].filter(Boolean)
+    .join(", ");
   const begin = beginOn(day, event.details);
   return (
     <button
@@ -21,6 +26,7 @@ export function EventButton({ event, day, className, onEdit }: {
       onClick={() => onEdit(event)}
     >
       {begin && <span>{begin}</span>}
+      <ReadinessMark readiness={readiness} />
       {title}
     </button>
   );

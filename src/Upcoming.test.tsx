@@ -44,6 +44,7 @@ const exam = (id: number, rest: Partial<Occasion> = {}) =>
 const planned = (occasion: Occasion, rest: Partial<Preparation> = {}): Preparation => ({
   occasion,
   chats: [],
+  chosen: [],
   files: [],
   ...rest,
 });
@@ -158,7 +159,11 @@ test("shows the days, the exams and what is prepared for each", async () => {
   fireEvent.click(region("Heute").getByRole("button", { name: "Globus" }));
   expect(events.onOpenChat).toHaveBeenCalledWith(globe);
   fireEvent.click(button("b.docx"));
-  expect(events.onOpenFile).toHaveBeenCalledWith(globe, "8b/Globus/b.docx");
+  expect(events.onOpenFile).toHaveBeenCalledWith(
+    globe,
+    "8b/Globus/b.docx",
+    known.lessons[0].occasion,
+  );
   fireEvent.click(region("Prüfungen").getByRole("button", { name: "Noch nichts vorbereitet" }));
   expect(events.onPrepare).toHaveBeenCalledWith(known.exams[0].occasion);
 });

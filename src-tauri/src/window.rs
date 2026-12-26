@@ -12,17 +12,17 @@ use tauri_plugin_dialog::{DialogExt, FileDialogBuilder, FilePath};
 
 use crate::agent::{
     Added, Agent, Background, CURRICULUM_ENDINGS, ChatEntry, ClassCurricula, Comparison,
-    CurriculumProblem, Document, Drawing, FoundChat, HandedOver, Level, MarkedPlace, PdfOfDocument,
-    Place, Preparation, Progress, Section, TEMPLATE_ENDINGS, Template, TemplateProblem, Unshown,
-    Upcoming,
+    CurriculumProblem, Document, Drawing, FoundChat, HandedOver, Level, MarkedDates, MarkedPlace,
+    MarkedWeek, PdfOfDocument, Place, Preparation, Progress, Section, Situation, TEMPLATE_ENDINGS,
+    Template, TemplateProblem, Unshown, Upcoming,
 };
 use crate::ai::{self, Account, Accounts, Ai, Choice};
 use crate::backup::{
     self, BackupProblem, BackupSize, Backups, FoundBackup, RestoreEnd, SavedBackup,
 };
 use crate::calendar::{
-    Day, EventDetails, FederalState, HolidaysProblem, KindChoice, LessonChange, Letter, Overview,
-    Part, Remark, TimetableProblem, TimetableSource, Week, WeeklyDetails,
+    Day, EventDetails, FederalState, HolidaysProblem, KindChoice, LessonChange, Letter, Part,
+    Remark, TimetableProblem, TimetableSource, WeeklyDetails,
 };
 use crate::copying::Copying;
 use crate::feedback::{self, Feedback, FeedbackProblem};
@@ -750,7 +750,7 @@ pub async fn delete_curriculum(agent: TheAgent<'_>, curriculum: u32) -> Result<(
 pub async fn read_calendar(
     agent: TheAgent<'_>,
     state: Option<FederalState>,
-) -> Result<Overview, Problem> {
+) -> Result<MarkedDates, Problem> {
     agent.calendar(state).await
 }
 
@@ -796,7 +796,7 @@ pub async fn read_week(
     agent: TheAgent<'_>,
     state: Option<FederalState>,
     day: String,
-) -> Result<Week, Problem> {
+) -> Result<MarkedWeek, Problem> {
     agent.week(state, &day).await
 }
 
@@ -893,6 +893,28 @@ pub async fn read_upcoming(agent: TheAgent<'_>) -> Result<Upcoming, Problem> {
 #[tauri::command]
 pub async fn read_occasions(agent: TheAgent<'_>, chat: u32) -> Result<Vec<Preparation>, Problem> {
     agent.occasions(chat).await
+}
+
+/// Where the teacher stands with this exam, or with this lesson, which is on this day.
+#[tauri::command]
+pub async fn read_situation(
+    agent: TheAgent<'_>,
+    part: Part,
+    day: String,
+) -> Result<Situation, Problem> {
+    agent.situation(&part, &day).await
+}
+
+/// The teacher chooses a file of the class for these lessons or this exam, or takes it off again.
+#[tauri::command]
+pub async fn choose_file(
+    agent: TheAgent<'_>,
+    class: u32,
+    parts: Vec<Part>,
+    path: String,
+    is_wanted: bool,
+) -> Result<(), Problem> {
+    agent.choose_file(class, &parts, path, is_wanted).await
 }
 
 /// From now on this chat prepares these lessons or this exam, or it does not any more.

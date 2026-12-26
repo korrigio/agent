@@ -6,10 +6,10 @@ use std::path::PathBuf;
 
 use super::Agent;
 use super::events::{list, with_weekday};
+use super::upcoming::NextExam;
 use crate::calendar::{
-    CalendarEvent, ClassLessons, Day, EventKind, FederalState, GoesTo, KindChoice, Lesson,
-    LessonChange, LessonState, Letter, Now, Overview, TimetableProblem, TimetableSource, Week,
-    WeeklyDetails,
+    CalendarEvent, ClassLessons, Day, EventKind, GoesTo, KindChoice, Lesson, LessonChange,
+    LessonState, Letter, Now, Overview, TimetableProblem, TimetableSource, WeeklyDetails,
 };
 use crate::files::Problem;
 
@@ -70,11 +70,18 @@ impl Agent {
         })
     }
 
-    /// The week of this day for the page of the calendar.
-    pub async fn week(&self, state: Option<FederalState>, day: &str) -> Result<Week, Problem> {
-        self.enter_calendar().await?;
-        let day = Day::parse(day).ok_or(Problem::Unknown)?;
-        self.calendar.week(state, day)
+    /// The first exam of a class that is not before this day.
+    pub(super) fn next_exam(&self, class: u32, day: Day) -> Result<Option<NextExam>, Problem> {
+        let (all, today) = (self.overview_for(Some(class))?, self.calendar.today()?);
+        let known = self.lessons_for(class, &all, today, today)?;
+        let day = day.to_string();
+        let mut exams = known.exams.iter();
+        let exam = exams.find(|(exam, _)| exam.details.last >= day);
+        Ok(exam.map(|(event, lessons)| NextExam {
+            event: event.clone(),
+            lessons: u32::try_from(*lessons).unwrap_or(u32::MAX),
+            is_minimum: known.is_minimum(event),
+        }))
     }
 
     /// Stores a lesson of the normal week, in place of another one or as a new one.
@@ -216,9 +223,14 @@ impl Lessons {
         text + &self.limits()
     }
 
-    fn describe_exam(&self, (exam, before): &(CalendarEvent, usize)) -> String {
+    /// Whether there can be more lessons before this exam than the timetable knows.
+    fn is_minimum(&self, exam: &CalendarEvent) -> bool {
         let known_until = self.all.known_until.as_deref().unwrap_or_default();
-        let at_least = match exam.details.first.as_str() > known_until {
+        exam.details.first.as_str() > known_until
+    }
+
+    fn describe_exam(&self, (exam, before): &(CalendarEvent, usize)) -> String {
+        let at_least = match self.is_minimum(exam) {
             true => "at least ",
             false => "",
         };

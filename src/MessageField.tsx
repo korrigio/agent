@@ -1,4 +1,4 @@
-import { ExternalLink, Paperclip, SendHorizontal } from "lucide-react";
+import { ExternalLink, Lightbulb, Paperclip, SendHorizontal } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
 import { USAGE } from "./Accounts.tsx";
 import { type AllAttached, FilesToSend, hasFiles, useAttached } from "./Attached.tsx";
@@ -28,6 +28,7 @@ export function MessageField(
     speech,
     marked,
     placeholder,
+    suggestion,
     disabled = false,
     hidden = false,
     instead,
@@ -45,6 +46,8 @@ export function MessageField(
     /** The places in documents that go with the text. */
     marked?: Marked;
     placeholder: string;
+    /** A message that the teacher can send with one click as long as they have written nothing. */
+    suggestion?: { label: string; text: string };
     disabled?: boolean;
     /** Something else stands in its place for a moment. */
     hidden?: boolean;
@@ -69,15 +72,15 @@ export function MessageField(
   const textarea = useRef<HTMLTextAreaElement>(null);
   const dictating = useDictation({ place, speech, textarea, write });
   const { speaking } = dictating;
-  const mayNotSend = disabled || sending || files.isReading || speaking !== null ||
-    draft.trim() === "";
+  const isBlocked = disabled || sending || files.isReading || speaking !== null;
+  const isEmpty = draft.trim() === "";
 
-  const send = async () => {
-    if (mayNotSend || instead) return;
+  const send = async (text = draft.trim()) => {
+    if (isBlocked || text === "" || instead) return;
     setSending(true);
     const places = marked?.places ?? [];
     const sent = files.files;
-    if (await onSend({ text: draft.trim(), places, files: sent.map(({ id }) => id) })) {
+    if (await onSend({ text, places, files: sent.map(({ id }) => id) })) {
       write("");
       marked?.onSent(places);
       files.onSent(sent);
@@ -132,11 +135,21 @@ export function MessageField(
           <SpeakButton {...dictating} disabled={disabled} />
         </span>
         {below}
+        {suggestion && isEmpty && !instead && (
+          <button
+            type="button"
+            disabled={isBlocked}
+            onClick={() => void send(suggestion.text)}
+          >
+            <Lightbulb />
+            {suggestion.label}
+          </button>
+        )}
         {instead ?? (
           <button
             type="submit"
             className="primary"
-            disabled={mayNotSend}
+            disabled={isBlocked || isEmpty}
           >
             <SendHorizontal />Senden
           </button>

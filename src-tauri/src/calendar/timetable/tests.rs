@@ -5,6 +5,7 @@ use std::sync::Arc;
 use tempfile::TempDir;
 
 use super::*;
+use crate::calendar::FORMAT;
 use crate::files::Class;
 use crate::key_store::Memory;
 
@@ -413,7 +414,7 @@ fn a_calendar_without_lessons_gets_a_place_for_them() {
         add(&calendar, &monday());
     }
     let store = Connection::open(&file).unwrap();
-    assert_eq!(format_of(&store), 4);
+    assert_eq!(format_of(&store), FORMAT);
     let query = "SELECT count(*) FROM weekly";
     let count: u32 = store.query_row(query, [], |row| row.get(0)).unwrap();
     assert_eq!(count, 2);
@@ -431,11 +432,13 @@ fn a_calendar_of_format_3_gets_the_next_format_and_goes_on() {
     add(&calendar, &monday());
     drop(calendar);
     let store = Connection::open(data.path().join("calendar.db")).unwrap();
-    assert_eq!(format_of(&store), 4);
-    store.pragma_update(None, "user_version", 3).unwrap();
+    assert_eq!(format_of(&store), FORMAT);
+    store
+        .execute_batch("DROP TABLE chosen; PRAGMA user_version = 3;")
+        .unwrap();
     let calendar = Calendar::new(data.path().into(), Arc::new(Memory::default()));
     calendar.open(&classes(&[1, 2])).unwrap();
-    assert_eq!(format_of(&store), 4);
+    assert_eq!(format_of(&store), FORMAT);
     assert_eq!(shown(&calendar, "2027-01-11", "2027-01-11").len(), 1);
 }
 

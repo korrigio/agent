@@ -1,5 +1,5 @@
-import { Check, MessageSquare, MessageSquarePlus, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Check, MessageSquarePlus, Trash2 } from "lucide-react";
+import { useId, useMemo, useState } from "react";
 import {
   type ChatEntry_Serialize as ChatEntry,
   commands,
@@ -7,21 +7,13 @@ import {
   type Over_Serialize as Over,
   type Preparation_Serialize as Preparation,
   type Remark,
-  type SavedFile,
-  type Upcoming_Serialize as LessonsAndExams,
 } from "./bindings.ts";
 import { clock, inShort, plusDays, shortDay, weekdayAndDay } from "./days.ts";
-import { FileIcon } from "./FileIcon.tsx";
-import { nameOf } from "./Files.tsx";
 import { LineEditor } from "./LineEditor.tsx";
-import { ask, explain } from "./problems.ts";
-import { MAX_REMARK } from "./Remarks.tsx";
-import { useAction, useChanges, useLatest } from "./useAction.ts";
-
-/** Lessons begin and end, and the day turns, while the page is open. In milliseconds. */
-const MINUTE = 60 * 1000;
-/** So many files of a lesson are visible. The chat has all of them. */
-const FILES = 3;
+import { chatsOf, Finished, Prepared, type Ways } from "./Prepared.tsx";
+import { EXAMPLE, MAX_REMARK, newRemark } from "./Remarks.tsx";
+import { useAction, useChanges, useReading } from "./useAction.ts";
+import { useMinute } from "./useMinute.ts";
 
 /** A lesson about which the teacher is just writing. */
 type Writing = Over & { draft: Remark };
@@ -38,35 +30,13 @@ export function Upcoming({ classNames, chats, news, ...actions }: {
   chats: ChatEntry[];
   /** Another one means that there can be other lessons. */
   news: unknown;
-  /** Begins a chat that prepares this. */
-  onPrepare: (occasion: Occasion) => void;
-  onOpenChat: (chat: ChatEntry) => void;
-  /** Opens a file of this class beside the chat that has saved it. */
-  onOpenFile: (chat: ChatEntry, path: string) => void;
-}) {
-  const [known, setKnown] = useState<LessonsAndExams | null>(null);
-  /** Why it may be out of date. */
-  const [listProblem, setListProblem] = useState<string | null>(null);
-  /** So that a problem that stays is only logged once. */
-  const logged = useRef<string | null>(null);
+} & Ways) {
+  const { answer: known, problem: listProblem, renew } = useReading(commands.readUpcoming);
   const [writing, setWriting] = useState<Writing | null>(null);
-  const [minute, setMinute] = useState(0);
+  const minute = useMinute();
   const action = useAction();
   const { busy, problem, setProblem } = action;
 
-  const begin = useLatest();
-  const renew = useCallback(async () => {
-    const isLast = begin();
-    const result = await ask(commands.readUpcoming(), explain, logged.current);
-    if (!isLast()) return;
-    const message = "message" in result ? result.message : null;
-    setListProblem(logged.current = message);
-    if ("data" in result) setKnown(result.data);
-  }, [begin]);
-  useEffect(() => {
-    const timer = setInterval(() => setMinute((count) => count + 1), MINUTE);
-    return () => clearInterval(timer);
-  }, []);
   const all = useMemo(() => ({ classNames, chats, news, minute }), [
     classNames,
     chats,
@@ -152,7 +122,7 @@ export function Upcoming({ classNames, chats, news, ...actions }: {
             <LineEditor
               key={keyOf(writing.occasion)}
               label={`${nameOfClass(writing.occasion.class)}, ${inShort(writing.occasion.first)}`}
-              placeholder="Aufgabe 3 fehlt noch, die Gruppenarbeit war gut."
+              placeholder={EXAMPLE}
               text={writing.draft.text}
               maxLength={MAX_REMARK}
               busy={busy}
@@ -181,12 +151,6 @@ export function Upcoming({ classNames, chats, news, ...actions }: {
   );
 }
 
-/** An empty one about a lesson. Exams, which can be without a class or a time, are not asked about. */
-function newRemark({ parts, class: of, first, begins }: Occasion): Remark | null {
-  if (of === null || begins === null) return null;
-  return { lesson: parts[0], class: of, day: first, begins, text: "" };
-}
-
 /** A lesson or an exam, and what there is for it. */
 function Row(
   { preparation, today, className, chats, busy, onFinish, onPrepare, onOpenChat, onOpenFile }: {
@@ -196,20 +160,14 @@ function Row(
     chats: ChatEntry[];
     busy: boolean;
     onFinish: (isFinished: boolean) => void;
-  } & Pick<Parameters<typeof Upcoming>[0], "onPrepare" | "onOpenChat" | "onOpenFile">,
+  } & Ways,
 ) {
-  const { occasion, files } = preparation;
+  const { occasion, chosen } = preparation;
   const { title, first, last, begins, ends, room, state, isFinished } = occasion;
   const about = useId();
   const isCancelled = state === "cancelled";
-  // The list can be older than the chats.
-  const chatOf = (id: number) => chats.find((chat) => chat.id === id);
-  const own = preparation.chats.map(chatOf).filter((chat) => chat !== undefined);
+  const isEmpty = chatsOf(preparation, chats).length === 0;
   const day = dayFrom(today, shortDay);
-  const open = ({ chat, path }: SavedFile) => {
-    const known = chatOf(chat);
-    if (known) onOpenFile(known, path);
-  };
   return (
     <li className={isCancelled ? "cancelled" : undefined}>
       <span className="when">
@@ -231,38 +189,13 @@ function Row(
               .filter(Boolean).join(", ")}
           </small>
         </span>
-        <div className="prepared">
-          {own.map((chat) => (
-            <button
-              type="button"
-              className="plain"
-              key={chat.id}
-              onClick={() => onOpenChat(chat)}
-            >
-              <MessageSquare />
-              <span>{chat.name}</span>
-            </button>
-          ))}
-          {files.slice(0, FILES).map((file) => (
-            <button
-              type="button"
-              className="plain"
-              key={file.path}
-              title={file.path}
-              onClick={() => open(file)}
-            >
-              <FileIcon name={file.path} />
-              <span>{nameOf(file.path)}</span>
-            </button>
-          ))}
-          {files.length > FILES && (
-            <small>
-              {files.length - FILES === 1
-                ? "und 1 weitere Datei"
-                : `und ${files.length - FILES} weitere Dateien`}
-            </small>
-          )}
-          {own.length === 0 && !isFinished && !isCancelled && occasion.class !== null && (
+        <Prepared
+          preparation={preparation}
+          chats={chats}
+          onOpenChat={onOpenChat}
+          onOpenFile={onOpenFile}
+        >
+          {isEmpty && !isFinished && !isCancelled && occasion.class !== null && (
             <button
               type="button"
               className="plain none"
@@ -271,22 +204,13 @@ function Row(
               onClick={() => onPrepare(occasion)}
             >
               <MessageSquarePlus />
-              <span>Noch nichts vorbereitet</span>
+              <span>{chosen.length > 0 ? "Chat beginnen" : "Noch nichts vorbereitet"}</span>
             </button>
           )}
-        </div>
+        </Prepared>
       </div>
       {!isCancelled && occasion.class !== null && (
-        <label className="finished">
-          <input
-            type="checkbox"
-            checked={isFinished}
-            disabled={busy}
-            aria-describedby={about}
-            onChange={(event) => onFinish(event.target.checked)}
-          />
-          Fertig
-        </label>
+        <Finished isFinished={isFinished} busy={busy} about={about} onChange={onFinish} />
       )}
     </li>
   );

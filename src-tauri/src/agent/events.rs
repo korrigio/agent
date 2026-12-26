@@ -242,8 +242,8 @@ impl Agent {
         })
     }
 
-    /// What every request says: the next dates and lessons of the class of this chat, what the chat prepares, how the last lessons
-    /// went, and the next holidays. Nothing about other classes.
+    /// What every request says: the next dates and lessons of the class of this chat, what the chat prepares, the lesson before
+    /// that, how the last lessons went, and the next holidays. Nothing about other classes.
     pub(super) async fn next_events(&self, chat: &Chat) -> Result<String, Problem> {
         let class = chat.class;
         let read = async {
@@ -272,7 +272,7 @@ impl Agent {
                 return Ok(UNREADABLE.into());
             };
             text += &lessons.describe_next();
-            let read = self.describe_prepared(class, &chat.key.to_string());
+            let read = self.describe_prepared(class, chat).await;
             let Some(prepared) = unless_broken(read)? else {
                 return Ok(UNREADABLE.into());
             };
@@ -310,7 +310,7 @@ impl Agent {
     }
 
     /// The dates of this class and the holidays. Nothing of another class, and no dates without one.
-    fn overview_for(&self, class: Option<u32>) -> Result<Overview, Problem> {
+    pub(super) fn overview_for(&self, class: Option<u32>) -> Result<Overview, Problem> {
         let mut all = self.calendar.overview(self.settings().state)?;
         all.events
             .retain(|event| class.is_some() && event.details.class == class);
@@ -322,12 +322,6 @@ impl Agent {
         let classes = self.files.with(|files| files.classes()).await?;
         self.calendar.open(&classes)?;
         Ok(classes)
-    }
-
-    /// Everything for the page of the calendar, with the holidays of this state.
-    pub async fn calendar(&self, state: Option<FederalState>) -> Result<Overview, Problem> {
-        self.enter_calendar().await?;
-        self.calendar.overview(state)
     }
 
     /// Stores a date of the teacher, in place of another one or as a new one.

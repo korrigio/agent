@@ -2934,3 +2934,89 @@ fn converts_the_history_from_before_the_pdfs() {
     let files = restart(&desk, files);
     assert!(is_old(&files, "a.docx", "3"));
 }
+
+/// What was chosen under this name is followed through everything that the app does with it.
+#[test]
+fn follows_a_file_that_the_app_moves() {
+    let (desk, mut files) = Desk::new(&[
+        ("Karte", "k"),
+        ("Alt/Karte", "k"),
+        ("Blatt", "b"),
+        ("Test", "t"),
+    ]);
+    let class = files.class;
+    let chosen = |files: &Lessons, name: &str| {
+        let (path, since) = files.follow_from_now(class, &files.inside(name)).unwrap();
+        assert_eq!(path, files.inside(name));
+        (path, since)
+    };
+    let now = |files: &Lessons, (path, since): &(String, u32)| {
+        let (path, found) = files.follow(class, path, *since).unwrap();
+        (files.short(&path), found)
+    };
+    let there = |path: &str| (path.to_owned(), Whereabouts::There);
+    let [map, copy, sheet] = ["Karte", "Alt/Karte", "Blatt"].map(|name| chosen(&files, name));
+    // The copy goes, and the one that stays gets another place in the same answer.
+    let tidy = vec![
+        remove_copy("Alt/Karte", "k", "Karte"),
+        rename("Karte", "k", "Globus/Karte", None),
+        rename("Blatt", "b", "Globus/Blatt", Some("b2")),
+    ];
+    let tidied = save(&mut files, tidy).unwrap();
+    assert_eq!(now(&files, &map), there("Globus/Karte"));
+    assert_eq!(now(&files, &copy), there("Globus/Karte"));
+    assert_eq!(now(&files, &sheet), there("Globus/Blatt"));
+
+    // Another file has the old name now, and is chosen as well.
+    desk.write("Blatt", "neu");
+    let other = chosen(&files, "Blatt");
+    assert_eq!(now(&files, &other), there("Blatt"));
+    assert_eq!(now(&files, &sheet), there("Globus/Blatt"));
+    save(&mut files, vec![rename("Blatt", "neu", "Neu", None)]).unwrap();
+    assert_eq!(now(&files, &other), there("Neu"));
+
+    // Undoing brings the first ones back.
+    files.undo(tidied).unwrap();
+    assert_eq!(now(&files, &map), there("Karte"));
+    assert_eq!(now(&files, &sheet), there("Blatt"));
+    assert_eq!(now(&files, &other), there("Neu"));
+
+    // An answer that was not saved has moved nothing.
+    let test = chosen(&files, "Test");
+    let waiting = vec![rename("Test", "t", "Wartet", None)];
+    files.prepare("", waiting).unwrap();
+    assert_eq!(now(&files, &test), there("Test"));
+    // Outside the app nobody can follow it.
+    let folder = desk.folder.path();
+    fs::rename(folder.join("Test"), folder.join("Anders")).unwrap();
+    assert_eq!(now(&files, &test), ("Test".into(), Whereabouts::Missing));
+    let missing = files.follow_from_now(class, &files.inside("Test"));
+    assert_eq!(
+        files.plain(missing),
+        Err(Problem::Missing(named(&["Test"])))
+    );
+}
+
+#[test]
+fn a_file_in_a_folder_that_is_not_there_is_not_gone() {
+    let (desk, mut files) =
+        Desk::with_folders(&["8b", "Mappe"], &[("8b/a", "1"), ("Mappe/b", "1")]);
+    let class = files.class;
+    let (path, since) = files.follow_from_now(class, "Mappe/b").unwrap();
+    let unreachable = (path.clone(), Whereabouts::Unreachable);
+    let (here, away) = (
+        desk.folder.path().join("Mappe"),
+        desk.folder.path().join("weg"),
+    );
+    fs::rename(&here, &away).unwrap();
+    assert_eq!(files.follow(class, &path, since).unwrap(), unreachable);
+    // The teacher shows where it is.
+    files.find_folder(class, "Mappe", &away).unwrap();
+    let found = files.follow(class, &path, since).unwrap();
+    assert_eq!(found, (path.clone(), Whereabouts::There));
+    files.unlink_folder(class, "Mappe").unwrap();
+    assert_eq!(files.follow(class, &path, since).unwrap(), unreachable);
+    // A path that leads out of the class, for example from a backup, is not followed.
+    let outside = files.follow(class, "8b/../weg/b", 0).unwrap();
+    assert_eq!(outside.1, Whereabouts::Unreachable);
+}

@@ -4,8 +4,9 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import { Connect, NoAccountsYet, Notice, useAccounts } from "./Accounts.tsx";
 import { type AllAttached, forget } from "./Attached.tsx";
 import { Bar, type View } from "./Bar.tsx";
-import { CalendarPage, type Span } from "./CalendarPage.tsx";
+import { CalendarPage } from "./CalendarPage.tsx";
 import {
+  type CalendarSpan,
   type ChatEntry_Serialize as ChatEntry,
   type Choice,
   type Class_Serialize as Class,
@@ -13,6 +14,7 @@ import {
   type FilesPanel_Serialize as FilesSettings,
   type Item_Serialize as Item,
   type MarkedPlace,
+  type Occasion_Serialize as Occasion,
   type RestoreEnd,
   type Service,
   type Settings_Serialize as Settings,
@@ -29,6 +31,7 @@ import { OpenClass } from "./OpenClass.tsx";
 import { compare, time } from "./Files.tsx";
 import { FeedbackPanel, useFeedback } from "./Feedback.tsx";
 import { FilesButton, filesOf, FilesPanel } from "./FilesPanel.tsx";
+import type { Ways } from "./Prepared.tsx";
 import { ask, explain } from "./problems.ts";
 import type { ReadingPosition } from "./readingPosition.ts";
 import { type Point, SettingsPage } from "./SettingsPage.tsx";
@@ -179,7 +182,8 @@ export function App() {
   }, []);
 
   const timetable = useTimetable();
-  const [span, setSpan] = useState<Span>("month");
+  /** What the teacher has chosen since the app was started. It counts also when it cannot be stored. */
+  const [span, setSpan] = useState<CalendarSpan | null>(null);
   const loading = useHolidays(settings?.state ?? null, view.kind === "calendar");
   /** Holidays take lessons out, so they are news about lessons too. */
   const newsOfLessons = useMemo(
@@ -265,6 +269,19 @@ export function App() {
   const showFile = (classId: number, path: string, page?: number) => {
     setShown({ classId, path, page });
     if (!files.open) arrange({ open: true });
+  };
+
+  /** Where the start page and the calendar lead from a lesson or an exam. */
+  const prepare = (prepares: Occasion) =>
+    go({ kind: "chat", classId: prepares.class, chat: null, prepares });
+  const ways: Ways = {
+    onPrepare: prepare,
+    onOpenChat: openChat,
+    onOpenFile: (chat, path, occasion) => {
+      if (chat) openChat(chat);
+      else prepare(occasion);
+      if (occasion.class !== null) showFile(occasion.class, path);
+    },
   };
 
   const itemsOfChat = said !== null && said.chat === chat ? said.items : NO_ITEMS;
@@ -436,8 +453,13 @@ export function App() {
             chats={chats}
             holidays={holidays}
             timetable={timetable}
-            span={span}
-            onSpan={setSpan}
+            span={span ?? settings?.calendarSpan ?? null}
+            onSpan={(calendarSpan) => {
+              setSpan(calendarSpan);
+              void change(() => ({ calendarSpan }));
+            }}
+            onNotes={(classId) => go({ kind: "notes", classId })}
+            {...ways}
             onSettings={openCalendarSettings}
           />
         );
@@ -492,13 +514,7 @@ export function App() {
             classNames={classNames}
             chats={chats ?? NO_CHATS}
             news={newsOfLessons}
-            onPrepare={(prepares) =>
-              go({ kind: "chat", classId: prepares.class, chat: null, prepares })}
-            onOpenChat={openChat}
-            onOpenFile={(chat, path) => {
-              openChat(chat);
-              if (chat.class !== null) showFile(chat.class, path);
-            }}
+            {...ways}
           />
         </NewChat>
       );

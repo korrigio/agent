@@ -43,6 +43,7 @@ const SETTINGS: Settings = {
   files: { open: false, width: 440 },
   silent: false,
   state: null,
+  calendarSpan: null,
 };
 const PLAN = `${ROOT}/Plan.docx`;
 const A4: [number, number] = [595, 842];

@@ -64,6 +64,7 @@ export function NewChat(
   /** There is at least one connected service. */
   const next = startingChoice(chosen ?? wanted, access);
   const Heading = classChoice ? "h1" : "h2";
+  const thing = prepares?.title === null ? "Stunde" : "Prüfung";
 
   const { begin, notice, problem, setProblem } = useBegin({
     classId,
@@ -93,14 +94,14 @@ export function NewChat(
         <p className="for-lesson">
           <CalendarCheck />
           <span>
-            Für {prepares.title === null ? "die Stunde" : `die Prüfung „${prepares.title}“`}:{" "}
-            <strong>{whenOf(prepares)}</strong>
+            Für die {thing}
+            {prepares.title !== null && ` „${prepares.title}“`}: <strong>{whenOf(prepares)}</strong>
           </span>
           {onForget && (
             <IconButton
               icon={X}
               name="Entfernen"
-              label={`Nicht für diese ${prepares.title === null ? "Stunde" : "Prüfung"}`}
+              label={`Nicht für diese ${thing}`}
               onClick={onForget}
             />
           )}
@@ -117,6 +118,12 @@ export function NewChat(
         placeholder={prepares
           ? "Das Thema ist Kapitel 1.8. Was schlägst du vor?"
           : "Nächste Woche beginne ich mit Kapitel 1.8. Was schlägst du vor?"}
+        suggestion={prepares && !from
+          ? {
+            label: `Vorschlag für diese ${thing}`,
+            text: `Mach mir einen Vorschlag für diese ${thing}.`,
+          }
+          : undefined}
         below={
           <>
             {classChoice && classChoice.classes.length > 0 && (

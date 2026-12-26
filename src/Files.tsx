@@ -92,14 +92,8 @@ export function FileList({ listing, ofChat, onFindFolder, ...actions }:
       folders.filter(({ name }) => !missing.includes(name)).map(({ name }) => tree(name, files)),
     [folders, files, missing],
   );
-  const searched = useMemo(() => files.map((file) => [comparable(pathOf(file)), file] as const), [
-    files,
-  ]);
-  const wanted = comparable(words).split(/\s+/).filter((word) => word !== "");
-  const found = wanted.length === 0 ? null : searched
-    .filter(([path]) => wanted.every((word) => path.includes(word)))
-    .map(([, file]) => file)
-    .sort((a, b) => compare(a.name, b.name));
+  const search = useMemo(() => searchIn(files), [files]);
+  const found = words.trim() === "" ? null : search(words);
   const used = ofChat.flatMap((path) => files.find((file) => pathOf(file) === path) ?? []);
   const row = (file: ListedFile) => (
     <FileRow key={pathOf(file)} file={file} place={short(file.folder)} {...actions} />
@@ -112,17 +106,7 @@ export function FileList({ listing, ofChat, onFindFolder, ...actions }:
         words={words}
         onSearch={setWords}
       />
-      {listing.truncated && (
-        <p role="status">
-          In dieser Klasse gibt es sehr viele Dateien. Du siehst nur einen Teil davon.
-        </p>
-      )}
-      {listing.unreadable && (
-        <p role="status">
-          Einige Unterordner oder Dateien lassen sich nicht öffnen. Sie fehlen hier oder sind nicht
-          auf dem neuesten Stand.
-        </p>
-      )}
+      <Incomplete listing={listing} />
       {missing.map((name) => (
         <div role="status" key={name}>
           <p>
@@ -202,10 +186,41 @@ export function FileList({ listing, ofChat, onFindFolder, ...actions }:
   );
 }
 
-const pathOf = ({ folder, name }: ListedFile) => `${folder}/${name}`;
+/** Why files can be missing in the list. */
+export function Incomplete({ listing }: { listing: Listing }) {
+  return (
+    <>
+      {listing.truncated && (
+        <p role="status">
+          In dieser Klasse gibt es sehr viele Dateien. Du siehst nur einen Teil davon.
+        </p>
+      )}
+      {listing.unreadable && (
+        <p role="status">
+          Einige Unterordner oder Dateien lassen sich nicht öffnen. Sie fehlen hier oder sind nicht
+          auf dem neuesten Stand.
+        </p>
+      )}
+    </>
+  );
+}
+
+export const pathOf = ({ folder, name }: ListedFile) => `${folder}/${name}`;
 
 /** The same for every way to write a name. macOS often stores "ü" as "u" and two dots. */
 const comparable = (text: string) => text.normalize("NFC").toLocaleLowerCase("de");
+
+/** Finds files whose path has all words, in the order in which teachers number. Without words these are all of them. */
+export function searchIn(files: ListedFile[]) {
+  const searched = files.map((file) => [comparable(pathOf(file)), file] as const);
+  return (words: string) => {
+    const wanted = comparable(words).split(/\s+/).filter((word) => word !== "");
+    return searched
+      .filter(([path]) => wanted.every((word) => path.includes(word)))
+      .map(([, file]) => file)
+      .sort((a, b) => compare(a.name, b.name));
+  };
+}
 
 type Folder = {
   name: string;

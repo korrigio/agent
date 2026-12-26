@@ -1,6 +1,6 @@
 import { NotebookPen, Pencil, Trash2 } from "lucide-react";
 import { useCallback, useState } from "react";
-import { commands, type Remark } from "./bindings.ts";
+import { commands, type Occasion_Serialize as Occasion, type Remark } from "./bindings.ts";
 import { inShort } from "./days.ts";
 import { IconButton } from "./IconButton.tsx";
 import { LineEditor } from "./LineEditor.tsx";
@@ -11,6 +11,14 @@ import { useAction, useChanges, useLatest } from "./useAction.ts";
 export const MAX_REMARK = 300;
 /** So many are visible at first. */
 const FIRST = 10;
+/** Shows the teacher how such a sentence can be. */
+export const EXAMPLE = "Aufgabe 3 fehlt noch, die Gruppenarbeit war gut.";
+
+/** An empty one about a lesson. Exams, which can be without a class or a time, are not asked about. */
+export function newRemark({ parts, class: of, first, begins }: Occasion): Remark | null {
+  if (of === null || begins === null) return null;
+  return { lesson: parts[0], class: of, day: first, begins, text: "" };
+}
 
 /** How the lessons of a class went, in the words of the teacher. They are in the calendar, so the memory works without them. */
 export function Remarks({ classId }: { classId: number }) {
@@ -49,8 +57,8 @@ export function Remarks({ classId }: { classId: number }) {
       {remarks && (
         <p className="hint">
           {remarks.length === 0
-            ? "Nach einer Stunde kannst du auf der Startseite in einem Satz sagen, wie es lief. Der " +
-              "Satz steht dann hier, und der Agent baut darauf auf."
+            ? "Nach einer Stunde kannst du auf der Startseite oder im Kalender in einem Satz sagen, wie " +
+              "es lief. Der Satz steht dann hier, und der Agent baut darauf auf."
             : "Das hast du nach den Stunden geschrieben. Der Agent kennt die letzten fünf Sätze und " +
               "kann frühere nachlesen. Er ändert sie nicht."}
         </p>

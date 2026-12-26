@@ -222,6 +222,16 @@ pub struct Tidied {
     pub new_folders: Vec<String>,
 }
 
+/// Whether a file is where the app expects it.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum Whereabouts {
+    There,
+    Missing,
+    /// Its folder cannot be reached or does not belong to the class any more, or the system refused.
+    Unreachable,
+}
+
 impl Files {
     /// `data` is the app's own folder. Takes back what a crash left half saved, and removes versions that are
     /// too old.
@@ -380,6 +390,52 @@ impl Files {
     /// Where a file is, to open it in its program.
     pub fn locate(&self, class: u32, path: &str) -> Result<PathBuf, Problem> {
         self.existing(&self.class(class)?, path)
+    }
+
+    /// The path of a file as the app writes it, and with which entry of the history `follow` has to begin later.
+    pub fn follow_from_now(&self, class: u32, path: &str) -> Result<(String, u32), Problem> {
+        let class = self.class(class)?;
+        let file = self.existing(&class, path)?;
+        let path = class.relative(&file).ok_or(Problem::Failed)?;
+        Ok((path, self.history.newest_entry()?))
+    }
+
+    /// Where a file is now that was at this path when this entry was the newest one. The app follows what it has done itself: the
+    /// file was moved, that was undone, or it was removed as a copy of another one, which then takes its place.
+    pub fn follow(
+        &self,
+        class: u32,
+        path: &str,
+        since: u32,
+    ) -> Result<(String, Whereabouts), Problem> {
+        let class = self.class(class)?;
+        let mut path = path.to_owned();
+        if let Some((folder, parts)) = class.split(&path) {
+            let mut file = folder.path.clone();
+            file.extend(parts);
+            for Transition {
+                event,
+                from,
+                to,
+                same,
+                ..
+            } in self.history.changes_since(since)?
+            {
+                if from.is_none_or(|from| from.path != file) {
+                    continue;
+                }
+                if let Some(next) = to.or(same.filter(|_| event == Event::Removed)) {
+                    file = next.path;
+                }
+            }
+            path = class.relative(&file).unwrap_or(path);
+        }
+        let found = match self.existing(&class, &path) {
+            Ok(_) => Whereabouts::There,
+            Err(Problem::Missing(_)) => Whereabouts::Missing,
+            Err(_) => Whereabouts::Unreachable,
+        };
+        Ok((path, found))
     }
 
     /// The history of a document, the newest entry first.

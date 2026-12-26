@@ -2,12 +2,14 @@ import { ArrowLeftRight, ChevronLeft, ChevronRight, Link2, Plus } from "lucide-r
 import { useCallback, useMemo, useState } from "react";
 import {
   type CalendarEvent_Serialize as CalendarEvent,
+  type ChatEntry_Serialize as ChatEntry,
   type Class_Serialize as Class,
   commands,
   type FederalState,
   type Holiday_Serialize as Holiday,
   type Lesson_Serialize as Lesson,
-  type Week_Serialize as WeekOfLessons,
+  type Mark,
+  type Readiness,
   type WeeklyDetails_Serialize as WeeklyDetails,
 } from "./bindings.ts";
 import {
@@ -27,8 +29,8 @@ import { EventButton } from "./EventButton.tsx";
 import { nameOfHoliday } from "./Holidays.tsx";
 import { IconButton } from "./IconButton.tsx";
 import { LessonDialog } from "./LessonDialog.tsx";
-import { ask, explain } from "./problems.ts";
-import { useAction, useChanges, useLatest } from "./useAction.ts";
+import { inWords, ReadinessMark, readinessOf, type Ways } from "./Prepared.tsx";
+import { useAction, useChanges, useReading } from "./useAction.ts";
 import { WeeklyForm } from "./WeeklyForm.tsx";
 
 const STATES: Record<Lesson["state"], string> = {
@@ -45,12 +47,29 @@ type WeeklyDetailsDraft = Omit<WeeklyDetails, "class"> & { class: number | null 
 
 /** The lessons and dates from Monday to Sunday, like a timetable: a row for each time at which something begins. */
 export function Week(
-  { classes, state, events, free, news, hasProgram, onEvent, onEnter, onSettings }: {
+  {
+    classes,
+    chats,
+    state,
+    events,
+    marks,
+    free,
+    news,
+    hasProgram,
+    onEvent,
+    onEnter,
+    onSettings,
+    onNotes,
+    ...ways
+  }: {
     classes: Class[];
+    chats: ChatEntry[];
     /** Whose holidays take lessons out. */
     state: FederalState | null;
     /** All dates. */
     events: CalendarEvent[];
+    /** What is prepared for the exams. */
+    marks: Mark[];
     /** All holidays. */
     free: Holiday[];
     /** Another one means that there can be other lessons. */
@@ -62,26 +81,22 @@ export function Week(
     onEnter: (day: string) => void;
     /** Goes to where the timetable program is connected and its entries get their classes. */
     onSettings: () => void;
-  },
+    /** Goes to everything that the agent remembers about a class. */
+    onNotes: (classId: number) => void;
+  } & Ways,
 ) {
   const [monday, setMonday] = useState(() => mondayOf(today()));
-  const [week, setWeek] = useState<{ monday: string; all: WeekOfLessons } | null>(null);
-  const [listProblem, setListProblem] = useState<string | null>(null);
   const [open, setOpen] = useState<Open | null>(null);
   const action = useAction();
   const { busy, problem, setProblem } = action;
 
-  const begin = useLatest();
-  const renew = useCallback(async () => {
-    const isLast = begin();
-    const result = await ask(commands.readWeek(state, monday), explain);
-    if (!isLast()) return;
-    if ("message" in result) return setListProblem(result.message);
-    setListProblem(null);
-    setWeek({ monday, all: result.data });
-  }, [state, monday, begin]);
-  // Another class can have another name, and one that is gone has no lessons any more.
-  const all = useMemo(() => ({ news, classes }), [news, classes]);
+  const question = useCallback(async () => {
+    const result = await commands.readWeek(state, monday);
+    return result.status === "ok" ? { ...result, data: { monday, all: result.data } } : result;
+  }, [state, monday]);
+  const { answer: week, problem: listProblem, renew } = useReading(question);
+  // Another class can have another name, and one that is gone has no lessons any more. A chat can be gone too.
+  const all = useMemo(() => ({ news, classes, chats }), [news, classes, chats]);
   const change = useChanges(action, renew, all);
 
   const show = (next: Open | null) => {
@@ -128,6 +143,7 @@ export function Week(
   };
   const isEmpty = known !== null && weekly.length === 0 && !hasProgram;
   const message = listProblem ?? (open ? null : problem);
+  const unprepared = (known?.marks ?? []).filter(({ readiness }) => readiness === "nothing").length;
   return (
     <section aria-labelledby="week" className="week">
       <div className="month-head">
@@ -168,6 +184,13 @@ export function Week(
         </button>
       </div>
       {message && <p role="alert">{message}</p>}
+      {unprepared > 0 && (
+        <p>
+          {unprepared === 1
+            ? "1 Stunde ist noch nicht vorbereitet."
+            : `${unprepared} Stunden sind noch nicht vorbereitet.`}
+        </p>
+      )}
       {isEmpty && (
         <div className="hint">
           <p>
@@ -227,6 +250,7 @@ export function Week(
                     event={event}
                     day={day}
                     className={nameOfClass(event.details.class) ?? "Ohne Klasse"}
+                    marks={marks}
                     onEdit={onEvent}
                   />
                 ))}
@@ -243,6 +267,7 @@ export function Week(
                       key={JSON.stringify(lesson.origin)}
                       lesson={lesson}
                       className={nameOfClass(lesson.class)}
+                      readiness={readinessOf(known?.marks ?? [], lesson.origin)}
                       onOpen={() => show({ kind: "lesson", lesson })}
                     />
                   ))}
@@ -258,6 +283,11 @@ export function Week(
       {open?.kind === "lesson" && (
         <LessonDialog
           lesson={open.lesson}
+          chats={chats}
+          news={all}
+          onChanged={renew}
+          onNotes={onNotes}
+          {...ways}
           className={nameOfClass(open.lesson.class)}
           problem={problem}
           busy={busy}
@@ -294,10 +324,11 @@ export function Week(
   );
 }
 
-function LessonButton({ lesson, className, onOpen }: {
+function LessonButton({ lesson, className, readiness, onOpen }: {
   lesson: Lesson;
   /** Nothing if it belongs to no class yet. */
   className: string | null;
+  readiness: Readiness | null;
   onOpen: () => void;
 }) {
   const { begins, ends, room, state, title, day } = lesson;
@@ -309,15 +340,20 @@ function LessonButton({ lesson, className, onOpen }: {
     room,
     className === null && "noch ohne Klasse",
     STATES[state],
+    inWords(readiness),
   ];
   return (
     <button
       type="button"
       className={`lesson ${state} ${className === null ? "open" : ""}`}
       aria-label={about.filter(Boolean).join(", ")}
+      title={inWords(readiness) ?? undefined}
       onClick={onOpen}
     >
-      <strong>{name}</strong>
+      <strong>
+        <span>{name}</span>
+        <ReadinessMark readiness={readiness} />
+      </strong>
       <small>bis {clock(ends)}{room && `, ${room}`}</small>
       {state !== "held" && <small>{STATES[state]}</small>}
     </button>

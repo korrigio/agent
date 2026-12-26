@@ -148,7 +148,7 @@ export const commands = {
 	/** Deletes the app's copy. No class uses it any more. */
 	deleteCurriculum: (curriculum: number, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("delete_curriculum", { curriculum }, options)),
 	/** All dates, and the holidays of this state. */
-	readCalendar: (state: FederalState | null, options?: InvokeOptions) => typedError<Overview_Serialize, Problem>(__TAURI_INVOKE("read_calendar", { state }, options)),
+	readCalendar: (state: FederalState | null, options?: InvokeOptions) => typedError<MarkedDates_Serialize, Problem>(__TAURI_INVOKE("read_calendar", { state }, options)),
 	/** Stores a date of the teacher, in place of another one or as a new one. */
 	writeEvent: (replaces: number | null, details: EventDetails_Deserialize, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("write_event", { replaces, details }, options)),
 	deleteEvent: (event: number, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("delete_event", { event }, options)),
@@ -159,7 +159,7 @@ export const commands = {
 	/** Takes back a change of the agent in the calendar. Returns false if somebody has changed the same date since. */
 	undoEvent: (change: number, options?: InvokeOptions) => typedError<boolean, Problem>(__TAURI_INVOKE("undo_event", { change }, options)),
 	/** The lessons from Monday to Sunday in the week of this day, without those in the holidays of this state. */
-	readWeek: (state: FederalState | null, day: string, options?: InvokeOptions) => typedError<Week_Serialize, Problem>(__TAURI_INVOKE("read_week", { state, day }, options)),
+	readWeek: (state: FederalState | null, day: string, options?: InvokeOptions) => typedError<MarkedWeek_Serialize, Problem>(__TAURI_INVOKE("read_week", { state, day }, options)),
 	/** Stores a lesson of the normal week, in place of another one or as a new one. */
 	writeWeekly: (replaces: number | null, details: WeeklyDetails_Deserialize, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("write_weekly", { replaces, details }, options)),
 	deleteWeekly: (lesson: number, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("delete_weekly", { lesson }, options)),
@@ -179,6 +179,10 @@ export const commands = {
 	assignKinds: (choices: KindChoice[], options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("assign_kinds", { choices }, options)),
 	/** The next lessons and exams with what is prepared, and the lessons that are just over. */
 	readUpcoming: (options?: InvokeOptions) => typedError<Upcoming_Serialize, Problem>(__TAURI_INVOKE("read_upcoming", undefined, options)),
+	/** Where the teacher stands with this exam, or with this lesson, which is on this day. */
+	readSituation: (part: Part, day: string, options?: InvokeOptions) => typedError<Situation_Serialize, Problem>(__TAURI_INVOKE("read_situation", { part, day }, options)),
+	/** The teacher chooses a file of the class for these lessons or this exam, or takes it off again. */
+	chooseFile: (_class: number, parts: Part[], path: string, isWanted: boolean, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("choose_file", { class: _class, parts, path, isWanted }, options)),
 	/** The lessons and exams that this chat can prepare, and those that it prepares. */
 	readOccasions: (chat: number, options?: InvokeOptions) => typedError<Preparation_Serialize[], Problem>(__TAURI_INVOKE("read_occasions", { chat }, options)),
 	/** From now on this chat prepares these lessons or this exam, or it does not any more. */
@@ -418,6 +422,18 @@ export type BackupSize = {
 	withoutVersions: number,
 };
 
+export type Before = Before_Serialize | Before_Deserialize;
+
+export type Before_Deserialize = {
+	preparation: Preparation_Deserialize,
+	remark?: Remark | null,
+};
+
+export type Before_Serialize = {
+	preparation: Preparation_Serialize,
+	remark: Remark | null,
+};
+
 /**  A date in the calendar. */
 export type CalendarEvent = CalendarEvent_Serialize | CalendarEvent_Deserialize;
 
@@ -432,6 +448,8 @@ export type CalendarEvent_Serialize = {
 	id: number,
 	details: EventDetails_Serialize,
 };
+
+export type CalendarSpan = "month" | "week";
 
 /**  A chat in the list of all chats. */
 export type ChatEntry = ChatEntry_Serialize | ChatEntry_Deserialize;
@@ -478,6 +496,13 @@ export type ChatState = "working" |
 export type Choice = {
 	model: Model,
 	effort: Effort,
+};
+
+/**  A file of the class that the teacher has chosen for a lesson or an exam. */
+export type ChosenFile = {
+	/**  Where it is now, as far as the app knows. */
+	path: string,
+	whereabouts: Whereabouts,
 };
 
 export type Class = Class_Serialize | Class_Deserialize;
@@ -1364,6 +1389,30 @@ export type LoadProblem =
 /**  The teacher stopped it, or another start has taken its place. */
 "stopped" | "failed";
 
+/**  What the calendar shows beside a lesson or an exam that needs a preparation or had one. */
+export type Mark = {
+	/**  The single lessons, or the one exam. */
+	parts: Part[],
+	readiness: Readiness,
+};
+
+/**  All dates and holidays with what is prepared for the exams. */
+export type MarkedDates = MarkedDates_Serialize | MarkedDates_Deserialize;
+
+/**  All dates and holidays with what is prepared for the exams. */
+export type MarkedDates_Deserialize = {
+	marks: Mark[],
+	/**  Lessons are known, so the week has something to show. */
+	hasTimetable: boolean,
+} & Overview_Deserialize;
+
+/**  All dates and holidays with what is prepared for the exams. */
+export type MarkedDates_Serialize = {
+	marks: Mark[],
+	/**  Lessons are known, so the week has something to show. */
+	hasTimetable: boolean,
+} & Overview_Serialize;
+
 /**  A part of a page that the teacher has marked. */
 export type MarkedPlace = {
 	path: string,
@@ -1373,6 +1422,19 @@ export type MarkedPlace = {
 	page: number,
 	area: Area,
 };
+
+/**  A week with what is prepared for its lessons. */
+export type MarkedWeek = MarkedWeek_Serialize | MarkedWeek_Deserialize;
+
+/**  A week with what is prepared for its lessons. */
+export type MarkedWeek_Deserialize = {
+	marks: Mark[],
+} & Week_Deserialize;
+
+/**  A week with what is prepared for its lessons. */
+export type MarkedWeek_Serialize = {
+	marks: Mark[],
+} & Week_Serialize;
 
 /**  A folder of a class that is not where it was. */
 export type MissingFolder = {
@@ -1387,6 +1449,24 @@ export type MissingFolder = {
 export type Model = "astra" | "sol" | "helium" |
 /**  Only with billing. */
 "neon";
+
+export type NextExam = NextExam_Serialize | NextExam_Deserialize;
+
+export type NextExam_Deserialize = {
+	event: CalendarEvent_Deserialize,
+	/**  So many lessons take place from now until then. */
+	lessons: number,
+	/**  The timetable does not reach so far, so there can be more. */
+	isMinimum: boolean,
+};
+
+export type NextExam_Serialize = {
+	event: CalendarEvent_Serialize,
+	/**  So many lessons take place from now until then. */
+	lessons: number,
+	/**  The timetable does not reach so far, so there can be more. */
+	isMinimum: boolean,
+};
 
 export type Note = {
 	/**  Every change gives a new one, so an old number never means another text. */
@@ -1583,7 +1663,9 @@ export type Preparation_Deserialize = {
 	occasion: Occasion_Deserialize,
 	/**  The chats that prepare it. */
 	chats: number[],
-	/**  What they have saved in the class and is still there, the newest first. */
+	/**  What the teacher has chosen for it, each file once. */
+	chosen: ChosenFile[],
+	/**  What the chats have saved in the class and is still there, the newest first, without what is chosen. */
 	files: SavedFile[],
 };
 
@@ -1592,7 +1674,9 @@ export type Preparation_Serialize = {
 	occasion: Occasion_Serialize,
 	/**  The chats that prepare it. */
 	chats: number[],
-	/**  What they have saved in the class and is still there, the newest first. */
+	/**  What the teacher has chosen for it, each file once. */
+	chosen: ChosenFile[],
+	/**  What the chats have saved in the class and is still there, the newest first, without what is chosen. */
 	files: SavedFile[],
 };
 
@@ -1665,6 +1749,13 @@ export type Progress_Serialize =
 { kind: "textLost" } | { kind: "item"; value: Item_Serialize } |
 /**  What the agent waits for from now on. Nothing if it goes on. */
 { kind: "waiting"; value: Waiting | null };
+
+/**  How far a lesson or an exam is prepared. */
+export type Readiness =
+/**  It has no chat and no file, and the teacher has not ticked it. */
+"nothing" | "begun" | "finished" |
+/**  It is over, and something was there for it. */
+"past";
 
 export type Refusal =
 /**  There are already as many in this message as fit into one. */
@@ -1766,6 +1857,8 @@ export type Settings_Deserialize = {
 	silent?: boolean,
 	/**  Whose holidays the calendar shows. Without it there are none. */
 	state?: FederalState | null,
+	/**  How much of the calendar the teacher wants to see. Without a choice it follows from whether there is a timetable. */
+	calendarSpan?: CalendarSpan | null,
 };
 
 /**  Every field needs a default, so that the file of an older version still counts. */
@@ -1782,6 +1875,8 @@ export type Settings_Serialize = {
 	silent: boolean,
 	/**  Whose holidays the calendar shows. Without it there are none. */
 	state: FederalState | null,
+	/**  How much of the calendar the teacher wants to see. Without a choice it follows from whether there is a timetable. */
+	calendarSpan: CalendarSpan | null,
 };
 
 /**  One version of a page. */
@@ -1789,6 +1884,35 @@ export type Side = {
 	/**  Counted from 1. */
 	page: number,
 	size: [number, number],
+};
+
+/**  Where the teacher stands with one lesson or exam. */
+export type Situation = Situation_Serialize | Situation_Deserialize;
+
+/**  Where the teacher stands with one lesson or exam. */
+export type Situation_Deserialize = {
+	preparation: Preparation_Deserialize,
+	isOver: boolean,
+	remark?: Remark | null,
+	/**  The next ones only for a lesson that still comes and takes place: the lesson of the class before it. */
+	before?: Before_Deserialize | null,
+	/**  What the agent remembers about the class and its current series, only sections with lines. */
+	notes: Section[],
+	/**  The first exam of the class that is not before the lesson. */
+	exam?: NextExam_Deserialize | null,
+};
+
+/**  Where the teacher stands with one lesson or exam. */
+export type Situation_Serialize = {
+	preparation: Preparation_Serialize,
+	isOver: boolean,
+	remark: Remark | null,
+	/**  The next ones only for a lesson that still comes and takes place: the lesson of the class before it. */
+	before: Before_Serialize | null,
+	/**  What the agent remembers about the class and its current series, only sections with lines. */
+	notes: Section[],
+	/**  The first exam of the class that is not before the lesson. */
+	exam: NextExam_Serialize | null,
 };
 
 export type Source = {
@@ -2035,6 +2159,11 @@ export type WeeklyLesson_Serialize = {
 
 /**  In which weeks a lesson takes place. */
 export type Weeks = "every" | "a" | "b";
+
+/**  Whether a file is where the app expects it. */
+export type Whereabouts = "there" | "missing" |
+/**  Its folder cannot be reached or does not belong to the class any more, or the system refused. */
+"unreachable";
 
 /**  How the agent names groups of people. Without a choice it writes "die Schüler" (Felix, 2026-12-24). */
 export type Wording =

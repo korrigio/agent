@@ -403,6 +403,23 @@ impl History {
         Ok(waiting.into_iter().collect())
     }
 
+    /// The number of the newest entry.
+    pub fn newest_entry(&self) -> Result<u32, Problem> {
+        let query = "SELECT coalesce(max(id), 0) FROM entries";
+        Ok(self.database.query_row(query, [], |row| row.get(0))?)
+    }
+
+    /// What was recorded after this entry, in the order in which it reached the folders.
+    pub fn changes_since(&self, entry: u32) -> Result<Vec<Transition>, Problem> {
+        let query = "SELECT plan FROM answers JOIN (
+                         SELECT answer, min(id) AS first FROM entries WHERE id > ? AND answer IS NOT NULL GROUP BY answer
+                     ) ON answer = answers.id ORDER BY first";
+        let mut query = self.database.prepare(query)?;
+        let plans = query.query_map([entry], |row| from_json::<Vec<Transition>>(row, 0))?;
+        let plans = plans.collect::<Result<Vec<_>, _>>()?;
+        Ok(plans.into_iter().flatten().collect())
+    }
+
     pub fn documents(&self) -> Result<Vec<Document>, Problem> {
         let query = "SELECT id, path, version, size, modified FROM documents ORDER BY id";
         let mut query = self.database.prepare(query)?;
