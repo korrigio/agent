@@ -161,6 +161,9 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
 - What the agent changed is compared page by page by what the pages look like (`src-tauri/src/pages/compare.rs`). The window
   undoes a change from there only when it is the last one in the class.
 - Files that are dropped on the window reach a page through `src/useDrops.ts`, one page at a time.
+- The message to Felix is in `src-tauri/src/feedback.rs` and `src/Feedback.tsx`. Only what stands in the panel, the version and the system go along, and nothing of it
+  gets into a log. The key of a message comes from its content, so a second try after a lost answer stores nothing twice. The picture of the window is made by the
+  web view itself (`src-tauri/src/snapshot.rs`), because a page that draws itself loses the pages of documents in WebKit.
 - What lies over a page to be filled in is a `Dialog` (`src/Dialog.tsx`). The question before something is deleted is a `DeleteQuestion`.
 - A list to choose from is a `ListMenu` (`src/ListMenu.tsx`), which `ClassMenu` uses as well. In the window everything about days is in
   `src/days.ts`.
@@ -194,13 +197,14 @@ pnpm test
 pnpm build
 cargo test
 cargo test --test speech -- --ignored
+cargo test --test snapshot -- --ignored
 pnpm tauri dev
 pnpm tauri build
 ```
 
 `deno task runtime`, `deno task converter` and `deno task speech` prepare what the app contains and `pnpm build` the window that
 the Rust code contains, so all come before `cargo`, which runs in `src-tauri/`. On Linux it needs `libasound2-dev` for the
-microphone. The test for speech loads 670 MB the first time. A changed command makes `cargo test` fail once and write
+microphone. The test for speech loads 670 MB the first time, and the one for the picture of the window opens a window for a moment. A changed command makes `cargo test` fail once and write
 `src/bindings.ts` again.
 
 ## Workflow

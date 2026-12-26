@@ -56,7 +56,7 @@ jobs:
       # The Rust code contains the built window, so this comes first.
       - run: pnpm build
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libasound2-dev
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libasound2-dev xvfb
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: src-tauri
@@ -68,6 +68,9 @@ jobs:
         working-directory: src-tauri
       # Loads 670 MB as the app does and writes down a recording.
       - run: cargo test --locked --test speech -- --ignored --nocapture
+        working-directory: src-tauri
+      # Opens a window and compares the picture that it takes of itself.
+      - run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}cargo test --locked --test snapshot -- --ignored
         working-directory: src-tauri
       # Only now, because its packages bring the fonts that the tests before expect from the app.
       - name: Test the way with LibreOffice

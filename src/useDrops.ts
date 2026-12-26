@@ -3,9 +3,12 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { commands, type Drag } from "./bindings.ts";
 import { ask, explain } from "./problems.ts";
 
+/** What is shown and wants to learn about files, the uppermost one last. The app tells only the last one that has asked. */
+const watching: (() => void)[] = [];
+
 /**
  * Files that somebody drags over the window. The app keeps them, and `onDrop` can ask for them. Only one page at a time can do
- * this, because the app tells it only to the last one.
+ * this, and a dialog over it takes its place until it is closed.
  */
 export function useDrops(takesDrops: boolean, onDrop: () => void) {
   const [isOver, setIsOver] = useState(false);
@@ -23,11 +26,17 @@ export function useDrops(takesDrops: boolean, onDrop: () => void) {
       setIsOver(drag === "over");
       if (drag === "dropped" && now.current.takesDrops) now.current.onDrop();
     });
-    void ask(commands.watchDrops(drag), explain).then((result) => {
-      if (isShown && "message" in result) setProblem(result.message);
-    });
+    const watch = () =>
+      void ask(commands.watchDrops(drag), explain).then((result) => {
+        if (isShown && "message" in result) setProblem(result.message);
+      });
+    watching.push(watch);
+    watch();
     return () => {
       isShown = false;
+      const isUppermost = watching.at(-1) === watch;
+      watching.splice(watching.indexOf(watch), 1);
+      if (isUppermost) watching.at(-1)?.();
     };
   }, []);
 

@@ -3000,6 +3000,113 @@ progress {
   resize: vertical;
 }
 
+/* For the moment in which the window takes a picture of itself. It keeps the keyboard. */
+.dialog.unseen,
+.dialog.unseen::backdrop {
+  opacity: 0;
+}
+
+/* The message to Felix. */
+.feedback .from-felix {
+  display: flex;
+  gap: 0.875rem;
+  align-items: center;
+}
+
+.feedback .from-felix img {
+  flex: none;
+  width: 3rem;
+  height: 3rem;
+  border-radius: 50%;
+}
+
+.feedback .choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
+  gap: 0.5rem;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+
+.feedback .choices legend {
+  padding: 0 0 0.25rem;
+}
+
+.feedback .choices label {
+  position: relative;
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: center;
+  padding: 0.5rem;
+  cursor: pointer;
+  background: var(--raised);
+  border: 1px solid var(--edge-strong);
+  border-radius: 0.5rem;
+}
+
+.feedback .choices label:hover {
+  background: linear-gradient(var(--tint), var(--tint)) var(--raised);
+}
+
+.feedback .choices label:has(:checked) {
+  color: var(--teal);
+  background: var(--tint);
+  border-color: var(--teal);
+}
+
+.feedback .choices label:has(:focus-visible) {
+  outline: 3px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* The whole field is the button. It still can be reached and read out. */
+.feedback .choices input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.feedback .picture {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.feedback .picture h3 {
+  font-size: inherit;
+  font-weight: inherit;
+}
+
+.feedback .preview {
+  display: flex;
+  gap: 0.75rem;
+  align-items: start;
+}
+
+.feedback .preview > img {
+  max-width: 60%;
+  max-height: 8rem;
+  border: 1px solid var(--edge-strong);
+  border-radius: 0.375rem;
+}
+
+.feedback .preview > p {
+  flex: 1;
+}
+
+.feedback .preview > button {
+  margin-left: auto;
+}
+
+.feedback > .hint {
+  font-size: 0.875rem;
+  color: var(--ink-soft);
+}
+
 .notice {
   max-width: 36rem;
   margin: auto;

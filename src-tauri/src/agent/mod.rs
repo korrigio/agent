@@ -63,6 +63,7 @@ pub use places::MarkedPlace;
 pub use search::{FoundChat, FoundMessage};
 pub use shared::State;
 use shared::Working;
+pub(crate) use show::address;
 pub use show::{Comparison, Content, Document, Drawing, DrawnPage, Unshown};
 pub(crate) use store::FORMAT as CHATS_FORMAT;
 use store::{Chat, Contents, Enclosed, Step, WorkFile, short_name};

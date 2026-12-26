@@ -2,6 +2,7 @@ import type {
   AiProblem,
   BackupProblem_Serialize as BackupProblem,
   DictationProblem,
+  FeedbackProblem,
   LoadProblem,
   Pause,
   Problem,
@@ -235,6 +236,34 @@ export function explainDictation(problem: DictationProblem): string {
   const text = DICTATION_PROBLEMS[problem] ?? FAILED;
   return problem === "notAllowed" ? text + allowMicrophone() : text;
 }
+
+const FEEDBACK_PROBLEMS: Record<FeedbackProblem, string> = {
+  tooShort: "Schreib bitte mindestens 10 Zeichen.",
+  tooLong: "Deine Nachricht ist zu lang. Sie darf höchstens 5000 Zeichen haben.",
+  emailInvalid: "Diese E-Mail-Adresse stimmt so nicht. Prüfe sie oder lass das Feld leer.",
+  offline: "Die Verbindung hat nicht geklappt. Prüfe deine Internetverbindung und sende die " +
+    "Nachricht noch einmal. Sie kommt dadurch nicht doppelt an.",
+  tooMany: "Es sind gerade zu viele Nachrichten angekommen. Versuche es später oder morgen noch " +
+    "einmal. Dein Text bleibt hier stehen, bis du die App schließt.",
+  refused: "Der Server hat die Nachricht so nicht angenommen. Ändere den Text oder nimm das Bild " +
+    "heraus und versuche es noch einmal.",
+  unavailable:
+    "Der Server nimmt gerade keine Nachrichten an. Versuche es später noch einmal. Dein " +
+    "Text bleibt hier stehen, bis du die App schließt.",
+  pictureTooLarge: "Dieses Bild ist zu groß. Nimm ein kleineres oder einen Screenshot.",
+  notAPicture: "Das ist kein Bild, das die App lesen kann. Nimm eines als PNG oder JPEG.",
+  unreadable: "Dieses Bild lässt sich nicht öffnen. Wähle ein anderes.",
+  noClipboard:
+    "Die Zwischenablage lässt sich gerade nicht lesen. Speichere das Bild als Datei und " +
+    "wähle es dann aus.",
+  noScreenshot:
+    "Der Screenshot hat nicht geklappt. Mach selbst einen mit deinem Computer und wähle " +
+    "ihn als Bild aus.",
+  failed: FAILED,
+};
+
+/** What the teacher reads when a message to Felix was not sent or a picture was not added to it. */
+export const explainFeedback = (problem: FeedbackProblem) => FEEDBACK_PROBLEMS[problem] ?? FAILED;
 
 const LOAD_PROBLEMS: Record<LoadProblem, string> = {
   unreachable:

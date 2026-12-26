@@ -1,9 +1,11 @@
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef } from "react";
 
 /** Something to fill in or to decide, over the page. */
-export function Dialog({ title, onClose, children }: {
+export function Dialog({ title, onClose, isUnseen = false, children }: {
   title: string;
   onClose: () => void;
+  /** For a moment only the page below can be seen. */
+  isUnseen?: boolean;
   children: ReactNode;
 }) {
   const box = useRef<HTMLDialogElement>(null);
@@ -17,7 +19,7 @@ export function Dialog({ title, onClose, children }: {
   return (
     <dialog
       ref={box}
-      className="dialog"
+      className={isUnseen ? "dialog unseen" : "dialog"}
       aria-labelledby={heading}
       onCancel={(event) => {
         // It goes away together with what belongs to it.

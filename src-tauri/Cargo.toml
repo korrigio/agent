@@ -61,18 +61,27 @@ zip = { version = "9.10", default-features = false, features = ["deflate-flate2"
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["fs", "process"] }
 
+# The next three parts also have what `snapshot.rs` needs of the web view, in the versions of tauri.
 [target.'cfg(target_os = "linux")'.dependencies]
 arboard = { version = "3", features = ["wayland-data-control"] }
+cairo-rs = { version = "0.22", features = ["png"] }
 futures-util = { version = "0.3.34", default-features = false }
 # The version of tauri, whose window it brings to the front.
 gtk = "0.19"
+webkit2gtk = { version = "3", features = ["v2_40"] }
 zbus = "5"
 
 [target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
 mac-notification-sys = "0.6.16"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSBitmapImageRep", "NSImage", "NSImageRep"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSData", "NSDictionary", "NSError", "NSString"] }
+objc2-web-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "objc2-app-kit", "WKSnapshotConfiguration", "WKWebView"] }
 
 [target.'cfg(windows)'.dependencies]
 tauri-winrt-notification = "0.9"
+webview2-com = "0.39"
+windows = { version = "0.62", features = ["Win32_System_Com", "Win32_UI_Shell"] }
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_ErrorReporting"] }
 
 [dev-dependencies]
@@ -81,6 +90,11 @@ futures-util = { version = "0.3.34", default-features = false }
 specta-typescript = "=0.0.16"
 tauri-specta = { version = "=2.0.0-rc.30", features = ["typescript"] }
 tokio = { version = "1", features = ["rt-multi-thread"] }
+
+# Opens a window, which has to happen in the first thread of the program.
+[[test]]
+name = "snapshot"
+harness = false
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 zbus = { version = "5", features = ["p2p"] }

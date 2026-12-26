@@ -25,6 +25,7 @@ use crate::calendar::{
     Part, Remark, TimetableProblem, TimetableSource, Week, WeeklyDetails,
 };
 use crate::copying::Copying;
+use crate::feedback::{self, Feedback, FeedbackProblem};
 use crate::files::{
     Class, Entry, FileService, Listing, MissingFolder, Problem, Version, find_missing,
 };
@@ -1090,6 +1091,35 @@ pub(crate) fn open_in_browser(url: &str) -> Result<(), ai::Problem> {
         eprintln!("the browser could not be opened: {error}");
         ai::Problem::NoBrowser
     })
+}
+
+/// Reads a picture for the message to Felix. Nothing if the teacher has cancelled or there is none. Returns the address with the
+/// picture in it.
+#[tauri::command]
+pub async fn add_feedback_picture(
+    window: tauri::Window,
+    drops: State<'_, Drops>,
+    source: FileSource,
+) -> Result<Option<String>, FeedbackProblem> {
+    match intake::take_picture(source, window, &drops).await? {
+        Some(chosen) => feedback::picture(chosen).await.map(Some),
+        None => Ok(None),
+    }
+}
+
+/// A picture of what the window shows at this moment, for the message to Felix.
+#[tauri::command]
+pub async fn take_screenshot(window: tauri::WebviewWindow) -> Result<String, FeedbackProblem> {
+    feedback::screenshot(&window).await
+}
+
+/// Sends the message to Felix.
+#[tauri::command]
+pub async fn send_feedback(
+    sender: State<'_, feedback::Sender>,
+    feedback: Feedback,
+) -> Result<(), FeedbackProblem> {
+    sender.send(&feedback).await
 }
 
 #[cfg(test)]

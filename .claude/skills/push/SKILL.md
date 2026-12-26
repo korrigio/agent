@@ -36,6 +36,7 @@ folders, handles sign-in or stores secrets.
 | `src/**`, `index.html`, `vite.config.ts`, `tsconfig.json`, `package.json`, `pnpm-lock.yaml`, `.github/**` | `pnpm typecheck`, `pnpm test`, `pnpm build` |
 | `src-tauri/**`, `workspace/**`, `converter/**`, `speech/**`, `src/bindings.ts`, `package.json`, `pnpm-lock.yaml`, `.github/**` | after `pnpm build`, in `src-tauri/`: `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, `cargo test --locked`, where LibreOffice is installed also `cargo test --locked --test pages -- --ignored` |
 | `src-tauri/src/speech/**`, `speech/**` | in `src-tauri/`: `cargo test --locked --test speech -- --ignored` (loads 670 MB once) |
+| `src-tauri/src/snapshot.rs`, `src-tauri/tests/snapshot.rs` | in `src-tauri/`: `cargo test --locked --test snapshot -- --ignored` (opens a window for a moment) |
 | `src-tauri/**`, `workspace/**`, `converter/**`, `speech/**`, `notices/**`, `package.json`, `pnpm-lock.yaml`, `.github/**` | `pnpm tauri build` |
 
 A new component adds its row here and its job to `.github/workflows/checks.yml` in the same commit.

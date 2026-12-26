@@ -404,6 +404,6 @@ fn picture(media_type: &str, bytes: &[u8]) -> Content {
     }
 }
 
-pub(super) fn address(media_type: &str, bytes: &[u8]) -> String {
+pub(crate) fn address(media_type: &str, bytes: &[u8]) -> String {
     format!("data:{media_type};base64,{}", STANDARD.encode(bytes))
 }

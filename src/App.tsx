@@ -27,6 +27,7 @@ import { NewChat, newIn } from "./NewChat.tsx";
 import { Notes } from "./Notes.tsx";
 import { OpenClass } from "./OpenClass.tsx";
 import { compare, time } from "./Files.tsx";
+import { FeedbackPanel, useFeedback } from "./Feedback.tsx";
 import { FilesButton, filesOf, FilesPanel } from "./FilesPanel.tsx";
 import { ask, explain } from "./problems.ts";
 import { type Point, SettingsPage } from "./SettingsPage.tsx";
@@ -89,6 +90,7 @@ export function App() {
   const [attached] = useState<AllAttached>(() => new Map());
   const speech = useSpeech(drafts);
   const backup = useBackup();
+  const feedback = useFeedback();
   /** How a restore ended at this start, until the teacher has read it. */
   const [restoreEnd, setRestoreEnd] = useState<RestoreEnd | null>(null);
   const [choices] = useState(() => new Map<string, Choice>());
@@ -570,6 +572,7 @@ export function App() {
         onOpenChat={openChat}
         onDeleted={onDeleted}
         onCreate={create}
+        onFeedback={feedback.open}
       />
       <main className="sheet">
         {filed && !files.open && <FilesButton onOpen={() => arrange({ open: true })} />}
@@ -592,6 +595,7 @@ export function App() {
           onChanged={renew}
         />
       )}
+      {feedback.isOpen && <FeedbackPanel feedback={feedback} />}
     </div>
   );
 }

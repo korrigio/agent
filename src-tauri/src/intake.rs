@@ -9,10 +9,11 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::ipc::Channel;
 use tauri::{DragDropEvent, Window};
-use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_dialog::{DialogExt, FilePath};
 
 use crate::agent::Chosen;
 use crate::files::Problem;
+use crate::photo;
 
 #[derive(Clone, Copy, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -92,9 +93,27 @@ pub async fn take(
     window: Window,
     drops: &Drops,
 ) -> Result<Vec<Chosen>, Problem> {
+    from(source, drops, move || choose(&window)).await
+}
+
+/// Only one picture. What was dropped or pasted can still be something else.
+pub async fn take_picture(
+    source: FileSource,
+    window: Window,
+    drops: &Drops,
+) -> Result<Option<Chosen>, Problem> {
+    let taken = from(source, drops, move || choose_picture(&window)).await?;
+    Ok(taken.into_iter().next())
+}
+
+async fn from(
+    source: FileSource,
+    drops: &Drops,
+    dialog: impl FnOnce() -> Result<Vec<Chosen>, Problem> + Send + 'static,
+) -> Result<Vec<Chosen>, Problem> {
     let blocking: Box<dyn FnOnce() -> Result<Vec<Chosen>, Problem> + Send> = match source {
         FileSource::Drop => return Ok(drops.take()),
-        FileSource::Dialog => Box::new(move || choose(&window)),
+        FileSource::Dialog => Box::new(dialog),
         FileSource::Clipboard => Box::new(paste),
     };
     // On Linux, reading what the app itself has copied would wait for ever on the thread of the window.
@@ -108,8 +127,18 @@ pub async fn take(
 fn choose(window: &Window) -> Result<Vec<Chosen>, Problem> {
     let dialog = window.dialog().file().set_title("Dateien hinzufügen");
     let chosen = dialog.set_parent(window).blocking_pick_files();
-    let paths = chosen.unwrap_or_default().into_iter();
-    let paths: Result<Vec<_>, _> = paths.map(|path| path.into_path()).collect();
+    chosen_files(chosen.unwrap_or_default())
+}
+
+fn choose_picture(window: &Window) -> Result<Vec<Chosen>, Problem> {
+    let dialog = window.dialog().file().set_title("Bild auswählen");
+    let dialog = dialog.add_filter("Bilder", &photo::endings());
+    let chosen = dialog.set_parent(window).blocking_pick_file();
+    chosen_files(chosen.into_iter().collect())
+}
+
+fn chosen_files(paths: Vec<FilePath>) -> Result<Vec<Chosen>, Problem> {
+    let paths: Result<Vec<_>, _> = paths.into_iter().map(|path| path.into_path()).collect();
     paths.map(as_files).map_err(|error| {
         eprintln!("the dialog did not return a file: {error}");
         Problem::Failed

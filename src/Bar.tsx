@@ -4,6 +4,7 @@ import {
   FolderPlus,
   House,
   type LucideIcon,
+  MessageCircle,
   MessageSquare,
   Settings,
   Users,
@@ -62,8 +63,10 @@ export function Bar({ view, classes, chats, open, problem, chatsProblem, busy, .
   onOpenChat: (chat: ChatEntry, item?: number | null) => void;
   onDeleted: (chat: number) => void;
   onCreate: () => void;
+  /** Opens the message to Felix over the page. */
+  onFeedback: () => void;
 }) {
-  const { classNames, onGo, onOpenChat, onDeleted, onCreate } = actions;
+  const { classNames, onGo, onOpenChat, onDeleted, onCreate, onFeedback } = actions;
   const link = (icon: LucideIcon, name: string, to: View, isHere = view.kind === to.kind) => (
     <BarLink icon={icon} name={name} isHere={isHere} onClick={() => onGo(to)} />
   );
@@ -129,6 +132,7 @@ export function Bar({ view, classes, chats, open, problem, chatsProblem, busy, .
       <nav aria-label="App">
         {link(Settings, "Einstellungen", { kind: "settings" })}
         {link(CircleQuestionMark, "So funktioniert's", { kind: "help" })}
+        <BarLink icon={MessageCircle} name="Feedback" isHere={false} onClick={onFeedback} />
       </nav>
     </aside>
   );

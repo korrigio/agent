@@ -216,6 +216,15 @@ export const commands = {
 	endDictation: (options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("end_dictation", undefined, options)),
 	/** Closes a microphone that the window has forgotten, because its page was loaded again. */
 	discardDictation: (options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("discard_dictation", undefined, options)),
+	/**
+	 * Reads a picture for the message to Felix. Nothing if the teacher has cancelled or there is none. Returns the address with the
+	 * picture in it.
+	 */
+	addFeedbackPicture: (source: FileSource, options?: InvokeOptions) => typedError<string | null, FeedbackProblem>(__TAURI_INVOKE("add_feedback_picture", { source }, options)),
+	/** A picture of what the window shows at this moment, for the message to Felix. */
+	takeScreenshot: (options?: InvokeOptions) => typedError<string, FeedbackProblem>(__TAURI_INVOKE("take_screenshot", undefined, options)),
+	/** Sends the message to Felix. */
+	sendFeedback: (feedback: Feedback_Deserialize, options?: InvokeOptions) => typedError<null, FeedbackProblem>(__TAURI_INVOKE("send_feedback", { feedback }, options)),
 };
 
 /** Built-in Tauri events */
@@ -859,6 +868,42 @@ export type Example = {
 
 /**  The states of Germany with their official signs. */
 export type FederalState = "BB" | "BE" | "BW" | "BY" | "HB" | "HE" | "HH" | "MV" | "NI" | "NW" | "RP" | "SH" | "SL" | "SN" | "ST" | "TH";
+
+/**  What stands in the panel. Without `Debug`, so that nobody writes it into a log by accident. */
+export type Feedback = Feedback_Serialize | Feedback_Deserialize;
+
+export type FeedbackKind = "bug" | "suggestion" | "praise" | "other";
+
+/**  Why nothing was sent or no picture was added. The window has a text for each. */
+export type FeedbackProblem = "tooShort" | "tooLong" | "emailInvalid" |
+/**  The server was not reached, or its answer was lost. */
+"offline" | "tooMany" |
+/**  The server does not take it as it is. */
+"refused" | "unavailable" | "pictureTooLarge" |
+/**  Or a damaged one. */
+"notAPicture" |
+/**  The system does not give the file. */
+"unreadable" | "noClipboard" | "noScreenshot" | "failed";
+
+/**  What stands in the panel. Without `Debug`, so that nobody writes it into a log by accident. */
+export type Feedback_Deserialize = {
+	kind: FeedbackKind,
+	message: string,
+	/**  Empty if the teacher wants no answer. */
+	email: string,
+	/**  The address with the picture in it, as `picture` or `screenshot` has made it. */
+	picture?: string | null,
+};
+
+/**  What stands in the panel. Without `Debug`, so that nobody writes it into a log by accident. */
+export type Feedback_Serialize = {
+	kind: FeedbackKind,
+	message: string,
+	/**  Empty if the teacher wants no answer. */
+	email: string,
+	/**  The address with the picture in it, as `picture` or `screenshot` has made it. */
+	picture: string | null,
+};
 
 /**  The newest change of the agent to the content of a file that is not undone. */
 export type FileChange = FileChange_Serialize | FileChange_Deserialize;

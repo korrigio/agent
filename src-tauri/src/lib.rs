@@ -6,6 +6,7 @@ pub mod backup;
 pub mod calendar;
 mod child;
 mod copying;
+mod feedback;
 pub mod files;
 mod frames;
 mod intake;
@@ -15,6 +16,7 @@ pub mod official;
 pub mod pages;
 mod photo;
 mod settings;
+pub mod snapshot;
 pub mod speech;
 mod web;
 mod window;
@@ -105,6 +107,7 @@ fn set_up(app: &mut App) -> Result<(), Box<dyn Error>> {
     app.manage(SettingsFile::new(&data));
     app.manage(Arc::new(Speech::new(&std::env::current_exe()?, &data)));
     app.manage(Clicks::default());
+    app.manage(feedback::Sender::default());
     let agent = Arc::new(Agent {
         ai: ai.clone(),
         files: files.clone(),
@@ -248,6 +251,9 @@ fn commands() -> Builder<tauri::Wry> {
             window::begin_dictation,
             window::end_dictation,
             window::discard_dictation,
+            window::add_feedback_picture,
+            window::take_screenshot,
+            window::send_feedback,
         ])
         .error_handling(ErrorHandlingMode::Result)
 }

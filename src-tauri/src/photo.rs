@@ -36,6 +36,12 @@ const FORMATS: &[(ImageFormat, &[&str])] = &[
     (ImageFormat::Bmp, &["bmp"]),
 ];
 
+/// Of all pictures that can be read.
+pub fn endings() -> Vec<&'static str> {
+    let endings = FORMATS.iter().flat_map(|(_, endings)| *endings);
+    endings.copied().collect()
+}
+
 #[derive(Debug, PartialEq)]
 pub enum Unusable {
     TooLarge,
@@ -77,19 +83,7 @@ pub fn format_of(bytes: &[u8], ending: &str) -> Result<Option<ImageFormat>, Unus
 }
 
 pub fn prepare(bytes: Vec<u8>, format: ImageFormat) -> Result<Photo, Unusable> {
-    let mut reader = ImageReader::with_format(Cursor::new(&bytes), format);
-    let mut limits = Limits::default();
-    limits.max_image_width = Some(MAX_SIDE);
-    limits.max_image_height = Some(MAX_SIDE);
-    limits.max_alloc = Some(MAX_DECODED);
-    reader.limits(limits);
-    let mut decoder = reader.into_decoder()?;
-    if decoder.total_bytes() > MAX_DECODED {
-        return Err(Unusable::TooLarge);
-    }
-    // Without a note of the camera, or with one that cannot be read, it stays as it is.
-    let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
-    let mut image = DynamicImage::from_decoder(decoder)?;
+    let (image, orientation) = decode(&bytes, format)?;
     if let Some(same) = PictureFormat::of(&bytes)
         && orientation == Orientation::NoTransforms
         && image.width().max(image.height()) <= LONG_SIDE
@@ -102,6 +96,36 @@ pub fn prepare(bytes: Vec<u8>, format: ImageFormat) -> Result<Photo, Unusable> {
             preview,
         });
     }
+    upright(image, orientation, format)
+}
+
+/// Like `prepare`, but also a small picture loses what a camera has noted.
+pub fn without_notes(bytes: &[u8], format: ImageFormat) -> Result<Photo, Unusable> {
+    let (image, orientation) = decode(bytes, format)?;
+    upright(image, orientation, format)
+}
+
+fn decode(bytes: &[u8], format: ImageFormat) -> Result<(DynamicImage, Orientation), Unusable> {
+    let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(MAX_SIDE);
+    limits.max_image_height = Some(MAX_SIDE);
+    limits.max_alloc = Some(MAX_DECODED);
+    reader.limits(limits);
+    let mut decoder = reader.into_decoder()?;
+    if decoder.total_bytes() > MAX_DECODED {
+        return Err(Unusable::TooLarge);
+    }
+    // Without a note of the camera, or with one that cannot be read, it stays as it is.
+    let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+    Ok((DynamicImage::from_decoder(decoder)?, orientation))
+}
+
+fn upright(
+    mut image: DynamicImage,
+    orientation: Orientation,
+    format: ImageFormat,
+) -> Result<Photo, Unusable> {
     image.apply_orientation(orientation);
     let is_photo = matches!(format, ImageFormat::Jpeg | ImageFormat::WebP);
     written_again(image, is_photo)
@@ -254,6 +278,10 @@ mod tests {
         let small = from_camera(&halves(60, 30), 1);
         let photo = prepare(small.clone(), ImageFormat::Jpeg).unwrap();
         assert_eq!(photo.bytes, small);
+        let photo = without_notes(&small, ImageFormat::Jpeg).unwrap();
+        assert!(!photo.bytes.windows(7).any(|part| part == b"GEHEIME"));
+        let picture = image::load_from_memory(&photo.bytes).unwrap();
+        assert_eq!((picture.width(), picture.height()), (60, 30));
     }
 
     #[test]

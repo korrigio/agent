@@ -40,4 +40,4 @@ repository, its issues or its tests.
 [GNU General Public License v3.0](LICENSE). The licence covers everything in this repository: code,
 instructions, templates and documentation. Parts taken from other projects keep their own notices.
 The licence grants no rights to the name "Korrigio", which is a registered German trademark, nor to its logo, the
-fountain pen.
+fountain pen. The picture of Felix Beck in `src/felix.jpg` is not covered either; it may only be used in this app.
