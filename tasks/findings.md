@@ -1492,3 +1492,19 @@ it and `drain-findings.sh` works through it.
 * **Also to be tested:** the sheet and its solution as pictures: the same number of pages (without the hints), and each heading and picture in the same place. A sheet with lines, gaps, a table to fill in, boxes to tick, a drawing to complete and a formula on a line. A solution after a change of one task, also when the teacher has changed the sheet in Word.
 * **Seen on the first real sheet, to be judged with the next ones:** the solution was right in content, but three things show why filling in helps. "Gemeinsam festhalten" has three lines on the picture and an answer with two paragraphs and two formulas. Task 2 a) lets the pupils draw the direction of the force at P, where a line of the field with its arrow already goes through P in the same direction, so nothing can be seen of what they draw and the answer is given away. And the solution speaks as "ich", which is neither a pupil's note nor a hint for the teacher.
 <!-- ledger-meta {"command":"annotate","effect_lines":10,"effect_sha256":"c6cdc07d7e860f632f7071ea6b00c1aea0985556e6f04e00062cae7b8e336082","input_sha256":"90e57e8de108b06672180f038a11818730fd24f2482da933eb792ca71794e409","kind":"mutation-receipt","operation":"1497e96b602e7763956a4656916c36bf7685a91b37f42d763864634fae4d97fb","options":{"section":null},"request_id_sha256":null,"results":["f-20261226-09"],"target":"f-20261226-09","v":1} -->
+
+---
+
+## 2026-12-26 — filed through the inbox spool
+
+### 2026-12-26 — Open a file from the list with one click in its program
+
+* **ID:** f-20261226-10 · **Status:** open · **Area:** app · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Defect:** in the list of files a click shows the file in the panel, and only there stands "Öffnen", which opens it in Word, PowerPoint or ONLYOFFICE. Felix, 2026-12-26: "I always have to click on a file, then open and then only does it get opened. But I would like to open it with one".
+* **Where:** `FileRow` in `src/Files.tsx`, `src/Items.tsx` (files that the agent saved), `commands.openFile` as in `src/DocumentView.tsx`.
+* **Goal:** (1) Each file in the list has a button at the right that opens it at once in the computer's program for it. It is always visible, not only under the mouse, and stands at the same place in every row, also when there is no clock for earlier versions beside it. Its name says what happens: "In deinem Programm öffnen", for a file that the app does not open but only shows in its folder, "Im Ordner zeigen". (2) A double click on the row does the same, as in a file manager; the first click of it does not make the panel flicker. (3) A single click shows the file in the panel, as now. (4) The same button stands beside the files that the agent has saved, in the chat. (5) A problem, for example no program for it, stands at the list and not only in the panel. (6) A file that is no longer in the folder has no such button. (7) "Weitere 1 anzeigen" becomes "1 weitere Datei anzeigen", and with several "3 weitere Dateien anzeigen".
+* **Already built elsewhere (looked up 2026-12-26):** all of it is in this app: `open_file` in `src-tauri/src/window.rs`, the button in `src/DocumentView.tsx`, `IconButton`.
+* **Failure scenario:** the teacher wants to print three sheets and needs six clicks and three ways back.
+* **Proof:** window tests for the button, the double click, a file without a program, a file that is gone, the list of the search and the files in a chat; long names stay readable in the narrowest panel (280 px) with both buttons. Screenshots, light and dark. In the built app on Linux once by hand.
+* **Found by:** Felix, 2026-12-26, with a screenshot.
+* **Impact class:** behaviour
