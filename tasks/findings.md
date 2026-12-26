@@ -1218,7 +1218,7 @@ it and `drain-findings.sh` works through it.
 
 ### 2026-12-25 — The app finds and loads the curriculum of the state by itself
 
-* **ID:** f-20261225-15 · **Status:** open · **Area:** agent · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20261225-15 · **Status:** handled · **Area:** agent · **Root:** - · **Entry:** build · **Blocked:** none
 
 * **Defect:** with "Each class has its curriculum, for every state" the teacher still has to find the right document on the site of the state, download it and add it. For most states the app can do that.
 * **Depends on:** the entry "Each class has its curriculum, for every state". If that is not handled, do not start: leave this entry out, `open` and `Blocked: none`.
@@ -1248,6 +1248,18 @@ it and `drain-findings.sh` works through it.
 * **Open question:** how does a user of a published app get a corrected address when a state changes its site, before there are automatic updates?
 * **Found by:** Felix, 2026-12-25 (all states instead of Bavaria); the sources by the planning session of the same day.
 * **Impact class:** behaviour
+* **Handled 2026-12-26** in 03d78d2 (reading the lists, loading, store) and 093b30e (page and documents), decision d-20261226-03.
+* **Built:** on the page "Lehrplan" of a class, "Auf der Seite von … suchen" reads the official list of the state and shows the documents that fit school type, year and subject, with what the state writes beside them, for example from when they count. An old and a new one both appear, and the teacher chooses. All other documents of the list are one click away. A second click loads the PDF; from then on it is like one that the teacher added, and its source is named and linked. `chats.db` has format 10 for the address.
+* **States done:** Berlin, Brandenburg, Hamburg, Hessen, Mecklenburg-Vorpommern, Niedersachsen, Nordrhein-Westfalen, Rheinland-Pfalz, Sachsen-Anhalt, Schleswig-Holstein.
+* **By hand as before:** Bremen (its terms forbid to copy its documents and to store them in databases), Saarland and Thüringen (as this entry says), and Bayern, Baden-Württemberg and Sachsen, whose texts are web pages: they have an entry of their own, "The app loads the curriculum of Bavaria, Baden-Württemberg and Saxony by itself". Also by hand: Gesamtschule in Sachsen-Anhalt, and Förderschule except in BB, BE, NI and RP for years 5 to 10.
+* **Open question answered:** a corrected address comes only with a new version of the app. Until then the page says that the site has changed, and the way by hand stands right below it.
+* **Terms and `robots.txt`:** those of all states that were added were read again on 2026-12-26. None of them speaks against a teacher loading a document for their own lessons; Hessen allows it in words.
+* **Proof by hand, 2026-12-26:** for each of the ten states the app's own code searched for Physik and Geschichte in year 8 and for Mathematik in year 12 and loaded one document. The results for Physik and Geschichte were compared with the same pages in Chrome and agree. The automatic checks never ask the real sites; `cargo test --lib real_sites -- --ignored --nocapture` does, by hand.
+* **Found on the way and repaired:** Hamburg's server resets some of the connections that begin with the large post-quantum key (14 of 53, without it none of 65), so the client for these sites does not offer it.
+* **Known limits:** screenshots are with made-up answers in Chrome; the built app was not clicked through. In Brandenburg the years stand beside the link and are not shown, so documents for years 5 and 6 can appear for year 8, with the name of the file.
+* **CI:** run 51936848844 green on Linux, Windows and macOS.
+* **Rejected:** see d-20261226-03.
+<!-- ledger-meta {"command":"close","effect_lines":11,"effect_sha256":"c302202f89f1f9afa09dc70e4ab17ca38315dbe2b1706df2d340bd352b7b23e8","header_sha256":"4cd9689b87589e413e3085b03290c361f9f9124091df76aeb81fc69af24a7707","header_status":"handled","input_sha256":"2e21661d71594fe5b06da76dac0bec9ce80784c8c10c5687ce10ade3cc79aaab","kind":"mutation-receipt","operation":"39293cabd453619b588ad6a9006207f8cc80988e450748b947dbec047e852c97","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-15"],"target":"f-20261225-15","v":1} -->
 
 ---
 
