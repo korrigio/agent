@@ -1190,6 +1190,9 @@ it and `drain-findings.sh` works through it.
 - **Rejected:** copying within the window with `navigator.clipboard`, which cleans the HTML; plain MathML in the HTML, for which a program that does not know it has no other text; the package `mathml2omml`, which would leave the readable text and what KaTeX does with chemistry to be written anyway.
 <!-- ledger-meta {"command":"close","effect_lines":7,"effect_sha256":"886b70965f4b2496d9dd1a8b402770056bbdae1705f4d8c39b11b7d37ef5ef0a","header_sha256":"3ba60d818e37e4d2aa0761668b317e4cf0ab68c65886d140e0e09149b69348ac","header_status":"handled","input_sha256":"3aa987fee5cb48c45ebaa91fa1d7ede909cdc12ec6a4fbe991955e6f3e65da47","kind":"mutation-receipt","operation":"4693d9b8cef0cb686655b5f12132d7c5e62701e32dae7a11d1e717163b5b89d1","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-13"],"target":"f-20261225-13","v":1} -->
 
+- **Pushed 2026-12-26:** 567cf17 and 4e2a98c. The push gate was green on 4e2a98c. CI run 51899024683: all jobs on Windows and Linux green, and the app on macOS as well. The job for the workspace on macOS got no machine in both attempts: macOS not proven for the workspace, which this change does not touch.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"c3aff8def082c2258e850a06f31c36a506d32f41c2705eea3fee96a4c56d6971","input_sha256":"58abca424d42fe60c9d6592fecdec0ca968a075c97d5530ff5eded3e6e9212e5","kind":"mutation-receipt","operation":"adf5cc121f1288ef26b0d8d2f436b21e72e96fba7cf7439f187c37ffde0d709e","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-13"],"target":"f-20261225-13","v":1} -->
+
 ### 2026-12-25 — Each class has its curriculum, for every state
 
 * **ID:** f-20261225-14 · **Status:** open · **Area:** agent · **Root:** - · **Entry:** build · **Blocked:** none
