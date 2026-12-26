@@ -103,6 +103,8 @@ export const commands = {
 	stopChat: (chat: number, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("stop_chat", { chat }, options)),
 	/** The teacher has seen how the work in the open chat ended. */
 	seeChat: (chat: number, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("see_chat", { chat }, options)),
+	/** Copies an answer for other programs, as HTML and as plain text. */
+	copyAnswer: (html: string, text: string, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("copy_answer", { html, text }, options)),
 	renameChat: (chat: number, name: string, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("rename_chat", { chat, name }, options)),
 	/** Deletes the chat. The files in the folders of the class stay. */
 	deleteChat: (chat: number, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("delete_chat", { chat }, options)),

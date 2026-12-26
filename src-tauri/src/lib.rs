@@ -5,6 +5,7 @@ pub mod ai;
 pub mod backup;
 pub mod calendar;
 mod child;
+mod copying;
 pub mod files;
 mod frames;
 mod intake;
@@ -34,6 +35,7 @@ use agent::{Agent, Commons};
 use ai::Ai;
 use backup::{Backups, Start};
 use calendar::Calendar;
+use copying::Copying;
 use files::FileService;
 use intake::Drops;
 use key_store::SystemKeyStore;
@@ -97,6 +99,7 @@ fn set_up(app: &mut App) -> Result<(), Box<dyn Error>> {
     let ai = Arc::new(Ai::new(keys.clone()));
     let files = Arc::new(FileService::new(data.clone()));
     app.manage(Drops::default());
+    app.manage(Copying::default());
     app.manage(SettingsFile::new(&data));
     app.manage(Arc::new(Speech::new(&std::env::current_exe()?, &data)));
     app.manage(Clicks::default());
@@ -184,6 +187,7 @@ fn commands() -> Builder<tauri::Wry> {
             window::continue_chat,
             window::stop_chat,
             window::see_chat,
+            window::copy_answer,
             window::rename_chat,
             window::delete_chat,
             window::assign_chat,

@@ -1821,6 +1821,30 @@ button.more {
   overflow: auto hidden;
 }
 
+/* What can be done with an answer stands below it, in the space before the next one, as soon as the mouse or the keyboard is
+   there. */
+.copy {
+  display: flex;
+  gap: 0.25rem;
+  align-items: center;
+  height: 1.75rem;
+  margin: 0.25rem 0 -0.75rem 0.25rem;
+  font-size: 0.875rem;
+  color: var(--ink-soft);
+}
+
+.copy > [role="status"] {
+  display: flex;
+  gap: 0.25rem;
+  align-items: center;
+}
+
+@media (hover: hover) {
+  .agent:not(:hover, :focus-within) > .copy:not(.shown) {
+    opacity: 0;
+  }
+}
+
 .steps {
   display: flex;
   flex-direction: column;

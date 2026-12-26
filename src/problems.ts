@@ -140,6 +140,11 @@ export function explainRefused(refused: Refused[]): string[] {
 
 export const FAILED = "Das hat nicht geklappt. Versuche es noch einmal.";
 
+/** After an answer was not copied, whatever the reason. */
+export const NOT_COPIED =
+  "Das Kopieren hat nicht geklappt. Versuche es noch einmal, oder markiere den " +
+  "Text mit der Maus und kopiere ihn so.";
+
 /** „a“ ist … or „a“ und „b“ sind … */
 function quote(files: string[]): string {
   return `${names(files)} ${files.length === 1 ? "ist" : "sind"}`;

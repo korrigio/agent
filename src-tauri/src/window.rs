@@ -23,6 +23,7 @@ use crate::calendar::{
     Day, EventDetails, FederalState, HolidaysProblem, KindChoice, LessonChange, Letter, Overview,
     Part, Remark, TimetableProblem, TimetableSource, Week, WeeklyDetails,
 };
+use crate::copying::Copying;
 use crate::files::{
     Class, Entry, FileService, Listing, MissingFolder, Problem, Version, find_missing,
 };
@@ -427,6 +428,16 @@ pub async fn add_files(
 pub async fn remove_files(agent: TheAgent<'_>, files: Vec<u32>) -> Result<(), Problem> {
     agent.remove_files(&files);
     Ok(())
+}
+
+/// Copies an answer for other programs, as HTML and as plain text.
+#[tauri::command]
+pub async fn copy_answer(
+    copying: State<'_, Copying>,
+    html: String,
+    text: String,
+) -> Result<(), Problem> {
+    copying.copy(html, text).await
 }
 
 /// Prepares what the teacher takes along from a chat into another class: copies of these files, which wait like added ones, and a summary

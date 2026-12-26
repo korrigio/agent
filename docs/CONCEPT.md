@@ -120,7 +120,8 @@ keyboard reaches it.
 
 - **Left: classes and chats.** The same bar on every page, also with the settings and "So funktioniert's". A chat is renamed
   and deleted right there. A search finds words in all chats.
-- **Middle: the chat.** Formulas look like formulas. Photos and files can be dragged in, pasted or chosen, also before the first message
+- **Middle: the chat.** Formulas look like formulas. An answer can be copied with one click and keeps its headings, lists,
+  tables and formulas in Word and in an e-mail. Photos and files can be dragged in, pasted or chosen, also before the first message
   and without a class. They are copies that belong to the chat: they stay as they are, give no access to the folder they come from
   and go away with the chat. The agent saves them, or what it makes of them, into the class only when the teacher wants it. Large
   photos are made smaller. What is too large or cannot be read is refused at once, with the reason; photos in the format HEIC too. The teacher can

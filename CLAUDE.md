@@ -132,6 +132,9 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
   (`src/HandOver.tsx`): the files that they chose, as added files, and a summary that they see and can change. The request for the summary has only what was
   said in the chat, never notes, dates, results of tools or contents of files. The model gets it in the `note` of the first message, so it does not count as words of the
   teacher. Until it is sent it waits in `src/useHandovers.ts`; whatever goes unsent gives its files back with `forget`.
+- What an answer is for other programs when the teacher copies it is made in `src/copyAnswer.ts` from what the window shows, and for its formulas in
+  `src/copyFormula.ts`: an equation in the form in which Office copies one, in a comment, and beside it readable text for every other program. `src-tauri/src/copying.rs`
+  puts it on the clipboard, because WebKit would remove the comment.
 - Speaking instead of typing is in `src-tauri/src/speech/`. The recording is only in the memory and never in a file, a log
   or a core dump (`keep_out_of_dumps` in `speech/writer.rs`).
   The app starts itself a second time to write it down (`speech/writer.rs`), while the teacher still speaks, and waits for the

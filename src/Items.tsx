@@ -4,6 +4,8 @@ import {
   BookOpen,
   Brain,
   CalendarCheck,
+  Check,
+  Copy,
   CopyPlus,
   Eraser,
   Eye,
@@ -21,19 +23,22 @@ import {
   NotebookPen,
   Wrench,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import ReactMarkdown, { type Components, type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { NAMES } from "./Accounts.tsx";
 import { FilesOfMessage } from "./Attached.tsx";
-import type { ChatOrigin, Item_Serialize as Item, Source } from "./bindings.ts";
+import { type ChatOrigin, commands, type Item_Serialize as Item, type Source } from "./bindings.ts";
+import { copied } from "./copyAnswer.ts";
 import { EventStep } from "./EventStep.tsx";
 import { FileIcon } from "./FileIcon.tsx";
 import { nameOf } from "./Files.tsx";
 import { Formula } from "./Formula.tsx";
+import { IconButton } from "./IconButton.tsx";
 import { MarksOfMessage } from "./Marks.tsx";
 import { describe, serviceOf } from "./models.ts";
 import { carriedOut, Plan } from "./Plan.tsx";
+import { ask, NOT_COPIED } from "./problems.ts";
 import { remarkFormulas } from "./remarkFormulas.ts";
 import { SuggestedNotes } from "./SuggestedNotes.tsx";
 
@@ -100,21 +105,66 @@ export function Items({ items, onOpenFile, onOpenLink }: {
         </div>
       );
     }
-    return (
-      <section className="agent" aria-label="Antwort" data-item={place} key={index}>
-        <Markdown text={said.text} sources={said.sources} onOpenLink={onOpenLink} />
-        {said.sources.length > 0 && (
-          <p className="sources">
-            Quellen:{" "}
-            {said.sources.map((source) => (
-              <Link key={source.url} address={source.url} onOpen={onOpenLink}>{source.title}</Link>
-            ))}
-          </p>
-        )}
-        {said.searchSuggestions && <Suggestions html={said.searchSuggestions} />}
-      </section>
-    );
+    return <Answer said={said} place={place} onOpenLink={onOpenLink} key={index} />;
   });
+}
+
+/** So long an answer says that it was copied. */
+const COPIED_MS = 2_000;
+
+function Answer({ said, place, onOpenLink }: {
+  said: Extract<Item, { kind: "agent" }>;
+  place: number;
+  onOpenLink: OpenLink;
+}) {
+  const section = useRef<HTMLElement>(null);
+  /** Another object with every copy, so that the time begins again. */
+  const [copy, setCopy] = useState<{ failed: boolean } | null>(null);
+
+  useEffect(() => {
+    if (!copy || copy.failed) return;
+    const end = setTimeout(() => setCopy(null), COPIED_MS);
+    return () => clearTimeout(end);
+  }, [copy]);
+
+  const copyAnswer = async () => {
+    // Within the promise, so that a failure while reading the answer is told as well.
+    const write = async () => {
+      const { html, text } = copied(section.current!.querySelector(".markdown")!);
+      return commands.copyAnswer(html, text);
+    };
+    setCopy({ failed: "message" in await ask(write(), () => NOT_COPIED) });
+  };
+  const isCopied = copy !== null && !copy.failed;
+
+  return (
+    <section className="agent" aria-label="Antwort" data-item={place} ref={section}>
+      <Markdown text={said.text} sources={said.sources} onOpenLink={onOpenLink} />
+      {said.sources.length > 0 && (
+        <p className="sources">
+          Quellen:{" "}
+          {said.sources.map((source) => (
+            <Link key={source.url} address={source.url} onOpen={onOpenLink}>{source.title}</Link>
+          ))}
+        </p>
+      )}
+      {said.searchSuggestions && <Suggestions html={said.searchSuggestions} />}
+      <div className={copy ? "copy shown" : "copy"}>
+        <IconButton
+          icon={Copy}
+          name="Kopieren"
+          label="Antwort kopieren"
+          onClick={copyAnswer}
+        />
+        {isCopied && (
+          <span role="status">
+            <Check />Kopiert
+          </span>
+        )}
+      </div>
+      {copy?.failed && <p role="alert">{NOT_COPIED}</p>}
+    </section>
+  );
 }
 
 /** The chat of another class from which this one comes, and what the teacher has sent along about it. */
