@@ -1171,7 +1171,7 @@ it and `drain-findings.sh` works through it.
 
 ### 2026-12-25 — Copy an answer from the chat
 
-* **ID:** f-20261225-13 · **Status:** open · **Area:** app · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261225-13 · **Status:** handled · **Area:** app · **Root:** - · **Entry:** lens · **Blocked:** none
 
 * **Defect:** an answer can be useful without a file: a letter to parents, a task, a text for the board. To take it into Word or an e-mail, the teacher has to mark it with the mouse from the first to the last line. No button in `src/` copies an answer.
 * **Where:** `src/Items.tsx`, `src/Formula.tsx`, `src/IconButton.tsx`.
@@ -1181,6 +1181,14 @@ it and `drain-findings.sh` works through it.
 * **Already built elsewhere (looked up 2026-12-25):** Hermes, `apps/desktop/src/components/ui/copy-button.tsx` (MIT), and its tests `components/assistant-ui/thread/response-copy-scope.test.tsx` about what belongs to an answer.
 * **Found by:** the planning session, 2026-12-25, after Felix asked for additions that do not wait for his test. The idea is not his own wish.
 * **Impact class:** behaviour
+- **Done 2026-12-26:** each answer in `src/Items.tsx` has the icon "Kopieren", shown with the mouse over the answer or with the keyboard, and says "Kopiert" for two seconds. `src/copyAnswer.ts` makes HTML and plain text from what the window shows, without steps, sources, search suggestions and buttons. `src/copyFormula.ts` makes from KaTeX's MathML an equation of Word (OMML in the comment that Office itself writes when it copies one) and beside it readable text for every other program, such as `s = 1/2 at² + v₀t`. `src-tauri/src/copying.rs` puts both on the clipboard, because WebKit removes comments from what a page copies.
+- **Also changed:** KaTeX shows and copies German numbers, such as 3,5 or a periodic one, without a space behind the comma (`germanComma` in `src/Formula.tsx`, as the LaTeX package icomma does it). Where the AI writes a list without spaces, such as f(1,2), there is now none either.
+- **Seen:** the built app on Linux in a nested desktop: a click on the button, then LibreOffice 26.2 itself pasted, once with formatting and once as plain text. Heading, bold text, nested lists, the table with its lines and every formula were right and there once. This showed one fault that no test had: LibreOffice leaves out a line over letters that comes as a style, so it comes as characters now. After this try only the order of two marks over one letter and the spaces around "über" changed. Screenshots of the button in Chrome, light and dark, 1100x740 and 720x480, by mouse and by Tab.
+- **Not tried in Word:** there is none on this computer, neither for Windows nor for macOS, and no e-mail program was tried. What speaks for it: OneNote's own clipboard has this form, and there is a published report of four formulas pasted this way into Word 16. The equations themselves were put into a .docx and drawn right by ONLYOFFICE. LibreOffice drew most of them right too, but not lines aligned at their signs and a bracket on one side only.
+- **Known limits:** colours of a formula are dropped; a label above an arrow stands in square brackets in plain text; the clipboard has no automatic test, because the runners have none.
+- **Looked up:** the button of Hermes (idea of the short confirmation) and its test about what belongs to an answer: here every answer has its own button, so nothing of an earlier one comes along. The Studio only copies plain text. No code was taken.
+- **Rejected:** copying within the window with `navigator.clipboard`, which cleans the HTML; plain MathML in the HTML, for which a program that does not know it has no other text; the package `mathml2omml`, which would leave the readable text and what KaTeX does with chemistry to be written anyway.
+<!-- ledger-meta {"command":"close","effect_lines":7,"effect_sha256":"886b70965f4b2496d9dd1a8b402770056bbdae1705f4d8c39b11b7d37ef5ef0a","header_sha256":"3ba60d818e37e4d2aa0761668b317e4cf0ab68c65886d140e0e09149b69348ac","header_status":"handled","input_sha256":"3aa987fee5cb48c45ebaa91fa1d7ede909cdc12ec6a4fbe991955e6f3e65da47","kind":"mutation-receipt","operation":"4693d9b8cef0cb686655b5f12132d7c5e62701e32dae7a11d1e717163b5b89d1","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-13"],"target":"f-20261225-13","v":1} -->
 
 ### 2026-12-25 — Each class has its curriculum, for every state
 
