@@ -13,11 +13,15 @@
   --teal: light-dark(oklch(0.42 0.1 185), oklch(0.76 0.1 185));
   --on-teal: light-dark(oklch(0.985 0.01 185), oklch(0.12 0.02 185));
   --tint: light-dark(oklch(0.42 0.1 185 / 9%), oklch(0.76 0.1 185 / 14%));
+  /* Under the mouse, weaker than what is open. */
+  --hover: light-dark(oklch(0.42 0.1 185 / 4%), oklch(0.76 0.1 185 / 6%));
   --edge: light-dark(oklch(0.88 0.01 185), oklch(0.44 0.01 185));
   --edge-strong: light-dark(oklch(0.59 0.01 185), oklch(0.66 0.01 185));
   /* Below what lies over everything else for a moment. */
   --shadow: light-dark(oklch(0 0 0 / 20%), oklch(0 0 0 / 50%));
-  --ring: light-dark(oklch(0.5 0.08 185), oklch(0.6 0.08 185));
+  /* The frame around what the keyboard is on. */
+  --ring-shown: light-dark(oklch(0.5 0.08 185), oklch(0.6 0.08 185));
+  --ring: var(--ring-shown);
   --danger: light-dark(oklch(0.505 0.213 27.5), oklch(0.785 0.13 22));
   /* The kinds of files. */
   --file-text: light-dark(oklch(0.5 0.14 255), oklch(0.75 0.11 255));
@@ -38,6 +42,15 @@
     sans-serif;
   color: var(--ink);
   background: var(--page);
+}
+
+/* The teacher has used the mouse last, see `watchMouse.ts`. Only a field for text shows its frame then, as in every browser. */
+:root[data-mouse] {
+  --ring: transparent;
+}
+
+:root[data-mouse] :is(textarea, input:not([type="radio"], [type="checkbox"])) {
+  --ring: var(--ring-shown);
 }
 
 *,
@@ -77,6 +90,12 @@ button {
   border-radius: 0.5rem;
 }
 
+/* A link can stand within a text that somebody copies. */
+:is(button:not(.link), [role="option"]) {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
 button:hover {
   background: linear-gradient(var(--tint), var(--tint)) var(--raised);
 }
@@ -102,7 +121,15 @@ button:is(.plain, .icon, .link) {
   border-color: transparent;
 }
 
-button:is(.plain, .icon):hover {
+button.icon:hover {
+  background: var(--tint);
+}
+
+button.plain:hover {
+  background: var(--hover);
+}
+
+button.plain[aria-current] {
   background: var(--tint);
 }
 
@@ -139,6 +166,19 @@ button:is(:disabled, [aria-disabled="true"]) {
   outline-offset: 2px;
 }
 
+/* Inside, because the next entry of the list is close. */
+:is(button.plain, :is(.managed, .file) button.icon, .calendar :is(.event, .lesson)):focus-visible {
+  outline-offset: -3px;
+}
+
+/* Entries never touch, so that two backgrounds do not look like one. In a small window the settings arrange theirs differently. */
+:where(.bar > nav, .bar-links, .settings > nav, .classes, .chats, .found, .list-menu > .menu) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.125rem;
+  align-content: start;
+}
+
 /* The name of a button that is only an icon. */
 .tip {
   position: fixed;
@@ -148,11 +188,13 @@ button:is(:disabled, [aria-disabled="true"]) {
   font-size: 0.8125rem;
   font-weight: 400;
   line-height: 1.35;
-  color: var(--page);
+  color: var(--ink);
   text-align: left;
   pointer-events: none;
-  background: var(--ink);
+  background: var(--sheet);
+  border: 1px solid var(--edge-strong);
   border-radius: 0.375rem;
+  box-shadow: 0 0.25rem 0.75rem var(--shadow);
 }
 
 /* The reason must be readable although its button is pale. */
@@ -280,12 +322,8 @@ small {
   color: var(--ink-soft);
 }
 
-.bar-link[aria-current] {
-  color: var(--teal);
-  background: var(--tint);
-}
-
-.bar-link:is(:hover, [aria-current]) > .lucide {
+.bar-link[aria-current],
+.bar-link[aria-current] > .lucide {
   color: var(--teal);
 }
 
@@ -364,10 +402,6 @@ small {
   overflow-wrap: anywhere;
 }
 
-.found button[aria-current] {
-  background: var(--tint);
-}
-
 .found :is(strong, span) {
   font-size: 0.875rem;
   line-height: 1.4;
@@ -429,8 +463,9 @@ mark {
   text-align: left;
 }
 
-:is(.chats button[aria-current], .managed:is(:hover, :focus-within) > button.plain) {
-  background: var(--tint);
+/* Also while the mouse or the keyboard is on what can be done with it. */
+.managed:is(:hover, :focus-within) > button.plain:not([aria-current]) {
+  background: var(--hover);
 }
 
 .chats strong {
@@ -497,7 +532,16 @@ mark {
 .chats .chat-actions {
   position: absolute;
   right: 0.25rem;
-  bottom: 0.0625rem;
+  /* Not over the frame of the keyboard. */
+  bottom: 0.1875rem;
+  background: var(--surface);
+}
+
+.chats .managed:is(:hover, :focus-within) > .chat-actions {
+  background: linear-gradient(var(--hover), var(--hover)) var(--surface);
+}
+
+.chats .managed > [aria-current] ~ .chat-actions {
   background: linear-gradient(var(--tint), var(--tint)) var(--surface);
 }
 
@@ -602,16 +646,16 @@ button.more {
   content: "";
 }
 
-.edge:hover::after {
-  background: var(--teal);
-}
-
 .edge:focus-visible {
   outline: none;
 }
 
 .edge:focus-visible::after {
   background: var(--ring);
+}
+
+.edge:hover::after {
+  background: var(--teal);
 }
 
 .files-list {
@@ -2117,7 +2161,11 @@ progress {
   color: var(--ink-soft);
 }
 
-.list-menu [role="option"].active {
+.list-menu [role="option"].active:not([aria-selected="true"]) {
+  background: var(--hover);
+}
+
+.list-menu [aria-selected="true"] {
   background: var(--tint);
 }
 

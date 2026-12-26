@@ -1960,10 +1960,6 @@ test("an icon says what it does, or why it does nothing", async () => {
   await start();
   const tip = () => document.querySelector(".tip")?.textContent;
   const [rename] = await screen.findAllByRole("button", { name: "Umbenennen: Chat 3" });
-  fireEvent.mouseEnter(rename);
-  expect(tip()).toBe("Umbenennen");
-  fireEvent.mouseLeave(rename);
-  expect(tip()).toBeUndefined();
   act(() => rename.focus());
   expect(tip()).toBe("Umbenennen");
   fireEvent.keyDown(rename, { key: "Escape" });

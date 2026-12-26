@@ -170,7 +170,8 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
 - The bar on the left is the same on every page (`src/Bar.tsx`); `src/App.tsx` decides which page stands beside it. A chat
   and a new one use the same message field (`src/MessageField.tsx`).
 - Colours are only the variables at the top of `src/style.css`, which come from Korrigio's website; icons are from Lucide. A button that is
-  only an icon is an `IconButton`, which shows its name with the mouse and the keyboard.
+  only an icon is an `IconButton`, which shows its name with the mouse and the keyboard. The frame around what the keyboard is on always takes its colour from
+  `--ring`, which disappears after the mouse was used (`src/watchMouse.ts`). In a list, what is under the mouse has `--hover` and what is open `--tint`.
 - When the app contains something new or another version, run `python3 notices/generate.py`; `deno task test` fails until
   then. What a package contains without naming it belongs in `notices/inside.json`. The script stops when an entry there
   is for another version.
