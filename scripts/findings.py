@@ -1,5 +1,5 @@
 #!/usr/bin/env -S uv run --script
-# agent-kit-sha256: e3fc59b10a6378f18abb233789ac3225f4e9faffac2ebab3ed6ce4431de44234
+# agent-kit-sha256: b0745c68973253adf9619d0ad5d6764862123876c5291f608ec337f43c8e151d
 # /// script
 # requires-python = ">=3.14"
 # ///
@@ -91,20 +91,7 @@ from typing import Literal, NamedTuple, cast
 SUPERVISOR_CONTRACT_ENV = "FINDINGS_SUPERVISOR_CONTRACT"
 # Malformed declarations fall back to the oldest gated behaviour, always safe for a declaring caller.
 SUPERVISOR_CONTRACT_BASELINE = 1
-# First level whose callers get impact-ranked cells and the new filing rules. Lower declared levels keep c57b00c behaviour.
-IMPACT_QUEUE_CONTRACT_LEVEL = 2
-# First level whose callers get the 2026-10-13 refusals and reports: repeated
-# single-valued entry fields refused at admission, the out-of-diff admission bar in annotate and
-# check, and writer success lines naming the ledger they wrote. Lower declared
-# levels, including the supervisor's IMPACT_QUEUE_CONTRACT_LEVEL, keep the previous behaviour.
-STRICT_REPORTING_CONTRACT_LEVEL = 3
-ANSWERED_SPOOL_CONTRACT_LEVEL = 4
-EFFECTIVE_FOLLOW_UP_CONTRACT_LEVEL = 5
-# Level 6 gates the counts-line wording "human precondition" (was "Felix
-# precondition"); lower declared levels keep the historical bytes.
-HUMAN_WORDING_CONTRACT_LEVEL = 6
-# Level 7 gates `next` excluding findings that another local branch or the upstream closed.
-UNPUBLISHED_CLOSURE_CONTRACT_LEVEL = 7
+# Levels 1 to 7 are retired: every caller gets their behaviour. The next gated change takes level 8.
 
 
 def _parse_supervisor_contract_level(value: str | None) -> int | None:
@@ -134,36 +121,6 @@ def supervisor_contract_level() -> int | None:
     (references/python-interpreter-contract.md §7).
     """
     return _SUPERVISOR_CONTRACT_LEVEL
-
-
-def _impact_queue_enabled() -> bool:
-    """Keep level-1 writer behaviour while enabling the impact queue for new callers."""
-    level = supervisor_contract_level()
-    return level is None or level >= IMPACT_QUEUE_CONTRACT_LEVEL
-
-
-def _strict_reporting_enabled() -> bool:
-    """Keep lower-level writer behaviour while enabling strict reporting for new callers."""
-    level = supervisor_contract_level()
-    return level is None or level >= STRICT_REPORTING_CONTRACT_LEVEL
-
-
-def _answered_spool_enabled() -> bool:
-    """Keep lower-level waiting counts while showing published answers to new callers."""
-    level = supervisor_contract_level()
-    return level is None or level >= ANSWERED_SPOOL_CONTRACT_LEVEL
-
-
-def _effective_follow_up_enabled() -> bool:
-    """Keep historical ancestry and annotation admission for lower declared levels."""
-    level = supervisor_contract_level()
-    return level is None or level >= EFFECTIVE_FOLLOW_UP_CONTRACT_LEVEL
-
-
-def _unpublished_closure_enabled() -> bool:
-    """Keep lower-level selection while hiding closures not merged here from new callers."""
-    level = supervisor_contract_level()
-    return level is None or level >= UNPUBLISHED_CLOSURE_CONTRACT_LEVEL
 
 
 # Named so the formatter cannot rewrite them. `ruff format` at target-version py314
@@ -875,8 +832,15 @@ def _fence_mask(lines: list[str]) -> list[FenceState]:
         # one closes at the inner delimiter, and the rest of the outer block is
         # read as ledger structure — which is how a fenced ``###`` becomes a
         # second finding, the exact defect the mask exists to prevent.
+        # Text after the run makes the line content: only an opening fence carries
+        # an info string, so a quoted ```python line must not close the block.
         if opener and (
-            not inside or (opener == fence_char and run_length >= fence_length)
+            not inside
+            or (
+                opener == fence_char
+                and run_length >= fence_length
+                and not stripped[run_length:].strip()
+            )
         ):
             mask.append(FenceState.DELIMITER)
             if not inside:
@@ -1013,18 +977,14 @@ def _controller_export_head(data: bytes) -> str:
 
 
 def is_controller_export(text: str) -> bool:
-    """True when a Controller marker occurs in the contract level's bounded head.
+    """True when a Controller marker occurs in the preamble before the first heading.
 
-    Impact-queue-level and undeclared callers check only the preamble before the
-    first ``## `` or ``### `` heading. Level 1 checks the whole bounded head,
-    preserving its previous detection byte-identically.
+    Only ``## `` and ``### `` headings end the preamble, which is bounded to the head.
     """
     head = text[:CONTROLLER_EXPORT_HEAD_CHARS]
-    # Level 1 retains whole-head detection for byte-identical supervisor refusals.
-    if _impact_queue_enabled():
-        heading = CONTROLLER_EXPORT_HEADING_RE.search(head)
-        if heading is not None:
-            head = head[:heading.start()]
+    heading = CONTROLLER_EXPORT_HEADING_RE.search(head)
+    if heading is not None:
+        head = head[:heading.start()]
     return any(marker in head for marker in CONTROLLER_EXPORT_MARKERS)
 
 
@@ -1188,7 +1148,6 @@ def _with_final_newline(text: str, lines: list[str]) -> str:
 # harmless between findings and NOT harmless when matching decisions to a cluster:
 # `React.memo` appears in most of ChessRiddle's frontend prose, so an unfiltered overlap
 # would surface half the decision ledger and the mechanism would be ignored as noise.
-# Rust's `.rs` suffix counts only under the impact-queue contract (level ≥ 2).
 SOURCE_SUFFIXES = frozenset(
     {
         ".cjs",
@@ -1204,6 +1163,7 @@ SOURCE_SUFFIXES = frozenset(
         ".md",
         ".mjs",
         ".py",
+        ".rs",
         ".sh",
         ".sql",
         ".toml",
@@ -1260,7 +1220,7 @@ def scan_paths(body: list[str], body_fenced: list[bool], root: Path) -> set[str]
 # entries touch *a* route, not the same route -- and the decisions it surfaced in
 # testing were uniformly wrong. Bare basenames are excluded rather than denylisted
 # case by case, because the ambiguity is a property of the framework, not of this repo.
-# Full paths still identify one source file under the impact-queue contract.
+# Full paths still identify one source file.
 AMBIGUOUS_BASENAMES = frozenset(
     f"{stem}{suffix}"
     for stem in (
@@ -1294,8 +1254,7 @@ def _is_source_name(name: str) -> bool:
         return False
     if name in EXTENSIONLESS_SOURCES:
         return True
-    suffix = PurePosixPath(name).suffix.lower()
-    return suffix in SOURCE_SUFFIXES or (suffix == ".rs" and _impact_queue_enabled())
+    return PurePosixPath(name).suffix.lower() in SOURCE_SUFFIXES
 
 
 def source_file_keys(paths: set[str]) -> tuple[set[str], set[str]]:
@@ -1309,16 +1268,14 @@ def source_file_keys(paths: set[str]) -> tuple[set[str], set[str]]:
     `backend/app/api/routes/auth.py` are two different files, and collapsing both to
     ``auth.py`` surfaced `d-20260822-14` for `f-20260821-28`, which it does not
     govern. So a basename is used only where a basename is all one side supplied.
-    Bare framework-convention basenames never match. Under the impact-queue
-    contract, full paths ending in one match only the identical full path.
+    Bare framework-convention basenames never match. Full paths ending in
+    one match only the identical full path.
     """
     full: set[str] = set()
     bare: set[str] = set()
     for path in paths:
         name = PurePosixPath(path).name
-        convention_path = (
-            _impact_queue_enabled() and "/" in path and name in AMBIGUOUS_BASENAMES
-        )
+        convention_path = "/" in path and name in AMBIGUOUS_BASENAMES
         if not convention_path and not _is_source_name(name):
             continue
         if "/" in path:
@@ -2978,9 +2935,7 @@ def validate(
 
 
 def _impact_class_issues(findings: list[Finding]) -> list[str]:
-    """Validate the new body field without changing the imported legacy validator."""
-    if not _impact_queue_enabled():
-        return []
+    """Validate the impact-class body field, which the imported `validate` leaves unchecked."""
     issues = []
     for finding in findings:
         value, explicit = finding.impact_class()
@@ -2994,8 +2949,6 @@ def _impact_class_issues(findings: list[Finding]) -> list[str]:
 
 def _impact_admission_issues(finding: Finding, where: object) -> list[str]:
     """Apply the out-of-diff scenario bar on every new-entry admission route."""
-    if not _impact_queue_enabled():
-        return []
     body = _unfenced_body(finding)
     if OUTSIDE_DIFF_RE.search(body) and not FAILURE_SCENARIO_RE.search(body):
         return [
@@ -3010,8 +2963,6 @@ def _impact_admission_issues(finding: Finding, where: object) -> list[str]:
 
 def _repeated_field_issues(finding: Finding, where: object) -> list[str]:
     """Refuse repeated single-valued top-level fields on pending entry admission."""
-    if not _strict_reporting_enabled():
-        return []
     counts: dict[str, int] = {}
     for match in TOP_LEVEL_FIELD_RE.finditer(_unfenced_body(finding)):
         name = match.group("name")
@@ -3894,14 +3845,12 @@ def drain_lock_path(ctx: CommandContext, ledger: Path) -> Path:
     An explicit ledger keys the checkout containing the directory of the path given.
     The probe makes that path absolute but does not resolve symlinks. The CLI passes a
     canonical explicit ledger, so a symlinked tasks/findings.md belongs to the checkout
-    holding the real file. Level 1 skips the ledger probe, and a failed probe falls back
-    to the workspace.
+    holding the real file. A failed probe falls back to the workspace.
     """
     configured = os.environ.get(DRAIN_LOCK_ENV)
     if configured:
         return Path(configured)
-    if ctx.explicit_ledger and _impact_queue_enabled():
-        # Level 1 preserves the supervisor's existing filing contract.
+    if ctx.explicit_ledger:
         root, _err = _probe_git_toplevel(cwd=Path(os.path.abspath(ledger)).parent)
         if root is not None:
             return _lock_for_root(root)
@@ -4188,7 +4137,7 @@ def _drain_lock_marker_reason(contents: bytes) -> str | None:
     marker = contents.decode("utf-8").strip()
     if not marker or marker == DRAIN_LOCK_RELEASED_MARKER:
         return None
-    if _impact_queue_enabled() and marker.startswith(DRAIN_LOCK_FENCE_MARKER_PREFIX):
+    if marker.startswith(DRAIN_LOCK_FENCE_MARKER_PREFIX):
         pid = marker[len(DRAIN_LOCK_FENCE_MARKER_PREFIX):]
         return f"no process holds it; the last with-drain-locks.sh holder recorded pid {pid}"
     if marker.isdecimal():
@@ -5140,20 +5089,7 @@ def summary_buckets(
 
 
 def _summary_counts_line(buckets: SummaryBuckets) -> str:
-    """The one counts line, byte-identical to the drain's historical summary.
-
-    A declaring caller (the drain supervisor) keeps the historical
-    "Felix precondition" wording; undeclared callers, i.e. people running
-    `summary`, read "human precondition" (contract §7: lower declared levels
-    keep old output).
-    """
-    level = supervisor_contract_level()
-    precondition = (
-        "human precondition"
-        if level is None or level >= HUMAN_WORDING_CONTRACT_LEVEL
-        else "Felix precondition"
-    )
-
+    """The one counts line of `summary`, which the drain also prints."""
     def amount(count, singular, plural):
         return "%d %s" % (count, singular if count == 1 else plural)
 
@@ -5166,7 +5102,7 @@ def _summary_counts_line(buckets: SummaryBuckets) -> str:
         amount(buckets.blocked, "blocked finding", "blocked findings"),
         amount(len(buckets.product), "decision", "decisions"),
         amount(
-            len(buckets.preconditions), precondition, precondition + "s"
+            len(buckets.preconditions), "human precondition", "human preconditions"
         ),
         amount(
             len(buckets.external),
@@ -5228,55 +5164,11 @@ def _effective_queue_cluster_keys(
     return keys
 
 
-def _ranked_clusters(
-    findings: list[Finding],
-    *,
-    excluded_ids: Collection[str] = (),
-    tooling_areas: Collection[str] = (),
-    exclude_tooling: bool = False,
-    tooling_pin: str | None = None,
-) -> tuple[
-    list[tuple[tuple[str, str], list[Finding]]],
-    list[Finding],
-    dict[tuple[str, str], list[Finding]],
-    dict[str, tuple[str, str]],
-]:
-    """Rank the queue for callers below IMPACT_QUEUE_CONTRACT_LEVEL. `_impact_cells` ranks it for all others."""
-    queue_keys = _effective_queue_cluster_keys(
-        findings, exclude_tooling=exclude_tooling, tooling_areas=tooling_areas,
-        tooling_pin=tooling_pin,
-    )
-
-    grouped: dict[tuple[str, str], list[Finding]] = {}
-    pickable: list[Finding] = []
-    key_by_id: dict[str, tuple[str, str]] = {}
-    excluded = set(excluded_ids)
-    for finding, key in zip(findings, queue_keys, strict=True):
-        is_pickable = finding.pickable
-        if key is None or not is_pickable or finding.id in excluded:
-            continue
-        pickable.append(finding)
-        key_by_id[finding.id] = key
-        grouped.setdefault(key, []).append(finding)
-
-    clusters = list(grouped.items())
-
-    def sort_key(
-        item: tuple[tuple[str, str], list[Finding]]
-    ) -> tuple[int, tuple[str, int, str]]:
-        (kind, _name), members = item
-        return (0 if kind == "root" else 1, min(id_order(member.id) for member in members))
-
-    clusters.sort(key=sort_key)
-    return clusters, pickable, grouped, key_by_id
-
-
 @dataclass
 class ImpactCells:
     """One pin-independent queue partition, with its effective tiers and waiting carriers."""
 
     clusters: list[tuple[tuple[str, str], list[Finding]]]
-    pickable: list[Finding]
     grouped: dict[tuple[str, str], list[Finding]]
     key_by_id: dict[str, tuple[str, str]]
     entries: dict[str, str]
@@ -5302,11 +5194,10 @@ def _effective_follow_up_ids(value: str) -> set[str] | None:
 def _follow_up_ancestry(finding: Finding) -> tuple[bool, set[str]]:
     """Resolve membership and edges together, retaining legacy unions without a directive."""
     body = _unfenced_body(finding)
-    if _effective_follow_up_enabled():
-        for match in reversed(list(EFFECTIVE_FOLLOW_UP_RE.finditer(body))):
-            parents = _effective_follow_up_ids(match.group("ids"))
-            if parents is not None:
-                return bool(parents), parents
+    for match in reversed(list(EFFECTIVE_FOLLOW_UP_RE.finditer(body))):
+        parents = _effective_follow_up_ids(match.group("ids"))
+        if parents is not None:
+            return bool(parents), parents
     matches = list(FOLLOW_UP_RE.finditer(body))
     return bool(matches), {
         parent for match in matches
@@ -5413,9 +5304,8 @@ def _impact_cells(
         ),
     )
     key_by_id = {finding.id: key for key, members in clusters for finding in members}
-    pickable = [finding for finding in findings if finding.id in key_by_id]
     return ImpactCells(
-        clusters, pickable, grouped, key_by_id, entries, escalations, waiting_builds
+        clusters, grouped, key_by_id, entries, escalations, waiting_builds
     )
 
 
@@ -5659,11 +5549,8 @@ def _check_pair(
     findings, problems, vocabulary = ledger.parsed
     issues = validate(findings, problems, vocabulary)
     issues += _impact_class_issues(findings)
-    if _strict_reporting_enabled():
-        for finding in findings:
-            issues += _impact_admission_issues(
-                finding, f"{finding.id} (line {finding.line})"
-            )
+    for finding in findings:
+        issues += _impact_admission_issues(finding, f"{finding.id} (line {finding.line})")
     issues += _metadata_issues(ledger)
     # The sibling decisions ledger may be absent only while no local decision is
     # cited. When present, its ids and metadata are load-bearing for this file.
@@ -6090,8 +5977,8 @@ def _args_decisions(args: argparse.Namespace) -> Path:
 
 
 def _written_ledger_suffix(path: Path) -> str:
-    """Name the written ledger for callers receiving strict reporting."""
-    return f" in {os.path.abspath(path)}" if _strict_reporting_enabled() else ""
+    """Name the ledger a success line wrote."""
+    return f" in {os.path.abspath(path)}"
 
 
 # ==== src/findings/effects.py: Conditions a ledger write must satisfy, and the parsed effect of answers.
@@ -11132,10 +11019,7 @@ def _sweep_intake(ctx: CommandContext, inbox: Path, ledger: Path, decisions: Pat
     try:
         paths = sorted(directory.iterdir())
     except FileNotFoundError as exc:
-        if (
-            _impact_queue_enabled()
-            and _entry_state(directory) == _ENTRY_BROKEN
-        ):
+        if _entry_state(directory) == _ENTRY_BROKEN:
             print(f"WARN intake {directory.name}: {exc}", file=sys.stderr)
         return
     except OSError as exc:
@@ -11975,14 +11859,13 @@ def _candidate_issues(
 ) -> list[str]:
     """What is wrong with a ledger that newly holds ``filings``."""
     found = _validate_snapshot(candidate)
-    if _impact_queue_enabled():
-        for filing in filings:
-            findings, _problems, _vocabulary = parse(
-                merge.ledger, text=_entry_candidate_text(filing.text, before)
-            )
-            for finding in findings:
-                found += _impact_admission_issues(finding, filing.path)
-                found += _repeated_field_issues(finding, filing.path)
+    for filing in filings:
+        findings, _problems, _vocabulary = parse(
+            merge.ledger, text=_entry_candidate_text(filing.text, before)
+        )
+        for finding in findings:
+            found += _impact_admission_issues(finding, filing.path)
+            found += _repeated_field_issues(finding, filing.path)
     if not found and merge.deferred:
         valid_pair, pair_detail = _validate_candidate_pair(ctx, candidate, merge.decisions)
         if not valid_pair:
@@ -12320,7 +12203,7 @@ def _unpublished_closures(
     closure whose receipt this ledger also holds was reopened here and hides nothing.
     """
     open_here = {finding.id: finding for finding in findings if finding.status == "open"}
-    if not open_here or not _unpublished_closure_enabled():
+    if not open_here:
         return {}
     relative = next(path for path, kind in MERGE_DRIVER_LEDGERS.items() if kind == "findings")
     if _canonical_ledger_path(root / relative) != _canonical_ledger_path(ledger):
@@ -12392,8 +12275,6 @@ def _write_pick_claims(
 
 # ==== src/findings/queue.py: The commands that read the queue: next, list, summary, related and decisions.
 
-CO_LOCATED_MAX = 2
-
 NEXT_OUTCOME_CLUSTER = "cluster"
 NEXT_OUTCOME_EMPTY = "empty"
 NEXT_OUTCOME_BLOCKED_ONLY = "blocked-only"
@@ -12408,8 +12289,6 @@ def _answered_summary(
     buckets: SummaryBuckets, spool: Path
 ) -> tuple[SummaryBuckets, list[dict[str, str]]]:
     """Read one answers spool and its claim without locking or applying answers."""
-    if not _answered_spool_enabled():
-        return buckets, []
     claim = spool.with_name(spool.name + ".claim")
     directories = [spool]
     try:
@@ -12532,6 +12411,7 @@ def _summary_json_payload(
     pending: int,
     inbox_complete: bool,
     validation_problems: int,
+    answered: list[dict[str, str]],
 ) -> dict[str, object]:
     """The versioned object the drain's preflight and `kit findings` read."""
 
@@ -12581,6 +12461,7 @@ def _summary_json_payload(
         ],
         "pending_inbox_complete": inbox_complete,
         "validation_problems": validation_problems,
+        "answered": answered,
     }
 
 
@@ -12609,12 +12490,9 @@ def cmd_summary(ctx: CommandContext, args: argparse.Namespace) -> int:
     if getattr(args, "exclude_tooling", False):
         counts_line += f" · skipped tooling: {len(buckets.skipped_tooling)}"
     if _json_requested(args):
-        payload = _summary_json_payload(
-            buckets, counts_line, pending, inbox_complete, len(issues)
-        )
-        if _answered_spool_enabled():
-            payload["answered"] = answered
-        return _print_json(payload)
+        return _print_json(_summary_json_payload(
+            buckets, counts_line, pending, inbox_complete, len(issues), answered
+        ))
     _render_summary_text(buckets, counts_line, pending, inbox_complete, answered)
     if getattr(args, "exclude_tooling", False):
         print(f"skipped tooling: {len(buckets.skipped_tooling)} pickable finding(s)")
@@ -12854,11 +12732,6 @@ def _waiting_rows(findings: list[Finding]) -> list[tuple[str, str, str]]:
     ]
 
 
-def _cluster_entry(members: list[Finding]) -> str:
-    """The highest filed tier of a cluster."""
-    return max(members, key=lambda f: ENTRY_RANK[f.entry]).entry
-
-
 def _next_exclusion_keys(values: list[str]) -> set[tuple[str, str]]:
     """Parse repeatable cluster exclusions into canonical cluster keys."""
     keys: set[tuple[str, str]] = set()
@@ -12904,38 +12777,6 @@ def _next_json_payload(
     if co_located is not None:
         payload["co_located"] = co_located
     return payload
-
-
-def _co_located_singletons(
-    root: Path,
-    selected_key: tuple[str, str],
-    selected_entry: str,
-    selected_members: list[Finding],
-    pickable: list[Finding],
-    key_by_id: dict[str, tuple[str, str]],
-) -> list[str] | None:
-    """Find up to two older unrooted singletons sharing a full source path."""
-    if selected_entry == "build":
-        return None
-    selected_full: set[str] = set()
-    for finding in selected_members:
-        full, _bare = source_file_keys(finding.paths(root))
-        selected_full.update(full)
-    if not selected_full:
-        return []
-
-    candidates: list[str] = []
-    selected_files = (selected_full, set())
-    for finding in pickable:
-        if finding.root != "-" or finding.entry not in {"inline", "lens"}:
-            continue
-        key = key_by_id[finding.id]
-        if key[0] != "finding" or key == selected_key:
-            continue
-        candidate_full, _candidate_bare = source_file_keys(finding.paths(root))
-        if shared_source_files(selected_files, (candidate_full, set())):
-            candidates.append(finding.id)
-    return sorted(candidates, key=id_order)[:CO_LOCATED_MAX]
 
 
 def _impact_joiners(
@@ -13124,34 +12965,20 @@ def _select_next(
     held = {
         fid: f"closed on {ref}, not merged here" for fid, ref in closures.items()
     } | dict(pick_claims)
-    cells = None
     tooling_areas = load_tooling_areas(ledger.lines, ledger.fence_states)
     exclude_tooling = getattr(args, "exclude_tooling", False)
     tooling_pin = args.pin if not getattr(args, "automatic_pin", False) else None
-    excluded: set[tuple[str, str]] = set()
-    if _impact_queue_enabled():
-        cells = _impact_cells(
-            findings,
-            ctx.workspace.root,
-            excluded_ids=set(answers_claim_ids) | set(held),
-            tooling_areas=tooling_areas,
-            exclude_tooling=exclude_tooling, tooling_pin=tooling_pin,
-        )
-        clusters, pickable, grouped, key_by_id = (
-            cells.clusters, cells.pickable, cells.grouped, cells.key_by_id
-        )
-    else:
-        clusters, pickable, grouped, key_by_id = _ranked_clusters(
-            findings, excluded_ids=set(answers_claim_ids) | set(held),
-            tooling_areas=tooling_areas, exclude_tooling=exclude_tooling,
-            tooling_pin=tooling_pin,
-        )
-
-    if cells is not None or not args.pin:
-        try:
-            excluded = _next_exclusion_keys(list(getattr(args, "exclude", None) or []))
-        except ValueError as exc:
-            raise _NextRefused(f"invalid next filter: {exc}") from exc
+    cells = _impact_cells(
+        findings,
+        ctx.workspace.root,
+        excluded_ids=set(answers_claim_ids) | set(held),
+        tooling_areas=tooling_areas,
+        exclude_tooling=exclude_tooling, tooling_pin=tooling_pin,
+    )
+    try:
+        excluded = _next_exclusion_keys(list(getattr(args, "exclude", None) or []))
+    except ValueError as exc:
+        raise _NextRefused(f"invalid next filter: {exc}") from exc
 
     if args.pin:
         chosen = next((f for f in findings if f.id == args.pin), None)
@@ -13168,22 +12995,21 @@ def _select_next(
             raise _NextRefused(
                 f"{args.pin} is not pickable ({claim_reason}: {answers_claim})"
             )
-        if cells is not None and args.pin in cells.waiting_builds:
+        if args.pin in cells.waiting_builds:
             build_member = cells.waiting_builds[args.pin]
             raise _NextRefused(
                 f"{args.pin} is not pickable (waits on the design question of "
                 f"{build_member.id} in root {chosen.root})"
             )
-        if args.pin not in key_by_id:
+        if args.pin not in cells.key_by_id:
             if exclude_tooling and getattr(args, "automatic_pin", False) and chosen.pickable:
                 raise _NextRefused(f"{args.pin} is not pickable (excluded tooling)")
             raise _NextRefused(
                 f"{args.pin} is not pickable (status={chosen.status}, "
                 f"blocked={chosen.blocked})"
             )
-        key = key_by_id[args.pin]
-        members = grouped[key]
-        reason = f"pinned: {args.pin}"
+        key = cells.key_by_id[args.pin]
+        members = cells.grouped[key]
     else:
         for ref in dict.fromkeys(closures.values()):
             fids = " ".join(fid for fid, closing_ref in closures.items() if closing_ref == ref)
@@ -13194,10 +13020,8 @@ def _select_next(
             )
         requested_entry = getattr(args, "entry", None)
         remaining: list[tuple[tuple[str, str], list[Finding]]] = []
-        for candidate_key, candidate_members in clusters:
-            effective_entry = _cluster_entry(candidate_members)
-            if cells is not None:
-                effective_entry = _impact_cell_entry(candidate_members, cells)
+        for candidate_key, candidate_members in cells.clusters:
+            effective_entry = _impact_cell_entry(candidate_members, cells)
             if candidate_key in excluded:
                 continue
             if requested_entry is not None and effective_entry != requested_entry:
@@ -13206,37 +13030,24 @@ def _select_next(
         if not remaining:
             return NextSelection(waiting=tuple(_waiting_rows(findings)))
         key, members = remaining[0]
-        kind, name = key
-        reason = (
-            f"root '{name}' ({len(members)} member(s)); roots first, then oldest ID"
-            if kind == "root"
-            else f"oldest pickable singleton '{name}'; no pickable roots remain"
-        )
 
-    entry = _cluster_entry(members)
-    if cells is not None:
-        entry = _impact_cell_entry(members, cells)
-        co_located = _impact_joiners(
-            ctx.workspace.root, key, members, cells, excluded, tooling_areas
-        )
-        impact, explicit = members[0].impact_class(tooling_areas)
-        reason = (
-            f"anchor {members[0].id}, impact {impact} "
-            f"({'explicit' if explicit else 'derived'}), cell {key[0]}:{key[1]}"
-        )
-        if members[0].id in cells.escalations:
-            shared_path, lineage_ids = cells.escalations[members[0].id]
-            reason += (
-                f". Follow-up escalation to build: design review of {shared_path}, "
-                f"lineage {' '.join(lineage_ids)}"
-            )
-    else:
-        co_located = _co_located_singletons(
-            ctx.workspace.root, key, entry, members, pickable, key_by_id
+    co_located = _impact_joiners(
+        ctx.workspace.root, key, members, cells, excluded, tooling_areas
+    )
+    impact, explicit = members[0].impact_class(tooling_areas)
+    reason = (
+        f"anchor {members[0].id}, impact {impact} "
+        f"({'explicit' if explicit else 'derived'}), cell {key[0]}:{key[1]}"
+    )
+    if members[0].id in cells.escalations:
+        shared_path, lineage_ids = cells.escalations[members[0].id]
+        reason += (
+            f". Follow-up escalation to build: design review of {shared_path}, "
+            f"lineage {' '.join(lineage_ids)}"
         )
     return NextSelection(
         cluster_key=key,
-        entry=entry,
+        entry=_impact_cell_entry(members, cells),
         reason=reason,
         members=tuple(members),
         co_located=co_located,
@@ -14102,7 +13913,7 @@ def _annotation_refusal(annotation: str, target: Finding, source: Path) -> str |
         if fence_state is not FenceState.OUTSIDE:
             continue
 
-        if _effective_follow_up_enabled() and EFFECTIVE_FOLLOW_UP_MARKER_RE.match(line):
+        if EFFECTIVE_FOLLOW_UP_MARKER_RE.match(line):
             directive = EFFECTIVE_FOLLOW_UP_RE.fullmatch(line)
             if directive is None or _effective_follow_up_ids(directive.group("ids")) is None:
                 return (
@@ -14272,18 +14083,17 @@ def _mutate_finding_note(
             header_line = lines[index]
         lines[end:end] = [RECEIPT_PLACEHOLDER]
         candidate = _with_final_newline(candidate, lines)
-        if _strict_reporting_enabled():
-            candidate_findings, _problems, _vocabulary = parse(
-                args.ledger, text=candidate
-            )
-            candidate_target = next(
-                finding for finding in candidate_findings if finding.id == args.id
-            )
-            admission_issues = _impact_admission_issues(
-                candidate_target, f"{args.id} (line {candidate_target.line})"
-            )
-            if admission_issues:
-                raise LedgerError("\n".join(admission_issues))
+        candidate_findings, _problems, _vocabulary = parse(
+            args.ledger, text=candidate
+        )
+        candidate_target = next(
+            finding for finding in candidate_findings if finding.id == args.id
+        )
+        admission_issues = _impact_admission_issues(
+            candidate_target, f"{args.id} (line {candidate_target.line})"
+        )
+        if admission_issues:
+            raise LedgerError("\n".join(admission_issues))
 
         decisions = _args_decisions(args)
         location_prefix = re.compile(r"^.*?:\d+: ")
@@ -15250,7 +15060,7 @@ def _warn_filing_entry(
         return
 
     finding = findings[0]
-    if _impact_queue_enabled() and finding.impact_class(
+    if finding.impact_class(
         load_tooling_areas(ledger.lines, ledger.fence_states)
     )[0] == "unclassified":
         print(
@@ -15808,9 +15618,6 @@ def _vendored_writer_refusal(ctx: CommandContext, args: argparse.Namespace) -> s
         writes_decisions and ctx.explicit_decisions
     ):
         return None
-    # Protected level-1 verbs retain their byte-identical supervisor contract.
-    if not _impact_queue_enabled() and args.command in {"next", "check", "file", "merge-inbox"}:
-        return None
     script = Path(os.path.abspath(__file__))
     try:
         with script.open("rb") as stream:
@@ -16123,14 +15930,13 @@ def main(argv: list[str] | None = None) -> int:
     if refusal is not None:
         print(refusal, file=sys.stderr)
         return 3
-    paired_spools = ctx.explicit_ledger and _impact_queue_enabled()
     if getattr(args, "inbox", None) is None and hasattr(args, "inbox"):
         args.inbox = (
-            args.ledger.parent / workspace.inbox.name if paired_spools else workspace.inbox
+            args.ledger.parent / workspace.inbox.name if ctx.explicit_ledger else workspace.inbox
         )
     if getattr(args, "answers", None) is None and hasattr(args, "answers"):
         args.answers = (
-            args.ledger.parent / workspace.answers.name if paired_spools else workspace.answers
+            args.ledger.parent / workspace.answers.name if ctx.explicit_ledger else workspace.answers
         )
     if args.command == "file" and bool(getattr(args, "status", False)):
         try:
