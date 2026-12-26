@@ -1,5 +1,5 @@
-import { Pencil, Plus, Trash2 } from "lucide-react";
-import { useCallback, useState } from "react";
+import { ChevronRight, type LucideIcon, Pencil, Plus, Trash2 } from "lucide-react";
+import { type ReactNode, useCallback, useState } from "react";
 import { BeginTalk, type TalkProps } from "./BeginTalk.tsx";
 import {
   type ChatEntry_Serialize as ChatEntry,
@@ -37,6 +37,74 @@ const HINTS: Record<Place["kind"], string> = {
   series: "Zum Beispiel Ziele und die Stunden bisher.",
 };
 
+type Series = Extract<Place, { kind: "series" }>;
+
+/** A class with its Unterrichtssequenzen, in the order of the bar. */
+type OfClass = { id: number; own: Section | null; series: (Section & { place: Series })[] };
+
+function byClass(sections: Section[], classNames: Map<number, string>): OfClass[] {
+  const all = new Map<number, OfClass>();
+  for (const { place, notes } of sections) {
+    if (!("class" in place)) continue;
+    const known = all.get(place.class) ?? { id: place.class, own: null, series: [] };
+    all.set(place.class, known);
+    if (place.kind === "class") known.own = { place, notes };
+    else known.series.push({ place, notes });
+  }
+  const order = [...classNames.keys()];
+  // One that was just removed, while the teacher writes there, comes last.
+  const rank = ({ id }: OfClass) => order.includes(id) ? order.indexOf(id) : order.length;
+  return [...all.values()].sort((a, b) => rank(a) - rank(b));
+}
+
+/** How much is in a row, so that a closed one says it as well. */
+function amount(lines: number, series = 0): string {
+  const parts = [
+    lines > 0 && (lines === 1 ? "1 Zeile" : `${lines} Zeilen`),
+    series > 0 && (series === 1 ? "1 Unterrichtssequenz" : `${series} Unterrichtssequenzen`),
+  ];
+  return parts.filter((part) => part !== false).join(", ") || "noch leer";
+}
+
+/** The name of a part, and what can be done with all of it. */
+function Head({ icon: Icon, name, children }: {
+  icon: LucideIcon;
+  name: string;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="notes-head">
+      <h3>
+        <Icon />
+        <span>{name}</span>
+      </h3>
+      {children}
+    </div>
+  );
+}
+
+/** A subject or a class in the settings. Once it is there, only the teacher opens and closes it. */
+function Row({ name, amount, isWriting, startsOpen, children }: {
+  name: string;
+  amount: string;
+  /** The teacher writes a line in it. Said also when it is closed, because no other line can be changed meanwhile. */
+  isWriting: boolean;
+  startsOpen: boolean;
+  children: ReactNode;
+}) {
+  const [isOpen, setIsOpen] = useState(startsOpen);
+  return (
+    <details open={isOpen} onToggle={({ currentTarget }) => setIsOpen(currentTarget.open)}>
+      <summary>
+        <ChevronRight />
+        <strong>{name}</strong>
+        <span>{isWriting ? "Du schreibst hier gerade" : amount}</span>
+      </summary>
+      <div>{children}</div>
+    </details>
+  );
+}
+
 /** What the agent remembers: for one class everything that its chats know, or all there is. */
 export function Notes({ classId, classNames, chats, talk }: {
   classId: number | null;
@@ -71,8 +139,9 @@ export function Notes({ classId, classNames, chats, talk }: {
   const message = problem ?? listProblem;
   if (!sections) return message && <p role="alert">{message}</p>;
 
+  const nameOf = (id: number) => classNames.get(id) ?? "Klasse";
   const title = (place: Place) => {
-    const nameOfClass = ("class" in place && classNames.get(place.class)) || "Klasse";
+    const nameOfClass = "class" in place ? nameOf(place.class) : "";
     const own = titleOf(place, nameOfClass);
     return classId === null && place.kind === "series" ? `${nameOfClass}: ${own}` : own;
   };
@@ -108,6 +177,84 @@ export function Notes({ classId, classNames, chats, talk }: {
   const place = draft && keyOf(draft.place);
   const isShown = !draft || sections.some((section) => keyOf(section.place) === place);
   const shown = isShown ? sections : [...sections, { place: draft.place, notes: [] }];
+  const isDraftIn = (section: Section) => place === keyOf(section.place);
+
+  /** The lines of one place, and where the teacher adds one. */
+  const linesOf = (section: Section) => {
+    const isDraftHere = isDraftIn(section);
+    const isChange = (note: Note) => isDraftHere && draft?.replaces === note.id;
+    return (
+      <>
+        {section.notes.length === 0 && <p className="hint">{HINTS[section.place.kind]}</p>}
+        <ul>
+          {section.notes.map((note) => (
+            <li key={note.id}>
+              {isChange(note) ? editor : (
+                <>
+                  <span>
+                    {note.text} {note.byTeacher && <small>von dir</small>}
+                  </span>
+                  <IconButton
+                    icon={Pencil}
+                    name="Ändern"
+                    label={`Ändern: ${note.text}`}
+                    disabled={busy || draft !== null}
+                    onClick={() =>
+                      setDraft({ place: section.place, replaces: note.id, text: note.text })}
+                  />
+                  <IconButton
+                    icon={Trash2}
+                    name="Löschen"
+                    label={`Löschen: ${note.text}`}
+                    disabled={busy}
+                    onClick={() => change(() => commands.deleteNote(note.id))}
+                  />
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+        {isDraftHere && !section.notes.some(isChange) && editor}
+        {!isDraftHere && (section.notes.length < MAX_NOTES
+          ? (
+            <button
+              type="button"
+              aria-label={`Zeile ergänzen: ${title(section.place)}`}
+              disabled={busy || draft !== null}
+              onClick={() => setDraft({ place: section.place, replaces: null, text: "" })}
+            >
+              <Plus />Zeile ergänzen
+            </button>
+          )
+          : <p className="hint">Hier ist kein Platz mehr für eine neue Zeile.</p>)}
+      </>
+    );
+  };
+
+  const sectionOf = (section: Section) => {
+    const isSubject = section.place.kind === "subject";
+    return (
+      <section key={keyOf(section.place)} aria-label={title(section.place)}>
+        <Head icon={ICONS[section.place.kind]} name={title(section.place)}>
+          {classId !== null && isSubject && subject === null && (
+            <button
+              type="button"
+              onClick={() => setSubject("")}
+            >
+              Anderes Fach
+            </button>
+          )}
+        </Head>
+        {isSubject && subjectEditor}
+        {linesOf(section)}
+      </section>
+    );
+  };
+
+  const subjects = shown.flatMap((section) =>
+    section.place.kind === "subject" ? [{ name: section.place.name, section }] : []
+  );
+  const ofClasses = byClass(shown, classNames);
   return (
     <div className="notes">
       {/* In the settings, the heading of the point stands above it. */}
@@ -132,74 +279,49 @@ export function Notes({ classId, classNames, chats, talk }: {
           <BeginTalk classId={classId} {...talk} />
         </section>
       )}
-      {shown.map((section) => {
-        const here = keyOf(section.place);
-        const isDraftHere = place === here;
-        const isChange = (note: Note) => isDraftHere && draft?.replaces === note.id;
-        const Icon = ICONS[section.place.kind];
-        const isSubject = section.place.kind === "subject";
-        return (
-          <section key={here} aria-label={title(section.place)}>
-            <div className="notes-head">
-              <h3>
-                <Icon />
-                <span>{title(section.place)}</span>
-              </h3>
-              {classId !== null && isSubject && subject === null && (
-                <button
-                  type="button"
-                  onClick={() => setSubject("")}
+      {classId !== null ? shown.map(sectionOf) : (
+        <>
+          {shown.filter(({ place }) => place.kind === "teacher").map(sectionOf)}
+          {subjects.length > 0 && (
+            <section aria-label="Fächer">
+              <Head icon={ICONS.subject} name="Fächer" />
+              {subjects.map(({ name, section }) => (
+                <Row
+                  key={name}
+                  name={name}
+                  amount={amount(section.notes.length)}
+                  isWriting={isDraftIn(section)}
+                  startsOpen={subjects.length === 1}
                 >
-                  Anderes Fach
-                </button>
-              )}
-            </div>
-            {isSubject && subjectEditor}
-            {section.notes.length === 0 && <p className="hint">{HINTS[section.place.kind]}</p>}
-            <ul>
-              {section.notes.map((note) => (
-                <li key={note.id}>
-                  {isChange(note) ? editor : (
-                    <>
-                      <span>
-                        {note.text} {note.byTeacher && <small>von dir</small>}
-                      </span>
-                      <IconButton
-                        icon={Pencil}
-                        name="Ändern"
-                        label={`Ändern: ${note.text}`}
-                        disabled={busy || draft !== null}
-                        onClick={() =>
-                          setDraft({ place: section.place, replaces: note.id, text: note.text })}
-                      />
-                      <IconButton
-                        icon={Trash2}
-                        name="Löschen"
-                        label={`Löschen: ${note.text}`}
-                        disabled={busy}
-                        onClick={() => change(() => commands.deleteNote(note.id))}
-                      />
-                    </>
-                  )}
-                </li>
+                  {linesOf(section)}
+                </Row>
               ))}
-            </ul>
-            {isDraftHere && !section.notes.some(isChange) && editor}
-            {!isDraftHere && (section.notes.length < MAX_NOTES
-              ? (
-                <button
-                  type="button"
-                  aria-label={`Zeile ergänzen: ${title(section.place)}`}
-                  disabled={busy || draft !== null}
-                  onClick={() => setDraft({ place: section.place, replaces: null, text: "" })}
+            </section>
+          )}
+          {ofClasses.length > 0 && (
+            <section aria-label="Klassen">
+              <Head icon={ICONS.class} name="Klassen" />
+              {ofClasses.map(({ id, own, series }) => (
+                <Row
+                  key={id}
+                  name={nameOf(id)}
+                  amount={amount(own?.notes.length ?? 0, series.length)}
+                  isWriting={[own, ...series].some((one) => one !== null && isDraftIn(one))}
+                  startsOpen={ofClasses.length === 1}
                 >
-                  <Plus />Zeile ergänzen
-                </button>
-              )
-              : <p className="hint">Hier ist kein Platz mehr für eine neue Zeile.</p>)}
-          </section>
-        );
-      })}
+                  {own && linesOf(own)}
+                  {series.map((section) => (
+                    <section key={section.place.name} aria-label={title(section.place)}>
+                      <h4>{titleOf(section.place, nameOf(id))}</h4>
+                      {linesOf(section)}
+                    </section>
+                  ))}
+                </Row>
+              ))}
+            </section>
+          )}
+        </>
+      )}
       {!hasSubject && subjectEditor}
       {classId !== null && <Remarks classId={classId} />}
     </div>

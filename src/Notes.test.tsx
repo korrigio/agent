@@ -42,8 +42,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function show(classId: number | null = 7) {
-  const names = new Map([[7, "8b Geografie"], [2, "10c Mathe"]]);
+async function show(
+  classId: number | null = 7,
+  names = new Map([[7, "8b Geografie"], [2, "10c Mathe"]]),
+) {
   render(<Notes classId={classId} classNames={names} chats={[]} talk={null} />);
   await screen.findByRole("region", { name: "Über dich" });
 }
@@ -69,11 +71,125 @@ test("shows everything that the chats of a class know", async () => {
   expect(section("8b Geografie").getByText(/Prüfungstermine gehören in den Kalender/)).toBeTruthy();
 });
 
-test("shows everything there is, with the class of each series", async () => {
-  await show(null);
-  expect(titles().at(-1)).toBe("8b Geografie: Unterrichtssequenz „Globus“");
+const row = (name: string) =>
+  screen.getAllByText(name, { selector: "summary > strong" })[0].closest("details")!;
+const rows = () =>
+  [...document.querySelectorAll("summary")].map(({ children: [, name, amount] }) => [
+    name.textContent,
+    amount.textContent,
+  ]);
+const openRows = () =>
+  [...document.querySelectorAll("details[open] > summary > strong")].map((one) => one.textContent);
+const toggle = async (name: string) => {
+  const wasOpen = row(name).open;
+  fireEvent.click(row(name).querySelector("summary")!);
+  await vi.waitFor(() => expect(row(name).open).toBe(!wasOpen));
+};
+
+const CLASSES = Array.from({ length: 10 }, (_, index) => `${index + 1}a Geografie`);
+/** Ten classes and three subjects, in another order than in the bar. */
+function many() {
+  const of = (id: number): Section[] => [
+    {
+      place: { kind: "class", class: id },
+      notes: id === 1 ? [line(1, "Eins"), line(2, "Zwei")] : [],
+    },
+    ...(id < 3 ? ["Globus", "Klima"].slice(0, id) : []).map((name, index): Section => ({
+      place: { kind: "series", class: id, name },
+      notes: [line(100 * id + index, `${name} in ${id}`)],
+    })),
+  ];
+  sections = [
+    { place: { kind: "teacher" }, notes: [line(3, "Gymnasium")] },
+    ...["Erdkunde", "Geografie", "Mathe"].map((name): Section => ({
+      place: { kind: "subject", name },
+      notes: name === "Mathe" ? [line(50, "Buch: Fokus")] : [],
+    })),
+    ...CLASSES.flatMap((_, index) => of(CLASSES.length - index)),
+  ];
+  return new Map(CLASSES.map((name, index) => [index + 1, name]));
+}
+
+test("in the settings, every subject and class is a closed row that says how much is in it", async () => {
+  await show(null, many());
+  expect(titles()).toEqual(["Über dich", "Fächer", "Klassen"]);
+  expect(rows()).toEqual([
+    ["Erdkunde", "noch leer"],
+    ["Geografie", "noch leer"],
+    ["Mathe", "1 Zeile"],
+    ["1a Geografie", "2 Zeilen, 1 Unterrichtssequenz"],
+    ["2a Geografie", "2 Unterrichtssequenzen"],
+    ...CLASSES.slice(2).map((name) => [name, "noch leer"]),
+  ]);
+  expect(openRows()).toEqual([]);
+  expect(section("Über dich").getByText("Gymnasium").closest("details")).toBeNull();
+  await toggle("1a Geografie");
+  const lines = within(row("1a Geografie")).getAllByRole("listitem").map((one) => one.textContent);
+  expect(lines).toEqual(["Eins ", "Zwei ", "Globus in 1 "]);
+  await toggle("1a Geografie");
+  await toggle("2a Geografie");
+  expect(openRows()).toEqual(["2a Geografie"]);
+  const inside = within(row("2a Geografie"));
+  expect(inside.getAllByRole("heading").map((one) => one.textContent))
+    .toEqual(["Unterrichtssequenz „Globus“", "Unterrichtssequenz „Klima“"]);
   // The subject belongs to a class and is chosen there.
   expect(screen.queryByRole("button", { name: "Anderes Fach" })).toBeNull();
+});
+
+test("the teacher writes, changes and deletes in a row", async () => {
+  await show(null, many());
+  await toggle("2a Geografie");
+  fireEvent.click(button("Zeile ergänzen: 2a Geografie: Unterrichtssequenz „Klima“"));
+  write("Drei Stunden");
+  fireEvent.click(button("Speichern"));
+  await vi.waitFor(() => expect(field()).toBeNull());
+  fireEvent.click(button("Löschen: Globus in 2"));
+  await vi.waitFor(() => expect(calls.length).toBe(2));
+  expect(calls).toEqual([
+    ["write_note", {
+      place: { kind: "series", class: 2, name: "Klima" },
+      replaces: null,
+      text: "Drei Stunden",
+    }],
+    ["delete_note", { note: 200 }],
+  ]);
+  expect(openRows()).toEqual(["2a Geografie"]);
+});
+
+test("what is open stays open when the agent changes something, also while the teacher writes", async () => {
+  await show(null, many());
+  await toggle("Mathe");
+  await toggle("1a Geografie");
+  fireEvent.click(button("Ändern: Globus in 1"));
+  write("Globus, neu");
+  // The agent has deleted the whole Unterrichtssequenz, and there is news in a closed row.
+  const isGlobus = ({ place }: Section) => place.kind === "series" && place.class === 1;
+  sections = (sections as Section[]).filter((one) => !isGlobus(one)).map((one) =>
+    one.place.kind === "subject" ? { ...one, notes: [line(60, "Neu"), line(61, "Neu 2")] } : one
+  );
+  renew();
+  await vi.waitFor(() => expect(rows()[0]).toEqual(["Erdkunde", "2 Zeilen"]));
+  expect(openRows()).toEqual(["Mathe", "1a Geografie"]);
+  expect(row("1a Geografie").contains(field())).toBe(true);
+  expect(field()!.value).toBe("Globus, neu");
+  // Closed by the teacher, the row says why no other line can be changed.
+  await toggle("1a Geografie");
+  expect(rows()[3]).toEqual(["1a Geografie", "Du schreibst hier gerade"]);
+  await toggle("1a Geografie");
+  expect(field()!.value).toBe("Globus, neu");
+});
+
+test("the only subject and the only class are open, and stay so when another one comes", async () => {
+  await show(null);
+  expect(openRows()).toEqual(["Geografie", "8b Geografie"]);
+  sections = [
+    ...normal,
+    { place: { kind: "subject", name: "Mathe" }, notes: [] },
+    { place: { kind: "class", class: 2 }, notes: [] },
+  ];
+  renew();
+  await vi.waitFor(() => expect(rows().length).toBe(4));
+  expect(openRows()).toEqual(["Geografie", "8b Geografie"]);
 });
 
 test("the teacher writes, changes and deletes lines", async () => {
