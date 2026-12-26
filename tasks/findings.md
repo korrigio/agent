@@ -1378,3 +1378,20 @@ it and `drain-findings.sh` works through it.
 * **Proof:** window tests with ten classes, three subjects and several Unterrichtssequenzen: closed at first, counts right, opening, writing and deleting in a row, a renewal while a row is open and while the teacher writes, one class only. Screenshots with ten classes, light and dark and in a small window.
 * **Found by:** Felix, 2026-12-26, with a screenshot.
 * **Impact class:** behaviour
+
+---
+
+## 2026-12-26 — filed through the inbox spool
+
+### 2026-12-26 — Highlights in the menus overlap and look alike
+
+* **ID:** f-20261226-05 · **Status:** open · **Area:** app · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Defect:** in the menu of the settings and in the bar on the left (Felix, 2026-12-26, with two screenshots): (1) the frame of the keyboard focus lies over the entries above and below, because it is drawn 2 px outside and 3 px thick while the entries touch. (2) The entry under the mouse has the same background as the open one, and as they touch, both look like one block and like two chosen entries. (3) The name of an entry can be marked as text: in one screenshot "Sicherung" is selected.
+* **Where:** `src/style.css`: `:is(button, input, textarea, summary):focus-visible`, `.bar-link` with `[aria-current]`, the hover of `button:is(.plain, .icon)`, the rows of `.chats` and `.found`; `src/Bar.tsx` (`BarLink`), used by `src/SettingsPage.tsx`, `src/OpenClass.tsx` and `src/LooseChats.tsx`.
+* **Goal:** (1) In lists whose entries stand close together, the frame of the focus is drawn inside the entry and covers no neighbour. It stays clearly visible, because who works with the keyboard needs it. (2) The entry under the mouse is weaker than the open one, so that one sees at once which is open. (3) A small gap between the entries, so that two backgrounds never touch. (4) The names of buttons cannot be marked as text. What is to be read or copied, above all the messages in a chat, still can. (5) The same in all these lists: the settings, the bar with its classes and chats, the results of the search, and `ListMenu`.
+* **Also to be looked at:** whether the frame appears after a click with the mouse in the built app, where WebKit decides it. It should only come with the keyboard. Say in the closing note what was seen.
+* **Already built elsewhere (looked up 2026-12-26):** Korrigio has the same two kinds of frame, `focus-ring` and `focus-ring-inset`, in `frontend/web/src/app/globals.css` and its rules in `frontend/web/DESIGN.md`. In this app `.pages:focus-visible` and the days of the calendar already draw it inside.
+* **Failure scenario:** a teacher opens "Gedächtnis", moves the mouse to "Schreibweise", and cannot tell which of the two is open.
+* **Proof:** screenshots of the settings and the bar with an open entry, the mouse on its neighbour and the focus on either, light and dark, with the contrast of the frame and of both backgrounds measured. Once in the built app on Linux.
+* **Found by:** Felix, 2026-12-26.
+* **Impact class:** behaviour
