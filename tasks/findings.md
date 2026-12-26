@@ -1287,3 +1287,23 @@ it and `drain-findings.sh` works through it.
 - **Tests:** one day, several days, a part of a day and its edges, with and without a class, another class, a moved, a cancelled and a program lesson, the number before an exam in a real request, a store of format 1 and 3, and the week that is read again when such a date is entered or moved. Screenshots with made-up answers in Chrome: the week and the form, light and dark.
 - **Not proven:** whether a real model chooses this kind for a trip, noted in f-20261223-06.
 <!-- ledger-meta {"command":"close","effect_lines":6,"effect_sha256":"02cf86a46e7123c1bac404786adf8f24ae8695305f19a5e8f608933c8b3318c8","header_sha256":"93d20eab6d57c6595fc2b9bdcd65b51a421449df6e889aed8774ab4eca8e4242","header_status":"handled","input_sha256":"b4a7d0e5905e9bbe3bc23e3cf659ce0bbf3b944d4238637f46a7815a61ee2cd3","kind":"mutation-receipt","operation":"bcde84e1058838763147de1e8ea6152b242f124ecb79057a19e0207ff9809e7b","options":{"section":null},"request_id_sha256":null,"results":["f-20261225-16"],"target":"f-20261225-16","v":1} -->
+
+---
+
+## 2026-12-26 — filed through the inbox spool
+
+### 2026-12-26 — The app loads the curriculum of Bavaria, Baden-Württemberg and Saxony by itself
+
+* **ID:** f-20261226-01 · **Status:** open · **Area:** agent · **Root:** - · **Entry:** build · **Blocked:** none
+* **Filed from:** 608d90a3-e392-4db7-ad90-86910c54b400
+
+* **Defect:** since f-20261225-15 the app finds and loads the curriculum for ten states. In Bavaria, Baden-Württemberg and Saxony the teacher still adds the file by hand, because these states publish the text as web pages and not, or not only, as one PDF for each subject.
+* **Follow-up of:** f-20261225-15
+* **Where:** `src-tauri/src/official/` (`lists.rs`, `read.rs`, `site.rs`), `src-tauri/src/agent/curricula.rs`, `workspace/office/curriculum.py`.
+* **Goal:** the same page and the same rules as for the ten states (decision d-20261226-03): nothing before a click, only fixed computers, `robots.txt` with its waiting times, a list complete or refused, and the teacher chooses. The text of the web pages becomes a curriculum in which the agent can search and whose parts it can name.
+* **Sources, looked at on 2026-12-26:** BY: `https://www.lehrplanplus.bayern.de/fachlehrplan/gymnasium/8/physik` has the whole text of one year and subject on one page; 5 seconds between requests; `/pdf/`, `/suche/` and `/*/inhalt/` are excluded; a page "Gesamtlehrpläne PDF" exists at `/gesamtlehrplaene` and was not looked at. BW: `https://www.bildungsplaene-bw.de/,Lde/30823695` lists each plan of the Gymnasium with its versions (V2, V3.0 of 2026), 2 seconds, `*.pdf` is excluded, and each plan is a tree of pages. SN: `https://www.schulportal.sachsen.de/lplandb/sitemap.xml` has 465 addresses with numbers that do not say the subject.
+* **Open question:** what is a page of such a text, so that the agent can name the place and the teacher finds it again, and which of a tree of pages does the app have to load without asking the site for hundreds of them?
+* **Failure scenario:** a teacher in Bavaria reads that the app finds the curriculum by itself, chooses their state and only sees the way by hand.
+* **Proof:** as in f-20261225-15: an invented page for each state, one with a changed structure, one with an old and a new version side by side, and by hand two subjects of each state.
+* **Found by:** Claude Code (Opus 5.6) while building f-20261225-15, 2026-12-26.
+* **Impact class:** behaviour
