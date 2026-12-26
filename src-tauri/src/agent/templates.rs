@@ -175,7 +175,9 @@ fn free_name(name: &str, others: &[String]) -> String {
 }
 
 /// What a program has made, or why it did not end well, for the log. That the workspace does not start is a fault of the app.
-fn finished(ran: Result<Outcome, WorkspaceError>) -> Result<Result<Finished, String>, Problem> {
+pub(super) fn finished(
+    ran: Result<Outcome, WorkspaceError>,
+) -> Result<Result<Finished, String>, Problem> {
     let reason = match ran {
         Ok(Outcome::Finished(ran)) => match &ran.error {
             None => return Ok(Ok(ran)),

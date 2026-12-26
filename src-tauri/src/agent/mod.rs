@@ -8,12 +8,14 @@
 
 mod added;
 mod commons;
+mod curricula;
 mod events;
 mod handover;
 mod lessons;
 mod name;
 mod news;
 mod notes;
+mod passages;
 mod pdfs;
 mod places;
 mod proposal;
@@ -46,6 +48,9 @@ use crate::settings::{Settings, SettingsFile, Wording};
 use crate::workspace::{self, Workspace};
 pub use added::{Added, Chosen, Refusal, Refused, SentFile, WaitingFile};
 pub use commons::Commons;
+pub use curricula::{
+    ClassCurricula, Curriculum, CurriculumProblem, ENDINGS as CURRICULUM_ENDINGS, Level,
+};
 pub use handover::{ChatOrigin, HandedOver};
 pub use news::News;
 pub use notes::{Note, Place, Section, SuggestedNote};
@@ -210,6 +215,18 @@ pub enum Item {
     /// The agent makes a document in the look of this template.
     UsedTemplate {
         name: String,
+    },
+    /// Without words the agent has read the table of contents.
+    SearchedCurriculum {
+        title: String,
+        words: String,
+    },
+    ReadCurriculum {
+        title: String,
+        first: u32,
+        last: u32,
+        /// A curriculum from a text file only has parts.
+        is_paged: bool,
     },
     /// The service does not search the web in this chat.
     SearchOff {
@@ -728,16 +745,26 @@ impl Agent {
             }
             None => WITHOUT_CLASS.into(),
         };
-        let (today, notes, templates) = self.store(|store| {
+        let state = self.settings().state;
+        let (today, notes, curricula, templates) = self.store(|store| {
+            let curricula = match chat.class {
+                Some(class) => store.describe_curricula(class, state)?,
+                None => String::new(),
+            };
             let templates = store.describe_templates()?;
-            Ok((store.today()?, store.notes(chat.class)?, templates))
+            Ok((
+                store.today()?,
+                store.notes(chat.class)?,
+                curricula,
+                templates,
+            ))
         })?;
         let today = events::with_weekday(&today.to_string());
         let notes = notes::describe(&notes);
         let wording = self.wording();
         let events = self.next_events(chat).await?;
         Ok(format!(
-            "{INSTRUCTIONS}\n# This chat\n\nToday is {today}. {about}\n\n# Groups of people\n\n{wording}\n\n# The calendar when this work began\n\n{events}\n\n# Your notes when this work began\n\n{notes}{templates}"
+            "{INSTRUCTIONS}\n# This chat\n\nToday is {today}. {about}\n\n# Groups of people\n\n{wording}\n\n# The calendar when this work began\n\n{events}\n\n# Your notes when this work began\n\n{notes}{curricula}{templates}"
         ))
     }
 

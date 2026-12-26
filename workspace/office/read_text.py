@@ -7,6 +7,7 @@
 """
 import json
 import os
+import re
 import zipfile
 
 from lxml import etree
@@ -21,6 +22,13 @@ CHART = "[chart]"
 PLAIN = ("txt", "md", "csv", "tsv", "html", "htm", "xml", "json", "svg", "tex", "rtf")
 # Less text on a page of a PDF is a page number or a heading above a scan.
 LITTLE = 20
+# Letters that a font joins, a hyphen that is only for the end of a line, and a space at which no line ends.
+SIGNS = str.maketrans({
+    "ﬀ": "ff", "ﬁ": "fi", "ﬂ": "fl", "ﬃ": "ffi", "ﬄ": "ffl", "ﬅ": "st", "ﬆ": "st", "\u00ad": "", "\u00a0": " ",
+})
+# In a PDF these are signs of a font of its own, mostly bullets.
+PRIVATE = re.compile("[\ue000-\uf8ff]")
+CONTROL = re.compile("[\x00-\x08\x0b-\x1f\x7f\ud800-\udfff]")
 
 
 def _name(element):
@@ -125,10 +133,30 @@ def _pptx(path):
                 yield f"Notes: {notes.text}"
 
 
+def clean(text):
+    """The text of a page without signs that only its font understands."""
+    text = CONTROL.sub("", PRIVATE.sub("•", text.translate(SIGNS)))
+    return "\n".join(line.rstrip() for line in text.split("\n")).strip()
+
+
+def pages_of(reader):
+    """The text of every page of a PDF. One that cannot be read is empty, because it can still be looked at."""
+    pages, problems = [], []
+    for number, page in enumerate(reader.pages, 1):
+        try:
+            pages.append(clean(page.extract_text()))
+        except Exception as error:
+            problems.append(error)
+            print(f"page {number} cannot be read: {type(error).__name__}: {error}")
+            pages.append("")
+    if problems and len(problems) == len(pages):
+        raise problems[0]
+    return pages
+
+
 def _pdf(path):
     from pypdf import PdfReader
-    for number, page in enumerate(PdfReader(path).pages, 1):
-        text = page.extract_text().strip()
+    for number, text in enumerate(pages_of(PdfReader(path)), 1):
         yield f"--- page {number} ---"
         yield text
         if len(text) < LITTLE:

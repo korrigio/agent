@@ -623,6 +623,9 @@ fn refuses_a_database_that_the_app_has_not_written() {
     let of_templates = |values: &str| {
         format!("INSERT INTO templates (name, purpose, kind, content) VALUES ({values})")
     };
+    // Everything in it is right, except for the changed field.
+    let of_curricula =
+        |field: &str, value: &str| format!("{} UPDATE {field} = {value};", right_curriculum());
     let plan = |field: &str, value: Value| {
         format!(
             "UPDATE answers SET plan = json_set(plan, '$[0].{field}', json('{value}')) WHERE id = 1"
@@ -693,6 +696,45 @@ fn refuses_a_database_that_the_app_has_not_written() {
             CHATS,
             of_templates("'a', '', 'docx', zeroblob(20 * 1024 * 1024 + 1)"),
         ),
+        (CHATS, of_curricula("curricula SET title", "''")),
+        (
+            CHATS,
+            of_curricula("curricula SET title", "'a' || char(10) || '# Neu'"),
+        ),
+        (
+            CHATS,
+            of_curricula("curricula SET title", "printf('%.101c', 'a')"),
+        ),
+        (
+            CHATS,
+            of_curricula("curricula SET subject", "printf('%.61c', 'a')"),
+        ),
+        (
+            CHATS,
+            of_curricula("curricula SET school", "'a' || char(10) || 'b'"),
+        ),
+        (CHATS, of_curricula("curricula SET state", "'XX'")),
+        (CHATS, of_curricula("curricula SET added", "'gestern'")),
+        (CHATS, of_curricula("curricula SET source", "'../a'")),
+        (
+            CHATS,
+            of_curricula("curricula SET content", "zeroblob(50 * 1024 * 1024 + 1)"),
+        ),
+        (
+            CHATS,
+            of_curricula(
+                "curricula SET title = 'a'; WITH RECURSIVE n(i) AS (SELECT 2 UNION ALL SELECT i + 1 FROM n WHERE i < 1001)
+                 INSERT INTO curriculum_pages SELECT 1, i, '' FROM n; UPDATE curricula SET title",
+                "'a'",
+            ),
+        ),
+        (CHATS, of_curricula("curricula_in_use SET level", "'middle'")),
+        (
+            CHATS,
+            of_curricula("class_details SET school", "printf('%.61c', 'a')"),
+        ),
+        (CHATS, of_curricula("class_details SET year", "14")),
+        (CHATS, of_curricula("class_details SET confirmed", "'bald'")),
         (
             CHATS,
             "CREATE TRIGGER t AFTER INSERT ON steps BEGIN DELETE FROM chats; END".into(),
@@ -700,7 +742,7 @@ fn refuses_a_database_that_the_app_has_not_written() {
         (CALENDAR, "CREATE VIEW v AS SELECT 1".into()),
         (CALENDAR, "DROP TABLE changes".into()),
     ];
-    let newer = [(HISTORY, 4), (CHATS, 9), (CALENDAR, 5)]
+    let newer = [(HISTORY, 4), (CHATS, 10), (CALENDAR, 5)]
         .map(|(store, format)| (store, format!("PRAGMA user_version = {format}")));
     let damaged = damaged.into_iter().map(|it| (it, BackupProblem::Damaged));
     let all = damaged.chain(newer.into_iter().map(|it| (it, BackupProblem::Newer)));
@@ -716,6 +758,29 @@ fn refuses_a_database_that_the_app_has_not_written() {
             });
         }
     });
+}
+
+/// Adds a curriculum as the app would do it.
+fn right_curriculum() -> String {
+    let source = version_of(b"lehrplan");
+    format!(
+        "INSERT INTO curricula (title, subject, state, school, added, source, contents, content)
+             VALUES ('a', '', 'BY', '', '2027-01-18', '{source}', '', x'00');
+         INSERT INTO curriculum_pages VALUES (1, 1, 'a');
+         INSERT INTO curricula_in_use VALUES (1, 'lower', 1);
+         INSERT INTO class_details VALUES (1, '', 8, '2027-07-31', NULL);"
+    )
+}
+
+/// Otherwise the changes in the test before could be refused for another reason.
+#[test]
+fn accepts_a_curriculum_that_is_right() {
+    let desk = Desk::new();
+    desk.database(CHATS)
+        .execute_batch(&right_curriculum())
+        .unwrap();
+    let data = tempfile::tempdir().unwrap();
+    try_prepare(data.path(), &desk.backup()).unwrap();
 }
 
 #[test]
@@ -759,7 +824,9 @@ fn reads_what_older_versions_have_written() {
         .execute("INSERT INTO folder VALUES (?)", [folder])
         .unwrap();
     desk.database(CHATS)
-        .execute_batch("DROP TABLE templates; DROP TABLE said; PRAGMA user_version = 6")
+        .execute_batch("DROP TABLE curricula_in_use; DROP TABLE curriculum_pages; DROP TABLE curricula; DROP TABLE class_details;
+             DROP TABLE templates; DROP TABLE said; PRAGMA user_version = 6",
+        )
         .unwrap();
     // There were no lessons yet, and nothing about them.
     desk.database(CALENDAR)

@@ -11,9 +11,10 @@ use tauri::{Manager, State};
 use tauri_plugin_dialog::{DialogExt, FileDialogBuilder, FilePath};
 
 use crate::agent::{
-    Added, Agent, Background, ChatEntry, Comparison, Document, Drawing, FoundChat, HandedOver,
-    MarkedPlace, PdfOfDocument, Place, Preparation, Progress, Section, TEMPLATE_ENDINGS, Template,
-    TemplateProblem, Unshown, Upcoming,
+    Added, Agent, Background, CURRICULUM_ENDINGS, ChatEntry, ClassCurricula, Comparison,
+    CurriculumProblem, Document, Drawing, FoundChat, HandedOver, Level, MarkedPlace, PdfOfDocument,
+    Place, Preparation, Progress, Section, TEMPLATE_ENDINGS, Template, TemplateProblem, Unshown,
+    Upcoming,
 };
 use crate::ai::{self, Account, Accounts, Ai, Choice};
 use crate::backup::{
@@ -357,6 +358,8 @@ pub enum Page {
     GeminiKeys,
     /// Where the holidays come from.
     OpenHolidays,
+    /// Where this state has its curricula.
+    Curricula(FederalState),
 }
 
 #[tauri::command]
@@ -366,7 +369,37 @@ pub async fn open_page(page: Page) -> Result<(), ai::Problem> {
         Page::GeminiUsage => "https://aistudio.google.com/usage",
         Page::GeminiKeys => "https://aistudio.google.com/apikey",
         Page::OpenHolidays => "https://www.openholidaysapi.org",
+        Page::Curricula(state) => curricula_of(state),
     })
+}
+
+/// The official page with the curricula of all school types. Looked at on 2026-12-26.
+fn curricula_of(state: FederalState) -> &'static str {
+    use FederalState::*;
+    match state {
+        BB => "https://bildungsserver.berlin-brandenburg.de/unterricht/rahmenlehrplaene",
+        BE => {
+            "https://www.berlin.de/sen/bildung/unterricht/faecher-rahmenlehrplaene/rahmenlehrplaene/"
+        }
+        BW => "https://www.bildungsplaene-bw.de/",
+        BY => "https://www.lehrplanplus.bayern.de/",
+        HB => "https://www.lis.bremen.de/schulqualitaet/bildungsplaene-21942",
+        HE => "https://kultus.hessen.de/unterricht/kerncurricula-und-lehrplaene",
+        HH => {
+            "https://www.hamburg.de/politik-und-verwaltung/behoerden/bsfb/veroeffentlichungen/bildungsplaene"
+        }
+        MV => "https://www.bildung-mv.de/unterricht/rahmenplaene/",
+        NI => "https://cuvo.nibis.de/cuvo.php",
+        NW => "https://lehrplannavigator.nrw.de/",
+        RP => "https://bildung.rlp.de/lehrplaene",
+        SH => "https://fachportal.lernnetz.de/sh/fachanforderungen.html",
+        SL => {
+            "https://www.saarland.de/mbk/DE/portale/bildungsserver/schulen-und-bildungswege/lehrplaene"
+        }
+        SN => "https://www.schulportal.sachsen.de/lplandb/",
+        ST => "https://lisa.sachsen-anhalt.de/schulqualitaet/lehrplaene-rahmenrichtlinien",
+        TH => "https://www.schulportal-thueringen.de/lehrplaene",
+    }
 }
 
 /// Opens the address of a source. The window only offers addresses that the AI service named as sources.
@@ -602,6 +635,87 @@ pub async fn change_template(
 #[tauri::command]
 pub async fn delete_template(agent: TheAgent<'_>, template: u32) -> Result<(), Problem> {
     agent.delete_template(template).await
+}
+
+/// What kind of class this is, which curriculum counts for it, and all that the app has.
+#[tauri::command]
+pub async fn read_curricula(agent: TheAgent<'_>, class: u32) -> Result<ClassCurricula, Problem> {
+    agent.curricula(class).await
+}
+
+/// Stores the type of the school and the year. Both can be missing.
+#[tauri::command]
+pub async fn describe_class(
+    agent: TheAgent<'_>,
+    class: u32,
+    school: String,
+    year: Option<u8>,
+) -> Result<(), Problem> {
+    agent.describe_class(class, &school, year).await
+}
+
+/// Keeps a copy of a file, which from now on is the curriculum of this class, and returns its number. Nothing when the teacher
+/// cancels.
+#[tauri::command]
+pub async fn add_curriculum(
+    window: tauri::Window,
+    drops: State<'_, Drops>,
+    agent: TheAgent<'_>,
+    class: u32,
+    level: Level,
+    is_dropped: bool,
+) -> Result<Option<u32>, CurriculumProblem> {
+    let choose = |dialog: Dialog| {
+        let dialog = dialog.set_title("Lehrplan auswählen");
+        dialog
+            .add_filter("PDF, Word und Text", CURRICULUM_ENDINGS)
+            .blocking_pick_file()
+    };
+    let file = match is_dropped {
+        true => match <[PathBuf; 1]>::try_from(drops.take_paths()) {
+            Ok([file]) => Some(file),
+            Err(none) if none.is_empty() => None,
+            Err(_) => return Err(CurriculumProblem::Several),
+        },
+        false => ask(window, choose).await?,
+    };
+    match file {
+        Some(file) => agent.add_curriculum(class, level, file).await.map(Some),
+        None => Ok(None),
+    }
+}
+
+/// From now on this curriculum counts for the class, or none.
+#[tauri::command]
+pub async fn use_curriculum(
+    agent: TheAgent<'_>,
+    class: u32,
+    level: Level,
+    curriculum: Option<u32>,
+) -> Result<(), Problem> {
+    agent.use_curriculum(class, level, curriculum).await
+}
+
+/// Year and curriculum of this class are still right in the new school year.
+#[tauri::command]
+pub async fn confirm_curricula(agent: TheAgent<'_>, class: u32) -> Result<(), Problem> {
+    agent.confirm_curricula(class).await
+}
+
+#[tauri::command]
+pub async fn change_curriculum(
+    agent: TheAgent<'_>,
+    curriculum: u32,
+    title: String,
+    subject: String,
+) -> Result<(), Problem> {
+    agent.change_curriculum(curriculum, &title, &subject).await
+}
+
+/// Deletes the app's copy. No class uses it any more.
+#[tauri::command]
+pub async fn delete_curriculum(agent: TheAgent<'_>, curriculum: u32) -> Result<(), Problem> {
+    agent.delete_curriculum(curriculum).await
 }
 
 /// All dates, and the holidays of this state.

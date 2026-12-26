@@ -155,6 +155,11 @@ pub fn tools() -> Vec<Tool> {
             "description": "Only after a refusal: your note says something else than the one the teacher deleted.",
         },
     });
+    let level = json!({
+        "type": "string",
+        "enum": ["lower", "upper"],
+        "description": "For lower or upper secondary. Only when the class has a curriculum for each.",
+    });
     let needed_for_note: &[&str] = &["about", "teacher_words"];
     vec![
         tool(
@@ -223,6 +228,31 @@ pub fn tools() -> Vec<Tool> {
              in its look.",
             json!({ "name": text("Its name, as it stands at the end of your instructions.") }),
             &["name"],
+        ),
+        tool(
+            "search_curriculum",
+            "Searches in the curriculum of this class and says on which pages the words are. Without words it shows the table \
+             of contents.",
+            json!({
+                "words": text("Few German words of the topic, as a curriculum would name it. Endings do not matter."),
+                "level": level,
+            }),
+            &[],
+        ),
+        tool(
+            "read_curriculum",
+            "Gives you the text of pages of the curriculum of this class, at most 10 in one call. Pages without text come as \
+             pictures, at most 5.",
+            json!({
+                "first": number("First page, as search_curriculum counts them."),
+                "last": number("Last page, the first one if left out."),
+                "as_pictures": {
+                    "type": "boolean",
+                    "description": "Shows you the pages. Only when the text of a table or a figure cannot be understood.",
+                },
+                "level": level,
+            }),
+            &["first"],
         ),
         tool(
             "find_pictures",
@@ -439,6 +469,12 @@ impl Agent {
             "save" => with!(arguments => self.save(chat, arguments, stop)),
             "make_pdfs" => with!(arguments => self.make_pdfs(chat, arguments, stop)),
             "use_template" => with!(arguments => self.use_template(chat, arguments, stop)),
+            "search_curriculum" => {
+                with!(arguments => self.search_curriculum(chat, call, arguments))
+            }
+            "read_curriculum" => {
+                with!(arguments => self.read_curriculum(chat, call, arguments, stop))
+            }
             "find_pictures" => with!(arguments => self.find_pictures(arguments, stop)),
             "fetch_picture" => with!(arguments => self.fetch_picture(chat, arguments, stop)),
             "find_copies" => self.find_copies(chat, stop).await,

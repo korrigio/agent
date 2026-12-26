@@ -10,9 +10,9 @@ use std::fmt::Write;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use specta::Type;
-use unicode_normalization::UnicodeNormalization;
 
 use super::proposal::{Proposal, Stage};
+use super::search::searchable;
 use super::store::{Chat, Store, short_name};
 use super::tools::Done;
 use super::{Agent, Item, Pause};
@@ -240,7 +240,7 @@ impl Store {
         Ok(places.into_iter().map(section).collect())
     }
 
-    fn subject(&self, class: Option<u32>) -> Result<Option<String>, Problem> {
+    pub fn subject(&self, class: Option<u32>) -> Result<Option<String>, Problem> {
         let query = "SELECT name FROM subjects WHERE class = ?";
         let subject = (self.database).query_row(query, [class], |row| row.get(0));
         Ok(subject.optional()?)
@@ -541,10 +541,12 @@ impl Store {
         Ok(())
     }
 
-    /// The teacher says which subject a class has. Without a name it stays as it was.
+    /// The teacher says which subject a class has. Without a name it has none any more, and the notes about its old one stay.
     pub fn set_subject(&mut self, class: u32, name: &str) -> Result<(), Problem> {
         let name = short_name(name);
         if name.is_empty() {
+            let query = "DELETE FROM subjects WHERE class = ?";
+            self.database.execute(query, [class])?;
             return Ok(());
         }
         let name = known_as(self.subjects()?, name);
@@ -660,7 +662,7 @@ fn store_subject(database: &Connection, class: u32, name: &str) -> Result<(), Pr
     Ok(())
 }
 
-fn same_name(one: &str, other: &str) -> bool {
+pub fn same_name(one: &str, other: &str) -> bool {
     one.to_lowercase() == other.to_lowercase()
 }
 
@@ -670,8 +672,9 @@ fn known_as(known: Vec<String>, name: String) -> String {
     known.find(|one| same_name(one, &name)).unwrap_or(name)
 }
 
-fn words(text: &str) -> Vec<String> {
-    let text = text.nfc().collect::<String>().to_lowercase();
+/// The words of a text as they are compared.
+pub fn words(text: &str) -> Vec<String> {
+    let text = searchable(text);
     let words = text.split(|sign: char| !sign.is_alphanumeric());
     let words = words.filter(|word| !word.is_empty());
     words.map(str::to_owned).collect()

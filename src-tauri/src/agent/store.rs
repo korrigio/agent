@@ -16,7 +16,8 @@ use uuid::Uuid;
 
 use super::tools::EARLIER;
 use super::{
-    ChatOrigin, Item, MarkedPlace, SEARCH_OFF, SavedFile, SentFile, notes, search, templates, tidy,
+    ChatOrigin, Item, MarkedPlace, SEARCH_OFF, SavedFile, SentFile, curricula, notes, search,
+    templates, tidy,
 };
 use crate::ai::{Choice, Message, Service, ToolCall};
 use crate::backup::{self, BackupProblem};
@@ -24,7 +25,7 @@ use crate::files::{Class, Problem, Version, is_version, now, version_of, write_w
 use crate::one_line;
 
 /// What `Store::open` makes and converts to.
-pub(crate) const FORMAT: i32 = 8;
+pub(crate) const FORMAT: i32 = 9;
 
 /// Format 1. The current one is made from it step by step, also for a new database.
 const TABLES: &str = "
@@ -308,6 +309,10 @@ impl Store {
             let table = templates::TABLE;
             database.execute_batch(&format!("BEGIN; {table} PRAGMA user_version = 8; COMMIT;"))?;
         }
+        if format < 9 {
+            let tables = curricula::TABLES;
+            database.execute_batch(&format!("BEGIN; {tables} PRAGMA user_version = 9; COMMIT;"))?;
+        }
         let mut store = Self {
             database,
             data: data.into(),
@@ -352,10 +357,11 @@ impl Store {
         Ok(names)
     }
 
-    /// How many chats there are. Refused if a content of a working folder has a name that the app never gives, or a template is not
-    /// like the app stores it, because the store can come from a file.
+    /// How many chats there are. Refused if a content of a working folder has a name that the app never gives, or a template or a
+    /// curriculum is not like the app stores it, because the store can come from a file.
     pub fn checked_count(&self) -> Result<usize, Problem> {
         self.check_templates()?;
+        self.check_curricula()?;
         let heads = self.heads()?;
         for head in &heads {
             if !needed(&read_work(&self.database, head.id)?)
@@ -530,7 +536,8 @@ impl Store {
     fn named_classes(&self) -> Result<Vec<u32>, Problem> {
         let query = "SELECT class FROM chats WHERE class IS NOT NULL UNION
                      SELECT class FROM notes WHERE class IS NOT NULL UNION SELECT class FROM subjects UNION
-                     SELECT class FROM tidying";
+                     SELECT class FROM tidying UNION SELECT class FROM class_details UNION
+                     SELECT class FROM curricula_in_use";
         let mut query = self.database.prepare(query)?;
         let classes = query.query_map([], |row| row.get(0))?;
         Ok(classes.collect::<Result<_, _>>()?)
@@ -544,6 +551,8 @@ impl Store {
             "DELETE FROM notes WHERE class = ?",
             "DELETE FROM subjects WHERE class = ?",
             "DELETE FROM tidying WHERE class = ?",
+            "DELETE FROM class_details WHERE class = ?",
+            "DELETE FROM curricula_in_use WHERE class = ?",
         ] {
             change.execute(query, [class])?;
         }

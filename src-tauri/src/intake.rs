@@ -72,8 +72,13 @@ impl Drops {
     }
 
     fn take(&self) -> Vec<Chosen> {
+        as_files(self.take_paths())
+    }
+
+    /// What was dropped last, once.
+    pub fn take_paths(&self) -> Vec<PathBuf> {
         let mut last = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        as_files(std::mem::take(&mut last.paths))
+        std::mem::take(&mut last.paths)
     }
 }
 

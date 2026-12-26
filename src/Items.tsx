@@ -14,6 +14,7 @@ import {
   FolderSearch,
   FolderTree,
   GlobeOff,
+  GraduationCap,
   ImageDown,
   Images,
   LayoutTemplate,
@@ -59,6 +60,8 @@ const STEPS: Record<Step["kind"], LucideIcon> = {
   searchedPictures: Images,
   fetchedPicture: ImageDown,
   usedTemplate: LayoutTemplate,
+  searchedCurriculum: GraduationCap,
+  readCurriculum: GraduationCap,
   remembered: BookmarkCheck,
   forgotten: Eraser,
   suggestedNotes: MessageSquareQuote,
@@ -240,6 +243,15 @@ function StepText({ step, onOpenFile }: { step: Step; onOpenFile: OpenFile }) {
       return `Bild geholt: ${step.title.replace(/^File:/, "")}`;
     case "usedTemplate":
       return `Vorlage benutzt: „${step.name}“`;
+    case "searchedCurriculum":
+      return step.words === ""
+        ? `Inhaltsverzeichnis des Lehrplans „${step.title}“ angesehen`
+        : `Im Lehrplan „${step.title}“ gesucht: ${step.words}`;
+    case "readCurriculum": {
+      const { title, first, last, isPaged } = step;
+      const place = last === first ? `${first}` : `${first} bis ${last}`;
+      return `Im Lehrplan „${title}“ gelesen: ${isPaged ? "Seite" : "Teil"} ${place}`;
+    }
     case "remembered":
       return `Gemerkt: ${step.text}`;
     case "forgotten":

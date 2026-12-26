@@ -176,7 +176,7 @@ fn said(item: &Item) -> Option<&str> {
 
 /// How texts and words are compared: capital letters make no difference, and neither does the way in which an umlaut is
 /// stored. Sign by sign, so that `around` finds the same places again.
-fn searchable(text: &str) -> String {
+pub(super) fn searchable(text: &str) -> String {
     text.nfc().flat_map(char::to_lowercase).collect()
 }
 
@@ -216,7 +216,7 @@ pub(super) fn to_format_7(database: &mut Connection) -> Result<(), Problem> {
 }
 
 /// The first place where one of the words is, with some text before and after it, all in one line. Nothing if there is none.
-fn around(text: &str, words: &[&str]) -> Option<(String, String, String)> {
+pub(super) fn around(text: &str, words: &[&str]) -> Option<(String, String, String)> {
     let text: Vec<char> = text.nfc().collect();
     // The same as `searchable` writes it. Some signs become several ones, so each knows where it comes from.
     let small = text.iter().enumerate();
@@ -229,6 +229,11 @@ fn around(text: &str, words: &[&str]) -> Option<(String, String, String)> {
         Some((small[place].0, small[place + word.len() - 1].0 + 1))
     };
     let (from, to) = words.iter().filter_map(find).min()?;
+    Some(cut_out(&text, from, to))
+}
+
+/// The signs from here to there, with some text before and after them, all in one line.
+pub(super) fn cut_out(text: &[char], from: usize, to: usize) -> (String, String, String) {
     // Signs that make a word bold in an answer say nothing here. The found word itself stays as it was written.
     let line = |signs: &[char]| {
         let line: String = signs.iter().collect();
@@ -247,7 +252,7 @@ fn around(text: &str, words: &[&str]) -> Option<(String, String, String)> {
         let whole = after.rsplit_once(' ').map(|(whole, _)| whole.to_owned());
         after = format!("{} …", whole.unwrap_or(after));
     }
-    Some((before, text[from..to].iter().collect(), after))
+    (before, text[from..to].iter().collect(), after)
 }
 
 #[cfg(test)]

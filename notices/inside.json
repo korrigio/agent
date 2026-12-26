@@ -262,6 +262,10 @@
     ]
   },
   {
+    "inside": "pycryptodome 3.23.0",
+    "parts": []
+  },
+  {
     "inside": "numpy 2.4.6",
     "parts": []
   },

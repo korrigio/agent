@@ -82,6 +82,11 @@
       "sha256": "e29838b7a756e4ee0f27a9cfa9a387ee0dfa2e9dd44be2dd595130b9f9d93ac3"
     },
     {
+      "file": "pycryptodome-3.23.0-cp37-abi3-pyemscripten_2026_0_wasm32.whl",
+      "url": "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/pycryptodome-3.23.0-cp37-abi3-pyemscripten_2026_0_wasm32.whl",
+      "sha256": "67b86abb0de02dceebf422d10fc6e0e3754aea08626d1957e6fe69b75cbf644d"
+    },
+    {
       "file": "pyparsing-3.3.2-py3-none-any.whl",
       "url": "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/pyparsing-3.3.2-py3-none-any.whl",
       "sha256": "f0dd8225b5f8e945980b400bd465b4b90cb0498a2eede0d9dbea98372f6110c5"
