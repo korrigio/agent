@@ -228,6 +228,8 @@ beforeEach(() => {
       upper: null,
       all: [],
       isDue: false,
+      lowerSearch: "byHand",
+      upperSearch: "byHand",
     }),
     read_calendar: () => ({ events: [], holidays: null }),
     renew_holidays: () => null,

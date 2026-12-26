@@ -70,7 +70,10 @@ export const commands = {
 	/** Returns false if the sign-in could not be ended at the service as well. */
 	disconnectAi: (service: Service, options?: InvokeOptions) => typedError<boolean, AiProblem>(__TAURI_INVOKE("disconnect_ai", { service }, options)),
 	openPage: (page: Page, options?: InvokeOptions) => typedError<null, AiProblem>(__TAURI_INVOKE("open_page", { page }, options)),
-	/** Opens the address of a source. The window only offers addresses that the AI service named as sources. */
+	/**
+	 * Opens the address of a source. The window only offers addresses that the AI service named as sources, and those from which the app
+	 * has loaded a curriculum.
+	 */
 	openLink: (address: string, options?: InvokeOptions) => typedError<null, AiProblem>(__TAURI_INVOKE("open_link", { address }, options)),
 	/** Tells the list of all chats, now and after every change. */
 	watchChats: (list: Channel<ChatEntry_Serialize[]>, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("watch_chats", { list }, options)),
@@ -133,6 +136,10 @@ export const commands = {
 	 * cancels.
 	 */
 	addCurriculum: (_class: number, level: Level, isDropped: boolean, options?: InvokeOptions) => typedError<number | null, CurriculumProblem>(__TAURI_INVOKE("add_curriculum", { class: _class, level, isDropped }, options)),
+	/** Reads the official list of the state and says which documents fit this class. */
+	findOfficialCurricula: (_class: number, level: Level, options?: InvokeOptions) => typedError<OfficialList, CurriculumProblem>(__TAURI_INVOKE("find_official_curricula", { class: _class, level }, options)),
+	/** Loads a document of this list, which from now on is the curriculum of the class, and returns its number. */
+	addOfficialCurriculum: (_class: number, level: Level, list: number, document: number, options?: InvokeOptions) => typedError<number, CurriculumProblem>(__TAURI_INVOKE("add_official_curriculum", { class: _class, level, list, document }, options)),
 	/** From now on this curriculum counts for the class, or none. */
 	useCurriculum: (_class: number, level: Level, curriculum: number | null, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("use_curriculum", { class: _class, level, curriculum }, options)),
 	/** Year and curriculum of this class are still right in the new school year. */
@@ -481,6 +488,9 @@ export type ClassCurricula_Deserialize = {
 	all: Curriculum_Deserialize[],
 	/**  A new school year begins, and the teacher has not said yet whether everything is still right. */
 	isDue: boolean,
+	/**  Whether the app can look for one itself on the site of the state. */
+	lowerSearch: Search,
+	upperSearch: Search,
 };
 
 /**  What the page "Lehrplan" of a class shows. */
@@ -495,6 +505,9 @@ export type ClassCurricula_Serialize = {
 	all: Curriculum_Serialize[],
 	/**  A new school year begins, and the teacher has not said yet whether everything is still right. */
 	isDue: boolean,
+	/**  Whether the app can look for one itself on the site of the state. */
+	lowerSearch: Search,
+	upperSearch: Search,
 };
 
 export type Class_Deserialize = {
@@ -585,7 +598,9 @@ export type CurriculumProblem = { kind: "wrongKind" } |
 /**  There is nothing in it. */
 { kind: "empty" } |
 /**  The system does not give it. */
-{ kind: "unreadable" } | { kind: "app"; detail: Problem };
+{ kind: "unreadable" } |
+/**  The site of the state did not give it. */
+{ kind: "official"; detail: OfficialProblem } | { kind: "app"; detail: Problem };
 
 /**  A curriculum as the window shows it. */
 export type Curriculum_Deserialize = {
@@ -599,6 +614,8 @@ export type Curriculum_Deserialize = {
 	added: string,
 	/**  Otherwise its pages are only pictures, and the agent cannot search in it. */
 	hasText: boolean,
+	/**  From where the app has loaded it, if that is a site of a state. */
+	address?: string | null,
 	/**  The classes that use it. */
 	classes: number[],
 };
@@ -615,6 +632,8 @@ export type Curriculum_Serialize = {
 	added: string,
 	/**  Otherwise its pages are only pictures, and the agent cannot search in it. */
 	hasText: boolean,
+	/**  From where the app has loaded it, if that is a site of a state. */
+	address: string | null,
 	/**  The classes that use it. */
 	classes: number[],
 };
@@ -1373,6 +1392,45 @@ export type Occasion_Serialize = {
 	isFinished: boolean,
 };
 
+export type OfficialDocument = {
+	/**  As the state writes it. */
+	title: string,
+	/**  What the state says beside it, for example from when it counts. */
+	about: string[],
+	fits: boolean,
+};
+
+/**  What a search has found. The addresses stay in the app. */
+export type OfficialList = {
+	/**  The number of the search, which belongs to every choice from it. */
+	number: number,
+	/**  The computer that the list is from. */
+	host: string,
+	/**  In the order of the state. */
+	documents: OfficialDocument[],
+	/**  Something that fits is on another computer, where the app loads nothing. */
+	hasMore: boolean,
+};
+
+/**  Why there is no list or no document. Nothing was stored then. */
+export type OfficialProblem =
+/**  The app does not read the list for this state or this type of school. */
+"byHand" |
+/**  The type of the school or the subject is missing. */
+"incomplete" |
+/**  Another search or document is being loaded. */
+"busy" | "offline" |
+/**  The site does not want programs there. */
+"refused" |
+/**  The list or the document is not where or how the app knows it. */
+"changed" |
+/**  The state has a page for each subject, but none for this one. */
+"noSubject" |
+/**  There was another search since, or the class is another one now. */
+"outdated" |
+/**  Something else came instead of the document. */
+"noPdf";
+
 /**  Where a lesson comes from. */
 export type Origin =
 /**  The lesson of the normal week, and the day on which it would be. */
@@ -1615,6 +1673,11 @@ export type SavedFile = {
 	/**  The newest chat that has saved it. */
 	chat: number,
 };
+
+/**  Whether the app can look for a curriculum itself. */
+export type Search = "possible" |
+/**  First the teacher has to say the type of the school and the subject. */
+"incomplete" | "byHand";
 
 /**  A place with its notes. */
 export type Section = {

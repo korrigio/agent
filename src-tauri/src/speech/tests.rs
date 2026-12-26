@@ -543,6 +543,7 @@ fn agent(data: &Path) -> Arc<Agent> {
         pages: Pages::new(nothing, nothing, None, data),
         commons: Commons::default(),
         calendar: crate::calendar::Calendar::new(data.into(), keys),
+        official: crate::official::Official::default(),
         data: data.into(),
         limits: agent::Limits::default(),
         state: agent::State::default(),

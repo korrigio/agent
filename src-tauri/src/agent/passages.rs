@@ -92,18 +92,22 @@ impl Wanted {
     }
 }
 
+/// Whether a word goes on in the next line, which it is divided from by a hyphen.
+pub fn is_divided(line: &str, next: &str) -> bool {
+    // "Natur- und Geisteswissenschaften" keeps its hyphen.
+    let word = next.split(' ').next().unwrap_or_default();
+    let is_other_word = matches!(word, "und" | "oder" | "bis") || word.starts_with("bzw");
+    line.ends_with('-')
+        && line.trim_end_matches('-').ends_with(char::is_alphabetic)
+        && next.starts_with(char::is_lowercase)
+        && !is_other_word
+}
+
 /// All in one line, and words that a line has divided are whole again. "Ohm'sch" is written as "Ohmsch".
 fn in_one_line(text: &str) -> String {
     let mut line = String::with_capacity(text.len());
     for part in text.lines().map(one_line).filter(|part| !part.is_empty()) {
-        // "Natur- und Geisteswissenschaften" keeps its hyphen.
-        let is_other_word = ["und ", "oder ", "bzw"]
-            .iter()
-            .any(|it| part.starts_with(it));
-        let goes_on = part.starts_with(char::is_lowercase) && !is_other_word;
-        let is_divided =
-            line.ends_with('-') && line.trim_end_matches('-').ends_with(char::is_alphabetic);
-        if is_divided && goes_on {
+        if is_divided(&line, &part) {
             line.pop();
         } else if !line.is_empty() {
             line.push(' ');

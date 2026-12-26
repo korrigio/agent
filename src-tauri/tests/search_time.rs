@@ -10,6 +10,7 @@ use korrigio_agent::ai::Ai;
 use korrigio_agent::calendar::Calendar;
 use korrigio_agent::files::FileService;
 use korrigio_agent::key_store::SystemKeyStore;
+use korrigio_agent::official::Official;
 use korrigio_agent::pages::Pages;
 use korrigio_agent::workspace::Workspace;
 
@@ -26,6 +27,7 @@ fn new_agent(data: &Path) -> Arc<Agent> {
         pages: Pages::new(unused, unused, None, &data.join("pages")),
         commons: Commons::default(),
         calendar: Calendar::new(data.into(), keys),
+        official: Official::default(),
         data: data.into(),
         limits: Limits::default(),
         state: agent::State::default(),

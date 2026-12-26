@@ -4,19 +4,17 @@
 use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
 
-use reqwest::header::LOCATION;
 use reqwest::{Client, Response};
 use tokio::time::timeout;
 use url::{Host, Url};
 
 use super::ics::MAX_BYTES;
 use super::import::TimetableProblem;
-use crate::web::{NAME, Unfinished, read_limited};
+use crate::web::{MAX_REDIRECTS, NAME, Redirect, Unfinished, read_limited, redirect};
 
 /// Bytes. The key store of Windows takes no more, and a link has to work on every computer.
 const MAX_LINK: usize = 2560;
 const PATIENCE: Duration = Duration::from_secs(30);
-const MAX_REDIRECTS: usize = 3;
 
 const WEBCAL: &str = "webcal://";
 
@@ -119,28 +117,24 @@ impl Links {
                     },
                 );
             }
-            if !status.is_redirection() {
-                eprintln!(
-                    "the timetable could not be loaded: HTTP {}",
-                    status.as_u16()
-                );
-                // Too many requests, or the service has a problem of its own.
-                let will_pass = status.is_server_error() || matches!(status.as_u16(), 408 | 429);
-                return Err(match will_pass {
-                    true => TimetableProblem::Unusable,
-                    false => TimetableProblem::Refused,
-                });
-            }
-            let next = response
-                .headers()
-                .get(LOCATION)
-                .and_then(|it| it.to_str().ok());
-            let next = next.and_then(|next| address.join(next).ok());
-            address = match next.filter(|next| next.scheme() == "https") {
-                Some(next) => next,
-                None => {
+            address = match redirect(&response, &address) {
+                Redirect::To(next) => next,
+                Redirect::Nowhere => {
                     log("a redirect leads to no protected address");
                     return Err(TimetableProblem::Refused);
+                }
+                Redirect::Not => {
+                    eprintln!(
+                        "the timetable could not be loaded: HTTP {}",
+                        status.as_u16()
+                    );
+                    // Too many requests, or the service has a problem of its own.
+                    let will_pass =
+                        status.is_server_error() || matches!(status.as_u16(), 408 | 429);
+                    return Err(match will_pass {
+                        true => TimetableProblem::Unusable,
+                        false => TimetableProblem::Refused,
+                    });
                 }
             };
         }

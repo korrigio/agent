@@ -22,13 +22,17 @@ use super::{Agent, Item, Pause};
 use crate::ai::{Picture, PictureFormat, ToolCall};
 use crate::calendar::{Day, FederalState};
 use crate::files::{Problem, Unread, is_version, read_chosen, version_of};
+use crate::official::{
+    NotLoaded, OfficialList, OfficialProblem, Search, Wanted, is_official, is_stored_address,
+    possible_search,
+};
 use crate::one_line;
 use crate::pages::{PagesError, Seen, ending_of};
 use crate::workspace::{File, Limits};
 
 /// The window names these limits too, see `src/CurriculumPage.tsx`.
 const MAX_CURRICULA: u32 = 20;
-const MAX_BYTES: u64 = 50 * 1024 * 1024;
+pub const MAX_BYTES: usize = 50 * 1024 * 1024;
 const MAX_PAGES: usize = 1_000;
 const MAX_TITLE: usize = 100;
 /// The years of secondary schools.
@@ -72,6 +76,9 @@ CREATE TABLE curricula_in_use (
 );
 ";
 
+/// From format 9 to 10: from where the app has loaded it. Nothing if the teacher has added it.
+pub const ADDRESS: &str = "ALTER TABLE curricula ADD COLUMN address TEXT;";
+
 /// Each class can use one curriculum for each.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -81,7 +88,7 @@ pub enum Level {
 }
 
 impl Level {
-    const ALL: [Self; 2] = [Self::Lower, Self::Upper];
+    pub const ALL: [Self; 2] = [Self::Lower, Self::Upper];
 
     /// In the store, and as the model names it.
     fn name(self) -> &'static str {
@@ -112,6 +119,8 @@ pub struct Curriculum {
     pub added: String,
     /// Otherwise its pages are only pictures, and the agent cannot search in it.
     pub has_text: bool,
+    /// From where the app has loaded it, if that is a site of a state.
+    pub address: Option<String>,
     /// The classes that use it.
     pub classes: Vec<u32>,
 }
@@ -130,6 +139,9 @@ pub struct ClassCurricula {
     pub all: Vec<Curriculum>,
     /// A new school year begins, and the teacher has not said yet whether everything is still right.
     pub is_due: bool,
+    /// Whether the app can look for one itself on the site of the state.
+    pub lower_search: Search,
+    pub upper_search: Search,
 }
 
 /// Why a file did not become a curriculum. Nothing was stored then.
@@ -149,7 +161,24 @@ pub enum CurriculumProblem {
     Empty,
     /// The system does not give it.
     Unreadable,
+    /// The site of the state did not give it.
+    Official(OfficialProblem),
     App(Problem),
+}
+
+impl From<OfficialProblem> for CurriculumProblem {
+    fn from(problem: OfficialProblem) -> Self {
+        Self::Official(problem)
+    }
+}
+
+impl From<NotLoaded> for CurriculumProblem {
+    fn from(problem: NotLoaded) -> Self {
+        match problem {
+            NotLoaded::TooLarge => Self::TooLarge,
+            NotLoaded::Other(problem) => Self::Official(problem),
+        }
+    }
 }
 
 impl From<Problem> for CurriculumProblem {
@@ -189,6 +218,15 @@ struct Read {
     pages: Vec<String>,
     #[serde(skip)]
     content: Option<Vec<u8>>,
+}
+
+/// A file that can become a curriculum.
+struct Given {
+    name: String,
+    ending: String,
+    bytes: Vec<u8>,
+    /// From where the app has loaded it.
+    address: Option<String>,
 }
 
 /// A curriculum that a class uses.
@@ -314,7 +352,8 @@ impl Store {
         )?;
         let query = "SELECT id, title, subject, state, school, added,
                          content IS NULL
-                         OR EXISTS (SELECT 1 FROM curriculum_pages WHERE curriculum = curricula.id AND length(text) >= ?)
+                         OR EXISTS (SELECT 1 FROM curriculum_pages WHERE curriculum = curricula.id AND length(text) >= ?),
+                         address
                      FROM curricula ORDER BY title, id";
         let mut query = self.database.prepare(query)?;
         let mut rows = query.query([LITTLE as u32])?;
@@ -329,6 +368,9 @@ impl Store {
                 school: row.get(4)?,
                 added: row.get(5)?,
                 has_text: row.get(6)?,
+                address: row
+                    .get::<_, Option<String>>(7)?
+                    .filter(|it| is_official(it)),
                 classes: uses
                     .query_map([id], |row| row.get(0))?
                     .collect::<Result<_, _>>()?,
@@ -344,7 +386,11 @@ impl Store {
         Ok(found.optional()?.unwrap_or_default())
     }
 
-    fn class_curricula(&self, class: u32) -> Result<ClassCurricula, Problem> {
+    fn class_curricula(
+        &self,
+        class: u32,
+        state: Option<FederalState>,
+    ) -> Result<ClassCurricula, Problem> {
         let (school, year) = self.details(class)?;
         let subject = self.subject(Some(class))?;
         let mut all = self.curricula()?;
@@ -360,7 +406,13 @@ impl Store {
         let query = "SELECT confirmed FROM class_details WHERE class = ?";
         let confirmed = (self.database).query_row(query, [class], |row| row.get(0));
         let confirmed: Option<String> = confirmed.optional()?.flatten();
+        let search = |level| {
+            let subject = subject.as_deref().unwrap_or_default();
+            possible_search(state, &school, subject, level)
+        };
         Ok(ClassCurricula {
+            lower_search: search(Level::Lower),
+            upper_search: search(Level::Upper),
             school,
             year,
             lower: of(Level::Lower),
@@ -464,7 +516,7 @@ impl Store {
     fn add_curriculum(
         &self,
         (class, level): (u32, Level),
-        name: &str,
+        (name, address): (&str, Option<&str>),
         source: &str,
         state: Option<FederalState>,
         read: &Read,
@@ -480,8 +532,8 @@ impl Store {
         };
         let stored = || {
             let change = self.database.unchecked_transaction()?;
-            let query = "INSERT INTO curricula (title, subject, state, school, added, source, contents, content)
-                         VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id";
+            let query = "INSERT INTO curricula (title, subject, state, school, added, source, contents, content, address)
+                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id";
             let (state, school) = (state.map(state_name), self.details(class)?.0);
             let added = self.today()?.to_string();
             let values = params![
@@ -492,7 +544,8 @@ impl Store {
                 added,
                 source,
                 read.contents,
-                read.content
+                read.content,
+                address
             ];
             let id: u32 = change.query_row(query, values, |row| row.get(0))?;
             {
@@ -652,12 +705,13 @@ impl Store {
         };
         let mut query = self
             .database
-            .prepare("SELECT title, subject, school, added, source, state, coalesce(length(content), 0) FROM curricula")?;
+            .prepare("SELECT title, subject, school, added, source, state, coalesce(length(content), 0), address FROM curricula")?;
         let mut rows = query.query([])?;
         while let Some(row) = rows.next()? {
             let text = |column| row.get::<_, String>(column);
             let (title_of, state): (_, Option<String>) = (text(0)?, row.get(5)?);
             state.map(state_named).transpose()?;
+            let address: Option<String> = row.get(7)?;
             is_right(
                 !title_of.is_empty()
                     && title(&title_of) == title_of
@@ -665,7 +719,8 @@ impl Store {
                     && short_name(&text(2)?) == text(2)?
                     && Day::parse(&text(3)?).is_some()
                     && is_version(&text(4)?)
-                    && row.get::<_, i64>(6)? <= MAX_BYTES as i64,
+                    && row.get::<_, i64>(6)? <= MAX_BYTES as i64
+                    && address.is_none_or(|address| is_stored_address(&address)),
             )?;
         }
         let query = "SELECT coalesce(max(count), 0) FROM (SELECT count(*) AS count FROM curriculum_pages GROUP BY curriculum)";
@@ -697,7 +752,8 @@ impl Store {
 impl Agent {
     pub async fn curricula(&self, class: u32) -> Result<ClassCurricula, Problem> {
         self.check_known(class).await?;
-        self.store(|store| store.class_curricula(class))
+        let state = self.settings().state;
+        self.store(|store| store.class_curricula(class, state))
     }
 
     pub async fn describe_class(
@@ -758,12 +814,102 @@ impl Agent {
             .unwrap_or_default()
             .to_string_lossy()
             .into_owned();
-        let bytes = tokio::task::spawn_blocking(move || read_chosen(&file, MAX_BYTES)).await;
+        let bytes = tokio::task::spawn_blocking(move || read_chosen(&file, MAX_BYTES as u64)).await;
         let bytes = bytes.map_err(|error| {
             eprintln!("a curriculum could not be read: {error}");
             Problem::Failed
         })??;
-        let source = version_of(&bytes);
+        let given = Given {
+            name,
+            ending,
+            bytes,
+            address: None,
+        };
+        self.keep_curriculum(class, level, given, None).await
+    }
+
+    /// What the app looks for on the site of the state.
+    async fn wanted(&self, class: u32, level: Level) -> Result<Wanted, CurriculumProblem> {
+        self.check_known(class).await?;
+        let state = self.settings().state;
+        let (school, year, subject) = self.store(|store| {
+            let (school, year) = store.details(class)?;
+            Ok((
+                school,
+                year,
+                store.subject(Some(class))?.unwrap_or_default(),
+            ))
+        })?;
+        match (possible_search(state, &school, &subject, level), state) {
+            (Search::Possible, Some(state)) => Ok(Wanted {
+                class,
+                level,
+                state,
+                school,
+                year,
+                subject,
+            }),
+            (Search::Incomplete, _) => Err(OfficialProblem::Incomplete.into()),
+            _ => Err(OfficialProblem::ByHand.into()),
+        }
+    }
+
+    /// Reads the official list of the state after the teacher has asked for it.
+    pub async fn find_official_curricula(
+        &self,
+        class: u32,
+        level: Level,
+    ) -> Result<OfficialList, CurriculumProblem> {
+        let wanted = self.wanted(class, level).await?;
+        Ok(self.official.search(wanted).await?)
+    }
+
+    /// Loads the document that the teacher has chosen from the list with this number. It is used like one that they have added.
+    pub async fn add_official_curriculum(
+        &self,
+        class: u32,
+        level: Level,
+        list: u32,
+        document: u32,
+    ) -> Result<u32, CurriculumProblem> {
+        let wanted = self.wanted(class, level).await?;
+        if self.store(|store| store.count_curricula())? >= MAX_CURRICULA {
+            return Err(CurriculumProblem::TooMany);
+        }
+        let loaded = self.official.load(&wanted, list, document).await?;
+        let given = Given {
+            name: loaded.title,
+            ending: "pdf".into(),
+            bytes: loaded.bytes,
+            address: Some(loaded.address),
+        };
+        self.keep_curriculum(class, level, given, Some(&wanted))
+            .await
+    }
+
+    /// The class can have been removed meanwhile, or changed since the app has found something for it.
+    async fn check_still(
+        &self,
+        class: u32,
+        found_for: Option<&Wanted>,
+    ) -> Result<(), CurriculumProblem> {
+        match found_for {
+            None => Ok(self.check_known(class).await?),
+            Some(found_for) if self.wanted(class, found_for.level).await? == *found_for => Ok(()),
+            Some(_) => Err(OfficialProblem::Outdated.into()),
+        }
+    }
+
+    /// Reads a file and stores it, unless it is there already. `found_for` is the class for which the app has found it itself.
+    async fn keep_curriculum(
+        &self,
+        class: u32,
+        level: Level,
+        given: Given,
+        found_for: Option<&Wanted>,
+    ) -> Result<u32, CurriculumProblem> {
+        self.check_still(class, found_for).await?;
+        let source = version_of(&given.bytes);
         let known = self.store(|store| {
             let subject = store.subject(Some(class))?.unwrap_or_default();
             store.known_curriculum(&source, &subject)
@@ -775,11 +921,13 @@ impl Agent {
         if self.store(|store| store.count_curricula())? >= MAX_CURRICULA {
             return Err(CurriculumProblem::TooMany);
         }
-        let read = self.read_curriculum_file(bytes, &ending).await?;
-        // It can have been removed meanwhile.
-        self.check_known(class).await?;
+        let read = self
+            .read_curriculum_file(given.bytes, &given.ending)
+            .await?;
+        self.check_still(class, found_for).await?;
         let state = self.settings().state;
-        self.store(|store| Ok(store.add_curriculum((class, level), &name, &source, state, &read)))?
+        let origin = (given.name.as_str(), given.address.as_deref());
+        self.store(|store| Ok(store.add_curriculum((class, level), origin, &source, state, &read)))?
     }
 
     /// The text of every page, and the document as a PDF.
@@ -808,7 +956,7 @@ impl Agent {
                     bytes: pdf.content().await.map_err(PagesError::from)?,
                 };
             }
-            if pages > MAX_PAGES || document.bytes.len() as u64 > MAX_BYTES {
+            if pages > MAX_PAGES || document.bytes.len() > MAX_BYTES {
                 return Err(CurriculumProblem::TooLarge);
             }
         }

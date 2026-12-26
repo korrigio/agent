@@ -4,7 +4,7 @@
 #[cfg(unix)]
 mod common;
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -30,6 +30,7 @@ use korrigio_agent::files::{
     Change, FileChange, FileService, Files, ForeignPdf, Problem, find_missing,
 };
 use korrigio_agent::key_store::{KeyStore, Refused};
+use korrigio_agent::official::{Official, OfficialProblem, Search};
 use korrigio_agent::pages::{Area, Difference, Pages, Side};
 use korrigio_agent::workspace::Workspace;
 use serde_json::{Value, json};
@@ -177,6 +178,8 @@ const NAMING: &str = "You name chats";
 
 #[derive(Default)]
 struct Script {
+    /// What the sites of the states have, by computer and path.
+    sites: Mutex<HashMap<String, Vec<u8>>>,
     replies: Mutex<VecDeque<Reply>>,
     /// Replies for a chat in which this text occurs. They come before the others.
     by_chat: Mutex<Vec<(&'static str, VecDeque<Reply>)>>,
@@ -365,6 +368,13 @@ async fn answer(
             .to_string()
             .into_response();
     }
+    if let Some(address) = uri.path().strip_prefix("/laender/") {
+        let sites = script.sites.lock().unwrap();
+        return match sites.get(address) {
+            Some(answer) => answer.clone().into_response(),
+            None => StatusCode::NOT_FOUND.into_response(),
+        };
+    }
     if !is_gemini && uri.path() != "/responses" {
         script.others.lock().unwrap().push(uri.to_string());
         let response = commons(&uri);
@@ -459,6 +469,7 @@ fn new_agent(root: &Path, origin: &str, limits: Limits) -> Arc<Agent> {
             &format!("{origin}/feiertage"),
             Some(&format!("{origin}/stundenplan")),
         ),
+        official: Official::at(&format!("{origin}/laender")),
         data,
         limits,
         state: agent::State::default(),
@@ -8789,6 +8800,7 @@ async fn finds_a_section_in_the_curriculum_and_reads_it() {
         school: "Gymnasium".into(),
         added: in_days(0),
         has_text: true,
+        address: None,
         classes: vec![world.class],
     };
     assert_eq!(
@@ -8801,6 +8813,8 @@ async fn finds_a_section_in_the_curriculum_and_reads_it() {
             upper: None,
             all: vec![expected],
             is_due: false,
+            lower_search: Search::ByHand,
+            upper_search: Search::ByHand,
         }
     );
     let changed = agent.change_curriculum(id, "Physik Gymnasium", "Physik");
@@ -9055,6 +9069,174 @@ async fn chats_from_before_there_were_curricula_can_have_one() {
     let id = world.add_curriculum("alt.pdf").await;
     assert_eq!(world.curricula().await.lower, Some(id));
     assert_eq!(world.list().await.len(), 1);
+}
+
+const HAMBURG: &str = "www.hamburg.de/politik-und-verwaltung/behoerden/bsfb/veroeffentlichungen/bildungsplaene/gym-seki-122942";
+
+impl World {
+    /// The list of Hamburg has these documents on its other computer, and this class is in Hamburg.
+    async fn with_hamburg(documents: &[(&str, &str)]) -> Self {
+        let world = Self::with_curricula(vec![]).await;
+        let others = (0..16).map(|number| (format!("Fach {number}"), format!("fach{number}.pdf")));
+        let documents = documents
+            .iter()
+            .map(|(name, file)| ((*name).into(), (*file).into()));
+        let links = documents
+            .chain(others)
+            .map(|(name, file): (String, String)| {
+                format!("<a href='//dokumente.hamburg.de/{file}'>{name}</a>")
+            });
+        let page = format!("<html><body>{}</body></html>", links.collect::<String>());
+        world.site(HAMBURG, page);
+        world.set_state(FederalState::HH);
+        world.describe("Gymnasium", "Physik").await;
+        world
+    }
+
+    fn site(&self, address: &str, answer: impl Into<Vec<u8>>) {
+        let mut sites = self.script.sites.lock().unwrap();
+        sites.insert(address.into(), answer.into());
+    }
+
+    /// A PDF from "Downloads" is on the computer of Hamburg.
+    fn site_has(&self, name: &str) {
+        let file = std::fs::read(self.root.path().join("Downloads").join(name));
+        self.site(&format!("dokumente.hamburg.de/{name}"), file.unwrap());
+    }
+
+    async fn describe(&self, school: &str, subject: &str) {
+        let agent = &self.agent;
+        agent.set_subject(self.class, subject).await.unwrap();
+        let described = agent.describe_class(self.class, school, Some(8)).await;
+        described.unwrap();
+    }
+
+    async fn find(&self) -> Result<u32, CurriculumProblem> {
+        let found = self.agent.find_official_curricula(self.class, Level::Lower);
+        found.await.map(|list| list.number)
+    }
+
+    async fn load(&self, list: u32, document: u32) -> Result<u32, CurriculumProblem> {
+        let agent = &self.agent;
+        let loaded = agent.add_official_curriculum(self.class, Level::Lower, list, document);
+        loaded.await
+    }
+}
+
+#[tokio::test]
+async fn loads_a_curriculum_from_the_site_of_the_state() {
+    let documents = [("Physik (alt)", "alt.pdf"), ("Physik (neu)", "physik.pdf")];
+    let world = World::with_hamburg(&documents).await;
+    world.site_has("alt.pdf");
+    world.site_has("physik.pdf");
+    let known = world.curricula().await;
+    assert_eq!(
+        (known.lower_search, known.upper_search),
+        (Search::Possible, Search::Possible)
+    );
+    let list = world
+        .agent
+        .find_official_curricula(world.class, Level::Lower);
+    let list = list.await.unwrap();
+    assert_eq!(list.host, "www.hamburg.de");
+    let fitting = list.documents.iter().filter(|one| one.fits);
+    let fitting: Vec<_> = fitting.map(|one| one.title.as_str()).collect();
+    assert_eq!(fitting, ["Physik (alt)", "Physik (neu)"]);
+    // A search alone stores nothing.
+    assert_eq!(world.curricula().await, known);
+
+    let id = world.load(list.number, 1).await.unwrap();
+    let known = world.curricula().await;
+    assert_eq!((known.lower, known.upper), (Some(id), None));
+    let one = &known.all[0];
+    assert_eq!(one.title, "Bildungsplan Physik (neu)");
+    assert_eq!(
+        (one.state, one.school.as_str()),
+        (Some(FederalState::HH), "Gymnasium")
+    );
+    let address = "https://dokumente.hamburg.de/physik.pdf";
+    assert_eq!(one.address.as_deref(), Some(address));
+    // The same document again is no second curriculum.
+    assert_eq!(world.load(list.number, 1).await, Ok(id));
+    assert_eq!(world.curricula().await.all.len(), 1);
+
+    // Without room for another one nothing is loaded.
+    let query = "INSERT INTO curricula (title, subject, school, added, source, contents)
+                 SELECT title, subject, school, added, source || value, '' FROM curricula, json_each(?)";
+    let others = json!((1..20).collect::<Vec<_>>()).to_string();
+    world.database().execute(query, [others]).unwrap();
+    world.script.sites.lock().unwrap().clear();
+    let full = Err(CurriculumProblem::TooMany);
+    assert_eq!(world.load(list.number, 0).await, full);
+
+    // An address that is on no list leads nowhere.
+    let query = "UPDATE curricula SET address = 'https://fremd.test/physik.pdf'";
+    world.database().execute(query, []).unwrap();
+    assert_eq!(world.curricula().await.all[0].address, None);
+}
+
+#[tokio::test]
+async fn loads_nothing_for_a_class_that_has_changed() {
+    let world = World::with_hamburg(&[
+        ("Physik", "physik.pdf"),
+        ("Zu", "zu.pdf"),
+        ("Fort", "fort.pdf"),
+    ])
+    .await;
+    world.site_has("physik.pdf");
+    world.site_has("zu.pdf");
+    let list = world.find().await.unwrap();
+    let official = |problem| Err(CurriculumProblem::Official(problem));
+    world.describe("Stadtteilschule", "Physik").await;
+    assert_eq!(
+        world.load(list, 0).await,
+        official(OfficialProblem::Outdated)
+    );
+    world.describe("", "Physik").await;
+    assert_eq!(world.find().await, official(OfficialProblem::Incomplete));
+    world.describe("Gymnasium", "Physik").await;
+    world.set_state(FederalState::BY);
+    assert_eq!(world.find().await, official(OfficialProblem::ByHand));
+    world.set_state(FederalState::HH);
+    // The other class did not search.
+    let other = new_class(&world.agent, world.root.path().join("8c")).await;
+    world.agent.set_subject(other, "Physik").await.unwrap();
+    let described = world.agent.describe_class(other, "Gymnasium", Some(8));
+    described.await.unwrap();
+    let loaded = world
+        .agent
+        .add_official_curriculum(other, Level::Lower, list, 0);
+    assert_eq!(loaded.await, official(OfficialProblem::Outdated));
+
+    assert_eq!(world.load(list, 1).await, Err(CurriculumProblem::Locked));
+    assert_eq!(
+        world.load(list, 2).await,
+        official(OfficialProblem::Changed)
+    );
+    assert_eq!(world.curricula().await.all, []);
+    // While the app reads the document, the teacher says that it is another class.
+    let change = async {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        world.describe("Stadtteilschule", "Physik").await;
+    };
+    let (loaded, ()) = tokio::join!(world.load(list, 0), change);
+    assert_eq!(loaded, official(OfficialProblem::Outdated));
+    assert_eq!(world.curricula().await.all, []);
+}
+
+/// Format 9 had no addresses.
+#[tokio::test]
+async fn curricula_from_before_there_were_addresses_stay() {
+    let mut world = World::with_curricula(vec![]).await;
+    let id = world.add_curriculum("alt.pdf").await;
+    let format_9 = "ALTER TABLE curricula DROP COLUMN address; PRAGMA user_version = 9;";
+    world.database().execute_batch(format_9).unwrap();
+    world.restart();
+    let known = world.curricula().await;
+    assert_eq!(
+        (known.lower, known.all[0].address.clone()),
+        (Some(id), None)
+    );
 }
 
 #[tokio::test]

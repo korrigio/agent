@@ -25,7 +25,7 @@ use crate::files::{Class, Problem, Version, is_version, now, version_of, write_w
 use crate::one_line;
 
 /// What `Store::open` makes and converts to.
-pub(crate) const FORMAT: i32 = 9;
+pub(crate) const FORMAT: i32 = 10;
 
 /// Format 1. The current one is made from it step by step, also for a new database.
 const TABLES: &str = "
@@ -312,6 +312,12 @@ impl Store {
         if format < 9 {
             let tables = curricula::TABLES;
             database.execute_batch(&format!("BEGIN; {tables} PRAGMA user_version = 9; COMMIT;"))?;
+        }
+        if format < 10 {
+            let column = curricula::ADDRESS;
+            database.execute_batch(&format!(
+                "BEGIN; {column} PRAGMA user_version = 10; COMMIT;"
+            ))?;
         }
         let mut store = Self {
             database,

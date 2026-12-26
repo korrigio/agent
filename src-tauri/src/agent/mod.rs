@@ -43,17 +43,21 @@ use tokio_util::sync::CancellationToken;
 use crate::ai::{self, Ai, Choice, Message, Request, Round, Source, ToolResult};
 use crate::calendar::{Calendar, CalendarEvent, Part};
 use crate::files::{Class, FileService, Files, Opened, Problem, Version, version_of};
+use crate::official::Official;
 use crate::pages::Pages;
 use crate::settings::{Settings, SettingsFile, Wording};
 use crate::workspace::{self, Workspace};
 pub use added::{Added, Chosen, Refusal, Refused, SentFile, WaitingFile};
 pub use commons::Commons;
+pub(crate) use curricula::MAX_BYTES as MAX_CURRICULUM_BYTES;
 pub use curricula::{
     ClassCurricula, Curriculum, CurriculumProblem, ENDINGS as CURRICULUM_ENDINGS, Level,
 };
 pub use handover::{ChatOrigin, HandedOver};
 pub use news::News;
+pub(crate) use notes::words;
 pub use notes::{Note, Place, Section, SuggestedNote};
+pub(crate) use passages::is_divided;
 pub use pdfs::PdfOfDocument;
 pub use places::MarkedPlace;
 pub use search::{FoundChat, FoundMessage};
@@ -361,6 +365,8 @@ pub struct Agent {
     pub pages: Pages,
     pub commons: Commons,
     pub calendar: Calendar,
+    /// The sites of the states with their curricula.
+    pub official: Official,
     /// The app's own folder.
     pub data: PathBuf,
     pub limits: Limits,

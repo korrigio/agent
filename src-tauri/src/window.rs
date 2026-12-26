@@ -30,6 +30,7 @@ use crate::files::{
 };
 use crate::intake::{self, Drag, Drops, FileSource};
 use crate::messages::Clicks;
+use crate::official::OfficialList;
 use crate::settings::{Settings, SettingsFile};
 use crate::speech::{Dictation, DictationProblem, LoadProblem, Speech};
 
@@ -402,7 +403,8 @@ fn curricula_of(state: FederalState) -> &'static str {
     }
 }
 
-/// Opens the address of a source. The window only offers addresses that the AI service named as sources.
+/// Opens the address of a source. The window only offers addresses that the AI service named as sources, and those from which the app
+/// has loaded a curriculum.
 #[tauri::command]
 pub async fn open_link(address: String) -> Result<(), ai::Problem> {
     open_in_browser(&address)
@@ -683,6 +685,30 @@ pub async fn add_curriculum(
         Some(file) => agent.add_curriculum(class, level, file).await.map(Some),
         None => Ok(None),
     }
+}
+
+/// Reads the official list of the state and says which documents fit this class.
+#[tauri::command]
+pub async fn find_official_curricula(
+    agent: TheAgent<'_>,
+    class: u32,
+    level: Level,
+) -> Result<OfficialList, CurriculumProblem> {
+    agent.find_official_curricula(class, level).await
+}
+
+/// Loads a document of this list, which from now on is the curriculum of the class, and returns its number.
+#[tauri::command]
+pub async fn add_official_curriculum(
+    agent: TheAgent<'_>,
+    class: u32,
+    level: Level,
+    list: u32,
+    document: u32,
+) -> Result<u32, CurriculumProblem> {
+    agent
+        .add_official_curriculum(class, level, list, document)
+        .await
 }
 
 /// From now on this curriculum counts for the class, or none.

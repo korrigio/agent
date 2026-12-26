@@ -11,6 +11,7 @@ mod frames;
 mod intake;
 pub mod key_store;
 mod messages;
+pub mod official;
 pub mod pages;
 mod photo;
 mod settings;
@@ -40,6 +41,7 @@ use files::FileService;
 use intake::Drops;
 use key_store::SystemKeyStore;
 use messages::Clicks;
+use official::Official;
 use pages::{Converter, Pages, find_libre_office};
 use settings::SettingsFile;
 use speech::Speech;
@@ -110,6 +112,7 @@ fn set_up(app: &mut App) -> Result<(), Box<dyn Error>> {
         pages: supplied_pages(app.package_info(), find_libre_office(), &data.join("pages"))?,
         commons: Commons::default(),
         calendar: Calendar::new(data.clone(), keys),
+        official: Official::default(),
         data: data.clone(),
         limits: agent::Limits::default(),
         state: agent::State::default(),
@@ -202,6 +205,8 @@ fn commands() -> Builder<tauri::Wry> {
             window::read_curricula,
             window::describe_class,
             window::add_curriculum,
+            window::find_official_curricula,
+            window::add_official_curriculum,
             window::use_curriculum,
             window::confirm_curricula,
             window::change_curriculum,

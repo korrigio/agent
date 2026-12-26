@@ -718,6 +718,14 @@ fn refuses_a_database_that_the_app_has_not_written() {
         (CHATS, of_curricula("curricula SET source", "'../a'")),
         (
             CHATS,
+            of_curricula("curricula SET address", "'http://bildung.rlp.de/a.pdf'"),
+        ),
+        (
+            CHATS,
+            of_curricula("curricula SET address", "'https://a.test/' || printf('%.2000c', 'a')"),
+        ),
+        (
+            CHATS,
             of_curricula("curricula SET content", "zeroblob(50 * 1024 * 1024 + 1)"),
         ),
         (
@@ -742,7 +750,7 @@ fn refuses_a_database_that_the_app_has_not_written() {
         (CALENDAR, "CREATE VIEW v AS SELECT 1".into()),
         (CALENDAR, "DROP TABLE changes".into()),
     ];
-    let newer = [(HISTORY, 4), (CHATS, 10), (CALENDAR, 5)]
+    let newer = [(HISTORY, 4), (CHATS, 11), (CALENDAR, 5)]
         .map(|(store, format)| (store, format!("PRAGMA user_version = {format}")));
     let damaged = damaged.into_iter().map(|it| (it, BackupProblem::Damaged));
     let all = damaged.chain(newer.into_iter().map(|it| (it, BackupProblem::Newer)));
@@ -764,8 +772,8 @@ fn refuses_a_database_that_the_app_has_not_written() {
 fn right_curriculum() -> String {
     let source = version_of(b"lehrplan");
     format!(
-        "INSERT INTO curricula (title, subject, state, school, added, source, contents, content)
-             VALUES ('a', '', 'BY', '', '2027-01-18', '{source}', '', x'00');
+        "INSERT INTO curricula (title, subject, state, school, added, source, contents, content, address)
+             VALUES ('a', '', 'BY', '', '2027-01-18', '{source}', '', x'00', 'https://bildung.rlp.de/a.pdf');
          INSERT INTO curriculum_pages VALUES (1, 1, 'a');
          INSERT INTO curricula_in_use VALUES (1, 'lower', 1);
          INSERT INTO class_details VALUES (1, '', 8, '2027-07-31', NULL);"

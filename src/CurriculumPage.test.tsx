@@ -22,6 +22,7 @@ const physics: Curriculum = {
   school: "Gymnasium",
   added: "2026-12-26",
   hasText: true,
+  address: null,
   classes: [7, 8],
 };
 const scan: Curriculum = {
@@ -42,6 +43,8 @@ const EMPTY: ClassCurricula = {
   upper: null,
   all: [],
   isDue: false,
+  lowerSearch: "byHand",
+  upperSearch: "byHand",
 };
 
 let known: ClassCurricula;

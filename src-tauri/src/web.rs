@@ -2,7 +2,9 @@
 
 use std::time::Duration;
 
+use reqwest::header::LOCATION;
 use reqwest::{Client, Response, StatusCode};
+use url::Url;
 
 const PATIENCE: Duration = Duration::from_secs(30);
 /// Such services ask programs to say who they are.
@@ -74,4 +76,29 @@ pub async fn read_limited(mut response: Response, limit: usize) -> Result<Vec<u8
         bytes.extend_from_slice(&chunk);
     }
     Ok(bytes)
+}
+
+/// More of them lead nowhere.
+pub const MAX_REDIRECTS: usize = 3;
+
+/// Where an answer sends the app.
+pub enum Redirect {
+    /// It is no redirect.
+    Not,
+    To(Url),
+    /// It names no address, or one without protection.
+    Nowhere,
+}
+
+/// Reads where an answer to a request for this address leads. Nobody has asked there yet.
+pub fn redirect(response: &Response, address: &Url) -> Redirect {
+    if !response.status().is_redirection() {
+        return Redirect::Not;
+    }
+    let next = response.headers().get(LOCATION);
+    let next = next.and_then(|it| address.join(it.to_str().ok()?).ok());
+    match next.filter(|next| next.scheme() == "https") {
+        Some(next) => Redirect::To(next),
+        None => Redirect::Nowhere,
+    }
 }
