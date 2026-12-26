@@ -1528,3 +1528,19 @@ it and `drain-findings.sh` works through it.
 * **Proof:** tests that a new Word and a new PowerPoint file, one from a template, and one with a paragraph in English have the right languages, which fail without the change. One file opened in ONLYOFFICE with checking switched on, as a picture before and after.
 * **Found by:** the planning session on 2026-12-26, in a picture that Felix sent of his first solution.
 * **Impact class:** behaviour
+
+---
+
+## 2026-12-26 — filed through the inbox spool
+
+### 2026-12-26 — The agent checks a worksheet as a pupil who sees only the sheet
+
+* **ID:** f-20261226-12 · **Status:** open · **Area:** lessons · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Defect:** the agent solves its tasks and looks at the pages for errors of layout, but nothing makes it look at the sheet as a pupil does. On the first real worksheet (2026-12-26) a drawing already had an arrow through the point at which the pupils should draw the direction of the force, so the answer was printed there. The introduction also changed within two sentences from "Vergleiche mit deinem Partner" to "Tauscht". It made the solution from this sheet later and did not notice either.
+* **Where:** "Tasks and solutions" in `src-tauri/src/agent/teaching.md`, "Checking and saving" in `instructions.md`.
+* **Goal:** before the agent saves a new sheet, it goes through the finished pages once with fixed, short questions: Does a picture, a heading, an example or a later task give an answer away? Is everything there that is needed to solve it, and can what is to be drawn or measured be drawn or measured in this picture? Is there room for the answer that is expected? Is the form of address the same everywhere? Can the tasks be done in the time of the lesson? It corrects what it finds without talking about it. Only what the teacher has to decide it says in one sentence. A few lines in the instructions, no second request to a model and no checklist in the chat.
+* **Together with:** f-20261226-09 (the solution as a filled-in sheet); both change the same paragraphs, so build them one after the other or at once.
+* **Failure scenario:** the teacher copies the sheet 28 times and notices in the lesson that the answer is printed on it.
+* **Proof:** the tests of the instructions. With a real account, noted in f-20261223-06: three sheets with a drawing to complete, before and after the change, and whether it takes noticeably longer.
+* **Found by:** the planning session, 2026-12-26, on the first sheet that Felix made.
+* **Impact class:** behaviour
