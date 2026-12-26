@@ -410,6 +410,8 @@ mark {
 
 .bar .chats {
   max-height: 38vh;
+  /* Room for the scrollbar, which would lie over the buttons of a chat. */
+  padding-right: 0.75rem;
   overflow-y: auto;
 }
 
@@ -968,7 +970,8 @@ button.more {
 /* The chat keeps its room, also with many of them. */
 .composer > :is(.marks, .attached) {
   max-height: 7rem;
-  padding: 0.5rem 0;
+  /* The scrollbar has room beside the buttons. */
+  padding: 0.5rem 1rem 0.5rem 0;
   overflow-y: auto;
 }
 
@@ -1188,11 +1191,12 @@ button.more {
   flex: 1;
   flex-direction: column;
   gap: 1rem;
-  width: 100%;
-  max-width: 44rem;
+  align-self: center;
+  /* Wider than the message field, so that the scrollbar has room beside what is said. */
+  width: calc(100% + 2rem);
+  max-width: 46rem;
   min-height: 0;
-  padding-bottom: 1rem;
-  margin: 0 auto;
+  padding: 0 1rem 1rem;
   overflow-y: auto;
 }
 
@@ -2949,6 +2953,9 @@ progress {
 
 :is(.lessons-of-chat, .hand-over) ul {
   max-height: 50vh;
+  /* Room for the scrollbar. */
+  padding-right: 1rem;
+  margin-right: -1rem;
   overflow-y: auto;
 }
 
