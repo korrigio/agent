@@ -1294,7 +1294,7 @@ it and `drain-findings.sh` works through it.
 
 ### 2026-12-26 — The app loads the curriculum of Bavaria, Baden-Württemberg and Saxony by itself
 
-* **ID:** f-20261226-01 · **Status:** open · **Area:** agent · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20261226-01 · **Status:** handled · **Area:** agent · **Root:** - · **Entry:** build · **Blocked:** none
 * **Filed from:** 608d90a3-e392-4db7-ad90-86910c54b400
 
 * **Defect:** since f-20261225-15 the app finds and loads the curriculum for ten states. In Bavaria, Baden-Württemberg and Saxony the teacher still adds the file by hand, because these states publish the text as web pages and not, or not only, as one PDF for each subject.
@@ -1307,3 +1307,15 @@ it and `drain-findings.sh` works through it.
 * **Proof:** as in f-20261225-15: an invented page for each state, one with a changed structure, one with an old and a new version side by side, and by hand two subjects of each state.
 * **Found by:** Claude Code (Opus 5.6) while building f-20261225-15, 2026-12-26.
 * **Impact class:** behaviour
+* **Handled 2026-12-26** in 8d513a1, decision d-20261226-04.
+* **Built:** the page "Lehrplan" of a class finds and loads the plans of Bavaria, Baden-Württemberg and Saxony with the same two clicks and the same rules as those of the ten states: Gymnasium, Realschule and Mittelschule in Bavaria; Gymnasium, Gemeinschaftsschule, Realschule and Werkrealschule/Hauptschule in Baden-Württemberg; Gymnasium, Oberschule and Gemeinschaftsschule in Saxony.
+* **Open question answered:** a "page" is an entry of the state's own table of contents. It begins with its headings, and the agent names these and no number. Of a tree the app loads all pages that the plan itself links, 22 to 47 at the pace of the site, or nothing.
+* **Other than this entry said:** Saxony has a PDF for each plan, so it is read like the ten states. New plans in Baden-Württemberg (V3.0) are one page; only the older ones are trees. Its PDFs are forbidden for programs. The page with all curricula of Bavaria as PDF is empty at the moment: the state is revising them, perhaps until the end of 2026.
+* **By hand as before:** Förderschule in the three states, and V2 of Englisch and Französisch in Baden-Württemberg, which are only there as PDFs. The window names these.
+* **Reused:** the asking, `robots.txt`, lists and matching of f-20261225-15, and the parts of text files of f-20261225-14; the store has no new format. A search in ChessRiddle Studio, Korrigio and Hermes found nothing that reads these sites or makes text of web pages.
+* **Proof by hand, 2026-12-26:** the app's own code searched for Physik and Geschichte in year 8 and Mathematik in year 12 in the three states and loaded 12 plans: five of Bavaria as text, three of Saxony as PDF, and of Baden-Württemberg two old trees (90 and 100 s) and two new pages. The headings of a plan of Bavaria and one of Baden-Württemberg and Saxony's list of subjects were compared with Chrome and agree. A second script compared the text of seven real pages sentence by sentence: only formulas differ, where the app writes "^", "_" and "(Bild)". The ten other states were asked again and still work.
+* **Known limits:** screenshots are with made-up answers in Chrome; the built app was not clicked through. Formulas that are pictures stay pictures: the text says that there is one. Saxony's list is an address that the site's own script uses, so it can change without notice; then the way by hand stays.
+* **CI:** run 51947829341 green on Linux, Windows and macOS; the workspace job of macOS got a machine only in its second attempt.
+* **Review:** the quota of the reviewing model was exhausted, so all reviews ran on the model family that also wrote the code.
+* **Rejected:** see d-20261226-04.
+<!-- ledger-meta {"command":"close","effect_lines":11,"effect_sha256":"4ed75384039376e182f698250d8a59bb82b08423e248d046e637e27b5af16e36","header_sha256":"8e25d19ca92ed22f2d2b4f0d6e824d3735fbf989316ff6fda76a568d844c65f4","header_status":"handled","input_sha256":"f78f7513070b19acdcece283c7afe9782f138a92bdadbcd0689a079a8c0bc822","kind":"mutation-receipt","operation":"5ee406b13cdd098f74bbbeca356a0fed84921ce7e7b5551162394526a20631e3","options":{"section":null},"request_id_sha256":null,"results":["f-20261226-01"],"target":"f-20261226-01","v":1} -->
