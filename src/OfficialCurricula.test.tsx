@@ -19,7 +19,7 @@ const LIST: OfficialList = {
     { title: "Kerncurriculum Physik (alt)", about: ["Gymnasium", "bis 2030"], fits: true },
     { title: "Kerncurriculum Physik (neu)", about: ["Gymnasium"], fits: true },
   ],
-  hasMore: false,
+  outOfReach: [],
 };
 const loaded: Curriculum = {
   id: 9,
@@ -123,17 +123,32 @@ test("shows what fits, and the teacher chooses between the old and the new one",
   await vi.waitFor(() => expect(calls.at(-1)).toEqual(["open_link", { address: loaded.address }]));
 });
 
+test("names what fits but cannot be loaded", async () => {
+  // Two of them can have the same name.
+  const outOfReach = ["Physik (V2)", "Physik (V2)"];
+  found = { ...LIST, outOfReach };
+  await show();
+  find();
+  const names = await screen.findByRole("list", { name: "Kann die App nicht laden" });
+  expect(within(names).getAllByText("Physik (V2)")).toHaveLength(2);
+  expect(titles()).toHaveLength(2);
+  // Then the subject is right, and only the app cannot load it.
+  found = { ...LIST, documents: [], outOfReach };
+  find();
+  await screen.findByText(/steht nichts, was die App für diese Klasse laden kann/);
+  expect(screen.queryByText(/heißt das Fach dort anders/)).toBeNull();
+});
+
 test("everything in the list is one click away, also when nothing fits", async () => {
   found = {
     ...LIST,
     documents: LIST.documents.map((one) => ({ ...one, fits: false })),
-    hasMore: true,
   };
   await show();
   find();
   await screen.findByText(/steht nichts, was zu Schulart, Jahrgangsstufe und Fach passt/);
   expect(titles()).toEqual([]);
-  expect(screen.getByText(/noch mehr, was die App nicht laden kann/)).toBeTruthy();
+  expect(screen.queryByText(/die App kann es nicht laden/)).toBeNull();
   fireEvent.click(button("Alle 3 Dokumente dieser Liste zeigen"));
   expect(titles()).toHaveLength(3);
   expect(screen.queryByRole("button", { name: /Dokumente dieser Liste/ })).toBeNull();

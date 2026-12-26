@@ -231,8 +231,8 @@ pub fn tools() -> Vec<Tool> {
         ),
         tool(
             "search_curriculum",
-            "Searches in the curriculum of this class and says on which pages the words are. Without words it shows the table \
-             of contents.",
+            "Searches in the curriculum of this class and says on which pages or parts the words are. Without words it shows the \
+             table of contents.",
             json!({
                 "words": text("Few German words of the topic, as a curriculum would name it. Endings do not matter."),
                 "level": level,
@@ -241,11 +241,11 @@ pub fn tools() -> Vec<Tool> {
         ),
         tool(
             "read_curriculum",
-            "Gives you the text of pages of the curriculum of this class, at most 10 in one call. Pages without text come as \
+            "Gives you the text of pages or parts of the curriculum of this class, at most 10 in one call. Pages without text come as \
              pictures, at most 5.",
             json!({
-                "first": number("First page, as search_curriculum counts them."),
-                "last": number("Last page, the first one if left out."),
+                "first": number("First page or part, as search_curriculum counts them."),
+                "last": number("Last page or part, the first one if left out."),
                 "as_pictures": {
                     "type": "boolean",
                     "description": "Shows you the pages. Only when the text of a table or a figure cannot be understood.",

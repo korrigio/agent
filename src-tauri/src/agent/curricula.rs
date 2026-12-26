@@ -23,8 +23,8 @@ use crate::ai::{Picture, PictureFormat, ToolCall};
 use crate::calendar::{Day, FederalState};
 use crate::files::{Problem, Unread, is_version, read_chosen, version_of};
 use crate::official::{
-    NotLoaded, OfficialList, OfficialProblem, Search, Wanted, is_official, is_stored_address,
-    possible_search,
+    Content, NotLoaded, OfficialList, OfficialProblem, Search, Text, Wanted, is_official,
+    is_stored_address, possible_search,
 };
 use crate::one_line;
 use crate::pages::{PagesError, Seen, ending_of};
@@ -57,7 +57,8 @@ const PLAIN: &[&str] = &["txt", "md"];
 /// The endings of the files that the teacher can choose.
 pub const ENDINGS: &[&str] = &["pdf", "docx", "doc", "odt", "txt", "md"];
 
-/// From format 8 to 9 of the chats. A curriculum from a text file has no `content`, and its pages are only parts.
+/// From format 8 to 9 of the chats. A curriculum from a text file or from web pages has no `content`, and its
+/// pages are only parts.
 pub const TABLES: &str = "
 CREATE TABLE curricula (
     id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, subject TEXT NOT NULL, state TEXT, school TEXT NOT NULL,
@@ -211,7 +212,7 @@ impl From<PagesError> for CurriculumProblem {
     }
 }
 
-/// What the script in the workspace has read, and what is kept of the file.
+/// What was read of a curriculum, and what is kept of its file.
 #[derive(Deserialize)]
 struct Read {
     contents: String,
@@ -220,13 +221,56 @@ struct Read {
     content: Option<Vec<u8>>,
 }
 
-/// A file that can become a curriculum.
+impl Read {
+    /// The limits count for every curriculum, wherever it is from.
+    fn within_limits(mut self) -> Result<Self, CurriculumProblem> {
+        if self.pages.len() > MAX_PAGES {
+            return Err(CurriculumProblem::TooLarge);
+        }
+        if self.pages.is_empty() {
+            return Err(CurriculumProblem::Empty);
+        }
+        let shorten = |text: &mut String, most| {
+            if let Some((end, _)) = text.char_indices().nth(most) {
+                text.truncate(end);
+            }
+        };
+        shorten(&mut self.contents, MAX_CONTENTS);
+        for page in &mut self.pages {
+            shorten(page, MAX_PAGE_TEXT);
+        }
+        Ok(self)
+    }
+}
+
+/// What can become a curriculum.
 struct Given {
     name: String,
-    ending: String,
-    bytes: Vec<u8>,
+    material: Material,
     /// From where the app has loaded it.
     address: Option<String>,
+}
+
+enum Material {
+    File {
+        ending: String,
+        bytes: Vec<u8>,
+    },
+    /// The app has read it already.
+    Read(Read),
+}
+
+impl Material {
+    /// The same for the same file or text.
+    fn source(&self) -> String {
+        match self {
+            Self::File { bytes, .. } => version_of(bytes),
+            Self::Read(read) => {
+                let all = json!([read.contents, read.pages]);
+                version_of(all.to_string().as_bytes())
+            }
+        }
+    }
 }
 
 /// A curriculum that a class uses.
@@ -821,8 +865,7 @@ impl Agent {
         })??;
         let given = Given {
             name,
-            ending,
-            bytes,
+            material: Material::File { ending, bytes },
             address: None,
         };
         self.keep_curriculum(class, level, given, None).await
@@ -879,8 +922,17 @@ impl Agent {
         let loaded = self.official.load(&wanted, list, document).await?;
         let given = Given {
             name: loaded.title,
-            ending: "pdf".into(),
-            bytes: loaded.bytes,
+            material: match loaded.content {
+                Content::Pdf(bytes) => Material::File {
+                    ending: "pdf".into(),
+                    bytes,
+                },
+                Content::Text(Text { contents, parts }) => Material::Read(Read {
+                    contents,
+                    pages: parts,
+                    content: None,
+                }),
+            },
             address: Some(loaded.address),
         };
         self.keep_curriculum(class, level, given, Some(&wanted))
@@ -900,7 +952,7 @@ impl Agent {
         }
     }
 
-    /// Reads a file and stores it, unless it is there already. `found_for` is the class for which the app has found it itself.
+    /// Reads what was given and stores it, unless it is there already. `found_for` is the class for which the app has found it itself.
     async fn keep_curriculum(
         &self,
         class: u32,
@@ -909,7 +961,7 @@ impl Agent {
         found_for: Option<&Wanted>,
     ) -> Result<u32, CurriculumProblem> {
         self.check_still(class, found_for).await?;
-        let source = version_of(&given.bytes);
+        let source = given.material.source();
         let known = self.store(|store| {
             let subject = store.subject(Some(class))?.unwrap_or_default();
             store.known_curriculum(&source, &subject)
@@ -921,9 +973,11 @@ impl Agent {
         if self.store(|store| store.count_curricula())? >= MAX_CURRICULA {
             return Err(CurriculumProblem::TooMany);
         }
-        let read = self
-            .read_curriculum_file(given.bytes, &given.ending)
-            .await?;
+        let read = match given.material {
+            Material::File { ending, bytes } => self.read_curriculum_file(bytes, &ending).await?,
+            Material::Read(read) => read,
+        };
+        let read = read.within_limits()?;
         self.check_still(class, found_for).await?;
         let state = self.settings().state;
         let origin = (given.name.as_str(), given.address.as_deref());
@@ -988,21 +1042,6 @@ impl Agent {
             eprintln!("a curriculum cannot be used: {reason}");
             CurriculumProblem::Damaged
         })?;
-        if read.pages.len() > MAX_PAGES {
-            return Err(CurriculumProblem::TooLarge);
-        }
-        if read.pages.is_empty() {
-            return Err(CurriculumProblem::Empty);
-        }
-        let shorten = |text: &mut String, most| {
-            if let Some((end, _)) = text.char_indices().nth(most) {
-                text.truncate(end);
-            }
-        };
-        shorten(&mut read.contents, MAX_CONTENTS);
-        for page in &mut read.pages {
-            shorten(page, MAX_PAGE_TEXT);
-        }
         read.content = (!is_plain).then_some(document.bytes);
         Ok(read)
     }

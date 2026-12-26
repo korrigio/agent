@@ -11,13 +11,40 @@ use super::robots::Rules;
 use super::{NotLoaded, OfficialProblem, is_own};
 use crate::web::{MAX_REDIRECTS, Redirect, Unfinished, read_limited, redirect};
 
-/// The largest list has 0.7 MB.
-const MAX_PAGE: usize = 4 * 1024 * 1024;
 const MAX_RULES: usize = 500 * 1024;
 /// For one request with its whole answer.
 const PAGE_PATIENCE: Duration = Duration::from_secs(30);
 /// The largest document has 17 MB, and the internet of a school can be slow.
 const DOCUMENT_PATIENCE: Duration = Duration::from_secs(300);
+
+/// A kind of text that a site gives.
+pub(super) struct Kind {
+    /// Without this in it, it is not complete.
+    end: &'static str,
+    /// Bytes.
+    most: usize,
+    patience: Duration,
+}
+
+/// The largest list has 0.7 MB.
+pub(super) const PAGE: Kind = Kind {
+    end: "</html>",
+    most: 4 * 1024 * 1024,
+    patience: PAGE_PATIENCE,
+};
+/// The largest plan that is one page has 10 MB.
+pub(super) const PLAN: Kind = Kind {
+    end: "</html>",
+    most: 20 * 1024 * 1024,
+    patience: DOCUMENT_PATIENCE,
+};
+/// It has 2.2 MB.
+pub(super) const SITEMAP: Kind = Kind {
+    end: "</urlset>",
+    ..PLAN
+};
+/// What a script gets. Who reads it looks for its end.
+pub(super) const ANSWER: Kind = Kind { end: "", ..PAGE };
 /// Nobody waits longer than this in front of the window. A site that wants more is not asked.
 const LONGEST_WAIT: Duration = Duration::from_secs(30);
 
@@ -66,11 +93,11 @@ impl<'a> Site<'a> {
         }
     }
 
-    /// The text of a whole page.
-    pub async fn page(&mut self, address: &Url) -> Result<String, OfficialProblem> {
-        let response = self.open(address, PAGE_PATIENCE).await?;
-        let text = read_text(address, response, MAX_PAGE).await?;
-        if !text.to_ascii_lowercase().contains("</html>") {
+    /// A whole text of this kind.
+    pub async fn text(&mut self, address: &Url, kind: &Kind) -> Result<String, OfficialProblem> {
+        let response = self.open(address, kind.patience).await?;
+        let text = read_text(address, response, kind.most).await?;
+        if !text.to_ascii_lowercase().contains(kind.end) {
             log(address, "the page has no end");
             return Err(OfficialProblem::Changed);
         }

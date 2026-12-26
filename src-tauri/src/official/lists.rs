@@ -2,8 +2,9 @@
 //! their `robots.txt` and their terms of use. An address here can only be corrected by a new version of the app: that keeps the app
 //! from ever being sent elsewhere, and until then the teacher adds the file by hand.
 //!
-//! By hand for good: HB forbids to store its documents, SL refuses programs, and TH allows only a few search engines. BW, BY and SN
-//! have the texts as web pages, not as documents.
+//! By hand for good: HB forbids to store its documents, SL refuses programs, and TH allows only a few search engines.
+//!
+//! BW and BY have the texts as web pages. BW has PDFs of them too, but its `robots.txt` forbids programs to load them.
 
 use crate::agent::Level;
 use crate::calendar::FederalState;
@@ -23,6 +24,12 @@ pub(super) enum Form {
     SubjectsWithTables,
     /// A page for each subject with links, and sentences above them that say from when they count (SH).
     SubjectsWithLinks,
+    /// What the script of a page gets, for all subjects and then for each one (SN). A plan has a page that links its PDF.
+    Answers,
+    /// All pages of the site (BY). A plan is one of them.
+    Sitemap,
+    /// A table of plans, each of which is one page or a tree of them (BW).
+    Plans,
 }
 
 pub(super) struct Page {
@@ -47,6 +54,19 @@ pub(super) struct List {
 
 const BB_HOST: &str = "bildungsserver.berlin-brandenburg.de";
 
+/// The last number is how many plans there are: with one the answer is this plan and not the subjects.
+const SN_GYMNASIUM: Page = Page {
+    address: "https://www.schulportal.sachsen.de/lplandb/?rs=onchangeLehrplansucheSchulart2&rsargs[]=1&rsargs[]=2&rsargs[]=2",
+    about: "Gymnasium",
+    least: 21,
+};
+const SN_OBERSCHULE: Page = Page {
+    address: "https://www.schulportal.sachsen.de/lplandb/?rs=onchangeLehrplansucheSchulart2&rsargs[]=1&rsargs[]=4&rsargs[]=2",
+    about: "Oberschule",
+    least: 12,
+};
+const BY_SITEMAP: &str = "https://www.lehrplanplus.bayern.de/sitemap.xml";
+
 /// The computers of a state, also of one whose list depends on the type of the school.
 fn hosts(state: FederalState) -> &'static [&'static str] {
     use FederalState::*;
@@ -54,6 +74,8 @@ fn hosts(state: FederalState) -> &'static [&'static str] {
         BB => &[BB_HOST],
         // Some documents are on the server of Brandenburg.
         BE => &["www.berlin.de", "berlin.de", BB_HOST],
+        BW => &["www.bildungsplaene-bw.de"],
+        BY => &["www.lehrplanplus.bayern.de"],
         HE => &["kultus.hessen.de"],
         HH => &["www.hamburg.de", "dokumente.hamburg.de"],
         MV => &["www.bildung-mv.de"],
@@ -61,14 +83,15 @@ fn hosts(state: FederalState) -> &'static [&'static str] {
         NW => &["lehrplannavigator.nrw.de"],
         RP => &["bildung.rlp.de"],
         SH => &["fachportal.lernnetz.de"],
+        SN => &["www.schulportal.sachsen.de"],
         ST => &["www.bildung-lsa.de"],
-        BW | BY | HB | SL | SN | TH => &[],
+        HB | SL | TH => &[],
     }
 }
 
-pub(super) const STATES: [FederalState; 10] = {
+pub(super) const STATES: [FederalState; 13] = {
     use FederalState::*;
-    [BB, BE, HE, HH, MV, NI, NW, RP, SH, ST]
+    [BB, BE, BW, BY, HE, HH, MV, NI, NW, RP, SH, SN, ST]
 };
 
 /// All computers of all states.
@@ -132,6 +155,54 @@ pub(super) fn list(state: FederalState, school: &str, level: Level) -> Option<Li
                 about: "Klasse 1 bis 10",
                 least: 16,
             }],
+        ),
+        BW => (
+            Form::Plans,
+            &[],
+            "Bildungsplan",
+            match school {
+                "Gymnasium" => &[Page {
+                    address: "https://www.bildungsplaene-bw.de/,Lde/30823692",
+                    about: "Gymnasium",
+                    least: 57,
+                }],
+                "Gemeinschaftsschule" if is_upper => &[Page {
+                    address: "https://www.bildungsplaene-bw.de/,Lde/30877176",
+                    about: "Oberstufe an Gemeinschaftsschulen",
+                    least: 28,
+                }],
+                "Gemeinschaftsschule" | "Realschule" | "Werkrealschule oder Hauptschule" => {
+                    &[Page {
+                        address: "https://www.bildungsplaene-bw.de/,Lde/32179352",
+                        about: "Gemeinsamer Bildungsplan der Sekundarstufe I",
+                        least: 23,
+                    }]
+                }
+                _ => return None,
+            },
+        ),
+        BY => (
+            Form::Sitemap,
+            &[],
+            "Lehrplan",
+            match school {
+                "Gymnasium" => &[Page {
+                    address: BY_SITEMAP,
+                    about: "Gymnasium",
+                    least: 150,
+                }],
+                "Realschule" => &[Page {
+                    address: BY_SITEMAP,
+                    about: "Realschule",
+                    least: 70,
+                }],
+                "Mittelschule" => &[Page {
+                    address: BY_SITEMAP,
+                    about: "Mittelschule",
+                    least: 70,
+                }],
+                _ => return None,
+            },
         ),
         HE if is_upper => (
             Form::Links,
@@ -293,6 +364,19 @@ pub(super) fn list(state: FederalState, school: &str, level: Level) -> Option<Li
                 least: 16,
             }],
         ),
+        SN => (
+            Form::Answers,
+            &[],
+            "Lehrplan",
+            match school {
+                "Gymnasium" => &[SN_GYMNASIUM],
+                "Oberschule" => &[SN_OBERSCHULE],
+                // It teaches by the plans of both.
+                "Gemeinschaftsschule" if is_upper => &[SN_GYMNASIUM],
+                "Gemeinschaftsschule" => &[SN_OBERSCHULE, SN_GYMNASIUM],
+                _ => return None,
+            },
+        ),
         ST => (
             Form::LinksBelowSubjects,
             &[
@@ -323,7 +407,7 @@ pub(super) fn list(state: FederalState, school: &str, level: Level) -> Option<Li
         ),
         // A type of another state: the teacher can have chosen another one since.
         HH => return None,
-        BW | BY | HB | SL | SN | TH => return None,
+        HB | SL | TH => return None,
     };
     Some(List {
         hosts: hosts(state),
@@ -341,7 +425,7 @@ fn has_upper_level(state: FederalState, school: &str) -> bool {
         BE => &["Gemeinschaftsschule", "Integrierte Sekundarschule"],
         HH => &["Stadtteilschule"],
         RP => &["Integrierte Gesamtschule"],
-        SH => &["Gemeinschaftsschule"],
+        BW | SH | SN => &["Gemeinschaftsschule"],
         _ => &[],
     };
     school == "Gymnasium" || others.contains(&school)

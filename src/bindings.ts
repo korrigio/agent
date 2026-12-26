@@ -1408,8 +1408,8 @@ export type OfficialList = {
 	host: string,
 	/**  In the order of the state. */
 	documents: OfficialDocument[],
-	/**  Something that fits is on another computer, where the app loads nothing. */
-	hasMore: boolean,
+	/**  The titles of those that fit but that the app cannot load. */
+	outOfReach: string[],
 };
 
 /**  Why there is no list or no document. Nothing was stored then. */

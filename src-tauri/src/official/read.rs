@@ -1,5 +1,5 @@
-//! Reads the documents out of a list. What a site sends is untrusted: a list is read as a whole or not at all, and its texts are only
-//! texts.
+//! Reads the documents out of a list, and what the page of a single plan has. What a site sends is untrusted: a list is read as a
+//! whole or not at all, and its texts are only texts.
 
 use std::collections::{HashMap, HashSet};
 
@@ -10,10 +10,11 @@ use url::Url;
 use super::OfficialProblem;
 use super::fits::years_in;
 use super::lists::{Form, List, Page};
+use super::text::{Layout, Section, Text, put_together, read_plan, read_section};
 use crate::agent::{is_divided, words};
 use crate::one_line;
 
-/// The longest list has 126.
+/// The longest list has 310.
 const MAX_ENTRIES: usize = 500;
 /// Characters.
 const MAX_TITLE: usize = 200;
@@ -36,19 +37,19 @@ pub(super) struct Entry {
     pub years: Option<(u8, u8)>,
     /// A curriculum, and nothing that is only beside it.
     pub is_curriculum: bool,
-    /// It is on a computer that the app does not ask.
-    pub is_foreign: bool,
+    /// The app does not load it: it is on another computer, or the site does not want programs there.
+    pub is_out_of_reach: bool,
 }
 
 type Entries = Result<Vec<Entry>, OfficialProblem>;
 
-fn changed<T>(why: &str) -> Result<T, OfficialProblem> {
-    eprintln!("a list of curricula is not as the app knows it: {why}");
+pub(super) fn changed<T>(why: &str) -> Result<T, OfficialProblem> {
+    eprintln!("a list or a plan is not as the app knows it: {why}");
     Err(OfficialProblem::Changed)
 }
 
 /// One line without the signs for dividing words, and not too long.
-fn clean(text: &str, most: usize) -> String {
+pub(super) fn clean(text: &str, most: usize) -> String {
     let seen = one_line(&text.replace('\u{ad}', ""));
     match seen.char_indices().nth(most) {
         Some((end, _)) => format!("{} …", seen[..end].trim_end()),
@@ -57,7 +58,7 @@ fn clean(text: &str, most: usize) -> String {
 }
 
 /// What stands in a part of a page. A line can end in the middle of a word: "Gesellschafts-<br>wissenschaften" (MV).
-fn text_of(node: &NodeRef<'_>) -> String {
+pub(super) fn text_of(node: &NodeRef<'_>) -> String {
     let mut lines = vec![String::new()];
     for inner in node.descendants_it() {
         match lines.last_mut() {
@@ -153,6 +154,19 @@ impl<'a> Reader<'a> {
         if self.entries.iter().any(|one| one.address == address) {
             return Ok(None);
         }
+        let is_out_of_reach = is_foreign(&address);
+        let entry = self.keep(address, title, is_curriculum, is_out_of_reach)?;
+        Ok(Some(entry))
+    }
+
+    /// The same without a look at its address.
+    fn keep(
+        &mut self,
+        address: Url,
+        title: String,
+        is_curriculum: bool,
+        is_out_of_reach: bool,
+    ) -> Result<&mut Entry, OfficialProblem> {
         if self.entries.len() == MAX_ENTRIES {
             return changed("it is far too long");
         }
@@ -160,18 +174,21 @@ impl<'a> Reader<'a> {
         self.entries.push(Entry {
             years: years_in(&title),
             about: about.map(str::to_owned).into_iter().collect(),
-            is_foreign: is_foreign(&address),
+            is_out_of_reach,
             address,
             title,
             subjects: String::new(),
             schools: Vec::new(),
             is_curriculum,
         });
-        Ok(self.entries.last_mut())
+        Ok(self.entries.last_mut().expect("it was just put there"))
     }
 
     fn finish(self) -> Entries {
-        let count = self.entries.iter().filter(|one| one.is_curriculum).count();
+        // With other addresses than the app knows, all plans of BW would be out of reach.
+        let has_plans = matches!(self.list.form, Form::Plans);
+        let is_there = |one: &&Entry| one.is_curriculum && !(has_plans && one.is_out_of_reach);
+        let count = self.entries.iter().filter(is_there).count();
         match count >= self.page.least {
             true => Ok(self.entries),
             false => changed(&format!("it has only {count} curricula")),
@@ -181,13 +198,20 @@ impl<'a> Reader<'a> {
 
 /// The documents of a page that has all of them.
 pub(super) fn read(list: &List, page: &Page, address: &Url, html: &str) -> Entries {
-    let document = Document::from(html);
+    // A sitemap is no page: it only has addresses.
+    let document = Document::from(if matches!(list.form, Form::Sitemap) {
+        ""
+    } else {
+        html
+    });
     let mut reader = Reader::new(list, page, base_of(&document, address));
     match list.form {
         Form::Links | Form::LinksBelowSubjects => read_links(&mut reader, &document)?,
         Form::Entries => read_entries(&mut reader, &document)?,
         Form::Results => read_results(&mut reader, &document)?,
-        Form::SubjectsWithTables | Form::SubjectsWithLinks => {
+        Form::Plans => read_plans(&mut reader, &document)?,
+        Form::Sitemap => read_sitemap(&mut reader, html)?,
+        Form::SubjectsWithTables | Form::SubjectsWithLinks | Form::Answers => {
             return changed("it has no documents itself");
         }
     }
@@ -247,12 +271,13 @@ pub(super) fn read_subject(list: &List, address: &Url, html: &str) -> Entries {
     reader.finish()
 }
 
+pub(super) fn is_heading(node: &NodeRef<'_>) -> bool {
+    ["h1", "h2", "h3", "h4", "h5", "h6"]
+        .iter()
+        .any(|name| node.has_name(name))
+}
+
 fn read_links(reader: &mut Reader<'_>, document: &Document) -> Result<(), OfficialProblem> {
-    let is_heading = |node: &NodeRef<'_>| {
-        ["h1", "h2", "h3", "h4", "h5"]
-            .iter()
-            .any(|name| node.has_name(name))
-    };
     let (mut heading, mut sentence) = (String::new(), String::new());
     for node in document.root().descendants_it() {
         if is_heading(&node) {
@@ -523,6 +548,365 @@ fn read_tables(reader: &mut Reader<'_>, document: &Document) -> Result<(), Offic
         }
     }
     Ok(())
+}
+
+/// The plans of BW.
+fn read_plans(reader: &mut Reader<'_>, document: &Document) -> Result<(), OfficialProblem> {
+    const HEADINGS: [&str; 4] = [
+        "Kürzel",
+        "Version",
+        "Fachbezeichnung mit Fassung",
+        "Datum (Fassung)",
+    ];
+    let tables = document.select("table");
+    let mut tables = tables.nodes().iter();
+    let Some(table) = tables.find(|table| headings(table) == HEADINGS) else {
+        return changed("its table is missing");
+    };
+    for row in rows::<{ HEADINGS.len() }>(table)? {
+        let [_, version, name, since] = row.map(|cell| (clean(&text_of(&cell), MAX_TITLE), cell));
+        // Some rows are empty.
+        if name.0.is_empty() {
+            continue;
+        }
+        let link = name.1.descendants_it().find(|node| node.has_name("a"));
+        let Some(href) = link.and_then(|link| link.attr("href")) else {
+            return changed("a plan has no address");
+        };
+        let (version, since) = (version.0, since.0);
+        // The first version does not say so.
+        let title = match name.0.contains("(V") {
+            true => name.0,
+            false => format!("{} ({version})", name.0),
+        };
+        let begins = [
+            "/,Lde/BP2016BW_ALLG_",
+            "/,Lde/DE_BW_BILDUNGSPLAENE_GEN2X_BPBW_ALLG_",
+        ];
+        let address = reader.base.join(href.trim()).ok();
+        let is_plan = |it: &Url| begins.iter().any(|begin| it.path().starts_with(begin));
+        if let Some(address) = address.filter(|it| super::is_address(it) && !is_plan(it)) {
+            // Several of them lead to the same page, which only has PDFs.
+            let (is_curriculum, is_out_of_reach) = (true, true);
+            reader.keep(address, title, is_curriculum, is_out_of_reach)?;
+        } else if let Some(entry) = reader.add(&href, title, true)? {
+            entry.about.push(format!("Fassung {version} vom {since}"));
+        }
+    }
+    Ok(())
+}
+
+/// The names of subjects in BY that its addresses only have in short.
+const SHORT_NAMES: &[(&str, &str)] = &[
+    ("ar", "Archäologie"),
+    ("biolog-chem-praktikum", "Biologisch-chemisches Praktikum"),
+    ("buchfuehrung", "Buchführung"),
+    (
+        "bwl-rechnungswesen",
+        "Betriebswirtschaftslehre / Rechnungswesen",
+    ),
+    ("chi", "Chinesisch"),
+    ("daz", "Deutsch als Zweitsprache"),
+    ("ernaehrung_und_gesundheit", "Ernährung und Gesundheit"),
+    ("es", "Ernährung und Soziales"),
+    ("franzoesisch", "Französisch"),
+    ("geol", "Geologie"),
+    ("gpg", "Geschichte/Politik/Geographie"),
+    ("ir", "Israelitische Religionslehre"),
+    ("it", "Informationstechnologie"),
+    ("iu", "Islamischer Unterricht"),
+    ("nt", "Natur und Technik"),
+    ("nt_gym", "Natur und Technik"),
+    ("or", "Orthodoxe Religionslehre"),
+    ("pln", "Polnisch"),
+    ("ps", "Psychologie"),
+    ("pug", "Politik und Gesellschaft"),
+    (
+        "sozialwissenschaftl-arbeitsfelder",
+        "Sozialwissenschaftliche Arbeitsfelder",
+    ),
+    ("stb", "Tanz- und Bewegungskünstetheater"),
+    ("sug", "Sport und Gesellschaft"),
+    ("t", "Technik"),
+    ("tast", "Tastschreiben"),
+    ("tr", "Türkisch"),
+    ("tsh", "Tschechisch"),
+    ("tuf", "Theater und Film"),
+    ("wib", "Wirtschaft und Beruf"),
+    ("wik", "Wirtschaft und Kommunikation"),
+];
+
+/// The same for the different plans of one subject and year.
+const VARIANTS: &[(&str, &str)] = &[
+    ("erhoeht", "erhöhtes Anforderungsniveau"),
+    ("grundlegend", "grundlegendes Anforderungsniveau"),
+    (
+        "grundlegend-1-2-3",
+        "grundlegendes Anforderungsniveau, 1. bis 3. Fremdsprache",
+    ),
+    (
+        "grundlegend-3",
+        "grundlegendes Anforderungsniveau, 3. Fremdsprache",
+    ),
+    (
+        "grundlegend-spaet",
+        "grundlegendes Anforderungsniveau, spät beginnend",
+    ),
+    ("regulaer", "regulär"),
+    ("spaet", "spät beginnend"),
+    ("spaet-fremdsprache", "spät beginnende Fremdsprache"),
+    ("1fs", "1. Fremdsprache"),
+    ("2fs", "2. Fremdsprache"),
+    ("fs3", "3. Fremdsprache"),
+    ("1-fremdsprache", "1. Fremdsprache"),
+    ("2-fremdsprache", "2. Fremdsprache"),
+    ("1-2-fremdsprache", "1. und 2. Fremdsprache"),
+    ("3-fremdsprache", "3. Fremdsprache"),
+    ("mittlere-reife-klasse", "Mittlere-Reife-Klasse"),
+    ("mittlere-reife-zug", "Mittlere-Reife-Zug"),
+];
+
+/// A part of an address in the words of the state. One that the app does not know stays as it is.
+fn written(part: &str, known: &[(&str, &str)]) -> String {
+    if let Some((_, name)) = known.iter().find(|(short, _)| *short == part) {
+        return (*name).into();
+    }
+    if let Some(groups) = part.strip_prefix("wpfg") {
+        return format!("Wahlpflichtfächergruppe {groups}");
+    }
+    let capital = |word: &str| match word {
+        "und" => word.to_owned(),
+        _ => {
+            let mut signs = word.chars();
+            let first = signs.next().into_iter().flat_map(char::to_uppercase);
+            first.chain(signs.clone()).collect()
+        }
+    };
+    let words = part.split(['-', '_']).map(capital);
+    words.collect::<Vec<_>>().join(" ")
+}
+
+/// The plans of one type of school in BY: ".../fachlehrplan/gymnasium/12/physik/grundlegend".
+fn read_sitemap(reader: &mut Reader<'_>, sitemap: &str) -> Result<(), OfficialProblem> {
+    let school = reader.page.about;
+    for rest in sitemap.split("<loc>").skip(1) {
+        let Some((address, _)) = rest.split_once("</loc>") else {
+            return changed("an address has no end");
+        };
+        let Ok(mut address) = Url::parse(address.trim()) else {
+            continue;
+        };
+        // Some plans are there again for each of their entries.
+        address.set_fragment(None);
+        let parts: Vec<_> = address.path().split('/').skip(1).collect();
+        let ["fachlehrplan", of, year, subject, variants @ ..] = &parts[..] else {
+            continue;
+        };
+        let (true, Ok(year)) = (*of == school.to_lowercase(), year.parse::<u8>()) else {
+            continue;
+        };
+        let title = clean(
+            &format!("{} {year}", written(subject, SHORT_NAMES)),
+            MAX_TITLE,
+        );
+        let variants = variants.iter().map(|part| written(part, VARIANTS));
+        let variants = clean(&variants.collect::<Vec<_>>().join(", "), MAX_REMARK);
+        if let Some(entry) = reader.add(address.as_str(), title, true)? {
+            entry.years = Some((year, year));
+            entry.about.push(format!("Jahrgangsstufe {year}"));
+            if !variants.is_empty() {
+                entry.about.push(variants);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The page behind an answer of SN, which is a text in a script.
+fn page_in(answer: &str) -> Result<Document, OfficialProblem> {
+    let mut signs = answer.trim_start().chars();
+    let mut page = String::with_capacity(answer.len());
+    if signs.next() == Some('\'') {
+        while let Some(sign) = signs.next() {
+            match sign {
+                '\'' => return Ok(Document::from(page)),
+                '\\' => match signs.next() {
+                    Some('n' | 'r' | 't') => page.push(' '),
+                    Some(sign) => page.push(sign),
+                    None => break,
+                },
+                _ => page.push(sign),
+            }
+        }
+    }
+    changed("an answer is no complete text")
+}
+
+/// The value with this name behind the question mark, if it is a number. Only numbers come out of the answers of SN.
+fn number_in(address: &Url, name: &str) -> Option<u32> {
+    let (_, value) = address.query_pairs().find(|(key, _)| key == name)?;
+    value.parse().ok()
+}
+
+/// The subjects of a type of school in SN, with the addresses of the answers that have their plans.
+pub(super) fn read_answer_subjects(
+    page: &Page,
+    address: &Url,
+    answer: &str,
+) -> Result<Vec<(String, Url)>, OfficialProblem> {
+    let document = page_in(answer)?;
+    let school = address.query_pairs().filter(|(key, _)| key == "rsargs[]");
+    let school = school.map(|(_, value)| value).nth(1).unwrap_or_default();
+    let mut subjects = Vec::new();
+    for link in document.select("a[href*='showAuswahlFach(']").nodes() {
+        // "javascript:showAuswahlFach(1, 21, 'f', 1)"
+        let href = link.attr("href").unwrap_or_default();
+        let number = href.split(',').nth(1).map(|number| number.trim().parse());
+        let Some(Ok::<u32, _>(number)) = number else {
+            return changed("a subject has no number");
+        };
+        let mut address = address.clone();
+        // The last number is only for vocational schools.
+        address.set_query(Some(&format!(
+            "rs=onchangeLehrplansucheFach2&rsargs[]=1&rsargs[]={school}&rsargs[]={number}&rsargs[]=0"
+        )));
+        subjects.push((clean(&text_of(link), MAX_TITLE), address));
+    }
+    match subjects.len() >= page.least {
+        true => Ok(subjects),
+        false => changed(&format!("it has only {} subjects", subjects.len())),
+    }
+}
+
+/// The plans of one subject in SN. Materials stand below them.
+pub(super) fn read_answer(list: &List, page: &Page, address: &Url, answer: &str) -> Entries {
+    let document = page_in(answer)?;
+    let page = Page { least: 1, ..*page };
+    let mut reader = Reader::new(list, &page, address.clone());
+    for link in document.select("a[href*='lplanid=']").nodes() {
+        let href = link.attr("href").and_then(|href| address.join(&href).ok());
+        let Some(number) = href.and_then(|href| number_in(&href, "lplanid")) else {
+            return changed("a plan has no number");
+        };
+        // "Physik", " (2004)", ", Überarbeitung 2026"
+        let beside = link.parent().map(|parent| parent.element_children());
+        let beside = beside.unwrap_or_default().into_iter();
+        let beside = beside.filter(|one| one.has_name("span"));
+        let mut beside = beside.map(|one| clean(&text_of(&one), MAX_REMARK));
+        let title = format!("{} {}", text_of(link), beside.next().unwrap_or_default());
+        let title = clean(&title, MAX_TITLE);
+        let address = format!("/lplandb/lehrplan/{number}");
+        if let Some(entry) = reader.add(&address, title, true)? {
+            let beside = beside.map(|text| text.trim_start_matches([',', ' ']).to_owned());
+            entry.about.extend(beside.filter(|text| !text.is_empty()));
+        }
+    }
+    reader.finish()
+}
+
+/// Where the page of a plan in SN has its PDF.
+pub(super) fn read_pdf_link(address: &Url, html: &str) -> Result<Url, OfficialProblem> {
+    let number = address.path().rsplit('/').next().unwrap_or_default();
+    let begin = format!("/lplandb/lehrplan/file/{number}/");
+    let document = Document::from(html);
+    let links = document.select("a[href]");
+    let links = links.nodes().iter().filter_map(|link| link.attr("href"));
+    let mut links = links.filter_map(|href| address.join(&href).ok());
+    match links.find(|link| link.path().starts_with(&begin)) {
+        Some(link) => Ok(link),
+        None => changed("the page of a plan has no PDF"),
+    }
+}
+
+/// How much of a plan its page has.
+pub(super) enum Plan {
+    Whole(Text),
+    /// The pages that together are the plan.
+    Tree(Vec<Url>),
+}
+
+/// The title of a plan in BY, and its text.
+pub(super) fn read_year(html: &str) -> Result<(String, Text), OfficialProblem> {
+    let document = Document::from(html);
+    // "Fachlehrplan", "Physik 8", "Gymnasium, Physik, Jahrgangsstufe 8"
+    let title = document.select("#content__intro h1");
+    let title = title.nodes().first().map(text_of).unwrap_or_default();
+    let last = document.select("#content__intro h1 small:last-child");
+    let last = last.nodes().last().map(text_of).unwrap_or_default();
+    let (title, last) = (clean(&title, MAX_REMARK), clean(&last, MAX_REMARK));
+    let title = title.strip_suffix(&last).unwrap_or(&title).trim();
+    if title.is_empty() {
+        return changed("a plan has no title");
+    }
+    let layout = Layout {
+        contents: "#flyer a[href^='#']",
+        text: "#content__sections",
+        left_out: &["footer"],
+    };
+    let sections = read_plan(&document, title, &layout)?;
+    Ok((title.into(), put_together(&sections)?))
+}
+
+/// The largest tree that was seen has 47.
+const MAX_BRANCHES: usize = 80;
+
+/// The page of a plan in BW: a new one has all its text, an old one only links.
+pub(super) fn read_bw(address: &Url, title: &str, html: &str) -> Result<Plan, OfficialProblem> {
+    let document = Document::from(html);
+    let contents = "ul.nav-list a[href^='#']";
+    if document.select(contents).exists() {
+        let layout = Layout {
+            contents,
+            text: "#textcontent",
+            left_out: &["references_icons", "references_boxes", "figure__copyright"],
+        };
+        let sections = read_plan(&document, title, &layout)?;
+        return Ok(Plan::Whole(put_together(&sections)?));
+    }
+    let links = document.select(&format!("main .{BW_CONTENTS} a[href]"));
+    let mut branches = Vec::new();
+    for link in links.nodes() {
+        let branch = link.attr("href").and_then(|href| address.join(&href).ok());
+        let Some(mut branch) = branch else {
+            return changed("a page of a plan has no address");
+        };
+        branch.set_fragment(None);
+        if !branches.contains(&branch) {
+            branches.push(branch);
+        }
+    }
+    match branches.len() {
+        1..=MAX_BRANCHES => Ok(Plan::Tree(branches)),
+        count => changed(&format!("a plan has {count} pages")),
+    }
+}
+
+const BW_CONTENTS: &str = "composedcontent-ls_bp_fach";
+
+/// One page of an old plan in BW.
+pub(super) fn read_branch(html: &str) -> Result<Section, OfficialProblem> {
+    let document = Document::from(html);
+    // "Bildungspläne 2016", "Gymnasium" and the plan stand above every page.
+    let above = document.select(".breadcrumb__item-label");
+    let above = above.nodes().iter().skip(3);
+    let above: Vec<_> = above.map(|one| clean(&text_of(one), MAX_TITLE)).collect();
+    let main = document.select("main");
+    let Some(main) = main.nodes().first().filter(|_| !above.is_empty()) else {
+        return changed("a page of a plan has no heading or no text");
+    };
+    let left_out = [
+        BW_CONTENTS,
+        "breadcrumb",
+        "BP_LEFTHAND",
+        "BP_RIGHTHAND",
+        "bereichsnavigationDiv",
+        "bildungsplan-download-link",
+        "bplink-cont",
+        // Links to the other pages of the plan. Those in a text have another class.
+        "link--internal",
+        "uhlayercont",
+    ];
+    read_section(*main, above, &left_out)
 }
 
 /// Documents with the same title also show the name of their file: sometimes only that says which one is newer (BB).

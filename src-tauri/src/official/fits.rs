@@ -63,6 +63,7 @@ const SAME: &[&[&str]] = &[
 ];
 
 const SCIENCES: &[&str] = &[
+    "natur und technik",
     "naturwissenschaften",
     "naturwissenschaftliche fächer",
     "nawi",
@@ -76,6 +77,7 @@ const SOCIAL: &[&str] = &[
     "weltkunde",
 ];
 const LANGUAGES: &[&str] = &[
+    "2 fremdsprache",
     "moderne fremdsprachen",
     "neuere fremdsprachen",
     "neuere sprachen",
@@ -88,6 +90,8 @@ const FOREIGN_LANGUAGES: &[&str] = &[
     "englisch",
     "farsi",
     "französisch",
+    // "Herkunftssprache - Ersatz für 2. Fremdsprache" (SN) is only for this one.
+    "herkunftssprache",
     "italienisch",
     "japanisch",
     "neugriechisch",

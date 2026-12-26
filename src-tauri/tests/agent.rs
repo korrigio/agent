@@ -8813,8 +8813,8 @@ async fn finds_a_section_in_the_curriculum_and_reads_it() {
             upper: None,
             all: vec![expected],
             is_due: false,
-            lower_search: Search::ByHand,
-            upper_search: Search::ByHand,
+            lower_search: Search::Possible,
+            upper_search: Search::Possible,
         }
     );
     let changed = agent.change_curriculum(id, "Physik Gymnasium", "Physik");
@@ -9175,6 +9175,86 @@ async fn loads_a_curriculum_from_the_site_of_the_state() {
     assert_eq!(world.curricula().await.all[0].address, None);
 }
 
+/// In Bavaria a year of a subject is a web page. Its parts are found by their headings, and it has no pages to look at.
+#[tokio::test]
+async fn reads_a_curriculum_that_is_a_web_page() {
+    let world = World::with_curricula(vec![
+        search("Reflexion"),
+        search(""),
+        read(3, 9),
+        call(
+            "read_curriculum",
+            json!({ "first": 2, "as_pictures": true }),
+        ),
+        say("Da."),
+    ])
+    .await;
+    let site = "www.lehrplanplus.bayern.de";
+    let plan = format!("{site}/fachlehrplan/gymnasium/8/physik");
+    let addresses = (0..150).map(|number| format!("{site}/fachlehrplan/gymnasium/9/fach{number}"));
+    let addresses = addresses.chain([plan.clone()]);
+    let addresses = addresses.map(|address| format!("<loc>https://{address}</loc>"));
+    let sitemap = format!("<urlset>{}</urlset>", addresses.collect::<String>());
+    world.site(&format!("{site}/sitemap.xml"), sitemap);
+    let page = |optics: &str| {
+        format!(
+            "<html><body><section id='content__intro'><h1>Physik 8 <small>Gymnasium</small></h1></section>
+             <nav id='flyer'><ol><li><a href='#1'>1 Strom</a></li><li><a href='#2'>2 Optik</a><ol>
+             <li><a href='#3'>2.1 Spiegel</a></li></ol></li></ol></nav><div id='content__sections'>
+             <h2 id='1'>Strom</h2><p>Spannung messen</p><h2 id='2'>Optik</h2><p>Licht und Schatten</p>
+             <h3 id='3'>Spiegel</h3><p>{optics}</p></div></body></html>"
+        )
+    };
+    world.site(&plan, page("das Reflexionsgesetz anwenden"));
+    world.set_state(FederalState::BY);
+    world.describe("Gymnasium", "Physik").await;
+    let list = world
+        .agent
+        .find_official_curricula(world.class, Level::Lower);
+    let list = list.await.unwrap();
+    let place = list.documents.iter().position(|one| one.fits).unwrap() as u32;
+    let id = world.load(list.number, place).await.unwrap();
+    // The same text again is no second one, and another one does not replace it for other classes.
+    assert_eq!(world.load(list.number, place).await, Ok(id));
+    let known = world.curricula().await;
+    assert_eq!((known.lower, known.all.len()), (Some(id), 1));
+    let one = &known.all[0];
+    assert_eq!(
+        (one.title.as_str(), one.has_text),
+        ("Lehrplan Physik 8", true)
+    );
+    assert_eq!(one.address, Some(format!("https://{plan}")));
+
+    let chat = world.finish("Was steht zur Reflexion im Lehrplan?").await;
+    let results = world.results();
+    assert!(results[0].contains("is on 1 part"), "{}", results[0]);
+    assert!(results[0].contains("- part 3"), "{}", results[0]);
+    assert!(
+        results[1].contains("2 Optik: part 2\n  2.1 Spiegel: part 3"),
+        "{}",
+        results[1]
+    );
+    let part = "=== part 3 ===\n2 Optik > 2.1 Spiegel\ndas Reflexionsgesetz anwenden";
+    assert!(results[2].ends_with(part), "{}", results[2]);
+    assert!(
+        results[3].contains("only text and has no pages"),
+        "{}",
+        results[3]
+    );
+    // The refused look is no step.
+    assert_eq!(curriculum_steps(&chat).len(), 3);
+
+    // The state has changed its page.
+    world.site(&plan, page("Bilder am Spiegel erklären"));
+    let new = world.load(list.number, place).await.unwrap();
+    let known = world.curricula().await;
+    assert_eq!((known.lower, known.all.len()), (Some(new), 2));
+    world.site(&plan, page("").replace("<p>Spannung messen</p>", ""));
+    let refused = world.load(list.number, place).await;
+    let changed = Err(CurriculumProblem::Official(OfficialProblem::Changed));
+    assert_eq!(refused, changed);
+}
+
 #[tokio::test]
 async fn loads_nothing_for_a_class_that_has_changed() {
     let world = World::with_hamburg(&[
@@ -9195,7 +9275,7 @@ async fn loads_nothing_for_a_class_that_has_changed() {
     world.describe("", "Physik").await;
     assert_eq!(world.find().await, official(OfficialProblem::Incomplete));
     world.describe("Gymnasium", "Physik").await;
-    world.set_state(FederalState::BY);
+    world.set_state(FederalState::TH);
     assert_eq!(world.find().await, official(OfficialProblem::ByHand));
     world.set_state(FederalState::HH);
     // The other class did not search.

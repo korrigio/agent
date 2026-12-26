@@ -564,7 +564,7 @@ async fn shows_the_old_and_the_new_curriculum_of_each_state() {
         ]
     );
     // The one of all states is on another computer.
-    assert_eq!((found.has_more, found.documents.len()), (true, 3));
+    assert_eq!((found.out_of_reach.len(), found.documents.len()), (1, 3));
     // Every subject has its own page, and only the one that fits was asked for.
     assert!(
         !world
@@ -713,6 +713,18 @@ async fn a_missing_page_of_a_subject_is_no_shorter_list() {
     assert_eq!(search().await, Err(OfficialProblem::Changed));
     world.put(&sciences, table(&row.replace("/a.", "/b.")));
     assert_eq!(search().await.unwrap().documents.len(), 2);
+    // A subject whose only curriculum is on another computer is no change of the list.
+    let foreign = row.replace("/a.pdf", "https://fremd.test/a.pdf");
+    world.put(&sciences, table(&foreign));
+    let found = search().await.unwrap();
+    assert_eq!((found.documents.len(), found.out_of_reach.len()), (1, 1));
+    // The pages of two subjects can have the same one.
+    world.put(
+        &format!("https://www.bildung-mv.de{physics}"),
+        table(&foreign),
+    );
+    let found = search().await.unwrap();
+    assert_eq!((found.documents.len(), found.out_of_reach.len()), (0, 1));
     let mut other = wanted(MV, "Gymnasium", Level::Lower);
     other.subject = "Töpfern".into();
     assert_eq!(
@@ -798,7 +810,8 @@ async fn loads_only_what_the_teacher_chose_from_the_last_search() {
     world.put(PHYSICS, Answer::Bytes(b"\n%PDF-1.7 Physik".into()));
     let loaded = world.load().await.unwrap();
     assert_eq!(loaded.title, "Bildungsplan Physik");
-    assert_eq!((loaded.address.as_str(), loaded.bytes.len()), (PHYSICS, 16));
+    assert_eq!(loaded.address, PHYSICS);
+    assert_eq!(loaded.content, Content::Pdf(b"\n%PDF-1.7 Physik".into()));
     let asked = world.asked();
     let list = HAMBURG.trim_start_matches("https://");
     let document = PHYSICS.trim_start_matches("https://");
@@ -872,7 +885,8 @@ async fn asks_only_the_computers_on_the_list() {
     // What is on other computers is never offered.
     let world = World::with_physics("https://fremd.test/physik.pdf").await;
     let found = world.official.search(hamburg()).await.unwrap();
-    assert!(found.has_more && !found.documents.iter().any(|one| one.fits));
+    assert_eq!(found.out_of_reach, ["Physik"]);
+    assert!(!found.documents.iter().any(|one| one.fits));
     assert_eq!(found.documents.len(), 48);
 }
 
@@ -1034,7 +1048,25 @@ fn knows_which_lists_it_can_read() {
     };
     type Schools = &'static [&'static str];
     // With an own list for both levels, only for the lower one, and for none.
-    let types: [(FederalState, Schools, Schools, Schools); 10] = [
+    let types: [(FederalState, Schools, Schools, Schools); 13] = [
+        (
+            BW,
+            &["Gymnasium", "Gemeinschaftsschule"],
+            &["Realschule", "Werkrealschule oder Hauptschule"],
+            &["Förderschule"],
+        ),
+        (
+            BY,
+            &["Gymnasium"],
+            &["Mittelschule", "Realschule"],
+            &["Förderschule"],
+        ),
+        (
+            SN,
+            &["Gymnasium", "Gemeinschaftsschule"],
+            &["Oberschule"],
+            &["Förderschule"],
+        ),
         (
             BB,
             &["Gymnasium", "Gesamtschule"],
@@ -1113,7 +1145,7 @@ fn knows_which_lists_it_can_read() {
     }
     // The class can still have a type of another state.
     assert_eq!(of(HH, "Realschule"), [false, false]);
-    for state in [BW, BY, HB, SL, SN, TH] {
+    for state in [HB, SL, TH] {
         assert_eq!(of(state, "Gymnasium"), [false, false]);
         assert_eq!(
             possible_search(Some(state), "", "", Level::Lower),
@@ -1144,6 +1176,8 @@ fn every_list_is_on_the_computers_of_its_state() {
         "Sekundarschule",
         "Gemeinschaftsschule",
         "Stadtteilschule",
+        "Mittelschule",
+        "Oberschule",
     ];
     for state in lists::STATES {
         for (school, level) in schools
@@ -1177,6 +1211,13 @@ fn recognises_the_subject_and_the_years() {
             "Sozialkunde",
             true,
         ),
+        ("2. Fremdsprache", "Französisch", true),
+        (
+            "Herkunftssprache - Ersatz für 2. Fremdsprache",
+            "Französisch",
+            false,
+        ),
+        ("Herkunftssprache im Wahlbereich", "Herkunftssprache", true),
         ("Religion, evangelische", "Ev. Religion", true),
         ("Religion", "Katholische Religionslehre", true),
         ("Katholische Religionslehre", "Evangelische Religion", false),
@@ -1239,48 +1280,804 @@ fn stores_and_links_only_its_own_addresses() {
     }
 }
 
-/// By hand, because it asks the real sites: `cargo test --lib real_sites -- --ignored --nocapture`. Compare what it prints with
+const BY_LIST: &str = "https://www.lehrplanplus.bayern.de/sitemap.xml";
+const BY_PLAN: &str = "https://www.lehrplanplus.bayern.de/fachlehrplan/gymnasium/8/physik";
+const BW_LIST: &str = "https://www.bildungsplaene-bw.de/,Lde/30823692";
+const BW_OLD: &str = "https://www.bildungsplaene-bw.de/,Lde/BP2016BW_ALLG_GYM_PH.V2";
+const BW_NEW: &str =
+    "https://www.bildungsplaene-bw.de/,Lde/DE_BW_BILDUNGSPLAENE_GEN2X_BPBW_ALLG_GYM_PH(V3.0)";
+const SN_SITE: &str = "https://www.schulportal.sachsen.de/lplandb/";
+
+/// The addresses of BY, with these and many others.
+fn sitemap(plans: &[&str], others: usize) -> String {
+    let others = (0..others).map(|number| format!("fachlehrplan/gymnasium/9/fach{number}"));
+    let plans = plans.iter().map(|plan| (*plan).to_owned()).chain(others);
+    let plans = plans
+        .map(|plan| format!("<url>\n<loc>https://www.lehrplanplus.bayern.de/{plan}</loc>\n</url>"));
+    format!("<urlset>{}</urlset>", plans.collect::<String>())
+}
+
+/// The table of BW: version, name, date and address.
+fn plans(rows: &[(&str, &str, &str, &str)], others: usize) -> String {
+    let row = |cells: [&str; 4]| {
+        let cells = cells.map(|cell| format!("<td><div>{cell}</div></td>"));
+        format!("<tr>{}</tr>", cells.concat())
+    };
+    let link = |name: &str, address: &str| format!("<a href='{address}'>{name}</a>");
+    let rows = rows
+        .iter()
+        .map(|(version, name, since, address)| row(["PH", version, &link(name, address), since]));
+    let others = (0..others).map(|number| {
+        let address = format!("/,Lde/BP2016BW_ALLG_GYM_F{number}");
+        row([
+            "F",
+            "V1",
+            &link(&format!("Fach {number}"), &address),
+            "2016-03-23",
+        ])
+    });
+    let rows: String = rows.chain([row([""; 4])]).chain(others).collect();
+    html(&format!(
+        "<table><tr><th>Kürzel</th><th>Version</th><th>Fachbezeichnung mit Fassung</th><th>Datum (Fassung)</th></tr>{rows}</table>"
+    ))
+}
+
+/// A text as a script of SN gets it.
+fn answer_with(page: &str) -> String {
+    let page = page.replace('\\', "\\\\").replace('\'', "\\'");
+    let page = page.replace('"', "\\\"").replace('\n', "\\r\\n");
+    format!("'{page}'*SJX-SCRIPT*\n $('#a').hide();")
+}
+
+fn saxon_subjects(names: &[&str], others: usize) -> String {
+    let others = (0..others).map(|number| format!("Fach {number}"));
+    let names = names.iter().map(|name| (*name).to_owned()).chain(others);
+    let names = (21..).zip(names).map(|(number, name)| {
+        format!(
+            "<li><a href=\"javascript:showAuswahlFach(1, {number}, 'f', 1)\">\n{name} </a></li>"
+        )
+    });
+    answer_with(&format!("<ul>{}</ul>", names.collect::<String>()))
+}
+
+fn saxon_list(school: u32) -> String {
+    format!("{SN_SITE}?rs=onchangeLehrplansucheSchulart2&rsargs[]=1&rsargs[]={school}&rsargs[]=2")
+}
+
+fn saxon_subject(school: u32, subject: u32) -> String {
+    format!(
+        "{SN_SITE}?rs=onchangeLehrplansucheFach2&rsargs[]=1&rsargs[]={school}&rsargs[]={subject}&rsargs[]=0"
+    )
+}
+
+/// The plans of a subject, with some material below them.
+fn saxon_plans(plans: &[(u32, &str, &str)]) -> String {
+    let plans = plans.iter().map(|(number, year, more)| {
+        format!(
+            "<li><div><a href=\"/lplandb/index.php?lplanid={number}&amp;lplansc=x\">Physik</a><span> ({year})</span><span>, {more}</span></div></li>"
+        )
+    });
+    let plans: String = plans.collect();
+    answer_with(&format!(
+        "<ul><li><b>Lehrplan</b></li>{plans}</ul><ul><li><a href=\"/lplandb/material/1/x\">Material</a></li></ul>"
+    ))
+}
+
+/// The page of a plan in BY: the entries of its table of contents, and what is in its text.
+fn year_page(contents: &str, text: &str) -> String {
+    html(&format!(
+        "<main><section id='content__intro'><h1><small>Fachlehrplan</small> Physik 8 – Versuche <small>Gymnasium, Physik, Jahrgangsstufe 8</small></h1></section>
+         <nav id='flyer'><ol>{contents}</ol></nav><div id='content__sections'>{text}</div></main>"
+    ))
+}
+
+const YEAR_CONTENTS: &str = "<li><a href='#1'>1 Strom</a></li>
+    <li><a href='#2'>2 Mechanik</a><ol><li><a href='#3'>2.1 Kräfte</a></li></ol></li><li><a href='#4'></a></li>";
+
+/// An entry in the text of BY.
+fn entry(id: u32, heading: &str, text: &str) -> String {
+    format!(
+        "<section><div class='header' id='{id}'><h2><strong>Ph8</strong> <span>{heading}</span></h2>
+         <div class='badge time'><span>ca. {id} Std.</span></div><button>Abschnitt hinzufügen</button></div>
+         <div class='content'>{text}</div><div class='footer'><span>Neu</span></div></section>"
+    )
+}
+
+fn year_text() -> String {
+    let current = "<h3>Kompetenz\u{ad}erwartungen</h3><p>Die Schülerinnen und Schüler ...</p><ul>
+        <li>rechnen mit R<sub>1</sub> und x<sup>2</sup>, <mark>z. B.</mark> am Netz.<dialog>Querverweise: Deutsch</dialog></li>
+        <li>zeichnen <img src='a.png' alt='einen Kreis'> und <img src='b.png'>.</li></ul>";
+    [
+        "<div class='header'></div><section><p>In diesem Jahr geht es um Versuche.</p></section>",
+        &entry(1, "Lernbereich 1: Strom", current),
+        &entry(2, "Lernbereich 2: Mechanik", ""),
+        &entry(3, "2.1 Kräfte", "<p>Kräfte messen</p>"),
+        &entry(4, "Lernbereich 3: Optik", "<p>Licht</p>"),
+        "<div id='info__toggle'><label>Weitere Informationen</label></div>",
+    ]
+    .concat()
+}
+
+/// The page of a new plan in BW.
+fn new_plan(text: &str) -> String {
+    let refs = "<div class='references_icons'>P</div><div class='references_boxes'><a href='#2.2(5)'>2.2 Verweis (5)</a></div>";
+    html(&format!(
+        "<main><nav id='nav-list'><a href='#1'>Zur vorherigen Übereinstimmung</a><a href='#1'>Zur nächsten Übereinstimmung</a>
+         <ul class='nav-list'><li><a href='#1'>1 Leitgedanken</a></li><li><a href='#3'>3 Inhalte</a><ul>
+         <li><a href='#3.1'>3.1 Klassen 7/8</a></li></ul></li></ul></nav>
+         <h1>Physik</h1><div id='textcontent'><h3 id='1'><button>1 Leitgedanken</button></h3><p>Physik ist überall.</p>
+         <div class='figure__copyright'>Alle Rechte vorbehalten</div><h3 id='3'><button>3 Inhalte</button></h3><h4 id='3.1'>3.1 Klas\u{ad}sen 7/8</h4>{text}{refs}</div></main>"
+    ))
+}
+
+const LEVELS: &str = "<table><thead><tr><th colspan='3'>Die Schülerinnen und Schüler können ...</th></tr></thead><tbody>
+    <tr class='bp_allg_content_item_table_niveau_bpx'><td>Niveau G</td><td>Niveau M</td><td>Niveau E</td></tr>
+    <tr id='3.1(1)'><td><div>(1.G)</div><div>Stoffe <b>nennen</b></div></td><td></td><td><div>(1.E)</div><div>Stoffe erklären</div></td></tr>
+    <tr><td>für alle</td></tr></tbody></table>";
+
+/// A page of an old plan in BW, with what stands beside the text.
+fn branch(above: &[&str], text: &str) -> String {
+    let above = ["Bildungspläne 2016", "Gymnasium", "Physik (V2)"]
+        .iter()
+        .chain(above);
+    let above =
+        above.map(|one| format!("<li><span class='breadcrumb__item-label'>{one}</span></li>"));
+    html(&format!(
+        "<main><div class='breadcrumb'><ol>{}</ol></div><div class='BP_LEFTHAND sticky'><table><tr><td>Hypothesen bilden</td></tr></table></div>
+         <div class='bereichsnavigationDiv'>Nachbar</div><div class='bildungsplan-download-link'><a href='/x'>Download als PDF</a></div>
+         {text}<div class='bplink-cont'>PG_01</div><div class='uhlayercont'>Material</div><div class='BP_RIGHTHAND sticky2'>Umsetzungshilfen</div></main>",
+        above.collect::<String>()
+    ))
+}
+
+fn old_plan(links: &[&str]) -> String {
+    let links = links
+        .iter()
+        .map(|link| format!("<tr><td><a href='{link}'>x</a></td></tr>"));
+    html(&format!(
+        "<main><a href='/,Lde/9685281'>Hinweis</a><section class='table composedcontent-ls_bp_fach'><table>{}</table></section></main>",
+        links.collect::<String>()
+    ))
+}
+
+impl World {
+    /// Finds Physik in the Gymnasium of this state and loads the document at this place among those that fit.
+    async fn load_from(&self, state: FederalState, place: usize) -> Result<Loaded, NotLoaded> {
+        let wanted = Wanted {
+            year: Some(8),
+            ..wanted(state, "Gymnasium", Level::Lower)
+        };
+        let list = self.official.search(wanted.clone()).await?;
+        let places = list.documents.iter().enumerate();
+        let mut fitting = places.filter(|(_, one)| one.fits);
+        let (document, _) = fitting.nth(place).unwrap();
+        self.official
+            .load(&wanted, list.number, document as u32)
+            .await
+    }
+
+    async fn text_from(&self, state: FederalState, place: usize) -> Result<Text, OfficialProblem> {
+        match self.load_from(state, place).await {
+            Ok(Loaded {
+                content: Content::Text(text),
+                ..
+            }) => Ok(text),
+            Err(NotLoaded::Other(problem)) => Err(problem),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    async fn with_baden() -> Self {
+        let world = Self::new().await;
+        let rows = [
+            (
+                "V2",
+                "Physik – Fassung vom 25. März 2022 (V2)",
+                "2022-03-25",
+                BW_OLD,
+            ),
+            (
+                "V3.0",
+                "Physik – Fassung vom 08. April 2026 (V3.0)",
+                "2026-04-08",
+                BW_NEW,
+            ),
+        ];
+        world.put(BW_LIST, plans(&rows, 60));
+        world
+    }
+}
+
+#[tokio::test]
+async fn finds_the_plans_of_the_states_with_web_pages() {
+    let world = World::new().await;
+    let search = async |state, school: &str, level, year, subject: &str| {
+        let wanted = Wanted {
+            year,
+            subject: subject.into(),
+            ..wanted(state, school, level)
+        };
+        world.official.search(wanted).await
+    };
+    let physics = [
+        "seite/hilfe",
+        "fachlehrplan/realschule/8/physik/wpfg1",
+        "fachlehrplan/realschule/8/physik/wpfg2-3",
+        "fachlehrplan/gymnasium/7/nt_gym",
+        "fachlehrplan/gymnasium/8/physik",
+        "fachlehrplan/gymnasium/8/physik#79003",
+        "fachlehrplan/gymnasium/8/pug",
+        "fachlehrplan/gymnasium/12/physik/grundlegend",
+        "fachlehrplan/gymnasium/12/physik/erhoeht",
+        "fachlehrplan/gymnasium/alle/physik",
+    ];
+    world.put(BY_LIST, sitemap(&physics, 150));
+    let found = search(BY, "Gymnasium", Level::Lower, Some(8), "Physik")
+        .await
+        .unwrap();
+    assert_eq!(fitting(&found), ["Physik 8 | Gymnasium | Jahrgangsstufe 8"]);
+    assert_eq!(found.documents.len(), 155);
+    let found = search(BY, "Gymnasium", Level::Lower, None, "Physik")
+        .await
+        .unwrap();
+    assert_eq!(fitting(&found).len(), 2);
+    let found = search(BY, "Gymnasium", Level::Lower, Some(8), "Politik")
+        .await
+        .unwrap();
+    assert_eq!(
+        fitting(&found),
+        ["Politik und Gesellschaft 8 | Gymnasium | Jahrgangsstufe 8"]
+    );
+    let found = search(BY, "Gymnasium", Level::Upper, Some(12), "Physik")
+        .await
+        .unwrap();
+    let begin = "Physik 12 | Gymnasium | Jahrgangsstufe 12 |";
+    assert_eq!(
+        fitting(&found),
+        [
+            format!("{begin} grundlegendes Anforderungsniveau"),
+            format!("{begin} erhöhtes Anforderungsniveau")
+        ]
+    );
+    let of_realschule: Vec<_> = (0..70)
+        .map(|it| format!("fachlehrplan/realschule/9/f{it}"))
+        .collect();
+    let of_realschule = of_realschule.iter().map(String::as_str).chain(physics);
+    world.put(BY_LIST, sitemap(&of_realschule.collect::<Vec<_>>(), 0));
+    let found = search(BY, "Realschule", Level::Lower, Some(8), "Physik")
+        .await
+        .unwrap();
+    let begin = "Physik 8 | Realschule | Jahrgangsstufe 8 | Wahlpflichtfächergruppe";
+    assert_eq!(
+        fitting(&found),
+        [format!("{begin} 1"), format!("{begin} 2-3")]
+    );
+    world.put(BY_LIST, sitemap(&physics, 150));
+    // The same addresses are too few for another type of school.
+    let found = search(BY, "Realschule", Level::Lower, Some(8), "Physik").await;
+    assert_eq!(found, Err(OfficialProblem::Changed));
+
+    // All that are only there as PDFs lead to the same page.
+    let rows = [
+        ("V1", "Physik", "2016-03-23", "/,Lde/BP2016BW_ALLG_GYM_PH"),
+        ("V2", "Physik – Fassung (V2)", "2022-03-25", BW_OLD),
+        ("V3.0", "Physik – Fassung (V3.0)", "2026-04-08", BW_NEW),
+        (
+            "V2",
+            "Englisch als erste Fremdsprache (V2)",
+            "2025-03-10",
+            "/23967688",
+        ),
+        (
+            "V2",
+            "Französisch als erste Fremdsprache (V2)",
+            "2025-03-10",
+            "/23967688",
+        ),
+        (
+            "V2",
+            "Französisch als zweite Fremdsprache (V2)",
+            "2025-03-10",
+            "/23967688",
+        ),
+    ];
+    world.put(BW_LIST, plans(&rows, 60));
+    let found = search(BW, "Gymnasium", Level::Lower, Some(8), "Physik")
+        .await
+        .unwrap();
+    assert_eq!(
+        fitting(&found),
+        [
+            "Physik (V1) | Gymnasium | Fassung V1 vom 2016-03-23",
+            "Physik – Fassung (V2) | Gymnasium | Fassung V2 vom 2022-03-25",
+            "Physik – Fassung (V3.0) | Gymnasium | Fassung V3.0 vom 2026-04-08",
+        ]
+    );
+    assert_eq!((found.documents.len(), found.out_of_reach.len()), (63, 0));
+    let found = search(BW, "Gymnasium", Level::Lower, Some(8), "Französisch")
+        .await
+        .unwrap();
+    assert!(fitting(&found).is_empty());
+    assert_eq!(
+        found.out_of_reach,
+        [
+            "Französisch als erste Fremdsprache (V2)",
+            "Französisch als zweite Fremdsprache (V2)"
+        ]
+    );
+
+    // Two lists together. A subject that only one of them has is enough.
+    world.put(
+        &saxon_list(4),
+        saxon_subjects(&["Physik", "2. Fremdsprache"], 12),
+    );
+    world.put(&saxon_list(2), saxon_subjects(&["Physik", "Latein"], 21));
+    let old = (127, "2004", "Überarbeitung 2019, gültig für Jgst. 12");
+    let new = (630, "2022", "für Sekundarstufe I, gültig für Kl. 7 - 10");
+    world.put(
+        &saxon_subject(4, 21),
+        saxon_plans(&[(65, "2004", "Anpassung 2026")]),
+    );
+    world.put(&saxon_subject(2, 21), saxon_plans(&[new, old]));
+    world.put(
+        &saxon_subject(2, 22),
+        saxon_plans(&[(70, "2004", "Überarbeitung 2019")]),
+    );
+    let found = search(SN, "Gemeinschaftsschule", Level::Lower, Some(8), "Physik")
+        .await
+        .unwrap();
+    let new = "Physik (2022) | Gymnasium | für Sekundarstufe I, gültig für Kl. 7 - 10";
+    let old = "Physik (2004) | Gymnasium | Überarbeitung 2019, gültig für Jgst. 12";
+    assert_eq!(
+        fitting(&found),
+        ["Physik (2004) | Oberschule | Anpassung 2026", new, old]
+    );
+    let found = search(SN, "Gymnasium", Level::Upper, Some(12), "Physik")
+        .await
+        .unwrap();
+    assert_eq!(fitting(&found), [new, old]);
+    let latin = search(SN, "Gemeinschaftsschule", Level::Lower, Some(8), "Latein").await;
+    assert_eq!(latin.unwrap().documents.len(), 1);
+    // One plan for all second languages.
+    let plan = saxon_plans(&[(117, "2008", "Überarbeitung 2019")]);
+    world.put(
+        &saxon_subject(4, 22),
+        plan.replace("Physik", "2. Fremdsprache"),
+    );
+    let french = search(SN, "Oberschule", Level::Lower, Some(8), "Französisch").await;
+    assert_eq!(
+        fitting(&french.unwrap()),
+        ["2. Fremdsprache (2008) | Oberschule | Überarbeitung 2019"]
+    );
+    let none = search(SN, "Gemeinschaftsschule", Level::Lower, Some(8), "Tanz").await;
+    assert_eq!(none, Err(OfficialProblem::NoSubject));
+}
+
+#[tokio::test]
+async fn refuses_changed_lists_of_the_states_with_web_pages() {
+    let world = World::new().await;
+    let refused = async |state, address: &str, page: String| {
+        world.put(address, page);
+        let found = world
+            .official
+            .search(wanted(state, "Gymnasium", Level::Lower))
+            .await;
+        found.err()
+    };
+    let changed = Some(OfficialProblem::Changed);
+    let physics = "fachlehrplan/gymnasium/8/physik";
+    assert_eq!(refused(BY, BY_LIST, sitemap(&[physics], 150)).await, None);
+    for page in [
+        sitemap(&[physics], 148),
+        sitemap(&[physics], 200).replace("</urlset>", ""),
+        sitemap(&[physics], 200)
+            .replacen("</loc>", "", 1)
+            .replace("</loc>", "<loc>"),
+    ] {
+        assert_eq!(refused(BY, BY_LIST, page).await, changed);
+    }
+    let row = [("V2", "Physik (V2)", "2022-03-25", BW_OLD)];
+    assert_eq!(refused(BW, BW_LIST, plans(&row, 60)).await, None);
+    for page in [
+        plans(&row, 55),
+        plans(&row, 60).replace("Kürzel", "Fach"),
+        plans(&row, 60).replacen("href", "data-href", 1),
+        // Other addresses than those of plans.
+        plans(&row, 60).replace("BP2016BW", "BP2030BW"),
+    ] {
+        assert_eq!(refused(BW, BW_LIST, page).await, changed);
+    }
+    let subjects = saxon_subjects(&["Physik"], 21);
+    world.put(&saxon_subject(2, 21), saxon_plans(&[(65, "2004", "neu")]));
+    assert_eq!(refused(SN, &saxon_list(2), subjects.clone()).await, None);
+    for page in [
+        saxon_subjects(&["Physik"], 19),
+        subjects.split("'*").next().unwrap().into(),
+        subjects[1..].into(),
+        subjects.replace("(1, 21,", "(1, x,"),
+    ] {
+        assert_eq!(refused(SN, &saxon_list(2), page).await, changed);
+    }
+    world.put(&saxon_list(2), subjects);
+    let plans = saxon_plans(&[(65, "2004", "neu")]);
+    for page in [
+        saxon_plans(&[]),
+        plans.replace("lplanid=65", "lplanid=fremd"),
+    ] {
+        assert_eq!(refused(SN, &saxon_subject(2, 21), page).await, changed);
+    }
+}
+
+#[tokio::test]
+async fn makes_parts_of_a_year_in_bavaria() {
+    let world = World::new().await;
+    world.put(BY_LIST, sitemap(&["fachlehrplan/gymnasium/8/physik"], 150));
+    world.put(BY_PLAN, year_page(YEAR_CONTENTS, &year_text()));
+    let loaded = world.load_from(BY, 0).await.unwrap();
+    assert_eq!(loaded.title, "Fachlehrplan Physik 8 – Versuche");
+    assert_eq!(loaded.address, BY_PLAN);
+    let Content::Text(text) = loaded.content else {
+        panic!("it is no text")
+    };
+    assert_eq!(
+        text.parts,
+        [
+            "Fachlehrplan Physik 8 – Versuche\nIn diesem Jahr geht es um Versuche.",
+            "1 Strom\nca. 1 Std.\nKompetenzerwartungen\nDie Schülerinnen und Schüler ...\n\
+             - rechnen mit R_1 und x^2, z. B. am Netz.\n- zeichnen (Bild: einen Kreis) und (Bild) .",
+            "2 Mechanik\nca. 2 Std.",
+            "2 Mechanik > 2.1 Kräfte\nca. 3 Std.\nKräfte messen",
+            "Ph8 Lernbereich 3: Optik\nca. 4 Std.\nLicht",
+        ]
+    );
+    let contents: Vec<_> = text.contents.lines().skip(1).collect();
+    assert_eq!(
+        contents,
+        [
+            "Fachlehrplan Physik 8 – Versuche: part 1",
+            "1 Strom: part 2",
+            "2 Mechanik: part 3",
+            "  2.1 Kräfte: part 4",
+            "Ph8 Lernbereich 3: Optik: part 5",
+        ]
+    );
+
+    // An entry whose text is gone says so. When most of them have none, the page has changed.
+    let gone = year_text().replace("<p>Licht</p>", "");
+    world.put(BY_PLAN, year_page(YEAR_CONTENTS, &gone));
+    let text = world.text_from(BY, 0).await.unwrap();
+    assert!(text.parts[4].ends_with("ca. 4 Std.\n(Hier steht auf der Seite kein Text.)"));
+    let text = year_text();
+    let one = "<li><a href='#1'>1 Strom</a></li>";
+    for (contents, text) in [
+        (
+            YEAR_CONTENTS,
+            gone.replace("<p>Kräfte messen</p>", "")
+                .replace("<p>In diesem Jahr geht es um Versuche.</p>", ""),
+        ),
+        (YEAR_CONTENTS, text.replace("id='3'", "id='30'")),
+        (YEAR_CONTENTS, text.replace("id='4'", "id='40'")),
+        (
+            YEAR_CONTENTS,
+            text.replace("id='1'", "id='x'")
+                .replace("id='2'", "id='1'")
+                .replace("id='x'", "id='2'"),
+        ),
+        (
+            YEAR_CONTENTS,
+            text.replace("<h2>", "<b>").replace("</h2>", "</b>"),
+        ),
+        (&format!("{one}{one}"), text.clone()),
+        ("", text.clone()),
+    ] {
+        world.put(BY_PLAN, year_page(contents, &text));
+        let refused = world.text_from(BY, 0).await;
+        assert_eq!(refused, Err(OfficialProblem::Changed), "{contents} {text}");
+    }
+    // Neither too many entries nor too many headings above each other.
+    let link = |id: usize| format!("<li><a href='#{id}'>{id}</a></li>");
+    let place = |id: usize| format!("<h2 id='{id}'>{id}</h2><p>Text</p>");
+    let (whole, places): (String, String) = (
+        (0..1_000).map(place).collect(),
+        (0..1_001).map(place).collect(),
+    );
+    let deep = |depth: usize| format!("{}{}", "<ol>".repeat(depth), link(0));
+    let first = place(0);
+    for (contents, text, is_right) in [
+        ((0..1_000).map(link).collect::<String>(), &whole, true),
+        ((0..1_001).map(link).collect(), &places, false),
+        (deep(19), &first, true),
+        (deep(20), &first, false),
+    ] {
+        world.put(BY_PLAN, year_page(&contents, text));
+        assert_eq!(world.text_from(BY, 0).await.is_ok(), is_right);
+    }
+    let page = year_page(YEAR_CONTENTS, &text);
+    world.put(BY_PLAN, page.replace("content__intro", "intro"));
+    assert_eq!(world.text_from(BY, 0).await, Err(OfficialProblem::Changed));
+}
+
+#[tokio::test]
+async fn reads_a_new_plan_from_one_page() {
+    let world = World::with_baden().await;
+    world.put(BW_NEW, new_plan(LEVELS));
+    let loaded = world.load_from(BW, 1).await.unwrap();
+    assert_eq!(
+        loaded.title,
+        "Bildungsplan Physik – Fassung vom 08. April 2026 (V3.0)"
+    );
+    let Content::Text(text) = loaded.content else {
+        panic!("it is no text")
+    };
+    assert_eq!(
+        text.parts,
+        [
+            "1 Leitgedanken\nPhysik ist überall.",
+            "3 Inhalte > 3.1 Klassen 7/8\nDie Schülerinnen und Schüler können ...\nNiveau G | Niveau M | Niveau E\n\
+             Niveau G: (1.G) Stoffe nennen\nNiveau E: (1.E) Stoffe erklären\nfür alle",
+        ]
+    );
+    let contents: Vec<_> = text.contents.lines().skip(1).collect();
+    assert_eq!(
+        contents,
+        [
+            "1 Leitgedanken: part 1",
+            "3 Inhalte",
+            "  3.1 Klassen 7/8: part 2"
+        ]
+    );
+
+    // The largest plan has 10 MB.
+    let large = format!("{LEVELS}<!--{}-->", " ".repeat(5 * 1024 * 1024));
+    world.put(BW_NEW, new_plan(&large));
+    assert_eq!(world.text_from(BW, 1).await, Ok(text));
+
+    // A long entry becomes several parts, and every sign of it is there.
+    let line = |number: usize| format!("Zeile {number} {}", "ä".repeat(500));
+    let lines = (0..12).map(|number| format!("<p>{}</p>", line(number)));
+    let long = format!("{}<p>{}</p>", lines.collect::<String>(), "ü".repeat(7_000));
+    world.put(BW_NEW, new_plan(&long));
+    let text = world.text_from(BW, 1).await.unwrap();
+    let parts = &text.parts[1..];
+    assert!(
+        text.contents
+            .ends_with(&format!("3.1 Klassen 7/8: parts 2 to {}", text.parts.len()))
+    );
+    assert!(parts[0].starts_with("3 Inhalte > 3.1 Klassen 7/8\nZeile 0"));
+    let more = "3 Inhalte > 3.1 Klassen 7/8 (Fortsetzung)\n";
+    assert!(parts[1..].iter().all(|part| part.starts_with(more)));
+    assert!(parts.iter().all(|part| part.chars().count() < 3_100));
+    let bodies = parts.iter().map(|part| part.split_once('\n').unwrap().1);
+    let whole = bodies.collect::<Vec<_>>().join("\n");
+    assert!((0..12).all(|number| whole.contains(&line(number))));
+    assert_eq!(whole.matches('ü').count(), 7_000);
+    // More than a thousand parts are no plan.
+    world.put(BW_NEW, new_plan(&"ü".repeat(3_010_000)));
+    assert_eq!(world.text_from(BW, 1).await, Err(OfficialProblem::Changed));
+}
+
+#[tokio::test]
+async fn reads_an_old_plan_from_all_its_pages() {
+    let world = World::with_baden().await;
+    let part = |name: &str| format!("{BW_OLD}_{name}");
+    let links = [
+        &part("LG"),
+        "/,Lde/BP2016BW_ALLG_GYM_PH.V2_PK",
+        &part("PK_01"),
+        &part("IK_7-8_01"),
+        &part("IK_7-8_01"),
+    ];
+    world.put(BW_OLD, old_plan(&links.map(|link| link as &str)));
+    world.put(
+        &part("LG"),
+        branch(
+            &["1. Leitgedanken"],
+            "<h2>1. Leitgedanken</h2><h3>1.1 Bildungswert</h3><p>Physik ist überall.</p>",
+        ),
+    );
+    let menu = "<h1>Physik - Kompetenzen</h1><section class='composedcontent-ls_bp_fach'><a href='/'>2.1 Erkenntnis</a></section><p><a class='link link--internal' href='/'>2.1 Erkenntnis</a></p>";
+    world.put(&part("PK"), branch(&["2. Kompetenzen"], menu));
+    world.put(
+        &part("PK_01"),
+        branch(
+            &["2. Kompetenzen", "2.1 Erkenntnis"],
+            "<h2>2.1 Erkenntnis</h2><div>1.</div><div>messen</div>",
+        ),
+    );
+    let page = branch(&["3. Standards", "3.1 Klassen 7/8", "3.1.1 Wärme"], "<h2>3.1.1 Wärme</h2>
+        <table><tbody><tr><th>G</th><th>E</th></tr><tr><td></td><td><div>(1)</div>Wärme erklären</td></tr></tbody></table>");
+    world.put(&part("IK_7-8_01"), page.clone());
+    world.asked();
+    let text = world.text_from(BW, 0).await.unwrap();
+    assert_eq!(
+        text.parts,
+        [
+            "1. Leitgedanken\n1.1 Bildungswert\nPhysik ist überall.",
+            "2. Kompetenzen > 2.1 Erkenntnis\n1. messen",
+            "3. Standards > 3.1 Klassen 7/8 > 3.1.1 Wärme\nG | E\nE: (1) Wärme erklären",
+        ]
+    );
+    let contents: Vec<_> = text.contents.lines().skip(1).collect();
+    assert_eq!(
+        contents,
+        [
+            "1. Leitgedanken: part 1",
+            "2. Kompetenzen",
+            "  2.1 Erkenntnis: part 2",
+            "3. Standards",
+            "  3.1 Klassen 7/8",
+            "    3.1.1 Wärme: part 3",
+        ]
+    );
+    // The rules and the list, the rules and the plan, and each of its pages once.
+    assert_eq!(world.asked().len(), 4 + 4);
+
+    // A heading alone is no text. When most pages have no more, the plan has changed.
+    let empty = |title: &str| branch(&[title], &format!("<h2>{title}</h2>"));
+    world.put(&part("LG"), empty("1. Leitgedanken"));
+    let text = world.text_from(BW, 0).await.unwrap();
+    let gone = "1. Leitgedanken\n(Hier steht auf der Seite kein Text.)";
+    assert_eq!(text.parts[0], gone);
+    world.put(&part("PK_01"), empty("2.1 Erkenntnis"));
+    assert_eq!(world.text_from(BW, 0).await, Err(OfficialProblem::Changed));
+    world.put(&part("PK_01"), branch(&["2.1 Erkenntnis"], "<p>messen</p>"));
+
+    // Without one page there is no plan.
+    for (answer, problem) in [
+        (Answer::Code(404), OfficialProblem::Changed),
+        (Answer::Code(429), OfficialProblem::Refused),
+        (Answer::Code(503), OfficialProblem::Offline),
+        (
+            Answer::Text(branch(&[], "<p>Text</p>")),
+            OfficialProblem::Changed,
+        ),
+    ] {
+        world.put(&part("IK_7-8_01"), answer);
+        assert_eq!(world.text_from(BW, 0).await, Err(problem));
+    }
+    world.put(&part("IK_7-8_01"), page);
+    let many: Vec<_> = (0..81).map(|number| part(&number.to_string())).collect();
+    let many: Vec<_> = many.iter().map(String::as_str).collect();
+    let foreign = "https://fremd.test/a";
+    for links in [&[][..], &many, &[foreign]] {
+        world.put(BW_OLD, old_plan(links));
+        world.asked();
+        assert_eq!(world.text_from(BW, 0).await, Err(OfficialProblem::Changed));
+        assert_eq!(world.asked().len(), 4, "it asked for more than the plan");
+    }
+    // The PDFs are nothing for programs, also behind a redirect.
+    world.put(
+        "https://www.bildungsplaene-bw.de/robots.txt",
+        "User-agent: *\nDisallow: /*.pdf$".to_owned(),
+    );
+    world.put(BW_OLD, Answer::To("/get/plan.pdf"));
+    assert_eq!(world.text_from(BW, 0).await, Err(OfficialProblem::Refused));
+}
+
+#[tokio::test]
+async fn a_plan_does_not_take_forever() {
+    let mut world = World::with_baden().await;
+    let pages: Vec<_> = (0..20).map(|number| format!("{BW_OLD}_{number}")).collect();
+    for page in &pages {
+        world.put(page, branch(&["1. Leitgedanken"], "<p>Text</p>"));
+    }
+    world.put(
+        BW_OLD,
+        old_plan(&pages.iter().map(String::as_str).collect::<Vec<_>>()),
+    );
+    // Each page comes soon enough, but all of them together do not.
+    world.official.pause = Duration::from_millis(50);
+    world.official.plan_patience = Duration::from_millis(300);
+    assert_eq!(world.text_from(BW, 0).await, Err(OfficialProblem::Offline));
+    assert!(world.asked().len() < 20);
+    // Afterwards the app can load something else.
+    world.put(BW_NEW, new_plan(LEVELS));
+    assert!(world.text_from(BW, 1).await.is_ok());
+}
+
+#[tokio::test]
+async fn loads_the_pdf_that_the_page_of_a_plan_links() {
+    let world = World::new().await;
+    world.put(&saxon_list(2), saxon_subjects(&["Physik"], 21));
+    world.put(
+        &saxon_subject(2, 21),
+        saxon_plans(&[(65, "2004", "Überarbeitung 2026")]),
+    );
+    let plan = format!("{SN_SITE}lehrplan/65");
+    let pdf = |number: u32| {
+        format!("<a href='/lplandb/lehrplan/file/{number}/aCaTu'>Dokument als PDF</a>")
+    };
+    world.put(&plan, html(&(pdf(64) + &pdf(65))));
+    world.put(
+        &format!("{SN_SITE}lehrplan/file/65/aCaTu"),
+        Answer::Bytes(b"%PDF-1.6".into()),
+    );
+    let loaded = world.load_from(SN, 0).await.unwrap();
+    assert_eq!(
+        (loaded.title.as_str(), &loaded.address),
+        ("Lehrplan Physik (2004)", &plan)
+    );
+    assert_eq!(loaded.content, Content::Pdf(b"%PDF-1.6".into()));
+    world.put(&plan, html(&pdf(64)));
+    let refused = world.load_from(SN, 0).await.err();
+    assert_eq!(refused, Some(NotLoaded::Other(OfficialProblem::Changed)));
+}
+
+/// What the app finds on a real site and loads from it, to compare with the pages in the browser.
+async fn ask(state: FederalState, school: &'static str, year: u8) -> String {
+    // Not by the name of the app: it is only a check.
+    let official = Official::with("curriculum-list-check/1.0", None, PAUSE);
+    let mut printed = format!("=== {state:?} {school}\n");
+    for (subject, year) in [("Physik", year), ("Geschichte", year), ("Mathematik", 12)] {
+        let level = if year > 10 {
+            Level::Upper
+        } else {
+            Level::Lower
+        };
+        let mut wanted = wanted(state, school, level);
+        (wanted.subject, wanted.year) = (subject.into(), Some(year));
+        let found = official.search(wanted.clone()).await;
+        let found = match found {
+            Ok(found) => found,
+            Err(problem) => {
+                let _ = writeln!(printed, "{subject} {year}: !!! {problem:?}");
+                continue;
+            }
+        };
+        let _ = writeln!(
+            printed,
+            "{subject} {year}, {} documents, out of reach {:?}:",
+            found.documents.len(),
+            found.out_of_reach
+        );
+        for line in fitting(&found) {
+            let _ = writeln!(printed, "  {line}");
+        }
+        let places = found.documents.iter().enumerate();
+        let mut fitting = places.filter(|(_, one)| one.fits).map(|(place, _)| place);
+        // The oldest and the newest one of BW are pages of another kind.
+        let chosen = match (subject, state) {
+            ("Physik", BW) => vec![fitting.next(), fitting.next_back()],
+            ("Physik", _) | (_, BY | SN) => vec![fitting.next()],
+            _ => Vec::new(),
+        };
+        for place in chosen.into_iter().flatten() {
+            let begun = Instant::now();
+            let loaded = official.load(&wanted, found.number, place as u32).await;
+            let _ = match loaded {
+                Err(problem) => writeln!(printed, "  > !!! {problem:?}"),
+                Ok(one) => {
+                    let _ = writeln!(printed, "  > {} {}", one.title, one.address);
+                    match one.content {
+                        Content::Pdf(bytes) => writeln!(printed, "    {} bytes", bytes.len()),
+                        Content::Text(text) => {
+                            let begins = text.parts.iter().map(|part| {
+                                let begin: String = part.chars().take(160).collect();
+                                begin.replace('\n', " / ")
+                            });
+                            let begins: Vec<_> = begins.collect();
+                            writeln!(
+                                printed,
+                                "    {} parts after {:?}\n{}\n{}",
+                                begins.len(),
+                                begun.elapsed(),
+                                text.contents,
+                                begins.join("\n")
+                            )
+                        }
+                    }
+                }
+            };
+        }
+    }
+    printed
+}
+
+/// By hand, because it asks the real sites: `cargo test --lib real_sites -- --ignored --nocapture`. Compare what they print with
 /// the pages in the browser.
 #[tokio::test]
 #[ignore = "it asks the real sites of the states"]
 async fn finds_and_loads_from_the_real_sites() {
-    let ask = |state, school: &'static str, year| async move {
-        // Not by the name of the app: it is only a check.
-        let official = Official::with("curriculum-list-check/1.0", None, PAUSE);
-        let mut printed = format!("=== {state:?} {school}\n");
-        for (subject, year) in [("Physik", year), ("Geschichte", year), ("Mathematik", 12)] {
-            let level = if year > 10 {
-                Level::Upper
-            } else {
-                Level::Lower
-            };
-            let mut wanted = wanted(state, school, level);
-            (wanted.subject, wanted.year) = (subject.into(), Some(year));
-            let found = official.search(wanted.clone()).await;
-            let found = match found {
-                Ok(found) => found,
-                Err(problem) => {
-                    let _ = writeln!(printed, "{subject} {year}: !!! {problem:?}");
-                    continue;
-                }
-            };
-            let _ = writeln!(
-                printed,
-                "{subject} {year}, {} documents:",
-                found.documents.len()
-            );
-            for line in fitting(&found) {
-                let _ = writeln!(printed, "  {line}");
-            }
-            let first = found.documents.iter().position(|one| one.fits);
-            if let (Some(first), "Physik") = (first, subject) {
-                let loaded = official.load(&wanted, found.number, first as u32).await;
-                let loaded = loaded.map(|one| (one.title, one.address, one.bytes.len()));
-                let _ = writeln!(printed, "  > {loaded:?}");
-            }
-        }
-        printed
-    };
     let all = [
         ask(BE, "Gymnasium", 8),
         ask(HE, "Gymnasium", 8),
@@ -1297,4 +2094,14 @@ async fn finds_and_loads_from_the_real_sites() {
     }
     // The same computer as for some documents of BE.
     println!("{}", ask(BB, "Gymnasium", 8).await);
+}
+
+#[tokio::test]
+#[ignore = "it asks the real sites of the states"]
+async fn finds_and_loads_web_pages_from_the_real_sites() {
+    let by = async { ask(BY, "Gymnasium", 8).await + &ask(BY, "Mittelschule", 8).await };
+    let sn = async { ask(SN, "Gemeinschaftsschule", 8).await };
+    let bw = async { ask(BW, "Gymnasium", 8).await + &ask(BW, "Realschule", 8).await };
+    let (by, sn, bw) = tokio::join!(by, sn, bw);
+    println!("{by}\n{sn}\n{bw}");
 }

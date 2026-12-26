@@ -227,7 +227,7 @@ export function CurriculumPage({ classId, classNames, state, onSettings }: {
     <div className="notes curriculum" aria-busy={busy || adding.busy}>
       <h2>Lehrplan</h2>
       <p>
-        Der Agent sieht hier nach, was im Lehrplan steht, bevor er plant, und nennt dir die Seite.
+        Der Agent sieht hier nach, was im Lehrplan steht, bevor er plant, und nennt dir die Stelle.
         Ohne Lehrplan sucht er im Internet oder verlässt sich auf das, was er weiß.
       </p>
       {known.isDue && (
@@ -288,7 +288,10 @@ export function CurriculumPage({ classId, classNames, state, onSettings }: {
         )}
         <ol>
           <li>
-            <span>Lade den Lehrplan von der Seite deines Bundeslandes herunter.</span>
+            <span>
+              Lade den Lehrplan von der Seite deines Bundeslandes herunter. Steht er dort nur als
+              Webseite, drucke sie im Browser als PDF.
+            </span>
             {state === null
               ? (
                 <button type="button" onClick={onSettings}>
@@ -319,9 +322,9 @@ export function CurriculumPage({ classId, classNames, state, onSettings }: {
         {adding.busy && (
           <p role="status">
             {host === null
-              ? "Die App liest den Lehrplan."
-              : `Die App lädt den Lehrplan von ${host} und liest ihn dann.`}{" "}
-            Bei vielen Seiten dauert das bis zu einer Minute …
+              ? "Die App liest den Lehrplan. Bei vielen Seiten dauert das bis zu einer Minute …"
+              : `Die App lädt den Lehrplan von ${host} und liest ihn dann. Bei vielen Seiten dauert das bis zu ` +
+                "zwei Minuten …"}
           </p>
         )}
         <p className="hint">

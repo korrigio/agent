@@ -8,6 +8,7 @@ mod lists;
 mod read;
 mod robots;
 mod site;
+mod text;
 
 use std::collections::HashSet;
 use std::time::Duration;
@@ -23,8 +24,13 @@ use url::Url;
 
 use self::fits::{fits, names_subject};
 use self::lists::{Form, List, all_hosts, is_known, list};
-use self::read::{Entry, MAX_ADDRESS, read, read_subject, read_subjects, tell_apart};
-use self::site::Site;
+use self::read::{
+    Entry, MAX_ADDRESS, Plan, read, read_answer, read_answer_subjects, read_branch, read_bw,
+    read_pdf_link, read_subject, read_subjects, read_year, tell_apart,
+};
+use self::site::{ANSWER, PAGE, PLAN, SITEMAP, Site};
+pub use self::text::Text;
+use self::text::put_together;
 use crate::agent::Level;
 use crate::calendar::FederalState;
 use crate::web::NAME;
@@ -34,6 +40,8 @@ const PAUSE: Duration = Duration::from_secs(1);
 const CONNECTING: Duration = Duration::from_secs(15);
 /// Without a new byte.
 const SILENCE: Duration = Duration::from_secs(30);
+/// For all pages of a plan. The largest one needs less than two minutes at the pace that its site wants.
+const PLAN_PATIENCE: Duration = Duration::from_secs(300);
 
 /// The settings of reqwest but for one thing: the app does not offer the key that is safe from quantum computers. It makes the first
 /// message so large that the server of HH breaks off some of the connections: 14 of 53 with it and none of 25 without it, measured
@@ -113,16 +121,23 @@ pub struct OfficialList {
     pub host: String,
     /// In the order of the state.
     pub documents: Vec<OfficialDocument>,
-    /// Something that fits is on another computer, where the app loads nothing.
-    pub has_more: bool,
+    /// The titles of those that fit but that the app cannot load.
+    pub out_of_reach: Vec<String>,
 }
 
-/// A loaded PDF.
+/// A loaded curriculum.
 #[derive(Debug)]
 pub struct Loaded {
     pub title: String,
     pub address: String,
-    pub bytes: Vec<u8>,
+    pub content: Content,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Content {
+    Pdf(Vec<u8>),
+    /// From web pages.
+    Text(Text),
 }
 
 /// Why a document was not loaded.
@@ -148,7 +163,7 @@ struct Last {
 struct Found {
     wanted: Wanted,
     list: List,
-    /// Only those on the computers of the state.
+    /// Only those that the app can load.
     entries: Vec<Entry>,
 }
 
@@ -159,6 +174,7 @@ pub struct Official {
     /// For tests: all computers are at this address.
     simulated: Option<String>,
     pause: Duration,
+    plan_patience: Duration,
     /// Held during a search and a download: there is only one at a time.
     last: Mutex<Last>,
 }
@@ -194,6 +210,7 @@ impl Official {
             client,
             simulated,
             pause,
+            plan_patience: PLAN_PATIENCE,
             last: Mutex::default(),
         }
     }
@@ -212,8 +229,9 @@ impl Official {
         let entries = self.find(&list, &wanted).await.inspect_err(|problem| {
             eprintln!("{} gave no list: {problem:?}", list.hosts[0]);
         })?;
-        let (foreign, entries): (Vec<_>, Vec<_>) =
-            entries.into_iter().partition(|entry| entry.is_foreign);
+        let (out_of_reach, entries): (Vec<_>, Vec<_>) =
+            (entries.into_iter()).partition(|entry| entry.is_out_of_reach);
+        let out_of_reach = out_of_reach.iter().filter(|entry| fits(entry, &wanted));
         let documents = entries.iter().map(|entry| OfficialDocument {
             title: entry.title.clone(),
             about: entry.about.clone(),
@@ -224,7 +242,7 @@ impl Official {
             number,
             host: list.hosts[0].into(),
             documents: documents.collect(),
-            has_more: foreign.iter().any(|entry| fits(entry, &wanted)),
+            out_of_reach: out_of_reach.map(|entry| entry.title.clone()).collect(),
         };
         *last = Last {
             number,
@@ -241,31 +259,43 @@ impl Official {
     async fn find(&self, list: &List, wanted: &Wanted) -> Result<Vec<Entry>, OfficialProblem> {
         let mut site = self.site(list)?;
         let mut entries = Vec::new();
+        let kind = match list.form {
+            Form::Answers => &ANSWER,
+            Form::Sitemap => &SITEMAP,
+            _ => &PAGE,
+        };
         for page in list.pages {
             let address = Url::parse(page.address).expect("the addresses of the lists are fixed");
-            let html = site.page(&address).await?;
+            let text = site.text(&address, kind).await?;
             let subjects = match list.form {
                 Form::SubjectsWithTables | Form::SubjectsWithLinks => {
-                    let subjects = read_subjects(page, &address, &html)?.into_iter();
-                    subjects.filter(|(name, _)| names_subject(name, &wanted.subject))
+                    read_subjects(page, &address, &text)?
                 }
+                Form::Answers => read_answer_subjects(page, &address, &text)?,
                 _ => {
-                    entries.extend(read(list, page, &address, &html)?);
+                    entries.extend(read(list, page, &address, &text)?);
                     continue;
                 }
             };
-            let subjects: Vec<_> = subjects.collect();
-            if subjects.is_empty() {
-                return Err(OfficialProblem::NoSubject);
-            }
-            for (_, address) in subjects {
-                let html = site.page(&address).await?;
-                entries.extend(read_subject(list, &address, &html)?);
+            let subjects = subjects.into_iter();
+            for (_, address) in subjects.filter(|(name, _)| names_subject(name, &wanted.subject)) {
+                let text = site.text(&address, kind).await?;
+                entries.extend(match list.form {
+                    Form::Answers => read_answer(list, page, &address, &text)?,
+                    _ => read_subject(list, &address, &text)?,
+                });
             }
         }
-        // Several pages can have the same document.
+        // Every other list has its least number of entries.
+        if entries.is_empty() {
+            return Err(OfficialProblem::NoSubject);
+        }
+        // Several pages can have the same document. Those out of reach can share a page and are different ones.
         let mut seen = HashSet::new();
-        entries.retain(|entry| seen.insert(entry.address.clone()));
+        entries.retain(|entry| {
+            let title = entry.is_out_of_reach.then(|| entry.title.clone());
+            seen.insert((entry.address.clone(), title))
+        });
         tell_apart(&mut entries);
         Ok(entries)
     }
@@ -283,9 +313,11 @@ impl Official {
             .ok_or(OfficialProblem::Outdated)?;
         let entry = found.entries.get(document as usize);
         let entry = entry.ok_or(OfficialProblem::Outdated)?;
-        let mut site = self.site(&found.list)?;
-        let limit = crate::agent::MAX_CURRICULUM_BYTES;
-        let bytes = site.document(&entry.address, limit).await?;
+        let loaded = self.content(&found.list, entry).await;
+        let (title, content) = loaded.inspect_err(|problem| {
+            eprintln!("{} gave no plan: {problem:?}", found.list.hosts[0]);
+        })?;
+        let title = title.unwrap_or_else(|| entry.title.clone());
         let name = found.list.name;
         // "Physik" alone does not say what it is.
         let is_named = [
@@ -298,16 +330,78 @@ impl Official {
             "richtlinien",
         ]
         .iter()
-        .any(|word| entry.title.to_lowercase().contains(word));
+        .any(|word| title.to_lowercase().contains(word));
         Ok(Loaded {
             title: match is_named {
-                true => entry.title.clone(),
-                false => format!("{name} {}", entry.title),
+                true => title,
+                false => format!("{name} {title}"),
             },
             address: entry.address.to_string(),
-            bytes,
+            content,
         })
     }
+
+    /// What a document has in it, and its title if that is better on its page than in the list.
+    async fn content(
+        &self,
+        list: &List,
+        entry: &Entry,
+    ) -> Result<(Option<String>, Content), NotLoaded> {
+        let mut site = self.site(list)?;
+        let limit = crate::agent::MAX_CURRICULUM_BYTES;
+        Ok(match list.form {
+            Form::Answers => {
+                let page = site.text(&entry.address, &PAGE).await?;
+                let pdf = read_pdf_link(&entry.address, &page)?;
+                (None, Content::Pdf(site.document(&pdf, limit).await?))
+            }
+            Form::Sitemap => {
+                let page = site.text(&entry.address, &PLAN).await?;
+                let (title, text) = apart(move || read_year(&page)).await?;
+                (Some(title), Content::Text(text))
+            }
+            Form::Plans => {
+                let text = load_plan(&mut site, entry);
+                let text = tokio::time::timeout(self.plan_patience, text).await;
+                let text = text.map_err(|_| {
+                    eprintln!("a plan took too long");
+                    OfficialProblem::Offline
+                })??;
+                (None, Content::Text(text))
+            }
+            _ => (
+                None,
+                Content::Pdf(site.document(&entry.address, limit).await?),
+            ),
+        })
+    }
+}
+
+/// Reads a large page beside everything else.
+async fn apart<T: Send + 'static>(
+    read: impl FnOnce() -> Result<T, OfficialProblem> + Send + 'static,
+) -> Result<T, OfficialProblem> {
+    let read = tokio::task::spawn_blocking(read).await;
+    read.unwrap_or_else(|error| {
+        eprintln!("a page could not be read: {error}");
+        Err(OfficialProblem::Changed)
+    })
+}
+
+/// The text of a plan of BW, from one page or from all pages that its own page links. Without one of them there is no plan.
+async fn load_plan(site: &mut Site<'_>, entry: &Entry) -> Result<Text, OfficialProblem> {
+    let page = site.text(&entry.address, &PLAN).await?;
+    let (address, title) = (entry.address.clone(), entry.title.clone());
+    let branches = match apart(move || read_bw(&address, &title, &page)).await? {
+        Plan::Whole(text) => return Ok(text),
+        Plan::Tree(branches) => branches,
+    };
+    let mut sections = Vec::new();
+    for address in branches {
+        let page = site.text(&address, &PAGE).await?;
+        sections.push(apart(move || read_branch(&page)).await?);
+    }
+    put_together(&sections)
 }
 
 /// How far the app can look for the curriculum of such a class itself.

@@ -92,6 +92,8 @@ export function OfficialCurricula({ classId, level, search, of, canLoad, explain
             {fitting.length > 0
               ? "Das passt zu dieser Klasse. Die App wählt nicht für dich: Nimm den Lehrplan, der für diese " +
                 "Jahrgangsstufe gilt."
+              : list.outOfReach.length > 0
+              ? `In der Liste von ${list.host} steht nichts, was die App für diese Klasse laden kann.`
               : `In der Liste von ${list.host} steht nichts, was zu Schulart, Jahrgangsstufe und Fach passt. ` +
                 "Vielleicht heißt das Fach dort anders."}
           </p>
@@ -113,10 +115,16 @@ export function OfficialCurricula({ classId, level, search, of, canLoad, explain
               </li>
             ))}
           </ul>
-          {list.hasMore && (
-            <p className="hint">
-              Auf der Seite von {of} steht noch mehr, was die App nicht laden kann.
-            </p>
+          {list.outOfReach.length > 0 && (
+            <div className="hint">
+              <p>
+                Das passt auch, aber die App kann es nicht laden. Füge es selbst hinzu, wenn es für
+                diese Klasse gilt:
+              </p>
+              <ul aria-label="Kann die App nicht laden">
+                {list.outOfReach.map((title, number) => <li key={number}>{title}</li>)}
+              </ul>
+            </div>
           )}
           {!showsAll && documents.length > fitting.length && (
             <button

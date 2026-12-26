@@ -78,11 +78,12 @@ teacher already has a clear concept or wants to go straight to the files, the ag
 often offers worksheets, tasks and concepts that the agent can use or build on. No curriculum is supplied with the app: it comes from the
 official page of the state, on the page "Lehrplan" of the class.
 
-- **The app finds it itself** for ten states: Berlin, Brandenburg, Hamburg, Hesse, Lower Saxony, Mecklenburg-Western Pomerania, North Rhine-Westphalia,
-  Rhineland-Palatinate, Saxony-Anhalt and Schleswig-Holstein. After a click it reads the official list and shows the documents that fit school type, year
+- **The app finds it itself** for thirteen states, all but Bremen, Saarland and Thuringia. After a click it reads the official list and shows the documents that fit school type, year
   and subject, with what the state writes beside them. An old and a new one both appear, and the teacher takes the one that counts. Everything else in
   the list is one click away. A second click loads the document, whose source is named and linked. A list that is not as the app knows it is
-  refused as a whole. The addresses are fixed in the app, so a corrected one comes with a new version. The app keeps to the rules of each site for programs.
+  refused as a whole. Bavaria and Baden-Württemberg have the text as web pages: the app loads all pages of a plan, at the pace that the site wants, and
+  keeps their text. In Bavaria that is one year of a subject. Versions that are only there as PDFs that programs may not load are named, and the teacher adds
+  them by hand. The addresses are fixed in the app, so a corrected one comes with a new version. The app keeps to the rules of each site for programs.
 - **By hand it works for every state**, also when a site has changed, in two steps: a button opens the official page of the teacher's state in the browser, and the document from there is chosen or dropped into the
   window. A PDF is best; Word and text files work too. The state is the one that is chosen for the holidays. A class also gets a school type, a year and a
   subject there, each only if the teacher wants.
@@ -92,7 +93,7 @@ official page of the state, on the page "Lehrplan" of the class.
   by the year of the pupils, so the app never takes the newest by itself, and replacing one in a class changes no other class. From July on the class shows one line
   that asks whether year and curriculum are still right in the new school year, until the teacher answers it.
 - **The agent looks up what it needs** and never takes the whole document into the chat. It finds a section by the table of contents or by words, reads the
-  pages, and names the section and the page. The chat says in one line what was read. When pages are only pictures, it looks at them, but cannot
+  pages, and names the section and the page. A text from web pages has the headings of the state instead of pages, and the agent names those. The chat says in one line what was read. When pages are only pictures, it looks at them, but cannot
   search in them.
 - **Without a curriculum** everything works as before. The agent says whether it relies on web search or on what it knows, and mentions once in each class that a curriculum can be
   added.
