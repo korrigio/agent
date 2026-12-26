@@ -1071,6 +1071,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn every_state_has_an_official_page_of_its_own() {
+        use FederalState::*;
+        let states = [
+            BB, BE, BW, BY, HB, HE, HH, MV, NI, NW, RP, SH, SL, SN, ST, TH,
+        ];
+        let pages: std::collections::HashSet<_> = states.map(curricula_of).into();
+        assert_eq!(pages.len(), states.len());
+        assert!(pages.iter().all(|page| page.starts_with("https://")));
+    }
+
+    #[test]
     fn opens_only_web_pages() {
         for address in [
             "file:///etc/passwd",

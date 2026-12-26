@@ -12,7 +12,7 @@ import { useAction } from "./useAction.ts";
 import type { Loading } from "./useHolidays.ts";
 
 /** In the order of their names. */
-const STATES: Record<FederalState, string> = {
+export const STATES: Record<FederalState, string> = {
   BW: "Baden-Württemberg",
   BY: "Bayern",
   BE: "Berlin",

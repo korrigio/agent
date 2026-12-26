@@ -8902,6 +8902,12 @@ async fn reads_every_kind_of_file_that_the_teacher_can_choose() {
         .map(|one| one.title)
         .collect();
     assert_eq!(titles, ["frei", "text", "wort"]);
+
+    // A short text is no scan.
+    world.elsewhere("kurz.txt", "Optik");
+    let short = world.add_curriculum("kurz.txt").await;
+    let mut all = world.curricula().await.all.into_iter();
+    assert!(all.find(|one| one.id == short).unwrap().has_text);
 }
 
 #[tokio::test]
@@ -8926,6 +8932,21 @@ async fn looks_at_the_pages_of_a_scan() {
     );
     assert!(world.pictures() > 0);
     assert_eq!(curriculum_steps(&chat).len(), 3);
+
+    // Something on a page cannot be drawn: here the picture is damaged.
+    let mut broken = stored("scan.pdf");
+    let mut parts = broken.windows(3);
+    let at = parts.position(|part| part == [0xff, 0xd8, 0xff]).unwrap();
+    broken[at..at + 600].fill(0);
+    world.elsewhere("rest.pdf", broken);
+    world.add_curriculum("rest.pdf").await;
+    world.then(vec![read(1, 1), say("Da.")]);
+    world.finish("Und hier?").await;
+    let result = world.results().pop().unwrap();
+    assert!(
+        result.ends_with("(Picture 1 shows it.) Something on it could not be drawn."),
+        "{result}"
+    );
 
     // Only some of its pages have no text, and more of them than fit into one answer.
     world.add_curriculum("halb.pdf").await;
@@ -9336,6 +9357,13 @@ async fn asks_once_in_a_school_year_whether_everything_is_still_right() {
         .await
         .unwrap();
     assert!(!world.curricula().await.is_due);
+
+    let upper = agent.use_curriculum(class, Level::Upper, Some(id));
+    upper.await.unwrap();
+    last_year();
+    let without = agent.use_curriculum(class, Level::Lower, None);
+    without.await.unwrap();
+    assert!(world.curricula().await.is_due, "the other one still counts");
 
     let wrong = agent.describe_class(class, "", Some(14)).await;
     assert_eq!(wrong, Err(Problem::Unknown));

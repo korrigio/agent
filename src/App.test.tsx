@@ -123,6 +123,7 @@ type Command =
   | "assign_chat"
   | "read_notes"
   | "read_templates"
+  | "read_curricula"
   | "read_calendar"
   | "renew_holidays"
   | "read_week"
@@ -219,6 +220,15 @@ beforeEach(() => {
     assign_chat: () => null,
     read_notes: () => [{ place: { kind: "teacher" }, notes: [] }],
     read_templates: () => [],
+    read_curricula: () => ({
+      school: "",
+      year: null,
+      subject: null,
+      lower: null,
+      upper: null,
+      all: [],
+      isDue: false,
+    }),
     read_calendar: () => ({ events: [], holidays: null }),
     renew_holidays: () => null,
     read_week: () => ({ lessons: [], letter: null, weekly: [] }),
@@ -527,6 +537,22 @@ test("the first start ends with a talk if the teacher likes", async () => {
   );
   await click("Startseite");
   await screen.findByRole("heading", START);
+});
+
+test("a class has a page for its curriculum, to which a new school year leads", async () => {
+  const known = answers.read_curricula(undefined) as object;
+  answers.read_curricula = () => ({ ...known, isDue: true });
+  await start();
+  await click("Ansehen");
+  await screen.findByRole("heading", { name: "Lehrplan" });
+  expect(screen.getByRole("button", { name: "Lehrplan" }).getAttribute("aria-current")).toBe(
+    "page",
+  );
+  expect(screen.getByRole("button", { name: "Neuer Chat" }).getAttribute("aria-current"))
+    .toBeNull();
+  expect(called("read_curricula").at(-1)).toEqual(["read_curricula", { class: 7 }]);
+  await click("In den Einstellungen wählen");
+  await screen.findByRole("combobox", { name: /^Bundesland/ });
 });
 
 test("a talk about a class begins on the page of its memory", async () => {

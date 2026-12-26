@@ -1,6 +1,7 @@
 import { Check, Pencil, Trash2 } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 import { type ChatEntry_Serialize as ChatEntry, commands } from "./bindings.ts";
+import { DeleteQuestion } from "./DeleteQuestion.tsx";
 import { IconButton } from "./IconButton.tsx";
 import { ask, explain } from "./problems.ts";
 import { useAction } from "./useAction.ts";
@@ -109,19 +110,10 @@ export function ChatActions({ chat, children, more, onDeleted }: {
         )}
       {problem && <p role="alert">{problem}</p>}
       {deleting && (
-        <div role="alert">
-          <p>
-            Der Chat verschwindet für immer, auch hinzugefügte Dateien und was der Agent darin noch
-            nicht gespeichert hat. Die Dateien in deinen Ordnern bleiben.
-          </p>
-          <div className="actions">
-            <button type="button" className="danger" onClick={remove} disabled={busy || works}>
-              <Trash2 />Chat löschen
-            </button>
-            {/* Being focused, it also scrolls the question into view. */}
-            <button type="button" onClick={keep} autoFocus>Behalten</button>
-          </div>
-        </div>
+        <DeleteQuestion name="Chat löschen" busy={busy || works} onDelete={remove} onKeep={keep}>
+          Der Chat verschwindet für immer, auch hinzugefügte Dateien und was der Agent darin noch
+          nicht gespeichert hat. Die Dateien in deinen Ordnern bleiben.
+        </DeleteQuestion>
       )}
     </>
   );

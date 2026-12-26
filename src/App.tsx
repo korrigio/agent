@@ -18,6 +18,7 @@ import {
   type Settings_Serialize as Settings,
 } from "./bindings.ts";
 import { Chat } from "./Chat.tsx";
+import { CurriculumPage, NewSchoolYear } from "./CurriculumPage.tsx";
 import { LatestChats } from "./ChatList.tsx";
 import { IconButton } from "./IconButton.tsx";
 import { LooseChats } from "./LooseChats.tsx";
@@ -296,7 +297,7 @@ export function App() {
         key={known.id}
         known={known}
         isNew={view.kind === "chat" && (view.isNew ?? false)}
-        showsNotes={view.kind === "notes"}
+        page={view.kind === "notes" || view.kind === "curriculum" ? view.kind : null}
         onChanged={renew}
         onRemoved={() => {
           void renew();
@@ -362,6 +363,11 @@ export function App() {
     loading,
   };
 
+  const openCalendarSettings = () => {
+    setSettingsPoint("calendar");
+    go({ kind: "settings" });
+  };
+
   const page = (): ReactNode => {
     const noticeOfService = notice && (
       <Notice
@@ -408,6 +414,16 @@ export function App() {
         return <Help />;
       case "notes":
         return notesOf(view.classId);
+      case "curriculum":
+        return (
+          <CurriculumPage
+            key={view.classId}
+            classId={view.classId}
+            classNames={classNames}
+            state={settings?.state ?? null}
+            onSettings={openCalendarSettings}
+          />
+        );
       case "calendar":
         return (
           <CalendarPage
@@ -417,10 +433,7 @@ export function App() {
             timetable={timetable}
             span={span}
             onSpan={setSpan}
-            onSettings={() => {
-              setSettingsPoint("calendar");
-              go({ kind: "settings" });
-            }}
+            onSettings={openCalendarSettings}
           />
         );
     }
@@ -505,7 +518,15 @@ export function App() {
             if (openId !== null) handovers.onSent(openId);
             go({ kind: "chat", classId: openId, chat });
           }}
-        />
+        >
+          {openId !== null && (
+            <NewSchoolYear
+              key={openId}
+              classId={openId}
+              onLook={() => go({ kind: "curriculum", classId: openId })}
+            />
+          )}
+        </NewChat>
       );
     }
     const { chat } = view;

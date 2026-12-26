@@ -1,6 +1,7 @@
 import { Check, Folder, FolderPlus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import type { LinkedFolder_Serialize as LinkedFolder } from "./bindings.ts";
+import { DeleteQuestion } from "./DeleteQuestion.tsx";
 
 /** The app cuts off a longer name, see `MAX_NAME` in `src-tauri/src/files/classes.rs`. */
 const MAX_NAME = 100;
@@ -75,23 +76,17 @@ export function EditClass({ name, folders, naming, busy, ...actions }: {
           </section>
           {removing
             ? (
-              <div role="alert">
-                <p>
-                  Die Klasse verschwindet aus der App, ihre Termine und Stunden verschwinden aus dem
-                  Kalender, und der Agent vergisst, was er sich zu ihr gemerkt hat. Auch weg ist,
-                  was du über ihre Stunden geschrieben hast und welcher Chat zu welcher Stunde
-                  gehört. Ihre Chats findest du dann unter „Ohne Klasse“. Deine Dateien bleiben, wo
-                  sie sind.
-                </p>
-                <div className="actions">
-                  <button type="button" className="danger" onClick={onRemove} disabled={busy}>
-                    <Trash2 />Klasse entfernen
-                  </button>
-                  <button type="button" onClick={() => setRemoving(false)} autoFocus>
-                    Behalten
-                  </button>
-                </div>
-              </div>
+              <DeleteQuestion
+                name="Klasse entfernen"
+                busy={busy}
+                onDelete={onRemove}
+                onKeep={() => setRemoving(false)}
+              >
+                Die Klasse verschwindet aus der App, ihre Termine und Stunden verschwinden aus dem
+                Kalender, und der Agent vergisst, was er sich zu ihr gemerkt hat. Auch weg ist, was
+                du über ihre Stunden geschrieben hast und welcher Chat zu welcher Stunde gehört.
+                Ihre Chats findest du dann unter „Ohne Klasse“. Deine Dateien bleiben, wo sie sind.
+              </DeleteQuestion>
             )
             : (
               <button type="button" onClick={() => setRemoving(true)} disabled={busy}>

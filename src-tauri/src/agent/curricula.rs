@@ -436,8 +436,10 @@ impl Store {
             if self.database.execute(query, values)? == 0 {
                 return Err(Problem::Unknown);
             }
+            // Taking one out says nothing about the other one.
+            self.confirm_curricula(class)?;
         }
-        self.confirm_curricula(class)
+        Ok(())
     }
 
     fn count_curricula(&self) -> Result<u32, Problem> {

@@ -1,4 +1,4 @@
-import { Brain, MessageSquarePlus, SquarePen, Users } from "lucide-react";
+import { Brain, GraduationCap, MessageSquarePlus, SquarePen, Users } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
   type ChatEntry_Serialize as ChatEntry,
@@ -25,13 +25,13 @@ export type OpenProps = {
 };
 
 /** The open class with its chats. Its files are in the panel on the other side, see `FilesPanel`. */
-export function OpenClass({ known, isNew, showsNotes, onChanged, onRemoved, ...props }: {
+export function OpenClass({ known, isNew, page, onChanged, onRemoved, ...props }: {
   /** The class as the list of all classes knows it. */
   known: Class;
   /** It was just made and has only the name of its folder. */
   isNew: boolean;
-  /** What the agent remembers about it is open. */
-  showsNotes: boolean;
+  /** The page of the class that is open, if it is not one of its chats. */
+  page: "notes" | "curriculum" | null;
   /** Reads the list of the classes again. */
   onChanged: () => Promise<void>;
   onRemoved: () => void;
@@ -101,14 +101,20 @@ export function OpenClass({ known, isNew, showsNotes, onChanged, onRemoved, ...p
               <BarLink
                 icon={MessageSquarePlus}
                 name="Neuer Chat"
-                isHere={chat === null && !showsNotes}
+                isHere={chat === null && page === null}
                 onClick={() => onGo({ kind: "chat", classId: id, chat: null })}
               />
               <BarLink
                 icon={Brain}
                 name="Gedächtnis"
-                isHere={showsNotes}
+                isHere={page === "notes"}
                 onClick={() => onGo({ kind: "notes", classId: id })}
+              />
+              <BarLink
+                icon={GraduationCap}
+                name="Lehrplan"
+                isHere={page === "curriculum"}
+                onClick={() => onGo({ kind: "curriculum", classId: id })}
               />
             </div>
             {own.length > 0 && (

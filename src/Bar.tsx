@@ -37,6 +37,8 @@ export type View =
   }
   /** What the agent remembers for one class. The settings have everything. */
   | { kind: "notes"; classId: number }
+  /** What kind of class it is and which curriculum counts for it. */
+  | { kind: "curriculum"; classId: number }
   | { kind: "calendar" }
   | { kind: "settings" }
   | { kind: "help" };

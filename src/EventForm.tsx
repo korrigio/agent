@@ -7,6 +7,7 @@ import type {
 } from "./bindings.ts";
 import { ClassMenu } from "./ClassMenu.tsx";
 import { isDay, plusDays, YEARS } from "./days.ts";
+import { DeleteQuestion } from "./DeleteQuestion.tsx";
 import { Dialog, Wrong } from "./Dialog.tsx";
 import { Option } from "./ModelMenu.tsx";
 
@@ -163,15 +164,14 @@ export function EventForm({ details, classes, problem, busy, onSave, onDelete, o
         <Wrong message={message} />
         {deleting && onDelete
           ? (
-            <div role="alert">
-              <p>Soll dieser Termin aus dem Kalender verschwinden?</p>
-              <div className="actions">
-                <button type="button" className="danger" onClick={onDelete} disabled={busy}>
-                  <Trash2 />Termin löschen
-                </button>
-                <button type="button" onClick={() => setDeleting(false)} autoFocus>Behalten</button>
-              </div>
-            </div>
+            <DeleteQuestion
+              name="Termin löschen"
+              busy={busy}
+              onDelete={onDelete}
+              onKeep={() => setDeleting(false)}
+            >
+              Soll dieser Termin aus dem Kalender verschwinden?
+            </DeleteQuestion>
           )
           : (
             <div className="actions">

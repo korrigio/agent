@@ -1,10 +1,8 @@
 import { LoaderCircle, X } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { Channel } from "@tauri-apps/api/core";
+import { type ReactNode, useCallback, useRef, useState } from "react";
 import {
   type Added_Serialize as Added,
   commands,
-  type Drag,
   type FileSource,
   type Refused,
   type SentFile_Serialize as SentFile,
@@ -14,6 +12,7 @@ import { FileIcon } from "./FileIcon.tsx";
 import { nameOf } from "./Files.tsx";
 import { IconButton } from "./IconButton.tsx";
 import { ask, explain, explainRefused } from "./problems.ts";
+import { useDrops } from "./useDrops.ts";
 
 /** The files that wait for a message, by its place like the texts. The app itself keeps their contents. */
 export type AllAttached = Map<string, WaitingFile[]>;
@@ -32,12 +31,7 @@ export function useAttached(
   const [reading, setReading] = useState(0);
   const [refused, setRefused] = useState<Refused[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
-  const [isOver, setIsOver] = useState(false);
   const last = useRef<Promise<unknown>>(Promise.resolve());
-  const mayDrop = useRef(takesDrops);
-  useEffect(() => {
-    mayDrop.current = takesDrops;
-  }, [takesDrops]);
 
   const change = useCallback((changed: (files: WaitingFile[]) => WaitingFile[]) => {
     const next = changed(all.get(place) ?? []);
@@ -61,27 +55,14 @@ export function useAttached(
     return adding;
   }, [place, all, change]);
 
-  useEffect(() => {
-    let isShown = true;
-    const drag = new Channel<Drag>((drag) => {
-      if (!isShown) return;
-      setIsOver(drag === "over");
-      if (drag === "dropped" && mayDrop.current) void add("drop");
-    });
-    void ask(commands.watchDrops(drag), explain).then((result) => {
-      if (isShown && "message" in result) setProblem(result.message);
-    });
-    return () => {
-      isShown = false;
-    };
-  }, [add]);
+  const drops = useDrops(takesDrops, () => void add("drop"));
 
   return {
     files,
     isReading: reading > 0,
     refused,
-    problem,
-    isOver: isOver && takesDrops,
+    problem: problem ?? drops.problem,
+    isOver: drops.isOver,
     add,
     onRemove: (file: WaitingFile) => {
       change((files) => files.filter((one) => one !== file));

@@ -9,6 +9,7 @@ import type {
 } from "./bindings.ts";
 import { ClassMenu } from "./ClassMenu.tsx";
 import { inWords, WEEKDAYS } from "./days.ts";
+import { DeleteQuestion } from "./DeleteQuestion.tsx";
 import { Dialog, Wrong } from "./Dialog.tsx";
 import { ListMenu } from "./ListMenu.tsx";
 import { Option } from "./ModelMenu.tsx";
@@ -196,15 +197,14 @@ export function WeeklyForm(
         )}
         {deleting && onDelete
           ? (
-            <div role="alert">
-              <p>Soll diese Stunde aus jeder Woche verschwinden, auch aus den vergangenen?</p>
-              <div className="actions">
-                <button type="button" className="danger" onClick={onDelete} disabled={busy}>
-                  <Trash2 />Stunde löschen
-                </button>
-                <button type="button" onClick={() => setDeleting(false)} autoFocus>Behalten</button>
-              </div>
-            </div>
+            <DeleteQuestion
+              name="Stunde löschen"
+              busy={busy}
+              onDelete={onDelete}
+              onKeep={() => setDeleting(false)}
+            >
+              Soll diese Stunde aus jeder Woche verschwinden, auch aus den vergangenen?
+            </DeleteQuestion>
           )
           : (
             <div className="actions">

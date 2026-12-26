@@ -1,4 +1,4 @@
-import { type ReactNode, useId, useLayoutEffect, useRef } from "react";
+import { type ReactNode, useEffect, useId, useLayoutEffect, useRef } from "react";
 
 /** Something to fill in or to decide, over the page. */
 export function Dialog({ title, onClose, children }: {
@@ -31,17 +31,11 @@ export function Dialog({ title, onClose, children }: {
   );
 }
 
-/** What is wrong with something that was entered. In a small window it would stand below the edge. */
+/** What went wrong. In a small window or on a long page it would often stand outside the visible part. */
 export function Wrong({ message }: { message: string | null }) {
-  return message && (
-    <p
-      role="alert"
-      key={message}
-      ref={(element) => {
-        element?.scrollIntoView({ block: "nearest" });
-      }}
-    >
-      {message}
-    </p>
-  );
+  const shown = useRef<HTMLParagraphElement>(null);
+  // Only when it is new: the teacher can already be writing somewhere else.
+  useEffect(() => void shown.current?.scrollIntoView({ block: "nearest" }), [message]);
+  // A new element for each message, so that screen readers read it out.
+  return message && <p role="alert" key={message} ref={shown}>{message}</p>;
 }

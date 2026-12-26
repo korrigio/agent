@@ -225,6 +225,10 @@ mod tests {
     #[test]
     fn a_number_has_to_stand_alone() {
         let far = format!("Seite 18 {}Jahrgangsstufe 8: Mechanik", "und ".repeat(50));
+        let both = format!("Optik auf Seite 18 {}Jahrgangsstufe 8", "und ".repeat(50));
+        let one = &find(&[(1, both)], "8 Optik").hits[0];
+        let last = &one.passages[1];
+        assert!(last.ends_with("Jahrgangsstufe 8"), "{last}");
         let pages = pages(&[
             "Seite 18",
             "Jahrgangsstufe 8",

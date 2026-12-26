@@ -1,6 +1,7 @@
 import { Check, FilePlus2, Pencil, Trash2 } from "lucide-react";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { commands, type Template_Serialize as Template, type TemplateProblem } from "./bindings.ts";
+import { DeleteQuestion } from "./DeleteQuestion.tsx";
 import { FileIcon } from "./FileIcon.tsx";
 import { IconButton } from "./IconButton.tsx";
 import { ask, explain, FAILED } from "./problems.ts";
@@ -129,29 +130,19 @@ export function Templates() {
                     </p>
                     {deleting === template.id
                       ? (
-                        <div role="alert">
-                          <p>
-                            Die App löscht ihre Kopie. Deine eigene Datei und alles, was der Agent
-                            schon gemacht hat, bleiben.
-                          </p>
-                          <div className="actions">
-                            <button
-                              type="button"
-                              className="danger"
-                              disabled={busy}
-                              onClick={() =>
-                                change(
-                                  () => commands.deleteTemplate(template.id),
-                                  () => setDeleting(null),
-                                )}
-                            >
-                              <Trash2 />Vorlage löschen
-                            </button>
-                            <button type="button" onClick={() => setDeleting(null)} autoFocus>
-                              Behalten
-                            </button>
-                          </div>
-                        </div>
+                        <DeleteQuestion
+                          name="Vorlage löschen"
+                          busy={busy}
+                          onDelete={() =>
+                            change(
+                              () => commands.deleteTemplate(template.id),
+                              () => setDeleting(null),
+                            )}
+                          onKeep={() => setDeleting(null)}
+                        >
+                          Die App löscht ihre Kopie. Deine eigene Datei und alles, was der Agent
+                          schon gemacht hat, bleiben.
+                        </DeleteQuestion>
                       )
                       : (
                         <div className="actions">

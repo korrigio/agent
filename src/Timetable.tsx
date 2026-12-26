@@ -8,6 +8,7 @@ import {
   type TimetableProblem,
 } from "./bindings.ts";
 import { clock, inShort } from "./days.ts";
+import { DeleteQuestion } from "./DeleteQuestion.tsx";
 import { time } from "./Files.tsx";
 import { type Choosable, ListMenu } from "./ListMenu.tsx";
 import { ask, explain, FAILED } from "./problems.ts";
@@ -218,18 +219,15 @@ export function TimetablePoint({ timetable, classes, onNewClass }: {
       {problem && <p role="alert">{problem}</p>}
       {removing
         ? (
-          <div role="alert">
-            <p>
-              Alle Stunden daraus verschwinden aus dem Kalender, und die App vergisst, zu welchen
-              Klassen sie gehören. Was du selbst eingetragen hast, bleibt.
-            </p>
-            <div className="actions">
-              <button type="button" className="danger" onClick={remove} disabled={busy}>
-                <Trash2 />Stundenplan entfernen
-              </button>
-              <button type="button" onClick={() => setRemoving(false)} autoFocus>Behalten</button>
-            </div>
-          </div>
+          <DeleteQuestion
+            name="Stundenplan entfernen"
+            busy={busy}
+            onDelete={remove}
+            onKeep={() => setRemoving(false)}
+          >
+            Alle Stunden daraus verschwinden aus dem Kalender, und die App vergisst, zu welchen
+            Klassen sie gehören. Was du selbst eingetragen hast, bleibt.
+          </DeleteQuestion>
         )
         : (
           <div className="actions">

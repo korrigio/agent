@@ -1,9 +1,9 @@
 # Product concept
 
-Status: 25 December 2026. The closed workspace, the app's window with the overview of the classes, the file service with
+Status: 26 December 2026. The closed workspace, the app's window with the overview of the classes, the file service with
 history and undo, the connections to ChatGPT and Gemini, the page images, the agent with its tools, many chats at the same
 time, the visible memory, templates of the teacher, the calendar with dates, holidays and the timetable, and the backup with its way to another computer exist, and the agent can tidy the folders of a class and
-interview the teacher to fill the memory. A lesson can be taken along into another class. On 24 December Felix began the first test with real accounts: ChatGPT and Gemini's free
+interview the teacher to fill the memory. A lesson can be taken along into another class, and each class can have its curriculum. On 24 December Felix began the first test with real accounts: ChatGPT and Gemini's free
 plan both read his material and suggested ideas for a lesson. A file made with a real account has not been judged yet. The sections
 "The window" and "Wording" and what is marked with "(planned)" were decided on that day. `tasks/findings.md` says which of it is
 built. Items under "Still to settle" are open.
@@ -75,9 +75,22 @@ teacher already has a clear concept or wants to go straight to the files, the ag
 ## Schoolbook and curriculum
 
 **Curriculum.** It is often the most important source. It says what has to be taught, and its website
-often offers worksheets, tasks and concepts that the agent can use or build on. The texts of the
-Bavarian LehrplanPLUS are not protected by copyright, according to its terms of use. The terms of other
-states are checked before their curricula are supplied with the app.
+often offers worksheets, tasks and concepts that the agent can use or build on. No curriculum is supplied with the app: the teacher adds the official one, for
+every state in the same way, on the page "Lehrplan" of the class.
+
+- **Two steps:** a button opens the official page of the teacher's state in the browser, and the document from there is chosen or dropped into the
+  window. A PDF is best; Word and text files work too. The state is the one that is chosen for the holidays. A class also gets a school type, a year and a
+  subject there, each only if the teacher wants.
+- **The app keeps a copy** with its title, state, school type, subject and the day. It belongs to no class: 8a and 8b use the same one. Up to 20 fit, each with
+  up to 50 MB and 1,000 pages.
+- **Only the teacher says which one counts,** one for lower and one for upper secondary. Several states have an old and a new curriculum at the same time,
+  by the year of the pupils, so the app never takes the newest by itself, and replacing one in a class changes no other class. From July on the class shows one line
+  that asks whether year and curriculum are still right in the new school year, until the teacher answers it.
+- **The agent looks up what it needs** and never takes the whole document into the chat. It finds a section by the table of contents or by words, reads the
+  pages, and names the section and the page. The chat says in one line what was read. When pages are only pictures, it looks at them, but cannot
+  search in them.
+- **Without a curriculum** everything works as before. The agent says whether it relies on web search or on what it knows, and mentions once in each class that a curriculum can be
+  added.
 
 **Schoolbook.** Most teachers follow a book, so the agent has to know where the class is: title,
 chapter, topic and page numbers. The teacher can say in their own words how the book introduces a
@@ -209,7 +222,7 @@ classes. There is one way on which something reaches another class, and only the
 | Level | Contains |
 | --- | --- |
 | Teacher | school type, style, templates |
-| Subject | curriculum, schoolbook |
+| Subject | schoolbook; the curriculum has a page of its own, see "Schoolbook and curriculum" |
 | Class and subject, for example "8b Geography" | short description, folder, what has been covered; dates of exams are in the calendar |
 | Teaching sequence (optional) | topic, goals, the lessons so far |
 | Chat | whatever the teacher wants to prepare or discuss: a lesson, a series, an exam, a worksheet, an idea |
@@ -301,7 +314,7 @@ the teacher edits it afterwards, taking the change back keeps their work.
 ## Backup and a new computer
 
 Everything that the app has learned is on one computer. The settings therefore have the point "Sicherung": one click saves the
-classes, chats, memory, templates, dates, lessons, settings and the older versions of the files into one file where the teacher wants it. Before that the
+classes, chats, memory, templates, curricula, dates, lessons, settings and the older versions of the files into one file where the teacher wants it. Before that the
 app says how large it will be, and the teacher can leave out the older versions. Chats go on meanwhile. The file is read again
 after writing, and only then it gets its name.
 

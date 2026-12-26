@@ -31,7 +31,7 @@ type Draft = {
 
 const HINTS: Record<Place["kind"], string> = {
   teacher: "Zum Beispiel Schulart, Bundesland und wie du gern unterrichtest.",
-  subject: "Zum Beispiel Lehrplan und Schulbuch.",
+  subject: "Zum Beispiel das Schulbuch. Der Lehrplan hat eine eigene Seite, unter „Lehrplan“.",
   class: "Zum Beispiel wie die Klasse ist und was sie schon gemacht hat. Prüfungstermine gehören " +
     "in den Kalender.",
   series: "Zum Beispiel Ziele und die Stunden bisher.",

@@ -87,6 +87,10 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
 - The teacher's templates are in `src-tauri/src/agent/templates.rs`, in the store of the chats and for all classes. In a working folder they are added files. How a new
   document gets the look of an old one is in `workspace/office/template.py`: nothing old comes along unless the agent keeps it on purpose, and `save` there names what is left. A
   new kind of old content that can hide in a file is left out there, with a test.
+- Curricula are in `src-tauri/src/agent/curricula.rs`, in the store of the chats, with the text of every page, which `workspace/office/curriculum.py` reads once when the teacher adds one. The
+  agent gets them only through its two tools and never as a file: a tool uses the one that counts at this moment and limits what comes into the chat. Which one counts only the
+  teacher says (`curricula_in_use`), never the app. How words are found in the pages is in `passages.rs`. No real curriculum is committed; the tests make theirs with
+  `src-tauri/tests/documents/make_pdf.py`. The official pages are fixed in `src-tauri/src/window.rs`, and the types of schools in `src/schools.ts`.
 - Dates and holidays are in `src-tauri/src/calendar/` with a store of their own, `calendar.db`: without it the chats go on. Every change
   gives a date a new number, so an old number is refused and nobody overwrites what they have not seen. A chat sees and changes only
   the dates of its class (`src-tauri/src/agent/events.rs`), with words of the teacher, and its change can be taken back as long as the
@@ -152,7 +156,8 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
   anybody from the document.
 - What the agent changed is compared page by page by what the pages look like (`src-tauri/src/pages/compare.rs`). The window
   undoes a change from there only when it is the last one in the class.
-- What lies over a page to be filled in is a `Dialog` (`src/Dialog.tsx`).
+- Files that are dropped on the window reach a page through `src/useDrops.ts`, one page at a time.
+- What lies over a page to be filled in is a `Dialog` (`src/Dialog.tsx`). The question before something is deleted is a `DeleteQuestion`.
 - A list to choose from is a `ListMenu` (`src/ListMenu.tsx`), which `ClassMenu` uses as well. In the window everything about days is in
   `src/days.ts`.
 - The bar on the left is the same on every page (`src/Bar.tsx`); `src/App.tsx` decides which page stands beside it. A chat
