@@ -1339,6 +1339,8 @@ it and `drain-findings.sh` works through it.
 * **Not part of it:** automatic error reports, statistics about use, answers inside the app, the agent writing feedback for the teacher.
 * **Found by:** Felix, 2026-12-26.
 * **Impact class:** behaviour
+* **Place of the button (2026-12-26):** if the header with tabs (f-20261226-08) exists already, "Feedback" stands there on the right, as in ChessRiddle Studio, and not in the bar on the left. If not, it stands in the bar and moves with that entry.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"3ec0503dd1be27dbff8731a08bdf3e6f88c3a0c9756f105bd12ec315d4f0a049","input_sha256":"ccf4059130cf726047ee7cdda77e763777b92154e604da6df04868bb48f8ee85","kind":"mutation-receipt","operation":"bdb5d693825f18012aad0b69ca57ed028f02333461c19163832e8d637a961900","options":{"section":null},"request_id_sha256":null,"results":["f-20261226-02"],"target":"f-20261226-02","v":1} -->
 
 ---
 
