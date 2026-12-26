@@ -75,10 +75,15 @@ teacher already has a clear concept or wants to go straight to the files, the ag
 ## Schoolbook and curriculum
 
 **Curriculum.** It is often the most important source. It says what has to be taught, and its website
-often offers worksheets, tasks and concepts that the agent can use or build on. No curriculum is supplied with the app: the teacher adds the official one, for
-every state in the same way, on the page "Lehrplan" of the class.
+often offers worksheets, tasks and concepts that the agent can use or build on. No curriculum is supplied with the app: it comes from the
+official page of the state, on the page "Lehrplan" of the class.
 
-- **Two steps:** a button opens the official page of the teacher's state in the browser, and the document from there is chosen or dropped into the
+- **The app finds it itself** for ten states: Berlin, Brandenburg, Hamburg, Hesse, Lower Saxony, Mecklenburg-Western Pomerania, North Rhine-Westphalia,
+  Rhineland-Palatinate, Saxony-Anhalt and Schleswig-Holstein. After a click it reads the official list and shows the documents that fit school type, year
+  and subject, with what the state writes beside them. An old and a new one both appear, and the teacher takes the one that counts. Everything else in
+  the list is one click away. A second click loads the document, whose source is named and linked. A list that is not as the app knows it is
+  refused as a whole. The addresses are fixed in the app, so a corrected one comes with a new version. The app keeps to the rules of each site for programs.
+- **By hand it works for every state**, also when a site has changed, in two steps: a button opens the official page of the teacher's state in the browser, and the document from there is chosen or dropped into the
   window. A PDF is best; Word and text files work too. The state is the one that is chosen for the holidays. A class also gets a school type, a year and a
   subject there, each only if the teacher wants.
 - **The app keeps a copy** with its title, state, school type, subject and the day. It belongs to no class: 8a and 8b use the same one. Up to 20 fit, each with

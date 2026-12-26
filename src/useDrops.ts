@@ -1,5 +1,5 @@
 import { Channel } from "@tauri-apps/api/core";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { commands, type Drag } from "./bindings.ts";
 import { ask, explain } from "./problems.ts";
 
@@ -11,7 +11,8 @@ export function useDrops(takesDrops: boolean, onDrop: () => void) {
   const [isOver, setIsOver] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const now = useRef({ takesDrops, onDrop });
-  useEffect(() => {
+  // At once, so that a file cannot be dropped just before the page notices that it takes none now.
+  useLayoutEffect(() => {
     now.current = { takesDrops, onDrop };
   }, [takesDrops, onDrop]);
 

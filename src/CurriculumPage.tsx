@@ -17,6 +17,7 @@ import {
   type CurriculumProblem,
   type FederalState,
   type Level,
+  type OfficialList,
 } from "./bindings.ts";
 import { inWords } from "./days.ts";
 import { DeleteQuestion } from "./DeleteQuestion.tsx";
@@ -25,6 +26,7 @@ import { STATES } from "./Holidays.tsx";
 import { IconButton } from "./IconButton.tsx";
 import { type Choosable, ListMenu } from "./ListMenu.tsx";
 import { Option } from "./ModelMenu.tsx";
+import { explainOfficial, OfficialCurricula } from "./OfficialCurricula.tsx";
 import { ask, explain, explainAi, FAILED } from "./problems.ts";
 import { schoolsIn } from "./schools.ts";
 import { useAction, useChanges, useLatest } from "./useAction.ts";
@@ -66,6 +68,8 @@ function explainRefusal(problem: CurriculumProblem): string {
       return "In dieser Datei steht nichts.";
     case "unreadable":
       return "Der Computer gibt diese Datei nicht her. Speichere sie zuerst bei dir.";
+    case "official":
+      return explainOfficial(problem.detail);
     case "app":
       return explain(problem.detail);
     default:
@@ -153,6 +157,8 @@ export function CurriculumPage({ classId, classNames, state, onSettings }: {
   const { busy, run } = action;
   /** Reading a long file takes a while, and the teacher can go on meanwhile. Why it was refused stands beside the steps. */
   const adding = useAction();
+  /** From where the app loads the one that is being added. Nothing for a file of the teacher. */
+  const [host, setHost] = useState<string | null>(null);
   /** For what the next curriculum shall count. Nothing until the teacher has chosen it. */
   const [chosenLevel, setLevel] = useState<Level | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -172,12 +178,9 @@ export function CurriculumPage({ classId, classNames, state, onSettings }: {
   const isFull = (known?.all.length ?? 0) >= MAX_CURRICULA;
   /** First the teacher finishes what they are writing about another one. */
   const canAdd = known !== null && !adding.busy && !isFull && draft === null;
-  const add = (isDropped: boolean) =>
+  const addWith = (command: () => ReturnType<typeof commands.addCurriculum>) =>
     adding.run(async () => {
-      const result = await ask(
-        commands.addCurriculum(classId, level, isDropped),
-        explainRefusal,
-      );
+      const result = await ask(command(), explainRefusal);
       if ("message" in result) return result.message;
       const { data } = result;
       if (data === null) return null;
@@ -185,6 +188,14 @@ export function CurriculumPage({ classId, classNames, state, onSettings }: {
       await renew();
       return null;
     });
+  const add = (isDropped: boolean) => {
+    setHost(null);
+    return addWith(() => commands.addCurriculum(classId, level, isDropped));
+  };
+  const load = (list: OfficialList, document: number) => {
+    setHost(list.host);
+    return addWith(() => commands.addOfficialCurriculum(classId, level, list.number, document));
+  };
   const drops = useDrops(canAdd, () => void add(true));
 
   const message = problem ?? drops.problem;
@@ -193,6 +204,11 @@ export function CurriculumPage({ classId, classNames, state, onSettings }: {
   const openPage = (state: FederalState) =>
     run(async () => {
       const result = await ask(commands.openPage({ curricula: state }), explainAi);
+      return "message" in result ? result.message : null;
+    });
+  const openSource = (address: string) =>
+    run(async () => {
+      const result = await ask(commands.openLink(address), explainAi);
       return "message" in result ? result.message : null;
     });
   /** In which other classes it stops counting when it is deleted. */
@@ -205,6 +221,7 @@ export function CurriculumPage({ classId, classNames, state, onSettings }: {
     change(() => commands.useCurriculum(classId, of, id));
   const inUse = (of: Level) => known.all.find(({ id }) => id === known[of]);
   const replaced = inUse(level);
+  const search = level === "lower" ? known.lowerSearch : known.upperSearch;
 
   return (
     <div className="notes curriculum" aria-busy={busy || adding.busy}>
@@ -254,6 +271,21 @@ export function CurriculumPage({ classId, classNames, state, onSettings }: {
       <section aria-label="Lehrplan hinzufügen">
         <h3>Lehrplan hinzufügen</h3>
         <LevelChoice level={level} onChoose={setLevel} />
+        {state !== null && search !== "byHand" && (
+          <>
+            <OfficialCurricula
+              key={[classId, level, state, known.school, known.year, known.subject].join("|")}
+              classId={classId}
+              level={level}
+              search={search}
+              of={STATES[state]}
+              canLoad={canAdd}
+              explain={explainRefusal}
+              onLoad={(list, document) => void load(list, document)}
+            />
+            <p>Oder füge die Datei selbst hinzu:</p>
+          </>
+        )}
         <ol>
           <li>
             <span>Lade den Lehrplan von der Seite deines Bundeslandes herunter.</span>
@@ -286,7 +318,10 @@ export function CurriculumPage({ classId, classNames, state, onSettings }: {
         <Wrong message={adding.problem} />
         {adding.busy && (
           <p role="status">
-            Die App liest den Lehrplan. Bei vielen Seiten dauert das bis zu einer Minute …
+            {host === null
+              ? "Die App liest den Lehrplan."
+              : `Die App lädt den Lehrplan von ${host} und liest ihn dann.`}{" "}
+            Bei vielen Seiten dauert das bis zu einer Minute …
           </p>
         )}
         <p className="hint">
@@ -339,6 +374,15 @@ export function CurriculumPage({ classId, classNames, state, onSettings }: {
                       <span>
                         <strong>{one.title}</strong>
                         <small>{about(one)}</small>
+                        {one.address && (
+                          <button
+                            type="button"
+                            className="link"
+                            onClick={() => void openSource(one.address!)}
+                          >
+                            Geladen von {new URL(one.address).hostname}
+                          </button>
+                        )}
                         {!one.hasText && (
                           <small>
                             Seine Seiten sind nur Bilder. Der Agent kann nicht darin suchen und

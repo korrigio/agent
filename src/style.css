@@ -2349,6 +2349,20 @@ progress {
   flex: 1 1 14rem;
 }
 
+/* What the site of the state has. */
+.official {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+  align-items: flex-start;
+  width: 100%;
+  margin: 0.25rem 0 0.5rem;
+}
+
+.official ul {
+  width: 100%;
+}
+
 .due {
   display: flex;
   flex-wrap: wrap;
