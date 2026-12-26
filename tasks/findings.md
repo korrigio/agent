@@ -1508,3 +1508,19 @@ it and `drain-findings.sh` works through it.
 * **Proof:** window tests for the button, the double click, a file without a program, a file that is gone, the list of the search and the files in a chat; long names stay readable in the narrowest panel (280 px) with both buttons. Screenshots, light and dark. In the built app on Linux once by hand.
 * **Found by:** Felix, 2026-12-26, with a screenshot.
 * **Impact class:** behaviour
+
+---
+
+## 2026-12-26 — filed through the inbox spool
+
+### 2026-12-26 — The agent's documents say that they are English
+
+* **ID:** f-20261226-11 · **Status:** open · **Area:** workspace · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Defect:** new Word files of the agent have English as their language. Word and ONLYOFFICE check the German text with English words, and nearly every word gets a red line below it. Seen on 2026-12-26 in all three files that the agent made for Felix in one chat: `word/styles.xml` has `<w:lang w:val="en-US" w:eastAsia="en-US" w:bidi="ar-SA"/>`, `word/settings.xml` has `<w:themeFontLang w:val="en-US" …/>`, and nothing in the text says otherwise. This comes with the empty document of `python-docx`; nothing in `workspace/office/` sets a language (searched for `w:lang`, `de-DE` and `language`). Hyphenation, the thesaurus and reading aloud take the wrong language as well.
+* **Where:** `workspace/office/` (new documents in Word and PowerPoint, `template.py`), `word.md`, `powerpoint.md`.
+* **Goal:** (1) Every new document has German (`de-DE`) as its language, in Word and in PowerPoint, also in tables, headers and text fields. (2) Teachers of languages: a text in another language, for example an English or French text on a worksheet, gets its language, so that it is checked rightly; the instructions say how in one line. (3) A document made from a template of the teacher keeps the language of the template, except when the template says English only because of its program: then German, unless the text is in another language. (4) A document that the teacher made is not changed for this on its own. (5) It does not depend on the model thinking of it: the helpers or the check before saving do it.
+* **Also:** the files that exist already with this mistake get the right language the next time the agent changes them, since they are its own.
+* **Failure scenario:** the teacher opens the first worksheet in Word, sees red lines everywhere and thinks that it is full of mistakes.
+* **Proof:** tests that a new Word and a new PowerPoint file, one from a template, and one with a paragraph in English have the right languages, which fail without the change. One file opened in ONLYOFFICE with checking switched on, as a picture before and after.
+* **Found by:** the planning session on 2026-12-26, in a picture that Felix sent of his first solution.
+* **Impact class:** behaviour
