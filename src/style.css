@@ -40,7 +40,9 @@
   background: var(--page);
 }
 
-* {
+*,
+::before,
+::after {
   box-sizing: border-box;
   margin: 0;
 }
@@ -1619,7 +1621,8 @@ button.more {
 }
 
 .agent-picture .circle > .lucide:nth-child(5) {
-  top: 7.875rem;
+  /* Its middle is on the middle of the line, which is 2px wide and ends 8.5rem below the upper edge. */
+  top: calc(8.5rem - 1px - 1.125em / 2);
   left: calc(50% - 0.5rem);
   rotate: 180deg;
 }
