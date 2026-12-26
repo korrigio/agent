@@ -1361,3 +1361,20 @@ it and `drain-findings.sh` works through it.
 
 * **Second try by Felix (2026-12-26, same version):** this time the chat stayed where it was after he had scrolled up a bit while the answer was being written. That fits the suspected cause, because more than 80 px above the end nothing moves, but it does not prove it. So the jump does not happen every time: the test that fails first has to use a small or slow scroll. If the jump cannot be shown, say so in the closing note; the two buttons and the kept place are wanted in any case.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"4235ac486001ed047ab02bc23d09a443411d25060f0db5b245d74ed8f2912c62","input_sha256":"53b90e2d327cf05e79720ed85c4d62e4520da16d810c047f453f310b69260b84","kind":"mutation-receipt","operation":"04227a6d0f6f24edd87299e1c739dc63515c7182961826fd3765c310b906d0e2","options":{"section":null},"request_id_sha256":null,"results":["f-20261226-03"],"target":"f-20261226-03","v":1} -->
+
+---
+
+## 2026-12-26 — filed through the inbox spool
+
+### 2026-12-26 — The memory in the settings stays clear with many classes
+
+* **ID:** f-20261226-04 · **Status:** open · **Area:** app · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Defect:** "Gedächtnis" in the settings shows every line of every subject, class and Unterrichtssequenz open, one below the other. With one class it already fills the window; Felix asked on 2026-12-26 what happens with ten. Each place can have 15 lines and each class 5 Unterrichtssequenzen, each a section of its own with the long name of the class again.
+* **Where:** `src/Notes.tsx` with `classId === null` (from `src/SettingsPage.tsx`), `src/notePlaces.ts`, `src/style.css`.
+* **Goal:** (1) Three parts: "Über dich", always open; "Fächer"; "Klassen". (2) Each subject and each class is one closed row with its name and how much is in it, for example "4 Zeilen, 1 Unterrichtssequenz", or "noch leer". A click opens it in its place. (3) The Unterrichtssequenzen stand inside their class, below its own lines, and only with their own name. (4) With only one subject its row is open from the start, and the same with only one class, so that nothing is hidden without need. (5) The order of the classes is that of the bar on the left. (6) A row in which the teacher is writing never closes by itself, also when the agent changes something meanwhile, and what is open stays open when the list is renewed. (7) Everything works with the keyboard, and a screen reader says whether a row is open.
+* **Not part of it:** the page of one class ("Was sich der Agent merkt" in the class) stays as it is; it already shows only what counts for this class. No search and no change of what is stored or of what the agent gets.
+* **Already built elsewhere (looked up 2026-12-26):** in this app rows that open are `<details>` in `src/Plan.tsx` and `src/Timetable.tsx`. The other projects were not searched for this one.
+* **Failure scenario:** a teacher with ten classes looks for a wrong line about 8b and has to scroll through all lines of all classes.
+* **Proof:** window tests with ten classes, three subjects and several Unterrichtssequenzen: closed at first, counts right, opening, writing and deleting in a row, a renewal while a row is open and while the teacher writes, one class only. Screenshots with ten classes, light and dark and in a small window.
+* **Found by:** Felix, 2026-12-26, with a screenshot.
+* **Impact class:** behaviour
