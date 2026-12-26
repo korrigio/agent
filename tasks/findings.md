@@ -1388,7 +1388,7 @@ it and `drain-findings.sh` works through it.
 
 ### 2026-12-26 — The memory in the settings stays clear with many classes
 
-* **ID:** f-20261226-04 · **Status:** open · **Area:** app · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261226-04 · **Status:** handled · **Area:** app · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Defect:** "Gedächtnis" in the settings shows every line of every subject, class and Unterrichtssequenz open, one below the other. With one class it already fills the window; Felix asked on 2026-12-26 what happens with ten. Each place can have 15 lines and each class 5 Unterrichtssequenzen, each a section of its own with the long name of the class again.
 * **Where:** `src/Notes.tsx` with `classId === null` (from `src/SettingsPage.tsx`), `src/notePlaces.ts`, `src/style.css`.
 * **Goal:** (1) Three parts: "Über dich", always open; "Fächer"; "Klassen". (2) Each subject and each class is one closed row with its name and how much is in it, for example "4 Zeilen, 1 Unterrichtssequenz", or "noch leer". A click opens it in its place. (3) The Unterrichtssequenzen stand inside their class, below its own lines, and only with their own name. (4) With only one subject its row is open from the start, and the same with only one class, so that nothing is hidden without need. (5) The order of the classes is that of the bar on the left. (6) A row in which the teacher is writing never closes by itself, also when the agent changes something meanwhile, and what is open stays open when the list is renewed. (7) Everything works with the keyboard, and a screen reader says whether a row is open.
@@ -1398,6 +1398,11 @@ it and `drain-findings.sh` works through it.
 * **Proof:** window tests with ten classes, three subjects and several Unterrichtssequenzen: closed at first, counts right, opening, writing and deleting in a row, a renewal while a row is open and while the teacher writes, one class only. Screenshots with ten classes, light and dark and in a small window.
 * **Found by:** Felix, 2026-12-26, with a screenshot.
 * **Impact class:** behaviour
+* **Done 2026-12-26 (5678e5e), together with f-20261226-03, which changes the same stylesheet:** goals 1 to 7. "Über dich" is open; "Fächer" and "Klassen" have one row each with the name and how much is in it, for example "2 Zeilen, 1 Unterrichtssequenz" or "noch leer". The Unterrichtssequenzen stand inside their class as "Unterrichtssequenz „Globus“", without the name of the class. The only subject and the only class are open from the start and stay open when another one comes. The order is that of the bar.
+* **Added:** a row in which the teacher writes says "Du schreibst hier gerade" instead of the numbers, because no other line can be changed until then, and otherwise nobody would see why after closing it.
+* **Taken from:** `<details>` as in `src/Plan.tsx`, with the arrow of `src/AboutAgents.tsx`, whose style is shared now. A screen reader learns from `<details>` whether a row is open. The page of one class did not change.
+* **Proof:** `src/Notes.test.tsx` with ten classes, three subjects and several Unterrichtssequenzen; deliberate faults turned them red. Seen in WebKitGTK 2.52.6 with ten classes with long names, light and dark at 1100x740 and dark at 720x480; a row opens with Enter.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"27b6eac2b38f703ae29c17c1a5199d24004e43e4562cd21304b9fe891ac6b9bc","header_sha256":"51b3a7c776b9eee87db3b70dd2ed5b4a5bf17996287407170aff4dcb8dc68012","header_status":"handled","input_sha256":"3558bbaed82e0362b80e42bebcee1efe0c6c81c92785b844ebe39d2f7f1f1174","kind":"mutation-receipt","operation":"d9a0190e9ec0d79ea792f744ec7b9247375ce8082f237352effaaa9793737976","options":{"section":null},"request_id_sha256":null,"results":["f-20261226-04"],"target":"f-20261226-04","v":1} -->
 
 ---
 
