@@ -1544,3 +1544,20 @@ it and `drain-findings.sh` works through it.
 * **Proof:** the tests of the instructions. With a real account, noted in f-20261223-06: three sheets with a drawing to complete, before and after the change, and whether it takes noticeably longer.
 * **Found by:** the planning session, 2026-12-26, on the first sheet that Felix made.
 * **Impact class:** behaviour
+
+---
+
+## 2026-12-26 — filed through the inbox spool
+
+### 2026-12-26 — Prepare a lesson that a colleague will give
+
+* **ID:** f-20261226-13 · **Status:** open · **Area:** lessons · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Defect:** when a teacher is ill or away, they have to send work for their classes, often early in the morning. What the agent makes now is for the teacher who planned it: it needs their knowledge and often an experiment. The app has nothing for this case, and the instructions do not mention it.
+* **Where:** `src-tauri/src/agent/teaching.md`, the dialog of a lesson from f-20261226-06, `src/NewChat.tsx`.
+* **Depends on:** f-20261226-06 for the button. The instructions can be built without it.
+* **Goal:** (1) The dialog of a lesson that is still to come has the quiet button "Vertretung vorbereiten". It opens a chat for this lesson with that task already chosen; it can also be asked for in any chat. (2) The agent makes what works without the teacher and without knowledge of the subject: a sheet that explains itself, fits what the class has done last and the length of the lesson, needs no experiment and no special room, has something for those who are quick, and its solution. (3) Beside it one short page for the colleague: what the class does, how the time is divided, what is needed, what to collect or leave. No names of pupils, no notes from the memory about the class that the teacher has not agreed to pass on, and nothing about why the teacher is away. (4) It asks at most one question and otherwise suggests something at once, because there is little time. (5) The files can be opened, printed or saved as PDF as always. The app sends nothing to anybody.
+* **Already built elsewhere (looked up 2026-12-26):** the parts are in this app: a chat for a lesson, solutions, PDF. Searched for "Vertretung" and "substitut" in the concept, the instructions and the window: only the timetable program's own changes are known.
+* **Failure scenario:** at 6:30 a teacher with a fever writes a sheet for three classes.
+* **Proof:** window tests for the button and the chat that it begins; the tests of the instructions. With a real account, noted in f-20261223-06: one lesson, judged by Felix as if he were the colleague of another subject.
+* **Found by:** the planning session, 2026-12-26, after Felix asked for more ideas. It is not his own wish.
+* **Impact class:** behaviour
