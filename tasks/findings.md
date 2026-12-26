@@ -1397,6 +1397,8 @@ it and `drain-findings.sh` works through it.
 * **Proof:** screenshots of the settings and the bar with an open entry, the mouse on its neighbour and the focus on either, light and dark, with the contrast of the frame and of both backgrounds measured. Once in the built app on Linux.
 * **Found by:** Felix, 2026-12-26.
 * **Impact class:** behaviour
+* **Also the names of the icon buttons (Felix, 2026-12-26, asked whether they are fine):** `.tip` in `src/style.css` and `src/IconButton.tsx`. They stay, because an icon alone is not clear to everybody. Three small changes: (1) the almost white box is the brightest thing on the dark page. It gets a surface of the app (`--raised` or `--sheet`) with an edge and a shadow, and the text `--ink`; readable in light and dark. (2) With the mouse it appears after a short moment instead of at once, so that nothing flickers when the mouse only passes; from one icon to the next, and with the keyboard, at once. (3) It covers as little as possible: at the lower edge it lies over the message field now. Look in Korrigio first, `frontend/web/src/components/ui/tooltip.tsx`, which has the delay, also between neighbours, and take its look and times.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"c5d046a14b3d846747280970e82dda94d8cd9d5dc1480633ec8b310b3fa7cc97","input_sha256":"1c6a477f787f7f2d09f131e1d3b64f4845ce265ad99ed62f349a807eb5f2349c","kind":"mutation-receipt","operation":"3136cbecff3e4c0096c2f9aa212edff2140f8a65cfa9df6721ec4fb5795d5e98","options":{"section":null},"request_id_sha256":null,"results":["f-20261226-05"],"target":"f-20261226-05","v":1} -->
 
 ---
 
