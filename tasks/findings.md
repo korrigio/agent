@@ -222,6 +222,11 @@ it and `drain-findings.sh` works through it.
 * **From f-20261223-04 (2026-12-23), only a computer with Word can show:** page counts and layout compared with Word. The automated tests use files whose page breaks make the count certain. On the development computer 23 of 24 Word files from the physics folder had the same number of pages as the PDF from Word beside them, one had 3 instead of 2. On the Windows computer the comparison is repeated with the files of the four tasks, and it shows whether the converter also starts for a user without admin rights.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"6c03a4608164faa7f4acf163565f3cd53d1619965f2d088bd1be7e6333895885","input_sha256":"1c1f9c12e5eea854e9279765eb325d2a1ba0b87a3a8bb849e5e1339f02bb84ba","kind":"mutation-receipt","operation":"5f9e35f3bdd6875b21743eaf0750aeced3487fadeef8850db586af0e6b11a367","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-07"],"target":"f-20261223-07","v":1} -->
 
+* **The row with the tabs, to be tried on real computers (from f-20261226-08, 2026-12-27):** only Linux was tried.
+  * **Windows:** dragging, double click, each edge and corner, the shadow and round corners, maximising without a strip at the edge of the screen, full screen. The suggestions for arranging windows do not appear at the button for maximising, because it is a button of the page; Win+Z and Win with the arrow keys should show them. If teachers miss them there, that is a finding of its own.
+  * **macOS:** the red, yellow and green buttons stand in the middle of the row and before the logo, also after full screen and after changing between light and dark. Dragging and double click. Cmd+T, Cmd+W, Cmd+Shift+T and Ctrl+Tab. Cmd+C, Cmd+V, Cmd+A and Cmd+Z in the message field through the app's own German menu bar. Cmd+Q ends the app.
+<!-- ledger-meta {"command":"annotate","effect_lines":3,"effect_sha256":"ab830c661da48e5721302cbc06ca9c84502893ae5b971720f46c1c4c9e3dd280","input_sha256":"54d8fade6fa788090677a523b77ee03c61b769155665d539079c46d4b52193ad","kind":"mutation-receipt","operation":"d3bf01206f8ad8f987d00c22929988848e7bf947b35efa50bc67d8cf20635efd","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-07"],"target":"f-20261223-07","v":1} -->
+
 ---
 
 ## 2026-12-23 — filed through the inbox spool
