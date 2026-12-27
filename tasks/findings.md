@@ -1762,7 +1762,7 @@ it and `drain-findings.sh` works through it.
 
 ### 2026-12-27 — The arrows of the calendar move away while the teacher clicks through the weeks
 
-* **ID:** f-20261227-04 · **Status:** open · **Area:** lessons · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261227-04 · **Status:** handled · **Area:** lessons · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Defect:** the arrows for the week before and after stand behind the dates in the heading, so their place changes with its length. From "28. Dez. bis 3. Januar 2027" to "4. bis 10. Januar 2027" they move 25 points to the left, and the next click at the same place hits "Heute", which goes back to the first week.
 * **Where:** the head of the calendar in `src/` (page of the calendar) and `src/style.css`.
 * **Goal:** the arrows and "Heute" stay where they are in every week and month, for example in front of the dates.
@@ -1770,3 +1770,7 @@ it and `drain-findings.sh` works through it.
 * **Proof:** a check in a real browser that the arrows have the same place in ten weeks and twelve months in a row.
 * **Found by:** the release session on 2026-12-27, when clicking through the published version.
 * **Impact class:** behaviour
+* **Done 2026-12-27:** 6d28879. The arrows and "Heute" stand before the dates in the month and in the week, both in `src/SpanHead.tsx` now. The dates take the room that is left, so the buttons at the far end stay as well while all are in one line. In a narrow window the dates stand below all buttons.
+* **Proof:** Playwright's Chromium and WebKit, 13 clicks in a row for months and weeks, at 500, 760, 1100 and 1440 points, with and without the letter of the week: up to 10 different places before, exactly one after. A test for the order in both views fails when the dates come first.
+* **Remaining:** at 760 points in a week without a letter, "Neuer Termin" still changes between two lines with the length of the dates, as before. A fixed width for the dates would let them wrap and move the arrows down.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"cbf5d0dee9319e3017419e3cfed266b83f87d822e03f4af5e9ed66082acaff33","header_sha256":"e6a9d265fe0b80f518f5e4e2d76cc1d906f36b3b6f5e32cf89bd852d8ca4cbd3","header_status":"handled","input_sha256":"fb898eed2ecf85724c19f85a09e7aef8f733b4ff74c5693150023facc2c4c3be","kind":"mutation-receipt","operation":"f5814af5a8ef656da3be2ab61977369749d0af0c9a603d3f6ad4d6a13711e0cc","options":{"section":null},"request_id_sha256":null,"results":["f-20261227-04"],"target":"f-20261227-04","v":1} -->
