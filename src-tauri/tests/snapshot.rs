@@ -75,15 +75,15 @@ fn main() {
                 .inner_size(600.0, 400.0)
                 .build()?;
             tauri::async_runtime::spawn(async move {
-                let code = match check(&window).await {
-                    Ok(()) => 0,
-                    Err(reason) => {
-                        eprintln!("{reason}");
-                        1
-                    }
-                };
                 // Not through the app, whose way out differs between the systems.
-                std::process::exit(code);
+                if let Err(reason) = check(&window).await {
+                    eprintln!("{reason}");
+                    // Here, because the thread of the window can be what does not answer.
+                    std::process::exit(1);
+                }
+                // In the thread of the window: if that still draws while the libraries clean up, it sometimes crashes on Linux.
+                let end = window.run_on_main_thread(|| std::process::exit(0));
+                end.expect("the thread of the window is still there");
             });
             Ok(())
         })
