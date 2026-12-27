@@ -2,6 +2,7 @@ import {
   AudioLines,
   CalendarDays,
   Code,
+  Download,
   ExternalLink,
   Image,
   Landmark,
@@ -21,6 +22,12 @@ import { type Fact, Facts, WHERE_CONTENT_GOES } from "./Welcome.tsx";
  * the app contact anybody else adds it here.
  */
 const CONTACTS: Fact[] = [
+  {
+    icon: Download,
+    title: "GitHub",
+    text: "Dort fragt die App beim Start und danach alle zwölf Stunden, ob es eine neue Version " +
+      "gibt, und lädt sie, wenn du sie installieren möchtest. Von dir schickt sie nichts mit.",
+  },
   {
     icon: CalendarDays,
     title: "OpenHolidays",

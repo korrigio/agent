@@ -19,6 +19,7 @@ mod settings;
 pub mod snapshot;
 pub mod speech;
 mod title_row;
+mod updates;
 mod web;
 mod window;
 pub mod workspace;
@@ -73,6 +74,7 @@ pub fn main() -> ExitCode {
     }
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| set_up(app))
         .invoke_handler(commands().invoke_handler())
         .run(context)
@@ -109,6 +111,7 @@ fn set_up(app: &mut App) -> Result<(), Box<dyn Error>> {
     app.manage(Arc::new(Speech::new(&std::env::current_exe()?, &data)));
     app.manage(Clicks::default());
     app.manage(feedback::Sender::default());
+    app.manage(updates::Updates::default());
     let agent = Arc::new(Agent {
         ai: ai.clone(),
         files: files.clone(),
@@ -266,6 +269,8 @@ fn commands() -> Builder<tauri::Wry> {
             window::send_feedback,
             window::change_window,
             window::window_shape,
+            window::find_update,
+            window::install_update,
         ])
         .constant("DOCUMENT_ENDINGS", window::DOCUMENTS)
         .error_handling(ErrorHandlingMode::Result)

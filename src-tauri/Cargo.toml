@@ -1,6 +1,6 @@
 [package]
 name = "korrigio-agent"
-version = "0.1.0"
+version = "1.0.0"
 description = "KI-Agent für die Unterrichtsvorbereitung"
 authors = ["Felix Beck"]
 license = "GPL-3.0-only"
@@ -46,6 +46,7 @@ sysinfo = { version = "0.40.5", default-features = false, features = ["system"] 
 tauri = { version = "2.13.1", features = [] }
 tauri-plugin-dialog = "2.9.0"
 tauri-plugin-opener = "2"
+tauri-plugin-updater = "2.11.0"
 tauri-specta = { version = "=2.0.0-rc.30", features = ["derive"] }
 tempfile = "3"
 thiserror = "2"

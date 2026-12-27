@@ -1,0 +1,245 @@
+# Builds, signs and publishes a version. A tag like v1.0.0 makes a release. A run by hand, or a push to the branch `rehearsal`, does the
+# same without publishing anything. The steps for signing come from ChessRiddle Studio.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+    branches: [rehearsal]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Named, so that a step also ends when a command before a pipe fails.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # All systems load their files into one draft, so that `latest.json` names all of them.
+  draft:
+    if: github.ref_type == 'tag' && github.event_name == 'push'
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      release: ${{ steps.draft.outputs.release }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare the versions and take the notes
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="${TAG#v}"
+          [ "$(jq -r .version package.json)" = "$version" ] || { echo "::error::package.json has another version"; exit 1; }
+          grep -qx "version = \"$version\"" src-tauri/Cargo.toml || { echo "::error::Cargo.toml has another version"; exit 1; }
+          awk -v heading="## $version" '$0 == heading { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md" || { echo "::error::CHANGELOG.md says nothing about $version"; exit 1; }
+      - name: Make the draft
+        id: draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          release=$(jq -n --arg tag "$TAG" --rawfile body "$RUNNER_TEMP/notes.md" \
+            '{tag_name: $tag, name: ("Korrigio Agent " + ($tag | ltrimstr("v"))), draft: true, body: $body}' |
+            gh api --method POST "repos/$GITHUB_REPOSITORY/releases" --input - --jq .id)
+          case "$release" in ''|*[!0-9]*) echo "::error::the draft has no number"; exit 1 ;; esac
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: draft
+    if: ${{ !cancelled() && (needs.draft.result == 'success' || needs.draft.result == 'skipped') }}
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest system that is built on decides on which ones the package starts.
+          - os: ubuntu-24.04
+            bundles: deb
+          - os: windows-latest
+            bundles: nsis
+          # Only for Macs with a chip of Apple: the converter is pinned for no other ones.
+          - os: macos-latest
+            bundles: app,dmg
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      # Without a cache: what is signed here is not made from what another run has left.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec deno task runtime
+      - run: pnpm exec deno task converter
+      - run: pnpm exec deno task speech
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libasound2-dev
+
+      # With one of them empty, Tauri would leave out the notarization and only say so in the log.
+      - name: Sign the converter (macOS)
+        if: runner.os == 'macOS'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_API_KEY APPLE_API_ISSUER APPLE_API_KEY_P8; do
+            [ -n "${!name}" ] || { echo "::error::the secret $name is empty"; exit 1; }
+          done
+          printf '%s\n' "$APPLE_API_KEY_P8" > "$RUNNER_TEMP/AuthKey.p8"
+          echo "APPLE_API_KEY_PATH=$RUNNER_TEMP/AuthKey.p8" >> "$GITHUB_ENV"
+          keychain="$RUNNER_TEMP/converter.keychain-db"
+          certificate="$RUNNER_TEMP/certificate.p12"
+          password=$(openssl rand -hex 24)
+          before=()
+          while IFS= read -r line; do before+=("$line"); done \
+            < <(security list-keychains -d user | sed -e 's/^[[:space:]]*"//' -e 's/"$//')
+          [ "${#before[@]}" -gt 0 ] || { echo "::error::there is no list of keychains"; exit 1; }
+          # Gone again before Tauri makes its own: with the same identity in two keychains, codesign refuses it as ambiguous.
+          clean_up() {
+            rm -f "$certificate"
+            security list-keychains -d user -s "${before[@]}"
+            if [ -e "$keychain" ]; then security delete-keychain "$keychain"; fi
+          }
+          trap clean_up EXIT
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          printf '%s' "$APPLE_CERTIFICATE" | base64 --decode > "$certificate"
+          security import "$certificate" -k "$keychain" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign > /dev/null
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" "${before[@]}"
+          bash converter/sign-macos.sh
+
+      # The key never leaves Certum: its program SimplySign shows it to Windows as a certificate. The action was read completely before
+      # its first use in the Studio, so its commit is pinned.
+      - name: Sign in to Certum (Windows)
+        id: certum
+        if: runner.os == 'Windows'
+        uses: jay0lee/certum-cloud-code-sign@a3324503499c49090869856eeeecfe95fb613d87 # v1
+        with:
+          username: ${{ secrets.CERTUM_USERNAME }}
+          totp_secret: ${{ secrets.CERTUM_TOTP_SECRET }}
+      # Tauri reads this file on Windows in addition to the usual configuration.
+      - name: Name the certificate for Tauri (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          THUMBPRINT: ${{ steps.certum.outputs.cert-thumbprint }}
+        run: |
+          if (-not $env:THUMBPRINT) { throw "Certum gave no certificate" }
+          @{ bundle = @{ windows = @{
+            certificateThumbprint = $env:THUMBPRINT
+            digestAlgorithm = 'sha256'
+            timestampUrl = 'http://time.certum.pl'
+            tsp = $true
+          } } } | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8NoBOM src-tauri/tauri.windows.conf.json
+
+      - name: Build, sign and load into the draft
+        uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_CERTIFICATE: ${{ runner.os == 'macOS' && secrets.APPLE_CERTIFICATE || '' }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
+          APPLE_SIGNING_IDENTITY: ${{ runner.os == 'macOS' && secrets.APPLE_SIGNING_IDENTITY || '' }}
+          APPLE_API_KEY: ${{ runner.os == 'macOS' && secrets.APPLE_API_KEY || '' }}
+          APPLE_API_ISSUER: ${{ runner.os == 'macOS' && secrets.APPLE_API_ISSUER || '' }}
+        with:
+          releaseId: ${{ needs.draft.outputs.release }}
+          includeUpdaterJson: true
+          args: --config src-tauri/tauri.release.conf.json --bundles ${{ matrix.bundles }}
+
+      - name: Check the signatures and start the app (macOS)
+        if: runner.os == 'macOS'
+        env:
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          app="src-tauri/target/release/bundle/macos/Korrigio Agent.app"
+          image=$(ls src-tauri/target/release/bundle/dmg/*.dmg)
+          codesign --verify --deep --strict --verbose=2 "$app"
+          xcrun stapler validate "$app"
+          spctl --assess --type execute --verbose=4 "$app" 2>&1 | tee "$RUNNER_TEMP/app.txt"
+          grep -q 'source=Notarized Developer ID' "$RUNNER_TEMP/app.txt"
+          # Tauri only signs the disk image. Apple gets to know it here, and the file stays as it is.
+          xcrun notarytool submit "$image" --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER" --wait
+          spctl --assess --type open --context context:primary-signature --verbose=4 "$image" 2>&1 | tee "$RUNNER_TEMP/image.txt"
+          grep -q 'source=Notarized Developer ID' "$RUNNER_TEMP/image.txt"
+          # Signed programs may do less, above all the workspace, which makes machine code while it runs. So this starts it once.
+          mkdir "$RUNNER_TEMP/empty" "$RUNNER_TEMP/image"
+          hdiutil attach "$image" -nobrowse -readonly -mountpoint "$RUNNER_TEMP/image"
+          cp -R "$RUNNER_TEMP/image/Korrigio Agent.app" "$RUNNER_TEMP"
+          hdiutil detach "$RUNNER_TEMP/image"
+          cd "$RUNNER_TEMP/empty"
+          "$RUNNER_TEMP/Korrigio Agent.app/Contents/MacOS/korrigio-agent" --check-workspace
+
+      - name: Check the signatures and start the app (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          THUMBPRINT: ${{ steps.certum.outputs.cert-thumbprint }}
+        run: |
+          $installers = @(Get-Item src-tauri/target/release/bundle/nsis/*-setup.exe)
+          if ($installers.Count -ne 1) { throw "expected one installer, found $($installers.Count)" }
+          $setup = Start-Process $installers[0] /S -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "setup ended with $($setup.ExitCode)" }
+          $app = Get-Item "$env:LOCALAPPDATA/Korrigio Agent/korrigio-agent.exe"
+          foreach ($file in $installers[0], $app) {
+            $signature = Get-AuthenticodeSignature $file.FullName
+            "$($file.Name): $($signature.Status), $($signature.SignerCertificate.Subject), timestamp: $($null -ne $signature.TimeStamperCertificate)"
+            if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Thumbprint -ne $env:THUMBPRINT -or -not $signature.TimeStamperCertificate) {
+              throw "$($file.Name) is not signed as it should be"
+            }
+          }
+          New-Item -ItemType Directory "$env:RUNNER_TEMP/empty" | Out-Null
+          $check = Start-Process $app.FullName --check-workspace -Wait -PassThru -WorkingDirectory "$env:RUNNER_TEMP/empty" -RedirectStandardError "$env:RUNNER_TEMP/message.txt"
+          Get-Content "$env:RUNNER_TEMP/message.txt"
+          if ($check.ExitCode -ne 0) { throw "the check ended with $($check.ExitCode)" }
+
+      - name: Start the app (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y ./src-tauri/target/release/bundle/deb/*.deb
+          mkdir "$RUNNER_TEMP/empty"
+          cd "$RUNNER_TEMP/empty"
+          korrigio-agent --check-workspace
+
+      - name: Sign out of Certum (Windows)
+        if: always() && steps.certum.outcome != 'skipped'
+        uses: jay0lee/certum-cloud-code-sign/teardown@a3324503499c49090869856eeeecfe95fb613d87 # v1
+
+  # Only when every system is finished and an installed app finds its next version for each of them.
+  publish:
+    needs: [draft, build]
+    if: success() && github.ref_type == 'tag' && github.event_name == 'push'
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern latest.json --dir "$RUNNER_TEMP"
+          for system in linux-x86_64 darwin-aarch64 windows-x86_64; do
+            jq -e --arg system "$system" '.platforms[$system] | (.url | length > 0) and (.signature | length > 0)' "$RUNNER_TEMP/latest.json" > /dev/null \
+              || { echo "::error::latest.json lacks $system"; exit 1; }
+          done
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest

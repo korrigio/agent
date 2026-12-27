@@ -260,6 +260,21 @@ impl Agent {
         }
     }
 
+    /// Does what ends the app. Meanwhile nothing is saved, and no chat is at work.
+    pub async fn when_idle<T: Send + 'static>(
+        self: &Arc<Self>,
+        end: impl FnOnce() -> T + Send + 'static,
+    ) -> Result<T, Problem> {
+        let agent = self.clone();
+        let done = self.files.with(move |files| {
+            files.check_settled()?;
+            // One can have begun while this waited for the files.
+            agent.check_all_idle()?;
+            Ok(end())
+        });
+        done.await
+    }
+
     /// How many chats and dates there are.
     pub(crate) fn count(&self) -> Result<(usize, usize), Problem> {
         let chats = self.store(|store| store.heads())?.len();

@@ -2,13 +2,12 @@
 
 **Dein KI-Agent für die Unterrichtsvorbereitung**
 
-Korrigio Agent is a planned free, open-source desktop app that helps teachers prepare their classes.
+Korrigio Agent is a free, open-source desktop app that helps teachers prepare their classes.
 The teacher discusses a lesson, a whole chapter or an exam with the agent and gets the files it needs, such as a
 worksheet, a game or a presentation. Material of their own can help, but none is needed.
 
-> **Status:** in development. The app has a window, the closed workspace for the agent's code, a file history
-> with undo, the connections to ChatGPT and Gemini, and an agent that works with the files. How it plans lessons has not been
-> tried with a real AI account yet, and there is nothing to download.
+**[Download the newest version](https://github.com/korrigio/agent/releases/latest)** for Windows (`-setup.exe`), Macs with a chip of
+Apple (`.dmg`) and Debian or Ubuntu (`.deb`). The app says when there is a newer one. [What is new](CHANGELOG.md) is written in German.
 
 ## The idea
 

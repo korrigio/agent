@@ -73,4 +73,4 @@ green and only macOS jobs were cancelled this way:
 
 A push that changes only `tasks/` does not wait for `Checks`.
 
-There is no deployment and no release yet.
+A release is a step of its own and needs Felix's word: `docs/RELEASE.md`.

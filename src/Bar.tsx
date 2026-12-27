@@ -11,12 +11,14 @@ import type { ReactNode } from "react";
 import type { ChatEntry_Serialize as ChatEntry, Class_Serialize as Class } from "./bindings.ts";
 import { LatestChats } from "./ChatList.tsx";
 import { FoundChats, useChatSearch } from "./ChatSearch.tsx";
+import { NewVersion } from "./NewVersion.tsx";
 import { SearchField } from "./SearchField.tsx";
 import type { View } from "./tabs.ts";
+import type { NewVersion as Update } from "./useUpdate.ts";
 
 /** The left side of every page: the latest chats of all classes, then the classes, and below the open one its chats. */
 export function Bar(
-  { view, classes, chats, inTabs, open, problem, chatsProblem, busy, ...actions }: {
+  { view, classes, chats, inTabs, open, problem, chatsProblem, busy, update, ...actions }: {
     view: View;
     /** Nothing until they are loaded. */
     classes: Class[] | null;
@@ -31,6 +33,7 @@ export function Bar(
     /** Why the chats are missing. */
     chatsProblem: string | null;
     busy: boolean;
+    update: Update;
     onGo: (view: View) => void;
     /** With the place of a message in it, if there is one to show. */
     onOpenChat: (chat: ChatEntry, item?: number | null) => void;
@@ -101,6 +104,7 @@ export function Bar(
         </div>
       </div>
       <nav aria-label="App">
+        <NewVersion update={update} />
         {link(Settings, "Einstellungen", { kind: "settings" })}
         {link(CircleQuestionMark, "So funktioniert's", { kind: "help" })}
       </nav>

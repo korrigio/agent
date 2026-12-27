@@ -56,6 +56,7 @@ import { useTabKeys, useTabs } from "./useTabs.ts";
 import { Upcoming } from "./Upcoming.tsx";
 import { useTimetable } from "./useTimetable.ts";
 import { useUnsent } from "./useUnsent.ts";
+import { useUpdate } from "./useUpdate.ts";
 import { Help, Welcome } from "./Welcome.tsx";
 
 const NO_CHATS: ChatEntry[] = [];
@@ -237,6 +238,7 @@ export function App() {
   }, []);
 
   const timetable = useTimetable();
+  const update = useUpdate();
   /** What the teacher has chosen since the app was started. It counts also when it cannot be stored. */
   const [span, setSpan] = useState<CalendarSpan | null>(null);
   const loading = useHolidays(settings?.state ?? null, view.kind === "calendar");
@@ -773,6 +775,7 @@ export function App() {
         problem={problem ?? settingsProblem ?? (classes && listProblem)}
         chatsProblem={chatsProblem}
         busy={busy}
+        update={update}
         onGo={go}
         onOpenChat={openChat}
         onDeleted={onDeleted}

@@ -7784,11 +7784,15 @@ async fn a_backup_from_the_middle_of_an_answer_goes_on_on_another_computer() {
         assert_eq!(found.replaces, Some(found.holds));
         let refused = own.restore(|| panic!("an agent works")).await;
         assert_eq!(refused, Err(BackupProblem::App(Problem::AgentWorks)));
+        // Nor is a new version installed.
+        let refused = world.agent.when_idle(|| panic!("an agent works")).await;
+        assert_eq!(refused, Err(Problem::AgentWorks));
         own.give_up().await.unwrap();
         gate.notify_one();
     };
     let (chat, ()) = tokio::join!(world.send("Danke."), during);
     assert_eq!(chat.pause, None);
+    assert_eq!(world.agent.when_idle(|| "ended").await, Ok("ended"));
     assert_eq!(
         std::fs::read_to_string(world.path("a.txt")).unwrap(),
         "drei"

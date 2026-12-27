@@ -233,6 +233,10 @@ export const commands = {
 	/** A click on one of the window's own buttons. */
 	changeWindow: (change: WindowChange, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("change_window", { change }, options)),
 	windowShape: (options?: InvokeOptions) => typedError<WindowShape, Problem>(__TAURI_INVOKE("window_shape", undefined, options)),
+	/** The number of a newer version of the app, if there is one. */
+	findUpdate: (options?: InvokeOptions) => typedError<string | null, UpdateProblem>(__TAURI_INVOKE("find_update", undefined, options)),
+	/** Installs the version that was found and starts the app again. `done` learns how much of it is loaded. */
+	installUpdate: (done: Channel<number>, options?: InvokeOptions) => typedError<null, UpdateProblem>(__TAURI_INVOKE("install_update", { done }, options)),
 };
 
 /** Built-in Tauri events */
@@ -2124,6 +2128,15 @@ export type Upcoming_Serialize = {
 	/**  The last lesson of each class, as long as the next one has not begun. */
 	over: Over_Serialize[],
 };
+
+/**  Why there is no new version now. The window has a text for each. */
+export type UpdateProblem =
+/**  GitHub was not reached, or the connection was lost. */
+{ kind: "offline" } |
+/**  It is not what was signed, for example because something on the way has changed it. */
+{ kind: "damaged" } |
+/**  The new version could not be put in the place of this one. */
+{ kind: "notInstalled" } | { kind: "app"; detail: Problem };
 
 export type Waiting =
 /**  The AI service has a problem that should pass. The agent tries again. */

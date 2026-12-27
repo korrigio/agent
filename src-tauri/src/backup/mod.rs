@@ -434,7 +434,7 @@ impl Backups {
         let prepared = self.prepared.lock().await;
         let made = prepared.ok_or(Problem::Unknown)?;
         self.agent.check_all_idle()?;
-        let (agent, data) = (self.agent.clone(), self.data.clone());
+        let data = self.data.clone();
         let begin = move || {
             exchange::mark(&data, made)?;
             restart();
@@ -444,13 +444,7 @@ impl Backups {
             // Then nobody can save anything either.
             return blocking(begin).await;
         }
-        let begun = self.files.with(move |files| {
-            files.check_settled()?;
-            // One can have begun while this waited for the files.
-            agent.check_all_idle()?;
-            Ok(begin())
-        });
-        begun.await?
+        self.agent.when_idle(begin).await?
     }
 }
 

@@ -504,5 +504,3 @@ the teacher describes the mistakes in the chat.
 - Do publishers allow the use of their books with AI, or offer a licence for it? If so, the
   teacher can add the book under those terms.
 - Does web search work reliably with ChatGPT and with Gemini with billing? This is tried with the real services.
-- How are the installers signed, so that Windows and macOS open them without a frightening message?
-  This is settled before step 3.

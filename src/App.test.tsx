@@ -145,7 +145,8 @@ type Command =
   | "read_remarks"
   | "search_chats"
   | "change_window"
-  | "window_shape";
+  | "window_shape"
+  | "find_update";
 
 let calls: [string, unknown][];
 /** The settings as they are stored now, without the tabs. Storing only those is not among the calls. */
@@ -259,6 +260,7 @@ beforeEach(() => {
     search_chats: () => [],
     change_window: () => null,
     window_shape: () => ({ maximized: false, fullscreen: false }),
+    find_update: () => null,
   };
   others = "";
   mockIPC((command, input) => {

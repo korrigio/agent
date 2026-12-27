@@ -35,6 +35,7 @@ use crate::official::OfficialList;
 use crate::settings::{Settings, SettingsFile};
 use crate::speech::{Dictation, DictationProblem, LoadProblem, Speech};
 use crate::title_row::{self, WindowChange, WindowShape};
+use crate::updates::{UpdateProblem, Updates};
 
 type Service<'a> = State<'a, Arc<FileService>>;
 type TheAgent<'a> = State<'a, Arc<Agent>>;
@@ -1142,6 +1143,27 @@ pub async fn restore_backup(
     backups: State<'_, Backups>,
 ) -> Result<(), BackupProblem> {
     backups.restore(move || app.restart()).await
+}
+
+/// The number of a newer version of the app, if there is one.
+#[tauri::command]
+pub async fn find_update(
+    app: tauri::AppHandle,
+    updates: State<'_, Updates>,
+) -> Result<Option<String>, UpdateProblem> {
+    updates.find(&app).await
+}
+
+/// Installs the version that was found and starts the app again. `done` learns how much of it is loaded.
+#[tauri::command]
+pub async fn install_update(
+    app: tauri::AppHandle,
+    updates: State<'_, Updates>,
+    agent: TheAgent<'_>,
+    done: Channel<u32>,
+) -> Result<(), UpdateProblem> {
+    let agent = agent.inner().clone();
+    updates.install(app, agent, each_once(done)).await
 }
 
 /// How a restore ended when the app was started. Nothing if there was none.

@@ -5,5 +5,11 @@
 <dict>
   <key>com.apple.security.device.audio-input</key>
   <true/>
+  <!-- Tauri signs the supplied Deno with this file as well. It makes machine code while it runs, which macOS otherwise forbids to
+       signed programs. These two of Deno's own entitlements are enough for that. -->
+  <key>com.apple.security.cs.allow-jit</key>
+  <true/>
+  <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+  <true/>
 </dict>
 </plist>

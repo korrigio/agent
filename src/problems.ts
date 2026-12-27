@@ -11,6 +11,7 @@ import {
   type Refusal,
   type Refused,
   type Unshown,
+  type UpdateProblem,
 } from "./bindings.ts";
 
 type Answer<T, P> = Promise<{ status: "ok"; data: T } | { status: "error"; error: P }>;
@@ -295,6 +296,26 @@ const LOAD_PROBLEMS: Record<LoadProblem, string> = {
 export const explainLoading = (problem: LoadProblem): string => LOAD_PROBLEMS[problem] ?? FAILED;
 
 /** What the teacher reads when a backup was not saved or not restored. */
+export function explainUpdate(problem: UpdateProblem): string {
+  switch (problem.kind) {
+    case "offline":
+      return "Die neue Version lässt sich gerade nicht laden. Prüfe deine Internetverbindung und versuche es " +
+        "noch einmal.";
+    case "damaged":
+      return "Die geladene Datei ist nicht die echte neue Version. Sie wurde nicht installiert. Versuche es später " +
+        "noch einmal.";
+    case "notInstalled":
+      return "Die neue Version ließ sich nicht installieren. Du kannst mit dieser hier weiterarbeiten und es " +
+        "später noch einmal versuchen.";
+    case "app":
+      return problem.detail.kind === "agentWorks"
+        ? "Der Agent arbeitet gerade in einem Chat. Warte, bis er fertig ist, oder halte ihn an."
+        : explain(problem.detail);
+    default:
+      return FAILED;
+  }
+}
+
 export function explainBackup(problem: BackupProblem): string {
   switch (problem.kind) {
     case "noSpace":
