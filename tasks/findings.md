@@ -1471,7 +1471,7 @@ it and `drain-findings.sh` works through it.
 
 ### 2026-12-26 — "Über die App" instead of an empty page with licences
 
-* **ID:** f-20261226-07 · **Status:** open · **Area:** app · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261226-07 · **Status:** handled · **Area:** app · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Defect:** the point "Lizenzen" in the settings has one sentence and a button. The button opens a text file with 80,000 lines in the computer's text program, which on Felix's computer even begins with a warning about a line that is too long. Felix, 2026-12-26: "most of the teachers will open this because they are very suspicious when it's about AI and they want to know what this program is that they are using … I don't understand what this whole list says anyway because it's just overwhelming … maybe a short extract from this could only be displayed in the page itself because it currently is empty."
 * **Where:** the point `licences` in `src/SettingsPage.tsx`, `src/Welcome.tsx` (`FACTS`), `notices/generate.py`, `notices/inside.json`, `LICENCES` in `src-tauri/src/window.rs`.
 * **Goal:** the point is called "Über die App" and answers in simple German, each in at most three short sentences, what a suspicious teacher asks: (1) What is this? The name, the version, free of charge, made by Felix Beck, who also makes Korrigio, with links to korrigio.de and to an address for questions (or to the feedback panel, f-20261226-02, if it is there). (2) What happens with my files and texts? They stay on the computer; what the agent needs for a task goes to OpenAI or Google, whichever the teacher has connected. The words of `FACTS` are used again and not written a second time. (3) What does the maker see? Nothing: the app has no account with us, no statistics and no advertising, and chats and files never go to Korrigio. Only what the teacher sends as feedback on purpose arrives. (4) Whom does the app contact besides? A short list, each with its purpose and when: the holidays, the sites of the states for the curriculum, the teacher's timetable link, pictures from Wikimedia Commons, the download for speaking. (5) What does "freie Software" mean? Everybody can read how it is made, with a link to the source. (6) What is inside? About six important parts with one sentence each on what they do here, for example ONLYOFFICE for showing Word files, and then the sentence that the app also has several hundred small building blocks of others, whose licences ask that their texts are supplied. Below it, last and quiet, the button "Alle Lizenztexte öffnen", which says that it is a long, mostly English text.
@@ -1483,6 +1483,35 @@ it and `drain-findings.sh` works through it.
 * **Not part of it:** a privacy policy as a legal text, which belongs to the website and the installers (step 3 of `docs/CONCEPT.md`).
 * **Found by:** Felix, 2026-12-26.
 * **Impact class:** behaviour
+* **Done 2026-12-27 (c52755d):** the point is called "Über die App" and answers the six questions, each in at most three sentences; "Felix etwas fragen" opens the feedback panel. "So funktioniert's" leads there. `notices/generate.py` breaks lines in the licence texts after 120 characters at spaces: the 564,193 words of the file are the same as before, the longest line had 13,884 characters and now has 152. Decision d-20261227-02.
+* **Changed beyond the page, because the check of the truth found it missing:** what the agent has remembered goes along with every request. The sentence of `FACTS` (first start, "So funktioniert's" and this page) and the notice about a newly connected service now say so. The paragraphs about Google's free plan are as they were.
+* **Each statement and its proof:**
+
+| Statement | Place |
+| --- | --- |
+| free of charge, made by Felix Beck, who also makes Korrigio | `src-tauri/Cargo.toml`, `README.md` |
+| the version | `about_app` in `src-tauri/src/window.rs` |
+| files in the teacher's folders, chats on this computer | `src-tauri/src/lib.rs` (`app_local_data_dir`), `src-tauri/src/agent/store.rs` |
+| the AI runs at OpenAI or Google and gets messages, files, photos, notes, dates and lessons | `src-tauri/src/ai/chatgpt.rs`, `ai/mod.rs` (`Endpoints`), `instructions` in `src-tauri/src/agent/mod.rs` |
+| no account with Korrigio, no statistics, no advertising | the six places with `Client::builder` in `src-tauri/src`; the content security policy in `src-tauri/tauri.conf.json` allows the window no address |
+| only feedback arrives, with the version and the system | `Body` in `src-tauri/src/feedback.rs` |
+| OpenHolidays learns only the state | `src-tauri/src/calendar/holidays.rs` |
+| curricula only when the teacher searches | `src-tauri/src/official/mod.rs`, `src/OfficialCurricula.tsx` |
+| the timetable at the start and about every four hours | `src/useTimetable.ts`, `AFTER_SUCCESS` in `src-tauri/src/calendar/import.rs` |
+| search words go to Wikimedia Commons | `src-tauri/src/agent/commons.rs` |
+| the recognition of speech comes once from Hugging Face, recordings are neither sent nor stored | `speech/lock.json`, `src-tauri/src/speech/model.rs`, `speech/writer.rs` |
+| everybody may read, change and pass on the app | `LICENSE` |
+| ONLYOFFICE, hayro, KaTeX, sherpa-onnx | `src-tauri/src/pages/convert.rs`, `pages/draw.rs`, `src/Formula.tsx`, `src-tauri/src/speech/writer.rs` |
+| Python and Deno without internet and apart from other files | `workspace/deno-arguments.json` |
+| python-docx, python-pptx, openpyxl | `workspace/runtime-lock.json` |
+| 1,678 parts | counted by `count_parts` in `src-tauri/src/window.rs` from `notices/Lizenzen.txt` |
+
+* **Whom the app contacts:** apart from OpenAI, Google and the server for feedback only the five in `CONTACTS`. The converter may not use the network, and the workspace has no permission for it. A comment at each place that makes a client and a rule in `CLAUDE.md` remind whoever adds one.
+* **Looked up elsewhere:** the Studio has only a small window with the version, the system and a link to the code (`src/components/About.tsx`). Korrigio's website has a text about Felix and one about data for schools, but no such page. Nothing was taken.
+* **Proof:** window tests for the way there, the version, each link, the button, a browser that does not open and a missing licence file; screenshots in light and dark at 1100x740 and 720x480. A lens in the role of a careful teacher read the page three times; what it did not understand was changed.
+* **Not proven:** the page was seen in Chrome with simulated answers, not clicked through in the built app. The licence file was not opened again in the program that warned Felix. Google's page about its terms is in English.
+* **Rejected:** a test that searches the code for addresses, and naming what the two companies do with the contents (d-20261227-02).
+<!-- ledger-meta {"command":"close","effect_lines":28,"effect_sha256":"c3841895bf5b8fa28e308c3c1ca0c87a2d724015252327686045f8192f1cec0e","header_sha256":"05a3f5bcac34ca3f4bfba46bfa766d9ae93e9f0fb29b0985e75410a4aadf6548","header_status":"handled","input_sha256":"432dba9acc25814ce5d5423eb915341147f09a7effd015dd69e98684295d60f0","kind":"mutation-receipt","operation":"bf62cb1e387e6b1bf24f1e69b3fdd9763ef0735e67b9c1d91f45c66f8fb4c591","options":{"section":null},"request_id_sha256":null,"results":["f-20261226-07"],"target":"f-20261226-07","v":1} -->
 
 ---
 
