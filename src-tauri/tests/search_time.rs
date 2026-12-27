@@ -17,9 +17,7 @@ use korrigio_agent::workspace::Workspace;
 /// Only for searching: nothing here asks a service or starts a program.
 fn new_agent(data: &Path) -> Arc<Agent> {
     let unused = Path::new("unused");
-    let keys = Arc::new(SystemKeyStore {
-        app: "unused".into(),
-    });
+    let keys = Arc::new(SystemKeyStore::new("unused"));
     Arc::new(Agent {
         ai: Arc::new(Ai::new(keys.clone())),
         files: Arc::new(FileService::new(data.into())),

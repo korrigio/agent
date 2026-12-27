@@ -27,7 +27,8 @@ dunce = "1"
 hayro = "0.10.0"
 image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "webp"] }
 jpeg-encoder = "0.7.1"
-keyring = "4"
+# The key store of each system has its own package below. `keyring` would never connect again after a failure.
+keyring-core = "1"
 reqwest = { version = "0.13", features = ["json", "form"] }
 # The microphone. Playing sounds is not needed.
 rodio = { version = "0.23", default-features = false, features = ["recording"] }
@@ -71,8 +72,10 @@ futures-util = { version = "0.3.34", default-features = false }
 gtk = "0.19"
 webkit2gtk = { version = "3", features = ["v2_40"] }
 zbus = "5"
+zbus-secret-service-keyring-store = { version = "1", features = ["crypto-rust"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+apple-native-keyring-store = { version = "1", features = ["keychain"] }
 block2 = "0.6"
 mac-notification-sys = "0.6.16"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSBitmapImageRep", "NSImage", "NSImageRep"] }
@@ -83,6 +86,7 @@ objc2-web-kit = { version = "0.3.2", default-features = false, features = ["std"
 tauri-winrt-notification = "0.9"
 webview2-com = "0.39"
 windows = { version = "0.62", features = ["Win32_System_Com", "Win32_UI_Shell"] }
+windows-native-keyring-store = "1"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_ErrorReporting"] }
 
 [dev-dependencies]

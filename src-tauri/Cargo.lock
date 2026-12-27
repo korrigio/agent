@@ -2836,18 +2836,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "keyring"
-version = "4.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2270074a3d26bcac93c1dc5d2845eb4c089e8d761ccf6e0ea266a16004640627"
-dependencies = [
- "apple-native-keyring-store",
- "keyring-core",
- "windows-native-keyring-store",
- "zbus-secret-service-keyring-store",
-]
-
-[[package]]
 name = "keyring-core"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2860,6 +2848,7 @@ dependencies = [
 name = "korrigio-agent"
 version = "1.0.0"
 dependencies = [
+ "apple-native-keyring-store",
  "arboard",
  "axum",
  "base64 0.23.1",
@@ -2874,7 +2863,7 @@ dependencies = [
  "hayro",
  "image",
  "jpeg-encoder",
- "keyring",
+ "keyring-core",
  "mac-notification-sys",
  "objc2-app-kit",
  "objc2-foundation",
@@ -2910,8 +2899,10 @@ dependencies = [
  "webkit2gtk",
  "webview2-com",
  "windows",
+ "windows-native-keyring-store",
  "windows-sys 0.61.2",
  "zbus",
+ "zbus-secret-service-keyring-store",
  "zip 9.10.1",
 ]
 

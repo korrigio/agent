@@ -122,7 +122,7 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
   agreement is in words that the teacher wrote after it.
 - Tidying (`src-tauri/src/agent/tidy.rs`) is a plan that the teacher sees and that waits in the file service.
 - Secrets, those of the AI accounts and the link to the timetable, are only in the system's key store (`src-tauri/src/key_store.rs`), whose errors are logged only by
-  their kind. What an AI service says is logged only through `ai/http.rs`, which removes the secrets of the request.
+  their kind. A connection to it that failed is never kept, and on Linux a new one is tried once at once. What an AI service says is logged only through `ai/http.rs`, which removes the secrets of the request.
 - `workspace/runtime-lock.json` pins every file of the Python runtime with its hash, `converter/lock.json` every
   download for the converter.
 - Every program that works on a document runs through `pages::run` in `src-tauri/src/pages/limited.rs`, which ends it when

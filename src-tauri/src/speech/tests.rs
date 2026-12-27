@@ -533,9 +533,7 @@ async fn a_refused_microphone_reaches_the_window() {
 /// An agent that nobody has asked for anything yet.
 fn agent(data: &Path) -> Arc<Agent> {
     let nothing = Path::new("");
-    let keys = Arc::new(SystemKeyStore {
-        app: "de.korrigio.test".into(),
-    });
+    let keys = Arc::new(SystemKeyStore::new("de.korrigio.test"));
     Arc::new(Agent {
         ai: Arc::new(Ai::new(keys.clone())),
         files: Arc::new(FileService::new(data.into())),

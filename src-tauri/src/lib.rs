@@ -100,9 +100,7 @@ fn set_up(app: &mut App) -> Result<(), Box<dyn Error>> {
         message.show(move |_| handle.exit(1));
         return Ok(());
     }
-    let keys = Arc::new(SystemKeyStore {
-        app: app.config().identifier.clone(),
-    });
+    let keys = Arc::new(SystemKeyStore::new(app.config().identifier.clone()));
     let ai = Arc::new(Ai::new(keys.clone()));
     let files = Arc::new(FileService::new(data.clone()));
     app.manage(Drops::default());

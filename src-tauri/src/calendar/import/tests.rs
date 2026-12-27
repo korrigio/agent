@@ -783,9 +783,9 @@ async fn everything_goes_wrong() {
     nobody.open(&classes()).unwrap();
     let _ = nobody.renew_timetable(true).await;
     for error in [
-        keyring::Error::BadEncoding(SECRET.into()),
-        keyring::Error::PlatformFailure(SECRET.into()),
-        keyring::Error::Invalid("link".into(), SECRET.into()),
+        keyring_core::Error::BadEncoding(SECRET.into()),
+        keyring_core::Error::PlatformFailure(SECRET.into()),
+        keyring_core::Error::Invalid("link".into(), SECRET.into()),
     ] {
         refused(error);
     }

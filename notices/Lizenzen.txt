@@ -1218,11 +1218,6 @@ keyboard-types 0.8.3
   Quelle: https://crates.io/crates/keyboard-types/0.8.3
   Texte: 8, 176
 
-keyring 4.2.0
-  Lizenz: MIT OR Apache-2.0
-  Quelle: https://crates.io/crates/keyring/4.2.0
-  Texte: 18, 19
-
 keyring-core 1.1.0
   Lizenz: MIT OR Apache-2.0
   Quelle: https://crates.io/crates/keyring-core/1.1.0
@@ -82789,8 +82784,8 @@ a860aac5ac0377c389a89e99f9eef6dc67d82a3c97ec73b0145d20ace14e34f3  converter/lock
 158990cfbfb7ac1ff12988ca73cad56fc97122ebd639ba4bc1056b99f9967c58  package.json
 92733d467e108173f23c7fd6e54e9bcf350048c26f4e600bbbe681dcf0675160  pnpm-lock.yaml
 b43a7a92d84b59abd0af5638f601f1122b4649a9382bc525dd444d4437d1d990  speech/lock.json
-256a489234366b956c23fa7b4e150731bd9b82f35491274f4632cf0cf78dd97b  src-tauri/Cargo.lock
-160162c0d09071340d77676527f2d4a93451e7acd90d11b9403591e32511678a  src-tauri/Cargo.toml
+b86336c36487df837b698752f0737c1907b47e485f338b56859ae6f63e0e0aad  src-tauri/Cargo.lock
+c55ae0ec84307bef741943534a32bb17f0ddc177d9e290615eb578dd4f538874  src-tauri/Cargo.toml
 f2c82031ae793bfe2c19b2f9828259fbb6eb79081849cca5294706ab46ff2d32  src-tauri/rust-toolchain.toml
 8aa3c7717d57a68490c31eef4b57b6887e892f0566ff866078ebd76113d357e2  workspace/office/LICENSE-HERMES.txt
 003fdd57d2000ce7ef7517db483066290b3ec470d8bf1da43a44317e61b5696e  workspace/office/NOTICE.txt
