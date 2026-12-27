@@ -1629,7 +1629,7 @@ it and `drain-findings.sh` works through it.
 
 ### 2026-12-26 — The agent checks a worksheet as a pupil who sees only the sheet
 
-* **ID:** f-20261226-12 · **Status:** open · **Area:** lessons · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261226-12 · **Status:** handled · **Area:** lessons · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Defect:** the agent solves its tasks and looks at the pages for errors of layout, but nothing makes it look at the sheet as a pupil does. On the first real worksheet (2026-12-26) a drawing already had an arrow through the point at which the pupils should draw the direction of the force, so the answer was printed there. The introduction also changed within two sentences from "Vergleiche mit deinem Partner" to "Tauscht". It made the solution from this sheet later and did not notice either.
 * **Where:** "Tasks and solutions" in `src-tauri/src/agent/teaching.md`, "Checking and saving" in `instructions.md`.
 * **Goal:** before the agent saves a new sheet, it goes through the finished pages once with fixed, short questions: Does a picture, a heading, an example or a later task give an answer away? Is everything there that is needed to solve it, and can what is to be drawn or measured be drawn or measured in this picture? Is there room for the answer that is expected? Is the form of address the same everywhere? Can the tasks be done in the time of the lesson? It corrects what it finds without talking about it. Only what the teacher has to decide it says in one sentence. A few lines in the instructions, no second request to a model and no checklist in the chat.
@@ -1638,6 +1638,10 @@ it and `drain-findings.sh` works through it.
 * **Proof:** the tests of the instructions. With a real account, noted in f-20261223-06: three sheets with a drawing to complete, before and after the change, and whether it takes noticeably longer.
 * **Found by:** the planning session, 2026-12-26, on the first sheet that Felix made.
 * **Impact class:** behaviour
+* **Done 2026-12-27 (962f2cc):** before it saves a new sheet or exam, the agent goes through the finished pages as a pupil who sees only this sheet, with five fixed questions in "Tasks and solutions" in `teaching.md`; "Checking and saving" in `instructions.md` leads there. It corrects what it finds without talking about it. Built together with f-20261226-09.
+* **Proof:** the tests of the instructions.
+* **Not proven:** whether a real model finds such mistakes; noted in f-20261223-06.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"85600ded251433d417b406cf830299a684a5eacf2445d133ca3d1f83924d2844","header_sha256":"3b5368d28ef2f12fb1ee88cd0d8605c13c64140006ba7a9738eca6f8653a38ae","header_status":"handled","input_sha256":"370c9d983c8abd695e5dbeed5f038d89bf20b6eb2d2c187ffe19663231d78412","kind":"mutation-receipt","operation":"18e3b8604e5c8234b93c8db5a126a1a73d44db3959746a51ce87ff5f2eb8afd9","options":{"section":null},"request_id_sha256":null,"results":["f-20261226-12"],"target":"f-20261226-12","v":1} -->
 
 ---
 
