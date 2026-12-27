@@ -1735,3 +1735,18 @@ it and `drain-findings.sh` works through it.
 * **Proof:** the table "Zeit, Phase, Inhalt" with these words in a real browser at the usual width of the chat, narrow and wide, as a picture before and after.
 * **Found by:** the release session on 2026-12-27, in a real answer of ChatGPT.
 * **Impact class:** behaviour
+
+---
+
+## 2026-12-27 — filed through the inbox spool
+
+### 2026-12-27 — The arrows of the calendar move away while the teacher clicks through the weeks
+
+* **ID:** f-20261227-04 · **Status:** open · **Area:** lessons · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Defect:** the arrows for the week before and after stand behind the dates in the heading, so their place changes with its length. From "28. Dez. bis 3. Januar 2027" to "4. bis 10. Januar 2027" they move 25 points to the left, and the next click at the same place hits "Heute", which goes back to the first week.
+* **Where:** the head of the calendar in `src/` (page of the calendar) and `src/style.css`.
+* **Goal:** the arrows and "Heute" stay where they are in every week and month, for example in front of the dates.
+* **Failure scenario:** in the holidays the teacher clicks three times to see the first week of school and is back at today.
+* **Proof:** a check in a real browser that the arrows have the same place in ten weeks and twelve months in a row.
+* **Found by:** the release session on 2026-12-27, when clicking through the published version.
+* **Impact class:** behaviour
