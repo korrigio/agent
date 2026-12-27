@@ -1711,7 +1711,7 @@ it and `drain-findings.sh` works through it.
 
 ### 2026-12-27 — The app does not find the key store again after its first attempt failed
 
-* **ID:** f-20261227-02 · **Status:** open · **Area:** ai · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261227-02 · **Status:** handled · **Area:** ai · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Defect:** `keyring::v1::Entry::new` connects to the key store of the system once, the first time it is used, and keeps the result until the app ends (`SET_CREDENTIAL_STORE_RESULT`, a `LazyLock` in keyring 4.2.0). If this one attempt fails, every later one gets `NoDefaultStore`. The start page then says that the stored access cannot be read and offers "Noch einmal versuchen", which can never help, and "Zugang entfernen", which would make the teacher connect again for nothing. The link to the timetable is not read either.
 * **Seen:** once on 2026-12-27 with the published version 1.0.0, in a trial with the real key store (KWallet, open): "the key store refused: there is none" twice in the log. The next starts of the same program read it without a problem. Why the first attempt failed is not known, because the app logs only the kind of the error and the library hides its cause behind `NoDefaultStore`.
 * **Where:** `src-tauri/src/key_store.rs`.
@@ -1720,6 +1720,21 @@ it and `drain-findings.sh` works through it.
 * **Proof:** a test in which the first connection fails and the second one succeeds, which is red without the change. By hand on Linux: start the app without a key store on the bus, start the store, click "Noch einmal versuchen".
 * **Found by:** the release session on 2026-12-27, while it made pictures of the app.
 * **Impact class:** behaviour
+* **Closed 2026-12-27:** the package `keyring` is replaced by `keyring-core` and the store of each system
+  (`src-tauri/src/key_store.rs`). A failed connection is never kept and a broken one is let go, so "Noch einmal versuchen"
+  connects again. On Linux a failure of the system is followed by one new connection at once. The names of the entries are the same.
+* **Cause of the first failure, very probably:** `secret-service` 5.2.0 sends its Diffie-Hellman key without leading zeros, so about 1
+  connection in 256 has 127 bytes. The real KWallet answers such a key with `InvalidArgs: Client public key size is invalid`
+  (measured). ChessRiddle Studio met the same (its f-20261204-04); its idea of one retry was taken, not its code.
+* **Proof:** three tests with a simulated connection, each red without its part of the change. By hand on a private bus with
+  `ksecretd`: the same process was refused twice without a key store and read after its start; in 1500 new starts four first
+  connections failed and no read was refused. This was the key store of the app, without its window. The test with the real
+  key store passes on Linux.
+* **Rejected:** `keyring` with a new default store after a failure: its `Entry::new` refuses before it looks at the default store. A
+  retry on macOS: a "no" of the teacher is the same kind of error there, and they would be asked twice.
+* **Log:** "the system failed" now stands there instead of "there is none"; the text of the system stays out, as before.
+* **Also:** `src/Templates.test.tsx` failed twice on a busy computer, because it did not wait for React to scroll. Repaired in its own commit.
+<!-- ledger-meta {"command":"close","effect_lines":14,"effect_sha256":"a92200d42d4308d008e8b6d82d2ccc6467bbe10973412c8451d5640fc8df1759","header_sha256":"0e91980bddf4ec04929f997b9c080082ec2a241c35e673931a02d19fb7b93aa6","header_status":"handled","input_sha256":"08be96b79b137757cb17c4883a9f01cfc2b7c4c5269055402ae57fe34ed1b935","kind":"mutation-receipt","operation":"3799faac8944cd4f4fe93d9c1fd56ef5614ad3bb898e0871f5ec0db1bc354d1e","options":{"section":null},"request_id_sha256":null,"results":["f-20261227-02"],"target":"f-20261227-02","v":1} -->
 
 ---
 
