@@ -1704,3 +1704,19 @@ it and `drain-findings.sh` works through it.
 * **Checked again at pickup:** the code on `main` has the repair, and nothing was left to change.
 * **Proof:** the commit names 360 runs under Xvfb without a crash, after 4 of 90 before; they were not repeated at pickup. "app (ubuntu-latest)" is green in all ten completed runs from 52035240674 to 52072711967. The red ones among them have only cancelled macOS jobs.
 <!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"ad29053c50e8cb3fef3c51774a688a5413f9386585a10007c81e6b04169c5ec5","header_sha256":"1e5d1d25f01410c4cbc252282e9af97fef058c998e4ee1ce200da803bd3f44db","header_status":"handled","input_sha256":"6b86babe8fe2fab3085f23ea759750220a8aafacecd4bf7512fef9c34bcfdb94","kind":"mutation-receipt","operation":"98e93bfc896192a8623a2ae2eda7b5a460d903738b6a0da02d0f9ca9393a4c2e","options":{"section":null},"request_id_sha256":null,"results":["f-20261227-01"],"target":"f-20261227-01","v":1} -->
+
+---
+
+## 2026-12-27 — filed through the inbox spool
+
+### 2026-12-27 — The app does not find the key store again after its first attempt failed
+
+* **ID:** f-20261227-02 · **Status:** open · **Area:** ai · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Defect:** `keyring::v1::Entry::new` connects to the key store of the system once, the first time it is used, and keeps the result until the app ends (`SET_CREDENTIAL_STORE_RESULT`, a `LazyLock` in keyring 4.2.0). If this one attempt fails, every later one gets `NoDefaultStore`. The start page then says that the stored access cannot be read and offers "Noch einmal versuchen", which can never help, and "Zugang entfernen", which would make the teacher connect again for nothing. The link to the timetable is not read either.
+* **Seen:** once on 2026-12-27 with the published version 1.0.0, in a trial with the real key store (KWallet, open): "the key store refused: there is none" twice in the log. The next starts of the same program read it without a problem. Why the first attempt failed is not known, because the app logs only the kind of the error and the library hides its cause behind `NoDefaultStore`.
+* **Where:** `src-tauri/src/key_store.rs`.
+* **Goal:** a later attempt connects again after a failed one, so that "Noch einmal versuchen" works without a restart. Probably with `keyring-core` and the store of each system directly, or by making the default store anew. The log says the kind of the hidden cause (`Entry::store_status`), without any content.
+* **Failure scenario:** the app starts with the computer, before the key store is ready. The teacher unlocks it, clicks "Noch einmal versuchen" again and again, and at last removes the access.
+* **Proof:** a test in which the first connection fails and the second one succeeds, which is red without the change. By hand on Linux: start the app without a key store on the bus, start the store, click "Noch einmal versuchen".
+* **Found by:** the release session on 2026-12-27, while it made pictures of the app.
+* **Impact class:** behaviour
