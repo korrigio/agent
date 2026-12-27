@@ -8,7 +8,7 @@ import {
   type Section,
   type Situation_Serialize as Situation,
 } from "./bindings.ts";
-import { clock, inFull, isDay, shortDay, whenOf, YEARS } from "./days.ts";
+import { clock, inFull, isDay, lessonsInWords, shortDay, whenOf, YEARS } from "./days.ts";
 import { Dialog, Wrong } from "./Dialog.tsx";
 import { LineEditor } from "./LineEditor.tsx";
 import { ChatButton, chatsOf, type Ways, type WaysOfLesson } from "./Prepared.tsx";
@@ -251,14 +251,13 @@ function Remembered({ section: { place, notes } }: { section: Section }) {
 function NextExam({ exam: { event, lessons, isMinimum } }: {
   exam: NonNullable<Situation["exam"]>;
 }) {
-  const number = lessons === 1 ? "1 Stunde" : `${lessons} Stunden`;
   return (
     <section aria-labelledby="next-exam">
       <h3 id="next-exam">Nächste Prüfung</h3>
       <p>
         <strong>{event.details.title}</strong>, {whenOf(event.details)}. Von jetzt an{" "}
         {lessons === 1 && !isMinimum ? "ist" : "sind"} es bis dahin {isMinimum && "mindestens "}
-        {number}.
+        {lessonsInWords(lessons)}.
       </p>
     </section>
   );

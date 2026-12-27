@@ -17,14 +17,14 @@ use korrigio_agent::agent::{
     self, Added, Agent, Background, ChatEntry, ChatOrigin, ChatState, Chosen, ChosenFile,
     ClassCurricula, Commons, Comparison, Content, Conversation, Curriculum, CurriculumProblem,
     Document, Drawing, FoundChat, HandedOver, Item, Level, Limits, Live, MarkedPlace, News, Pause,
-    PdfOfDocument, Place, Progress, Readiness, Refusal, Section, SuggestedNote, Template,
-    TemplateKind, TemplateProblem, Unshown, Waiting, Work,
+    PdfOfDocument, Place, Progress, Readiness, Refusal, SavedYear, SchoolYear, Section,
+    SuggestedNote, Template, TemplateKind, TemplateProblem, Unshown, Waiting, Work,
 };
 use korrigio_agent::ai::{Ai, Choice, Effort, Model, Problem as AiProblem, Service};
 use korrigio_agent::backup::{self, Amount, BackupProblem, Backups, RestoreEnd, Start};
 use korrigio_agent::calendar::{
     Calendar, CalendarEvent, Day, EventDetails, EventKind, FederalState, GoesTo, KindChoice,
-    LessonChange, Part, Remark, WeeklyDetails, Weeks,
+    LessonChange, Part, Remark, SequenceDetails, WeeklyDetails, Weeks, YearChange,
 };
 use korrigio_agent::files::{
     Change, FileChange, FileService, Files, ForeignPdf, Problem, Whereabouts, find_missing,
@@ -7539,7 +7539,10 @@ async fn the_agent_knows_the_holidays_of_the_chosen_state() {
 /// Without the calendar the chats go on, a class can be removed and a chat deleted.
 #[tokio::test]
 async fn a_broken_calendar_stops_nothing_else() {
-    let mut world = World::new(vec![say("Ja.")]).await;
+    // A suggestion for the school year waits.
+    let rate = json!({ "lessons_per_week": 2 });
+    let suggested = suggest_year("next", &[("Globus", 1)], rate);
+    let mut world = World::new(vec![suggested, say("Ja.")]).await;
     world.finish("Hallo.").await;
     world.restart();
     let file = world.root.path().join("data/calendar.db");
@@ -7553,11 +7556,21 @@ async fn a_broken_calendar_stops_nothing_else() {
         enter("Globus", &in_days(3), "Weiter", json!({})),
         remember("class", "Mag Stationen", "Weiter", json!({})),
         suggest(&[note("class", "Mag Spiele", "Weiter", json!({}))]),
+        call("read_year_plan", json!({})),
+        suggest_year("this", &[("Globus", 1)], json!({ "lessons_per_week": 2 })),
+        store_year("Weiter"),
         say("Ja."),
     ]);
     let chat = world.finish("Weiter.").await;
-    let results = world.results();
+    let results = world.results().split_off(1);
     assert!(results[0].contains("cannot be opened"), "{results:?}");
+    for answer in &results[4..6] {
+        assert!(answer.contains("cannot be opened"), "{answer}");
+    }
+    let stored = &results[6];
+    assert!(stored.starts_with("Nothing was stored."), "{stored}");
+    assert!(stored.contains("cannot be opened"), "{stored}");
+    assert_eq!(count(&chat, |item| *item == Item::StoredYear), 0);
     let unchanged = format!("Nothing was changed. {}", results[0]);
     assert_eq!(results[1], unchanged);
     // Where nothing should be changed, that would sound like a failure.
@@ -7593,6 +7606,373 @@ async fn a_broken_calendar_stops_nothing_else() {
     assert_eq!(agent.classes().await.unwrap().len(), 1);
     agent.remove_class(world.class).await.unwrap();
     agent.delete(world.chat()).unwrap();
+}
+
+/// A plan with these sequences, for this or the next school year. `rest` has the other arguments.
+fn suggest_year(which: &str, sequences: &[(&str, u32)], rest: Value) -> Reply {
+    let sequences = sequences.iter();
+    let sequences: Vec<Value> = sequences
+        .map(|(title, lessons)| json!({ "title": title, "lessons": lessons }))
+        .collect();
+    let mut arguments = json!({ "school_year": which, "sequences": sequences });
+    let rest = rest.as_object().unwrap().clone();
+    arguments.as_object_mut().unwrap().extend(rest);
+    call("suggest_year_plan", arguments)
+}
+
+fn store_year(said: &str) -> Reply {
+    call("store_year_plan", json!({ "teacher_words": said }))
+}
+
+fn sequence(title: &str, lessons: u16) -> SequenceDetails {
+    SequenceDetails {
+        title: title.into(),
+        lessons,
+        section: String::new(),
+        note: String::new(),
+    }
+}
+
+/// The sequences of a plan with their numbers of lessons.
+fn sequences_of(year: &SchoolYear) -> Vec<String> {
+    let all = year.plan.sequences.iter();
+    all.map(|one| format!("{} {}", one.details.title, one.details.lessons))
+        .collect()
+}
+
+impl World {
+    async fn change_year(&self, class: u32, year: &str, change: YearChange) {
+        let seen = self
+            .agent
+            .year(class, Some(year))
+            .await
+            .unwrap()
+            .plan
+            .number;
+        let changed = self.agent.change_year(class, year, seen, change).await;
+        changed.unwrap();
+    }
+
+    /// The first day of this school year and of the next one.
+    async fn school_years(&self) -> [String; 2] {
+        let years = self.agent.year(self.class, None).await.unwrap().years;
+        years.try_into().unwrap()
+    }
+}
+
+/// The next school year has all its lessons, whenever the test runs.
+#[tokio::test]
+async fn plans_a_school_year_only_with_the_agreement_of_the_teacher() {
+    let world = World::new(vec![
+        call("read_year_plan", json!({ "school_year": "next" })),
+        suggest_year("next", &[("Globus", 20)], json!({})),
+        suggest_year(
+            "next",
+            &[("Globus", 200), ("Klima", 200)],
+            json!({ "lessons_per_week": 2.5 }),
+        ),
+        suggest_year("next", &[("Globus", 0)], json!({ "lessons_per_week": 2.5 })),
+        suggest_year(
+            "next",
+            &[("Globus", 20), ("Klima", 30)],
+            json!({ "lessons_per_week": 2.5 }),
+        ),
+        // It does not wait for the answer, and then it takes words from before the suggestion.
+        store_year("Plane das nächste Schuljahr"),
+        say("Soll ich es so speichern?"),
+    ])
+    .await;
+    let class = world.class;
+    let [_, next] = world.school_years().await;
+    let year = async || world.agent.year(class, Some(&next)).await.unwrap();
+    world.finish("Plane das nächste Schuljahr.").await;
+    let results = world.results();
+    for (result, expected) in results.iter().zip([
+        "There is no plan yet.",
+        "does not know how many lessons",
+        "because it does not fit",
+        "needs 1 to 200 lessons",
+        "50 of them",
+        "wrote after your last suggestion",
+    ]) {
+        assert!(result.contains(expected), "{expected}: {result}");
+    }
+    assert_eq!(results.len(), 6);
+    assert_eq!(year().await.plan.number, None);
+    let suggested = world.shown(world.chat()).await.items;
+    let suggested = suggested.iter().filter_map(|item| match item {
+        Item::SuggestedYear(suggestion) => Some(suggestion),
+        _ => None,
+    });
+    let suggested: Vec<_> = suggested.collect();
+    assert_eq!(suggested.len(), 1);
+    // 200 to 262 days with two and a half lessons in five of them, without holidays.
+    assert!((60..=81).contains(&suggested[0].free), "{suggested:?}");
+    assert!(suggested[0].is_estimate);
+
+    world.then(vec![store_year("passt so"), say("Gespeichert.")]);
+    let chat = world.finish("Ja, passt so!").await;
+    assert_eq!(count(&chat, |item| *item == Item::StoredYear), 1);
+    let stored = year().await;
+    assert_eq!(sequences_of(&stored), ["Globus 20", "Klima 30"]);
+    assert_eq!(stored.plan.rate, Some(5));
+
+    // One agreement is for one suggestion.
+    world.then(vec![store_year("passt so"), say("Schon gespeichert.")]);
+    world.finish("Und jetzt?").await;
+    let results = world.results();
+    assert!(
+        results.last().unwrap().contains("no suggestion"),
+        "{results:?}"
+    );
+
+    // The teacher changes the plan by hand after they have seen another suggestion.
+    world.then(vec![
+        suggest_year("next", &[("Klima", 25), ("Wüsten", 10)], json!({})),
+        say("Soll ich?"),
+    ]);
+    world.finish("Mach mir einen neuen Vorschlag.").await;
+    let details = sequence("Europa", 12);
+    world
+        .change_year(class, &next, YearChange::Add { details })
+        .await;
+    world.then(vec![
+        store_year("Ja, gern"),
+        say("Der Plan ist jetzt anders."),
+    ]);
+    world.finish("Ja, gern.").await;
+    let results = world.results();
+    assert!(
+        results.last().unwrap().contains("has changed the plan"),
+        "{results:?}"
+    );
+    assert_eq!(
+        sequences_of(&year().await),
+        ["Globus 20", "Klima 30", "Europa 12"]
+    );
+
+    // The same again is no suggestion.
+    let same = [("Globus", 20), ("Klima", 30), ("Europa", 12)];
+    world.then(vec![
+        suggest_year("next", &same, json!({})),
+        say("Alles gut."),
+    ]);
+    let chat = world.finish("Noch einmal.").await;
+    assert!(
+        world
+            .results()
+            .last()
+            .unwrap()
+            .contains("nothing to suggest")
+    );
+    assert_eq!(
+        count(&chat, |item| matches!(item, Item::SuggestedYear(_))),
+        2
+    );
+}
+
+/// Each request knows where the class is in its plan, and nothing of a plan in another class.
+#[tokio::test]
+async fn a_chat_knows_the_plan_of_its_class_and_no_other() {
+    let world = World::new(vec![say("Ja.")]).await;
+    let (agent, class) = (&world.agent, world.class);
+    let other = new_class(agent, world.root.path().join("9c")).await;
+    world.finish("Hallo.").await;
+    assert!(world.dates().contains("has no plan for this school year"));
+
+    let [this, next] = world.school_years().await;
+    for (title, lessons) in [("Längengrade", 4), ("Klima", 6), ("Wüsten", 7)] {
+        let details = sequence(title, lessons);
+        world
+            .change_year(class, &this, YearChange::Add { details })
+            .await;
+    }
+    for (class, year) in [(other, &this), (class, &next)] {
+        let details = sequence("Geheim", 5);
+        world
+            .change_year(class, year, YearChange::Add { details })
+            .await;
+    }
+    world.then(vec![call("read_year_plan", json!({})), say("Ja.")]);
+    world.finish("Wo sind wir?").await;
+    let dates = world.dates();
+    assert!(
+        dates.contains(r#"now "Längengrade", 0 of 4 lessons are over"#),
+        "{dates}"
+    );
+    assert!(dates.contains(r#"after it "Klima", 6 lessons"#), "{dates}");
+    assert!(!dates.contains("Wüsten"), "{dates}");
+    assert!(
+        dates.contains("How many lessons are left is not known"),
+        "{dates}"
+    );
+    let results = world.results();
+    assert!(
+        results[0].contains(r#"3. "Wüsten", 7 lessons"#),
+        "{results:?}"
+    );
+
+    world
+        .change_year(class, &this, YearChange::Finish { position: 0 })
+        .await;
+    world
+        .change_year(class, &this, YearChange::Rate { rate: Some(4) })
+        .await;
+    world.then(vec![say("Ja.")]);
+    world.finish("Und jetzt?").await;
+    let dates = world.dates();
+    assert!(
+        dates.contains(r#"now "Klima", 0 of 6 lessons are over"#),
+        "{dates}"
+    );
+    assert!(dates.contains("The sequences still need 13"), "{dates}");
+    assert!(
+        dates.contains("the app counts with 2 lessons a week"),
+        "{dates}"
+    );
+
+    // Without a class there is neither a plan nor a way to one.
+    world.then_in(
+        "Ohne",
+        vec![
+            call("read_year_plan", json!({})),
+            suggest_year("this", &[("Globus", 1)], json!({})),
+            store_year("Ohne"),
+            say("Ja."),
+        ],
+    );
+    world.begin(None, "Ohne Klasse.").await.1.await.unwrap();
+    let results = world.results();
+    assert!(
+        results
+            .iter()
+            .all(|one| one.contains("belongs to no class")),
+        "{results:?}"
+    );
+    assert_eq!(results.len(), 3);
+    for request in world.requests() {
+        assert!(!request.to_string().contains("Geheim"));
+    }
+
+    // With a timetable, the page leads to the next lesson. In July that is for the next school year.
+    let tomorrow = in_days(1);
+    enter_lesson(agent, class, &tomorrow, "08:00", "08:45").await;
+    let year = agent.year(class, None).await.unwrap();
+    let day = |text: &str| Day::parse(text).unwrap();
+    let counts_for = day(&in_days(0)).timetable_year();
+    let is_this_year =
+        counts_for == day(&this).school_year() && counts_for == day(&tomorrow).school_year();
+    let next_lesson = year.next.map(|next| next.first);
+    assert_eq!(next_lesson, is_this_year.then_some(tomorrow));
+
+    // The teacher takes the plan over with a click, and it goes with its class.
+    let unknown = YearChange::TakeOver { class: 4711 };
+    let refused = agent.change_year(other, &next, None, unknown).await;
+    assert_eq!(refused, Err(Problem::PlanInvalid));
+    let known = agent.year(other, Some(&next)).await.unwrap();
+    assert_eq!((known.others, known.next), (vec![class], None));
+    world
+        .change_year(other, &next, YearChange::TakeOver { class })
+        .await;
+    assert_eq!(
+        sequences_of(&agent.year(other, Some(&next)).await.unwrap()),
+        ["Geheim 5"]
+    );
+    agent.remove_class(other).await.unwrap();
+    assert_eq!(agent.year(other, None).await, Err(Problem::Unknown));
+    assert_eq!(
+        agent.year(class, None).await.unwrap().others,
+        Vec::<u32>::new()
+    );
+}
+
+/// Without an AI, in the folder of the class and in its history.
+#[tokio::test]
+async fn saves_the_plan_of_a_school_year_as_a_word_file() {
+    let world = World::new(vec![]).await;
+    let class = world.class;
+    let [_, next] = world.school_years().await;
+    world.agent.set_subject(class, "Geografie").await.unwrap();
+    let details = SequenceDetails {
+        section: "2.3 Orientierung, Seite 24".into(),
+        note: "Kapitel 1.7 \"Netz\" \\ 'x'".into(),
+        ..sequence("Längengrade", 4)
+    };
+    for change in [
+        YearChange::Add { details },
+        YearChange::Add {
+            details: sequence("Klima", 150),
+        },
+        YearChange::Rate { rate: Some(4) },
+    ] {
+        world.change_year(class, &next, change).await;
+    }
+    let day = format!("{}-10-05", &next[..4]);
+    world
+        .enter_as_teacher(exam(Some(class), "Netztest", &day))
+        .await;
+    let save = async |replaces| world.agent.save_year(class, &next, replaces).await;
+    let SavedYear::Saved { path } = save(None).await.unwrap() else {
+        panic!("nothing has this name");
+    };
+    let begin: u32 = next[..4].parse().unwrap();
+    let name = format!("Stoffverteilungsplan {begin}-{:02}.docx", (begin + 1) % 100);
+    assert_eq!(path, format!("8b/{name}"));
+    let read = format!("import read_text\nprint(read_text.text({path:?}))");
+    let text = world.teacher(&read).await;
+    for part in [
+        "Klasse: 8b, Fach: Geografie",
+        "Zeitraum",
+        "Längengrade",
+        "2.3 Orientierung, Seite 24",
+        r#"Kapitel 1.7 "Netz" \ 'x'"#,
+        "150",
+        "ungefähr",
+        "Netztest",
+    ] {
+        assert!(text.contains(part), "{part} in {text}");
+    }
+
+    // The columns have their widths, and the header stands on every page.
+    let look = format!(
+        "from docx import Document\nfrom docx.shared import Mm\ntable = Document({path:?}).tables[0]\n\
+         print([round(cell.width / Mm(1)) for cell in table.rows[1].cells])\n\
+         print([[one.tag.split('}}')[1] for one in row._tr.trPr] for row in table.rows])"
+    );
+    assert_eq!(
+        world.teacher(&look).await,
+        "[32, 46, 18, 38, 40]\n[['tblHeader'], ['cantSplit'], ['cantSplit']]\n"
+    );
+
+    // The teacher has changed the file. Only what they want to have replaced is replaced, and it can be brought back.
+    world.teacher(&write_line(&path, "Von mir")).await;
+    let own = std::fs::read(world.path(&name)).unwrap();
+    let Ok(SavedYear::Taken {
+        path: same,
+        version,
+    }) = save(None).await
+    else {
+        panic!("it was replaced");
+    };
+    assert_eq!(same, path);
+    assert_eq!(std::fs::read(world.path(&name)).unwrap(), own);
+    world.teacher(&write_line(&path, "Noch mehr")).await;
+    let changed = save(Some(version)).await;
+    assert_eq!(changed, Err(Problem::Changed(vec![path.clone()])));
+    let Ok(SavedYear::Taken { version, .. }) = save(None).await else {
+        panic!("it was replaced");
+    };
+    let own = std::fs::read(world.path(&name)).unwrap();
+    let saved = save(Some(version)).await.unwrap();
+    assert_eq!(saved, SavedYear::Saved { path: path.clone() });
+    assert!(!world.teacher(&read).await.contains("Von mir"));
+    let last = world.agent.files.with(move |files| files.list(class)).await;
+    let last = serde_json::to_value(last.unwrap()).unwrap();
+    let answer = last["last_change"]["answer"].as_u64().unwrap() as u32;
+    let undo = move |files: &mut Files| files.undo(class, answer);
+    world.agent.files.with(undo).await.unwrap();
+    assert_eq!(std::fs::read(world.path(&name)).unwrap(), own);
+    assert_eq!(world.files(), [name]);
 }
 
 #[tokio::test]

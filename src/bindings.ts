@@ -195,6 +195,15 @@ export const commands = {
 	/** Stores how a lesson went, in place of what was there about it. */
 	writeRemark: (remark: Remark, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("write_remark", { remark }, options)),
 	deleteRemark: (lesson: Part, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("delete_remark", { lesson }, options)),
+	/** The school year of this class that begins on this day, or the present one, with its plan. */
+	readYear: (_class: number, year: string | null, options?: InvokeOptions) => typedError<SchoolYear_Serialize, Problem>(__TAURI_INVOKE("read_year", { class: _class, year }, options)),
+	/** Changes the plan of a school year. `seen` is the number of the one that the window shows. */
+	changeYear: (_class: number, year: string, seen: number | null, change: YearChange_Deserialize, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("change_year", { class: _class, year, seen, change }, options)),
+	/**
+	 * Saves the plan of a school year as a Word file in the class. `replaces` is the version of another file with its name that the
+	 * teacher wants to have replaced.
+	 */
+	saveYear: (_class: number, year: string, replaces: string | null, options?: InvokeOptions) => typedError<SavedYear, Problem>(__TAURI_INVOKE("save_year", { class: _class, year, replaces }, options)),
 	/** How large a backup would be. */
 	backupSize: (options?: InvokeOptions) => typedError<BackupSize, BackupProblem_Serialize>(__TAURI_INVOKE("backup_size", undefined, options)),
 	/**
@@ -450,7 +459,24 @@ export type BackupSize = {
 	withoutVersions: number,
 };
 
+/**  Whether everything fits. */
+export type Balance = {
+	/**  Lessons that still come in this school year, without those in which an exam is written. */
+	coming: number,
+	/**  Lessons that the sequences still need. */
+	needed: number,
+	/**  Some of those that come are not in the timetable, or the holidays are not known. */
+	isEstimate: boolean,
+};
+
 export type Before = Before_Serialize | Before_Deserialize;
+
+/**  A sequence in the present plan. */
+export type BeforeSuggestion = {
+	lessons: number,
+	/**  It stands at another place among those that stay. */
+	isMoved: boolean,
+};
 
 export type Before_Deserialize = {
 	preparation: Preparation_Deserialize,
@@ -1216,6 +1242,12 @@ unchecked: string[] }) & { added?: never; after?: never; before?: never; change?
 ({ kind: "eventChange";
 /**  With this number it can be taken back. */
 change: number; before?: CalendarEvent_Deserialize | null; after?: CalendarEvent_Deserialize | null }) & { added?: never; description?: never; file?: never; files?: never; first?: never; free?: never; isPaged?: never; last?: never; moved?: never; name?: never; notes?: never; origin?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } |
+/**  A plan for a school year, which waits until the teacher agrees. */
+{
+	kind: "suggestedYear",
+} & YearSuggestion_Deserialize |
+/**  The last suggestion is the plan now. */
+({ kind: "storedYear" }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; first?: never; free?: never; isPaged?: never; last?: never; moved?: never; name?: never; notes?: never; origin?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } |
 /**  The agent makes a document in the look of this template. */
 ({ kind: "usedTemplate"; name: string }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; first?: never; free?: never; isPaged?: never; last?: never; moved?: never; notes?: never; origin?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } |
 /**  Without words the agent has read the table of contents. */
@@ -1267,6 +1299,12 @@ unchecked: string[] }) & { added?: never; after?: never; before?: never; change?
 ({ kind: "eventChange";
 /**  With this number it can be taken back. */
 change: number; before: CalendarEvent_Serialize | null; after: CalendarEvent_Serialize | null }) & { added?: never; description?: never; file?: never; files?: never; first?: never; free?: never; isPaged?: never; last?: never; moved?: never; name?: never; notes?: never; origin?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } |
+/**  A plan for a school year, which waits until the teacher agrees. */
+{
+	kind: "suggestedYear",
+} & YearSuggestion_Serialize |
+/**  The last suggestion is the plan now. */
+({ kind: "storedYear" }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; first?: never; free?: never; isPaged?: never; last?: never; moved?: never; name?: never; notes?: never; origin?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } |
 /**  The agent makes a document in the look of this template. */
 ({ kind: "usedTemplate"; name: string }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; first?: never; free?: never; isPaged?: never; last?: never; moved?: never; notes?: never; origin?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } |
 /**  Without words the agent has read the table of contents. */
@@ -1689,6 +1727,41 @@ export type PlannedRemoval = {
 	sameAs: string,
 };
 
+/**  A sequence with what the app has calculated about it. */
+export type PlannedSequence = PlannedSequence_Serialize | PlannedSequence_Deserialize;
+
+/**  A sequence with what the app has calculated about it. */
+export type PlannedSequence_Deserialize = {
+	/**  With the number of lessons that it really took, if it is finished. */
+	details: SequenceDetails,
+	state: SequenceState,
+	/**  So many of its lessons are over. */
+	had: number,
+	/**  The days of its first and its last lesson, as far as there are lessons for it. */
+	first?: string | null,
+	last?: string | null,
+	/**  For so many of its lessons the school year has no room. */
+	missing: number,
+	/**  The timetable does not know all of these lessons. */
+	isEstimate: boolean,
+};
+
+/**  A sequence with what the app has calculated about it. */
+export type PlannedSequence_Serialize = {
+	/**  With the number of lessons that it really took, if it is finished. */
+	details: SequenceDetails,
+	state: SequenceState,
+	/**  So many of its lessons are over. */
+	had: number,
+	/**  The days of its first and its last lesson, as far as there are lessons for it. */
+	first: string | null,
+	last: string | null,
+	/**  For so many of its lessons the school year has no room. */
+	missing: number,
+	/**  The timetable does not know all of these lessons. */
+	isEstimate: boolean,
+};
+
 /**  A lesson or an exam with what there is for it. */
 export type Preparation = Preparation_Serialize | Preparation_Deserialize;
 
@@ -1756,6 +1829,10 @@ export type Problem =
 { kind: "lessonGone" } |
 /**  A lesson with these times cannot exist, or there are too many. */
 { kind: "lessonInvalid" } |
+/**  This plan of a school year was changed or deleted since the window has read it. */
+{ kind: "planChanged" } |
+/**  A plan of a school year cannot be like this. */
+{ kind: "planInvalid" } |
 /**  The clipboard of the system cannot be read. */
 { kind: "noClipboard" } | { kind: "alreadyRunning" } | { kind: "historyUnavailable" } | { kind: "noProgram" };
 
@@ -1844,6 +1921,36 @@ export type SavedFile = {
 	chat: number,
 };
 
+/**  What became of the Word file that the teacher wanted. */
+export type SavedYear = { kind: "saved"; path: string } |
+/**  Another file has the name. Only the teacher can say that this version of it is replaced. */
+{ kind: "taken"; path: string; version: string };
+
+/**  Everything for the page "Mein Schuljahr". */
+export type SchoolYear = SchoolYear_Serialize | SchoolYear_Deserialize;
+
+/**  Everything for the page "Mein Schuljahr". */
+export type SchoolYear_Deserialize = {
+	plan: YearPlan_Deserialize,
+	/**  The first days of the school years that the teacher can look at: this one, the next one, and those with a plan. */
+	years: string[],
+	/**  Other classes that have a plan for this school year. */
+	others: number[],
+	/**  The next lesson of the class, if the timetable knows one. Nothing for another school year. */
+	next?: Occasion_Deserialize | null,
+};
+
+/**  Everything for the page "Mein Schuljahr". */
+export type SchoolYear_Serialize = {
+	plan: YearPlan_Serialize,
+	/**  The first days of the school years that the teacher can look at: this one, the next one, and those with a plan. */
+	years: string[],
+	/**  Other classes that have a plan for this school year. */
+	others: number[],
+	/**  The next lesson of the class, if the timetable knows one. Nothing for another school year. */
+	next: Occasion_Serialize | null,
+};
+
 /**  Whether the app can look for a curriculum itself. */
 export type Search = "possible" |
 /**  First the teacher has to say the type of the school and the subject. */
@@ -1871,6 +1978,21 @@ export type SentFile_Serialize = {
 	path: string,
 	preview: string | null,
 };
+
+/**  What the teacher or the agent says about a teaching sequence. */
+export type SequenceDetails = {
+	title: string,
+	lessons: number,
+	/**  Where it is in the curriculum. Can be empty, like the note. */
+	section: string,
+	note: string,
+};
+
+export type SequenceState =
+/**  The teacher has said so. */
+"finished" |
+/**  Its lessons are over, and the teacher has said nothing. */
+"past" | "current" | "coming";
 
 export type Service = "chatGpt" | "gemini";
 
@@ -1996,6 +2118,20 @@ export type SuggestedNote_Serialize = {
 	replaces: ReplacedNote[],
 	/**  What the agent said about a similar line that the teacher deleted. It is checked again when this one is stored. */
 	isNew: boolean,
+};
+
+export type SuggestedSequence = SuggestedSequence_Serialize | SuggestedSequence_Deserialize;
+
+export type SuggestedSequence_Deserialize = {
+	details: SequenceDetails,
+	isOver: boolean,
+	before?: BeforeSuggestion | null,
+};
+
+export type SuggestedSequence_Serialize = {
+	details: SequenceDetails,
+	isOver: boolean,
+	before: BeforeSuggestion | null,
 };
 
 /**  What a tab shows. */
@@ -2258,6 +2394,141 @@ export type Wording =
 "both" |
 /**  "die Schüler:innen" */
 "colon";
+
+/**  What the teacher changes by hand. Positions count from 0. */
+export type YearChange = YearChange_Serialize | YearChange_Deserialize;
+
+/**  What the teacher changes by hand. Positions count from 0. */
+export type YearChange_Deserialize =
+/**  At the end. */
+{ kind: "add"; details: SequenceDetails } | { kind: "edit"; position: number; details: SequenceDetails } |
+/**  To another place among those that are not finished. */
+{ kind: "move"; position: number; to: number } | { kind: "remove"; position: number } |
+/**  This one and those before it are over. The next lesson begins the next one. */
+{ kind: "finish"; position: number } |
+/**  Takes back that the last finished one is finished. */
+{ kind: "reopen" } |
+/**  One that has begun still needs so many lessons from now on. */
+{ kind: "stillNeeds"; position: number; lessons: number } |
+/**  How many lessons the class has in two weeks, or that the app shall find it out. */
+{ kind: "rate"; rate?: number | null } |
+/**  Takes the sequences of another class, without what is only true there. */
+{ kind: "takeOver"; class: number } |
+/**  Deletes the plan. */
+{ kind: "discard" };
+
+/**  What the teacher changes by hand. Positions count from 0. */
+export type YearChange_Serialize =
+/**  At the end. */
+{ kind: "add"; details: SequenceDetails } | { kind: "edit"; position: number; details: SequenceDetails } |
+/**  To another place among those that are not finished. */
+{ kind: "move"; position: number; to: number } | { kind: "remove"; position: number } |
+/**  This one and those before it are over. The next lesson begins the next one. */
+{ kind: "finish"; position: number } |
+/**  Takes back that the last finished one is finished. */
+{ kind: "reopen" } |
+/**  One that has begun still needs so many lessons from now on. */
+{ kind: "stillNeeds"; position: number; lessons: number } |
+/**  How many lessons the class has in two weeks, or that the app shall find it out. */
+{ kind: "rate"; rate: number | null } |
+/**  Takes the sequences of another class, without what is only true there. */
+{ kind: "takeOver"; class: number } |
+/**  Deletes the plan. */
+{ kind: "discard" };
+
+/**  The school year of a class with its plan, as the app sees it now. */
+export type YearPlan = YearPlan_Serialize | YearPlan_Deserialize;
+
+/**  The school year of a class with its plan, as the app sees it now. */
+export type YearPlan_Deserialize = {
+	/**  The first day of the school year, by which it is named. */
+	year: string,
+	/**  Nothing as long as there is no plan. */
+	number?: number | null,
+	sequences: PlannedSequence_Deserialize[],
+	/**  Nothing if the app does not know how many lessons the class has in a week. */
+	balance?: Balance | null,
+	/**  Lessons in two weeks: what the teacher has said, and what the app calculates with. */
+	rate?: number | null,
+	usual?: number | null,
+	/**  The timetable does not know all weeks that still come. There the app calculates with `usual`. */
+	hasGap: boolean,
+	/**  The last day that the timetable knows, if it ends before the school year. */
+	knownUntil?: string | null,
+	/**  The first and the last school day. */
+	first: string,
+	last: string,
+	/**  The holidays in summer come after the last one. */
+	untilSummer: boolean,
+	knowsHolidays: boolean,
+	/**  Those of all schools in this school year. */
+	holidays: Holiday_Deserialize[],
+	exams: CalendarEvent_Deserialize[],
+};
+
+/**  The school year of a class with its plan, as the app sees it now. */
+export type YearPlan_Serialize = {
+	/**  The first day of the school year, by which it is named. */
+	year: string,
+	/**  Nothing as long as there is no plan. */
+	number: number | null,
+	sequences: PlannedSequence_Serialize[],
+	/**  Nothing if the app does not know how many lessons the class has in a week. */
+	balance: Balance | null,
+	/**  Lessons in two weeks: what the teacher has said, and what the app calculates with. */
+	rate: number | null,
+	usual: number | null,
+	/**  The timetable does not know all weeks that still come. There the app calculates with `usual`. */
+	hasGap: boolean,
+	/**  The last day that the timetable knows, if it ends before the school year. */
+	knownUntil: string | null,
+	/**  The first and the last school day. */
+	first: string,
+	last: string,
+	/**  The holidays in summer come after the last one. */
+	untilSummer: boolean,
+	knowsHolidays: boolean,
+	/**  Those of all schools in this school year. */
+	holidays: Holiday_Serialize[],
+	exams: CalendarEvent_Serialize[],
+};
+
+/**  A plan that the agent suggests, as the teacher sees it in the chat. */
+export type YearSuggestion = YearSuggestion_Serialize | YearSuggestion_Deserialize;
+
+/**  A plan that the agent suggests, as the teacher sees it in the chat. */
+export type YearSuggestion_Deserialize = {
+	/**  The first day of its school year. */
+	year: string,
+	/**  The number of the plan that it replaces. */
+	replaces?: number | null,
+	/**  Lessons in two weeks, if the teacher has said it in this chat. */
+	rate?: number | null,
+	/**  Everything that is not finished in the present plan. */
+	sequences: SuggestedSequence_Deserialize[],
+	/**  Those that would go. */
+	gone: SequenceDetails[],
+	/**  So many lessons would stay free. */
+	free: number,
+	isEstimate: boolean,
+};
+
+/**  A plan that the agent suggests, as the teacher sees it in the chat. */
+export type YearSuggestion_Serialize = {
+	/**  The first day of its school year. */
+	year: string,
+	/**  The number of the plan that it replaces. */
+	replaces: number | null,
+	/**  Lessons in two weeks, if the teacher has said it in this chat. */
+	rate: number | null,
+	/**  Everything that is not finished in the present plan. */
+	sequences: SuggestedSequence_Serialize[],
+	/**  Those that would go. */
+	gone: SequenceDetails[],
+	/**  So many lessons would stay free. */
+	free: number,
+	isEstimate: boolean,
+};
 
 /* Tauri Specta runtime */
 async function typedError<T, E>(result: Promise<T>): Promise<{ status: "ok"; data: T } | { status: "error"; error: E }> {

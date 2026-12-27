@@ -108,6 +108,14 @@ export function nameOfWeek(monday: string): string {
   }`;
 }
 
+/** 2026/27 for a school year, which is named by its first day. */
+export function nameOfYear(year: string): string {
+  const begin = Number(year.slice(0, 4));
+  return `${begin}/${`${(begin + 1) % 100}`.padStart(2, "0")}`;
+}
+
+export const lessonsInWords = (count: number) => count === 1 ? "1 Stunde" : `${count} Stunden`;
+
 /** 8:00 */
 export const clock = (time: string) => time.replace(/^0/, "");
 

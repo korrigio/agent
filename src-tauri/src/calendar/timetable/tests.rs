@@ -45,11 +45,18 @@ pub(in crate::calendar) fn monday() -> WeeklyDetails {
 /// A lesson of the school year 2026/27, whenever the test runs.
 pub(in crate::calendar) fn add(calendar: &Calendar, details: &WeeklyDetails) -> u32 {
     let year = (day("2026-08-01"), day("2027-07-31"));
-    let added = calendar.with(|store| {
-        insert(store, details, year)?;
-        Ok(store.last_insert_rowid())
-    });
+    let added = calendar.with(|store| add_in(store, details, year));
     u32::try_from(added.unwrap()).unwrap()
+}
+
+/// The same in any school year.
+pub(in crate::calendar) fn add_in(
+    store: &Connection,
+    details: &WeeklyDetails,
+    year: (Day, Day),
+) -> Result<i64, Problem> {
+    insert(store, details, year)?;
+    Ok(store.last_insert_rowid())
 }
 
 pub(in crate::calendar) fn free(
@@ -434,7 +441,7 @@ fn a_calendar_of_format_3_gets_the_next_format_and_goes_on() {
     let store = Connection::open(data.path().join("calendar.db")).unwrap();
     assert_eq!(format_of(&store), FORMAT);
     store
-        .execute_batch("DROP TABLE chosen; PRAGMA user_version = 3;")
+        .execute_batch("DROP TABLE chosen; DROP TABLE plans; DROP TABLE sequences; DROP TABLE plan_calls; PRAGMA user_version = 3;")
         .unwrap();
     let calendar = Calendar::new(data.path().into(), Arc::new(Memory::default()));
     calendar.open(&classes(&[1, 2])).unwrap();

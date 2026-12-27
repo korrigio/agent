@@ -4,6 +4,7 @@ import {
   BookOpen,
   Brain,
   CalendarCheck,
+  CalendarRange,
   Check,
   Copy,
   CopyPlus,
@@ -42,6 +43,7 @@ import { carriedOut, Plan } from "./Plan.tsx";
 import { ask, NOT_COPIED } from "./problems.ts";
 import { remarkFormulas } from "./remarkFormulas.ts";
 import { SuggestedNotes } from "./SuggestedNotes.tsx";
+import { SuggestedYear } from "./SuggestedYear.tsx";
 
 type OpenLink = (address: string) => void;
 /** Nothing in a chat without a class: the app does not know any more where the files are. */
@@ -69,6 +71,8 @@ const STEPS: Record<Step["kind"], LucideIcon> = {
   suggestedNotes: MessageSquareQuote,
   storedNotes: Brain,
   eventChange: CalendarCheck,
+  suggestedYear: CalendarRange,
+  storedYear: CalendarRange,
   searchOff: GlobeOff,
   shortened: NotebookPen,
   changed: ArrowLeftRight,
@@ -268,6 +272,10 @@ function StepText({ step, onOpenFile, onOpenOutside }: {
       return "Gemerkt, wie du es bestätigt hast.";
     case "eventChange":
       return <EventStep {...step} />;
+    case "suggestedYear":
+      return <SuggestedYear suggestion={step} />;
+    case "storedYear":
+      return "Der Plan steht jetzt unter „Mein Schuljahr“, wie du ihn bestätigt hast.";
     case "searchOff":
       if (step.free) return "Kostenloser Zugang: ohne Suche im Internet";
       return "Die Suche im Internet ist mit deinem KI-Zugang nicht verfügbar. Der Agent " +

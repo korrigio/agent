@@ -243,7 +243,7 @@ impl Agent {
     }
 
     /// What every request says: the next dates and lessons of the class of this chat, what the chat prepares, the lesson before
-    /// that, how the last lessons went, and the next holidays. Nothing about other classes.
+    /// that, how the last lessons went, where the class is in the plan of its school year, and the next holidays. Nothing about other classes.
     pub(super) async fn next_events(&self, chat: &Chat) -> Result<String, Problem> {
         let class = chat.class;
         let read = async {
@@ -277,6 +277,11 @@ impl Agent {
                 return Ok(UNREADABLE.into());
             };
             text += &prepared;
+            let Some(year) = unless_broken(self.describe_year(class))? else {
+                return Ok(UNREADABLE.into());
+            };
+            text += "\n";
+            text += &year;
             text += "\n";
         }
         text += "The next holidays and days off:\n";

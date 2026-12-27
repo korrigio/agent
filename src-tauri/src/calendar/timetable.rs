@@ -134,6 +134,8 @@ pub struct Week {
 pub struct ClassLessons {
     /// In the order of their times.
     pub lessons: Vec<Lesson>,
+    /// Earlier than on this day there were others that nobody knows. Nothing if there is no timetable of this class.
+    pub known_from: Option<String>,
     /// Later than on this day there can be others that nobody knows yet. Nothing if there is no timetable of this class.
     pub known_until: Option<String>,
     /// Some were entered by hand, for which the holidays count.
@@ -237,22 +239,7 @@ impl Calendar {
         first: Day,
         last: Day,
     ) -> Result<ClassLessons, Problem> {
-        self.with(|store| {
-            let mut lessons = lessons(store, state, first, last)?;
-            lessons.retain(|lesson| lesson.class == Some(class));
-            let by_hand = weekly(store)?.into_iter();
-            let by_hand = by_hand.filter(|row| row.lesson.details.class == class);
-            let by_hand = by_hand.map(|row| row.last.to_string()).max();
-            let of_program = import::known_until(store, class)?;
-            Ok(ClassLessons {
-                lessons,
-                has_weekly: by_hand.is_some(),
-                known_until: match (by_hand, of_program) {
-                    (Some(one), Some(other)) => Some(one.min(other)),
-                    (one, other) => one.or(other),
-                },
-            })
-        })
+        self.with(|store| of_class(store, class, state, first, last))
     }
 
     /// Stores a lesson of the normal week, as a new one or in place of this one. It counts for the present school year.
@@ -370,14 +357,59 @@ impl Calendar {
     }
 }
 
+pub(super) fn of_class(
+    store: &Connection,
+    class: u32,
+    state: Option<FederalState>,
+    first: Day,
+    last: Day,
+) -> Result<ClassLessons, Problem> {
+    let mut lessons = lessons(store, state, first, last)?;
+    lessons.retain(|lesson| lesson.class == Some(class));
+    let mut by_hand = weekly(store)?;
+    by_hand.retain(|row| row.lesson.details.class == class);
+    let (from, until) = import::known(store, class)?.unzip();
+    let by_hand_from = by_hand.iter().map(|row| row.first.to_string()).min();
+    let by_hand_until = by_hand.iter().map(|row| row.last.to_string()).max();
+    Ok(ClassLessons {
+        lessons,
+        has_weekly: !by_hand.is_empty(),
+        known_from: by_hand_from.into_iter().chain(from).min(),
+        known_until: by_hand_until.into_iter().chain(until).min(),
+    })
+}
+
 /// When lessons by hand do not take place.
-struct Free {
-    holidays: Option<Holidays>,
+pub(super) struct Free {
+    pub(super) holidays: Option<Holidays>,
     /// Those of the kind `NoLessons`.
     dates: Vec<EventDetails>,
 }
 
 impl Free {
+    pub(super) fn read(store: &Connection, state: Option<FederalState>) -> Result<Self, Problem> {
+        let dates = events(store)?.into_iter().map(|event| event.details);
+        Ok(Self {
+            holidays: match state {
+                Some(state) => holidays::stored(store, state)?,
+                None => None,
+            },
+            dates: dates
+                .filter(|date| date.kind == EventKind::NoLessons)
+                .collect(),
+        })
+    }
+
+    /// Whether a class has no lessons on the whole day.
+    pub(super) fn is_free_day(&self, day: &str, class: u32) -> bool {
+        let is_all_day = |date: &EventDetails| {
+            date.overlaps(class, day, "00:00", "00:01")
+                && date.overlaps(class, day, "23:59", "24:00")
+        };
+        (self.holidays.as_ref()).is_some_and(|holidays| holidays.is_free(day))
+            || self.dates.iter().any(is_all_day)
+    }
+
     fn takes_out(&self, lesson: &Lesson, class: u32) -> bool {
         let Lesson {
             day, begins, ends, ..
@@ -395,16 +427,7 @@ pub(super) fn lessons(
     first: Day,
     last: Day,
 ) -> Result<Vec<Lesson>, Problem> {
-    let dates = events(store)?.into_iter().map(|event| event.details);
-    let free = Free {
-        holidays: match state {
-            Some(state) => holidays::stored(store, state)?,
-            None => None,
-        },
-        dates: dates
-            .filter(|date| date.kind == EventKind::NoLessons)
-            .collect(),
-    };
+    let free = Free::read(store, state)?;
     let (letters, singles) = (letters(store)?, singles(store)?);
     let (from, to) = (first.to_string(), last.to_string());
     let rows = weekly(store)?;

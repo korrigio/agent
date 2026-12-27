@@ -15,7 +15,9 @@ use zip::{ZipArchive, ZipWriter};
 use super::archive::Archive;
 use super::*;
 use crate::ai::{Choice, Service};
-use crate::calendar::{Calendar, EventDetails, EventKind, FederalState};
+use crate::calendar::{
+    Calendar, EventDetails, EventKind, FederalState, SequenceDetails, YearChange,
+};
 use crate::files::disk::testing::{crash_at, set_room};
 use crate::files::{Change, version_of};
 use crate::key_store::Memory;
@@ -295,6 +297,12 @@ impl Desk {
         let calendar = Calendar::new(desk.data().into(), Arc::new(Memory::default()));
         calendar.open(&classes).unwrap();
         calendar.write(None, exam("Globus")).unwrap();
+        let now = calendar.now().unwrap();
+        let details = globe();
+        let plan = YearChange::Add { details };
+        calendar
+            .change_year(1, now.day, None, &now, None, plan)
+            .unwrap();
         let settings = Settings {
             introduced: true,
             state: Some(FederalState::BY),
@@ -340,6 +348,16 @@ impl Desk {
 
     fn classes(&self) -> Vec<Class> {
         Files::open(self.data()).unwrap().classes().unwrap()
+    }
+}
+
+/// A sequence in the plan of the school year.
+fn globe() -> SequenceDetails {
+    SequenceDetails {
+        title: "Globus".into(),
+        lessons: 8,
+        section: "2.3".into(),
+        note: "Kapitel 1".into(),
     }
 }
 
@@ -407,6 +425,10 @@ fn brings_everything_into_an_empty_and_into_a_used_app() {
         let events = calendar.overview(None).unwrap().events;
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].details, exam("Globus"));
+        let now = calendar.now().unwrap();
+        let plan = calendar.year_plan(class.id, now.day, None, &now).unwrap();
+        assert_eq!(plan.sequences.len(), 1);
+        assert_eq!(plan.sequences[0].details, globe());
 
         // The history goes on: all versions are there, and both changes can be taken back.
         let plan = desk.folder.path().join("8b/Plan.docx");
@@ -562,7 +584,7 @@ fn refuses_a_changed_list() {
     }
     let forgeries: [Forgery; 7] = [
         ("newer", BackupProblem::Newer, |_, list| {
-            *list = json!({ "format": 2, "something": "else" });
+            *list = json!({ "format": 3, "something": "else" });
         }),
         ("no format", BackupProblem::Damaged, |_, list| {
             list["format"] = json!(0)
@@ -749,8 +771,10 @@ fn refuses_a_database_that_the_app_has_not_written() {
         ),
         (CALENDAR, "CREATE VIEW v AS SELECT 1".into()),
         (CALENDAR, "DROP TABLE changes".into()),
+        (CALENDAR, "UPDATE sequences SET lessons = 0".into()),
+        (CALENDAR, "UPDATE plans SET begins = 'bald'".into()),
     ];
-    let newer = [(HISTORY, 4), (CHATS, 11), (CALENDAR, 6)]
+    let newer = [(HISTORY, 4), (CHATS, 11), (CALENDAR, 7)]
         .map(|(store, format)| (store, format!("PRAGMA user_version = {format}")));
     let damaged = damaged.into_iter().map(|it| (it, BackupProblem::Damaged));
     let all = damaged.chain(newer.into_iter().map(|it| (it, BackupProblem::Newer)));
@@ -840,11 +864,16 @@ fn reads_what_older_versions_have_written() {
     desk.database(CALENDAR)
         .execute_batch(
             "DROP TABLE weekly; DROP TABLE singles; DROP TABLE letters; DROP TABLE source; DROP TABLE kinds;
-             DROP TABLE lessons; DROP TABLE prepared; DROP TABLE remarks; DROP TABLE chosen; PRAGMA user_version = 1;",
+             DROP TABLE lessons; DROP TABLE prepared; DROP TABLE remarks; DROP TABLE chosen; DROP TABLE plans; DROP TABLE sequences; DROP TABLE plan_calls; PRAGMA user_version = 1;",
         )
         .unwrap();
     let data = tempfile::tempdir().unwrap();
-    let found = try_prepare(data.path(), &desk.backup()).unwrap();
+    let file = desk.backup();
+    forge(&file, |_, list| {
+        assert_eq!(list["format"], json!(2));
+        list["format"] = json!(1);
+    });
+    let found = try_prepare(data.path(), &file).unwrap();
     assert_eq!(
         found.holds,
         Amount {

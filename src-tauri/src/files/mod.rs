@@ -133,6 +133,10 @@ pub enum Problem {
     LessonGone,
     /// A lesson with these times cannot exist, or there are too many.
     LessonInvalid,
+    /// This plan of a school year was changed or deleted since the window has read it.
+    PlanChanged,
+    /// A plan of a school year cannot be like this.
+    PlanInvalid,
     /// The clipboard of the system cannot be read.
     NoClipboard,
     AlreadyRunning,

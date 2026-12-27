@@ -24,7 +24,8 @@ Spec (JSON object):
     {"type": "numbered_list", "items": ["one", "two"]},
     {"type": "table", "header": ["Col1", "Col2"],
      "rows": [["1", "2"]], "style": "Light Grid Accent 1",
-     "header_bold": true},
+     "header_bold": true, "widths_mm": [40, 130],
+     "repeat_header": true},
     {"type": "image", "path": "pic.png", "width_mm": 60},
     {"type": "page_break"},
     {"type": "toc"}
@@ -45,6 +46,7 @@ import sys
 from docx import Document
 from docx.enum.style import WD_STYLE_TYPE
 from docx.enum.text import WD_BREAK
+from docx.oxml import OxmlElement
 from docx.shared import Mm, Pt, RGBColor
 
 
@@ -92,6 +94,21 @@ def add_runs(para, block: dict) -> None:
             run.underline = True
 
 
+def set_widths(table, widths: list) -> None:
+    table.autofit = False
+    for column, width in zip(table.columns, widths):
+        column.width = Mm(width)
+        for cell in column.cells:
+            cell.width = Mm(width)
+
+
+def keep_rows_whole(table) -> None:
+    """The header stands on every page again, and no other row is divided between two pages."""
+    for number, row in enumerate(table.rows):
+        kind = "w:tblHeader" if number == 0 else "w:cantSplit"
+        row._tr.get_or_add_trPr().append(OxmlElement(kind))
+
+
 def add_block(doc, block: dict) -> None:
     btype = block["type"]
     if btype == "heading":
@@ -123,6 +140,10 @@ def add_block(doc, block: dict) -> None:
             cells = table.add_row().cells
             for i, text in enumerate(row):
                 cells[i].text = str(text)
+        if block.get("widths_mm"):
+            set_widths(table, block["widths_mm"])
+        if header and block.get("repeat_header"):
+            keep_rows_whole(table)
     elif btype == "image":
         width = Mm(block["width_mm"]) if block.get("width_mm") else None
         doc.add_picture(block["path"], width=width)

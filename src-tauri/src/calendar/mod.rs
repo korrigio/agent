@@ -12,6 +12,7 @@ mod kinds;
 mod link;
 mod prepared;
 mod timetable;
+mod year;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -38,6 +39,10 @@ pub use timetable::{
     ClassLessons, Lesson, LessonChange, LessonState, Letter, Origin, Week, WeeklyDetails,
     WeeklyLesson, Weeks,
 };
+pub use year::{
+    Balance, NewSequence, NewYear, PlannedSequence, SequenceDetails, SequenceState, YearChange,
+    YearPlan,
+};
 
 /// Characters. The window knows both too, see `src/EventForm.tsx`.
 const MAX_TITLE: usize = 100;
@@ -46,7 +51,7 @@ const MAX_NOTE: usize = 500;
 const MAX_DAYS: i64 = 366;
 
 /// What `open` makes.
-pub(crate) const FORMAT: i32 = 5;
+pub(crate) const FORMAT: i32 = 6;
 
 /// The tables are the same as in format 3. A version of the app that knows only that one would count the lessons on days without
 /// lessons.
@@ -467,7 +472,7 @@ impl Calendar {
         })
     }
 
-    /// The class does not exist any more. Its dates and lessons go with it, and what the teacher has written about them.
+    /// The class does not exist any more. Its dates, lessons and plans go with it, and what the teacher has written about them.
     pub fn forget_class(&self, class: u32) -> Result<(), Problem> {
         self.with(|store| {
             let change = store.transaction()?;
@@ -482,6 +487,7 @@ impl Calendar {
             let change = store.transaction()?;
             change.execute("DELETE FROM changes WHERE chat = ?", [chat])?;
             prepared::forget_chat(&change, chat)?;
+            year::forget_chat(&change, chat)?;
             Ok(change.commit()?)
         })
     }
@@ -498,6 +504,7 @@ fn of_calendar(problem: Problem) -> Problem {
 /// Opens the calendar in this folder once, which makes or converts it, and says how many dates it has.
 pub(crate) fn try_open(data: &Path, classes: &[Class]) -> Result<usize, Problem> {
     let store = open(&data.join("calendar.db"), classes)?;
+    year::check(&store)?;
     Ok(events(&store)?.len())
 }
 
@@ -524,11 +531,14 @@ fn open(file: &Path, classes: &[Class]) -> Result<Connection, Problem> {
     if format < 5 {
         database.execute_batch(prepared::CHOSEN)?;
     }
+    if format < 6 {
+        database.execute_batch(year::TABLES)?;
+    }
     let change = database.transaction()?;
     let query = "SELECT class FROM events WHERE class IS NOT NULL UNION SELECT class FROM changes
                  UNION SELECT class FROM weekly UNION SELECT class FROM kinds WHERE class IS NOT NULL
                  UNION SELECT class FROM prepared UNION SELECT class FROM chosen
-                 UNION SELECT class FROM remarks";
+                 UNION SELECT class FROM remarks UNION SELECT class FROM plans";
     let named: Vec<u32> = (change.prepare(query)?)
         .query_map([], |row| row.get(0))?
         .collect::<Result<_, _>>()?;
@@ -546,6 +556,7 @@ fn forget(change: &Connection, class: u32) -> Result<(), Problem> {
     change.execute("DELETE FROM changes WHERE class = ?", [class])?;
     timetable::forget(change, class)?;
     prepared::forget(change, class)?;
+    year::forget(change, class)?;
     import::forget(change, class)
 }
 

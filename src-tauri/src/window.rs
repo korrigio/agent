@@ -13,8 +13,8 @@ use tauri_plugin_dialog::{DialogExt, FileDialogBuilder, FilePath};
 use crate::agent::{
     Added, Agent, Background, CURRICULUM_ENDINGS, ChatEntry, ClassCurricula, Comparison,
     CurriculumProblem, Document, Drawing, FoundChat, HandedOver, Level, MarkedDates, MarkedPlace,
-    MarkedWeek, PdfOfDocument, Place, Preparation, Progress, Section, Situation, TEMPLATE_ENDINGS,
-    Template, TemplateProblem, Unshown, Upcoming,
+    MarkedWeek, PdfOfDocument, Place, Preparation, Progress, SavedYear, SchoolYear, Section,
+    Situation, TEMPLATE_ENDINGS, Template, TemplateProblem, Unshown, Upcoming,
 };
 use crate::ai::{self, Account, Accounts, Ai, Choice};
 use crate::backup::{
@@ -22,7 +22,7 @@ use crate::backup::{
 };
 use crate::calendar::{
     Day, EventDetails, FederalState, HolidaysProblem, KindChoice, LessonChange, Letter, Part,
-    Remark, TimetableProblem, TimetableSource, WeeklyDetails,
+    Remark, TimetableProblem, TimetableSource, WeeklyDetails, YearChange,
 };
 use crate::copying::Copying;
 use crate::feedback::{self, Feedback, FeedbackProblem};
@@ -1001,6 +1001,40 @@ pub async fn write_remark(agent: TheAgent<'_>, remark: Remark) -> Result<(), Pro
 #[tauri::command]
 pub async fn delete_remark(agent: TheAgent<'_>, lesson: Part) -> Result<(), Problem> {
     agent.delete_remark(&lesson).await
+}
+
+/// The school year of this class that begins on this day, or the present one, with its plan.
+#[tauri::command]
+pub async fn read_year(
+    agent: TheAgent<'_>,
+    class: u32,
+    year: Option<String>,
+) -> Result<SchoolYear, Problem> {
+    agent.year(class, year.as_deref()).await
+}
+
+/// Changes the plan of a school year. `seen` is the number of the one that the window shows.
+#[tauri::command]
+pub async fn change_year(
+    agent: TheAgent<'_>,
+    class: u32,
+    year: String,
+    seen: Option<u32>,
+    change: YearChange,
+) -> Result<(), Problem> {
+    agent.change_year(class, &year, seen, change).await
+}
+
+/// Saves the plan of a school year as a Word file in the class. `replaces` is the version of another file with its name that the
+/// teacher wants to have replaced.
+#[tauri::command]
+pub async fn save_year(
+    agent: TheAgent<'_>,
+    class: u32,
+    year: String,
+    replaces: Option<Version>,
+) -> Result<SavedYear, Problem> {
+    agent.save_year(class, &year, replaces).await
 }
 
 /// What writes down the words of the teacher.

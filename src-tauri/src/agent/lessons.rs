@@ -348,6 +348,7 @@ mod tests {
             exams: vec![(exam.clone(), count_before(&lessons, &now, &exam))],
             all: ClassLessons {
                 lessons,
+                known_from: until.map(|_| "2026-08-01".into()),
                 known_until: until.map(str::to_owned),
                 has_weekly: true,
             },

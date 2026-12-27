@@ -20,7 +20,7 @@ import type { Backup } from "./useBackup.ts";
 export const WHERE_CONTENT_GOES =
   "Die KI läuft bei OpenAI (ChatGPT) oder bei Google (Gemini) und bekommt alles, was der Agent für seine Arbeit braucht. " +
   "Dazu gehören deine Nachrichten, die Dateien und Fotos, die er ansieht, was er sich über dich und die Klasse gemerkt hat, " +
-  "die Termine und Stunden der Klasse mit dem, was du über sie schreibst, und seine Suchanfragen im Internet.";
+  "die Termine und Stunden der Klasse mit dem, was du über sie schreibst, dein Plan für ihr Schuljahr und seine Suchanfragen im Internet.";
 
 export type Fact = { icon: LucideIcon; title: string; text: string };
 

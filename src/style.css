@@ -2227,7 +2227,7 @@ button.more {
 }
 
 /* What the agent proposes is read like a page, not like a step in passing. A plan can be about several hundred files. */
-:is(.plan-to-tidy, .suggested-notes) {
+:is(.plan-to-tidy, .suggested-notes, .suggested-year) {
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
@@ -2236,15 +2236,15 @@ button.more {
   color: var(--ink);
 }
 
-:is(.plan-to-tidy, .suggested-notes) :is(h3, h4) {
+:is(.plan-to-tidy, .suggested-notes, .suggested-year) :is(h3, h4) {
   font-size: 1rem;
 }
 
-:is(.plan-to-tidy, .suggested-notes) h3 {
+:is(.plan-to-tidy, .suggested-notes, .suggested-year) h3 {
   line-height: 1.4;
 }
 
-:is(.plan-to-tidy, .suggested-notes) ul {
+:is(.plan-to-tidy, .suggested-notes, .suggested-year) ul {
   padding-left: 1.25rem;
   list-style: disc;
 }
@@ -2265,8 +2265,26 @@ button.more {
   color: var(--ink-soft);
 }
 
-:is(.plan-to-tidy, .suggested-notes) small {
+:is(.plan-to-tidy, .suggested-notes, .suggested-year) small {
   display: block;
+}
+
+.suggested-year ol {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.suggested-year li {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  gap: 0 1rem;
+  padding: 0.375rem 0;
+  border-bottom: 1px solid var(--edge);
+}
+
+.suggested-year .amount {
+  text-align: right;
 }
 
 .suggested-notes h4 {

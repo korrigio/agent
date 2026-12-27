@@ -72,16 +72,19 @@ pub struct Holidays {
 }
 
 impl Holidays {
-    /// Whether there are no lessons on this day. What is only for a part of the state counts if it is for the schools of general
-    /// education, which most teachers with this app work at.
-    pub(super) fn is_free(&self, day: &str) -> bool {
-        self.days.iter().any(|one| {
-            let is_for_all = one
-                .only
-                .as_deref()
-                .is_none_or(|only| only == GENERAL_SCHOOLS);
-            is_for_all && one.first.as_str() <= day && one.last.as_str() >= day
+    /// Those that count for the lessons. What is only for a part of the state counts if it is for the schools of general education,
+    /// which most teachers with this app work at.
+    pub(super) fn general(&self) -> impl Iterator<Item = &Holiday> {
+        self.days.iter().filter(|one| {
+            let only = one.only.as_deref();
+            only.is_none_or(|only| only == GENERAL_SCHOOLS)
         })
+    }
+
+    /// Whether there are no lessons on this day.
+    pub(super) fn is_free(&self, day: &str) -> bool {
+        self.general()
+            .any(|one| one.first.as_str() <= day && one.last.as_str() >= day)
     }
 }
 

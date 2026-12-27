@@ -470,11 +470,13 @@ pub(super) fn lessons(store: &Connection, from: &str, to: &str) -> Result<Vec<Le
     Ok(lessons.collect::<Result<_, _>>()?)
 }
 
-/// The last day of the timetable, if it has lessons of this class.
-pub(super) fn known_until(store: &Connection, class: u32) -> Result<Option<String>, Problem> {
-    let query = "SELECT max(day) FROM lessons WHERE EXISTS
+/// The first and the last day of the timetable, if it has lessons of this class.
+pub(super) fn known(store: &Connection, class: u32) -> Result<Option<(String, String)>, Problem> {
+    let query = "SELECT min(day), max(day) FROM lessons WHERE EXISTS
                  (SELECT 1 FROM lessons JOIN kinds ON name = kind WHERE class = ? AND used = 'class')";
-    Ok(store.query_row(query, [class], |row| row.get(0))?)
+    let days: (Option<String>, Option<String>) =
+        store.query_row(query, [class], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    Ok(days.0.zip(days.1))
 }
 
 /// The class does not exist any more, so what belonged to it is not shown.

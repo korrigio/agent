@@ -160,6 +160,11 @@ pub fn tools() -> Vec<Tool> {
         "enum": ["lower", "upper"],
         "description": "For lower or upper secondary. Only when the class has a curriculum for each.",
     });
+    let school_year = json!({
+        "type": "string",
+        "enum": ["this", "next"],
+        "description": "Which school year. This one if left out.",
+    });
     let needed_for_note: &[&str] = &["about", "teacher_words"];
     vec![
         tool(
@@ -345,6 +350,54 @@ pub fn tools() -> Vec<Tool> {
             &["date", "teacher_words"],
         ),
         tool(
+            "read_year_plan",
+            "Shows the plan of this class for a school year (\"Mein Schuljahr\"): its teaching sequences with what is over, how many \
+             lessons still come, in each month and in all, and whether everything fits. The app has counted. Works without a plan too.",
+            json!({ "school_year": school_year }),
+            &[],
+        ),
+        tool(
+            "suggest_year_plan",
+            "Shows the teacher a plan for the school year of this class. It stores nothing. The app adds up the lessons, refuses a \
+             plan that does not fit, and says how many stay free. A new suggestion replaces the last one.",
+            json!({
+                "school_year": school_year,
+                "sequences": {
+                    "type": "array",
+                    "description": "All teaching sequences in their order, without those that the present plan calls finished: they \
+                                    always stay. At most 40.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "title": text("A short German title, at most 100 characters. Keep that of a sequence that stays."),
+                            "lessons": number("How many lessons it needs in all, with those that the class has already had for it."),
+                            "section": text("Where it is in the curriculum, for example \"2.3 Mechanik, Seite 24\". Only what you have read there."),
+                            "note": text("One short German sentence, only if it helps, for example the chapter of the book. At most 300 characters."),
+                            "is_over": {
+                                "type": "boolean",
+                                "description": "The teacher has said that the class has already done it. Only at the beginning of the \
+                                                list. The next lesson then begins the sequence after it.",
+                            },
+                        },
+                        "required": ["title", "lessons"],
+                        "additionalProperties": false,
+                    },
+                },
+                "lessons_per_week": {
+                    "type": "number",
+                    "description": "Only when the teacher has said it: for the time that the timetable does not know. 2.5 for two \
+                                    and three in turn.",
+                },
+            }),
+            &["sequences"],
+        ),
+        tool(
+            "store_year_plan",
+            "Stores your last suggestion in this chat as the plan for the school year. Only after the teacher has seen it and agreed.",
+            json!({ "teacher_words": text("The words with which the teacher agreed, copied exactly from a message after the suggestion.") }),
+            &["teacher_words"],
+        ),
+        tool(
             "find_copies",
             "Compares the content of all files of this class and shows which are exactly the same.",
             json!({}),
@@ -487,6 +540,11 @@ impl Agent {
             "read_calendar" => with!(arguments => self.read_calendar(chat, arguments)),
             "enter_date" => with!(arguments => self.enter_date(chat, &call.id, arguments)),
             "delete_date" => with!(arguments => self.delete_date(chat, &call.id, arguments)),
+            "read_year_plan" => with!(arguments => self.read_year_plan(chat, arguments)),
+            "suggest_year_plan" => with!(arguments => self.suggest_year_plan(chat, arguments)),
+            "store_year_plan" => {
+                with!(arguments => self.store_year_plan(chat, &call.id, arguments))
+            }
             name => Ok(Done::only(format!("There is no tool \"{name}\"."))),
         }
     }

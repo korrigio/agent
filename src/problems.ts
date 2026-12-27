@@ -104,6 +104,11 @@ export function explain(problem: Problem): string {
       return "Diese Stunde gibt es im Stundenplan nicht mehr. Es wurde nichts geändert.";
     case "lessonInvalid":
       return "So geht die Stunde nicht. Prüfe den Tag, die Uhrzeiten und den Raum.";
+    case "planChanged":
+      return "Der Plan wurde inzwischen geändert, zum Beispiel in einem Chat. Hier steht er jetzt so, wie er " +
+        "ist. Versuche es noch einmal.";
+    case "planInvalid":
+      return "So geht der Plan nicht. Prüfe den Titel und die Zahl der Stunden.";
     case "noClipboard":
       return "Die Zwischenablage lässt sich gerade nicht lesen. Speichere das Bild als Datei und " +
         "füge es mit der Büroklammer hinzu.";

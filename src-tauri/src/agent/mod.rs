@@ -29,6 +29,7 @@ mod templates;
 mod tidy;
 mod tools;
 mod upcoming;
+mod year;
 
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -72,6 +73,7 @@ pub use upcoming::{
     ChosenFile, Mark, MarkedDates, MarkedWeek, Preparation, Readiness, SavedFile, Situation,
     Upcoming,
 };
+pub use year::{BeforeSuggestion, SavedYear, SchoolYear, SuggestedSequence, YearSuggestion};
 
 /// Always complete: the model has to know how to plan before its first answer, and also after a long chat was shortened.
 /// What it needs only for making documents is in `workspace/office/` and is read before the first file.
@@ -220,6 +222,10 @@ pub enum Item {
         before: Option<Box<CalendarEvent>>,
         after: Option<Box<CalendarEvent>>,
     },
+    /// A plan for a school year, which waits until the teacher agrees.
+    SuggestedYear(YearSuggestion),
+    /// The last suggestion is the plan now.
+    StoredYear,
     /// The agent makes a document in the look of this template.
     UsedTemplate {
         name: String,
