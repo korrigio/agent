@@ -30,7 +30,8 @@ the current step is in [docs/plans/](docs/plans/).
 - The agent gets wide access. Add a limit only for a concrete reason of safety or law.
 - One current file per document. The agent continues in the file the teacher edited and never saves a
   second copy beside it. Every change can be undone.
-- No scanning or warning about pupils' names or schoolbook pages. That is the teacher's responsibility.
+- No scanning or warning about pupils' names or schoolbook pages. That is the teacher's responsibility. The app only says
+  which folder is right wherever a new one is chosen, always in the words of `src/FolderAdvice.tsx`.
 - ChatGPT and Gemini are the only AI services.
 - The interface is German and must be understood without technical knowledge.
 

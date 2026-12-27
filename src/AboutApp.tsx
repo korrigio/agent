@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { type AboutApp_Serialize as About, commands, type Page } from "./bindings.ts";
+import { WHICH_FOLDER } from "./FolderAdvice.tsx";
 import { ask, explain, openPage } from "./problems.ts";
 import { useAction } from "./useAction.ts";
 import { type Fact, Facts, WHERE_CONTENT_GOES } from "./Welcome.tsx";
@@ -165,6 +166,18 @@ export function AboutApp({ onFeedback }: { onFeedback: () => void }) {
           page(ExternalLink, "Bedingungen von Google (Englisch)", "geminiTerms"),
         ]}
       />
+
+      <h3>Was ist mit Schülerdaten?</h3>
+      <p>
+        Der Agent braucht keine. Auf deinem Computer öffnet er nur die Ordner, die du für deine
+        Klassen ausgewählt hast, mit allen Unterordnern, und was du der App selbst gibst, zum
+        Beispiel Fotos im Chat oder Vorlagen. {WHICH_FOLDER}
+      </p>
+      <p>
+        Namen von Schülern gehören auch nicht in den Chat und nicht in Fotos und Dateien, die du
+        hinzufügst. Denn auch das geht an OpenAI oder Google. Die App sucht nicht nach Namen und
+        warnt dich nicht. Darauf achtest du selbst.
+      </p>
 
       <h3>Was sieht der Entwickler davon?</h3>
       <p>

@@ -131,8 +131,9 @@ figure 2". The teacher inserts it in Word, within the limits of the copying cont
    already made.
 7. **The teacher is responsible for the content.** Pupils' work stays in folders the agent cannot
    open. Teachers know that pupils' data does not belong in lesson material, so the app does not
-   search files for names. When an AI account is connected, the app says once that the content needed
-   for a task, including web searches, goes to that service.
+   search files for names. Where the teacher chooses a folder for a class, the app says that only teaching material belongs in
+   it and no class lists, marks or pupils' work, because the agent can open everything in it. When an AI account is connected,
+   the app says once that the content needed for a task, including web searches, goes to that service.
 
 ## The window
 

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App } from "./App.tsx";
 import { mondayOf, today } from "./days.ts";
 import type { Channel } from "@tauri-apps/api/core";
+import { WHICH_FOLDER } from "./FolderAdvice.tsx";
 import type {
   Account_Serialize as Account,
   Amount,
@@ -340,6 +341,24 @@ const isReady = () =>
     expect(document.querySelector("[aria-busy=true]")).toBeNull();
   });
 
+/** Reads which folder is right and goes on to the choice of the system. */
+async function acceptAdvice() {
+  const dialog = within(await screen.findByRole("dialog", { name: "Ordner für die neue Klasse" }));
+  dialog.getByText(WHICH_FOLDER);
+  fireEvent.click(dialog.getByRole("button", { name: "Ordner auswählen" }));
+  await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+}
+
+/** The advice stands on the page itself, just before the button that opens the choice of the system. */
+function expectAdvice(name: string) {
+  const texts = [...button(name).closest("li, section")!.querySelectorAll("p, button")]
+    .map((one) => one.textContent);
+  const at = texts.indexOf(WHICH_FOLDER);
+  expect(at).toBeGreaterThanOrEqual(0);
+  expect(texts[at + 1]).toMatch(/^Liegt bei dir alles in einem Ordner\?/);
+  expect(texts[at + 2]).toBe(name);
+}
+
 /** Clicks and waits until the window can be used again. */
 async function click(name: string | RegExp) {
   fireEvent.click(await screen.findByRole("button", { name }));
@@ -444,7 +463,7 @@ test("the first start explains the app and leads to the first class", async () =
   const page = () => screen.getByRole("main").textContent;
   for (
     const fact of [
-      /Andere Ordner kann er nicht öffnen/,
+      /Dort und in den Unterordnern liest .* Andere Ordner kann er nicht öffnen\. Klassenlisten, Noten und Schülerarbeiten gehören deshalb nicht/,
       /400 Tage/,
       /bei OpenAI .* bei Google .* die Termine und Stunden der Klasse mit dem, was du über sie schreibst/,
     ]
@@ -466,6 +485,7 @@ test("the first start explains the app and leads to the first class", async () =
   const noticed: Settings["noticed"] = ["chatGpt"];
   const read = { ...FIRST_START, noticed };
   expect(called("write_settings")).toEqual([["write_settings", { settings: read }]]);
+  expectAdvice("Ordner auswählen");
   // The teacher cancels first.
   answers.create_class = () => null;
   await click("Ordner auswählen");
@@ -534,6 +554,8 @@ test("the first start ends while the window for a new folder is still open", asy
   render(<App />);
   await screen.findByRole("heading", WELCOME);
   fireEvent.click(button("Neue Klasse"));
+  await acceptAdvice();
+  await vi.waitFor(() => expect(called("create_class").length).toBe(1));
   fireEvent.click(button("Jetzt nicht"));
   await screen.findByRole("heading", START);
   expect(called("write_settings")).toEqual([
@@ -1103,6 +1125,36 @@ test("a chosen model waits for its chat, and a missing service is connected in t
   expect(openPoints()).toEqual(["KI-Zugänge"]);
 });
 
+test("nothing is chosen when the teacher goes back from the advice about the folder", async () => {
+  answers.timetable_source = () => timetable;
+  render(<App />);
+  const isClosed = () => vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await click("Neue Klasse");
+  await screen.findByText(WHICH_FOLDER);
+  expect(WHICH_FOLDER).toMatch(
+    /ohne Klassenlisten, Noten oder Schülerarbeiten\. .* auch die Unterordner\.$/,
+  );
+  screen.getByText(/^Liegt bei dir alles in einem Ordner\? Dann wähle darin den Unterordner/);
+  await click("Abbrechen");
+  await isClosed();
+  await click("Neue Klasse");
+  fireEvent(await screen.findByRole("dialog"), new Event("cancel", { cancelable: true }));
+  await isClosed();
+
+  // The same from the timetable, whose menu stays as it was.
+  await click("Kalender");
+  await click("Klassen zuordnen");
+  await screen.findByText("Verbunden mit untis.test");
+  const kind = () => screen.getByRole("combobox", { name: /^Bio 9a:/ }).textContent;
+  const before = kind();
+  fireEvent.click(screen.getByRole("combobox", { name: /^Bio 9a:/ }));
+  fireEvent.click(screen.getByRole("option", { name: "Neue Klasse anlegen …" }));
+  await click("Abbrechen");
+  await isClosed();
+  expect(kind()).toBe(before);
+  expect(called("create_class")).toEqual([]);
+});
+
 test("a new class can keep the name of its folder and be changed later", async () => {
   answers.list_classes = () => [];
   answers.create_class = () => {
@@ -1111,12 +1163,13 @@ test("a new class can keep the name of its folder and be changed later", async (
   };
   render(<App />);
   fireEvent.click(await screen.findByRole("button", { name: "Neue Klasse" }));
+  await acceptAdvice();
   await screen.findByLabelText("Wie heißt die Klasse?");
   await click("Klasse bearbeiten");
   await screen.findByRole("button", { name: "Gedächtnis" });
   await click("Klasse bearbeiten");
   await screen.findByLabelText("Name der Klasse");
-  screen.getByRole("button", { name: "Ordner hinzufügen" });
+  expectAdvice("Ordner hinzufügen");
   screen.getByRole("button", { name: "Klasse entfernen …" });
 });
 
@@ -1490,6 +1543,7 @@ test("the link of the timetable is read at the start, whatever page is open", as
   answers.list_classes = () => [geography, maths, made];
   fireEvent.click(screen.getByRole("combobox", { name: /^Bio 9a:/ }));
   fireEvent.click(screen.getByRole("option", { name: "Neue Klasse anlegen …" }));
+  await acceptAdvice();
   await screen.findByRole("combobox", { name: "Bio 9a: 9a Biologie" });
   expect(heading()).toBe("Einstellungen");
   await click("Zuordnung speichern");
@@ -1509,6 +1563,7 @@ test("a new class stays when the list from before arrives after it", async () =>
   answers.create_class = () => new Promise((done) => make = () => done(made));
   fireEvent.click(screen.getByRole("combobox", { name: /^Bio 9a:/ }));
   fireEvent.click(screen.getByRole("option", { name: "Neue Klasse anlegen …" }));
+  await acceptAdvice();
   await vi.waitFor(() => expect(called("create_class").length).toBe(1));
   // The dialog of the system closes, and the window has the focus again.
   let list = () => {};
@@ -1531,6 +1586,7 @@ test("a new class stays when the list from before arrives after it", async () =>
     new Promise((done) => make = () => done({ ...made, id: 13, name: "6b Biologie" }));
   fireEvent.click(screen.getByRole("combobox", { name: /^Bio 9a:/ }));
   fireEvent.click(screen.getByRole("option", { name: "Neue Klasse anlegen …" }));
+  await acceptAdvice();
   fireEvent.focus(globalThis.window);
   await vi.waitFor(() => expect(names()).toContain("6b Biologie"));
   await act(() => Promise.resolve(make()));
@@ -1627,6 +1683,14 @@ test("the page about the app names its version and leads to every page it speaks
   screen.getByText(/Die ganze Liste nennt 1\.678 Teile/);
   // The same words as on the first start and in "So funktioniert's".
   screen.getByText((text) => text.endsWith(WHERE_CONTENT_GOES));
+  // The same words as wherever a folder is chosen.
+  screen.getByRole("heading", { name: "Was ist mit Schülerdaten?" });
+  screen.getByText((text) =>
+    /^Der Agent braucht keine\. .* mit allen Unterordnern/.test(text) && text.endsWith(WHICH_FOLDER)
+  );
+  screen.getByText(
+    /^Namen von Schülern gehören auch nicht in den Chat und nicht in Fotos und Dateien.* an OpenAI oder Google\. Die App sucht nicht nach Namen und warnt dich nicht\. Darauf achtest du selbst\.$/,
+  );
   const pages = {
     "korrigio.de öffnen": "korrigio",
     "Datenschutz bei OpenAI": "openAiPrivacy",
@@ -2392,6 +2456,8 @@ test("a problem can be read during a search", async () => {
   render(<App />);
   await screen.findByRole("heading", START);
   await click("Neue Klasse");
+  await acceptAdvice();
+  await isReady();
   search("globus");
   await screen.findByText("Dazu gibt es keinen Chat.");
   expect(alert()).toMatch(/hat nicht geklappt/);

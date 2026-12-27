@@ -13,6 +13,7 @@ import { Accounts, type AccountsProps, NAMES } from "./Accounts.tsx";
 import { RestoreBackup } from "./Backup.tsx";
 import { BeginTalk, type TalkProps } from "./BeginTalk.tsx";
 import type { Class_Serialize as Class, Service } from "./bindings.ts";
+import { FolderAdvice } from "./FolderAdvice.tsx";
 import type { Backup } from "./useBackup.ts";
 
 /** Two sentences that say who gets what the teacher writes and has. */
@@ -29,8 +30,9 @@ const FACTS: Fact[] = [
     icon: FolderOpen,
     title: "Der Agent arbeitet nur in deinen Ordnern",
     text:
-      "Für jede Klasse wählst du einen Ordner. Dort liest er dein Material, und dort speichert " +
-      "er neue Dateien. Andere Ordner kann er nicht öffnen.",
+      "Für jede Klasse wählst du einen Ordner. Dort und in den Unterordnern liest er dein Material, und " +
+      "dort speichert er neue Dateien. Andere Ordner kann er nicht öffnen. Klassenlisten, Noten und " +
+      "Schülerarbeiten gehören deshalb nicht in diesen Ordner.",
   },
   {
     icon: Undo2,
@@ -153,9 +155,10 @@ export function Welcome({ accounts, connected, classes, busy, talk, backup, ...a
           done={folder}
         >
           <p>
-            Wähle den Ordner, in dem dein Material für eine Klasse liegt. Du hast noch keinen? Dann
-            lege gleich im nächsten Fenster einen neuen an.
+            Der Agent braucht einen Ordner mit deinem Material für eine Klasse. Du hast noch keinen?
+            Dann lege gleich im nächsten Fenster einen neuen an.
           </p>
+          <FolderAdvice />
           {hasAi && (
             <div className="actions">
               <button type="button" className="primary" onClick={onChooseFolder} disabled={busy}>

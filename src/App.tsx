@@ -39,6 +39,7 @@ import { Notes } from "./Notes.tsx";
 import { OpenClass } from "./OpenClass.tsx";
 import { compare, time } from "./Files.tsx";
 import { FeedbackPanel, useFeedback } from "./Feedback.tsx";
+import { FolderDialog } from "./FolderAdvice.tsx";
 import { FilesButton, filesOf, FilesPanel } from "./FilesPanel.tsx";
 import type { DocumentPlace } from "./Pages.tsx";
 import type { Ways } from "./Prepared.tsx";
@@ -349,7 +350,18 @@ export function App() {
     row.reopen();
   };
 
-  /** Lets the teacher make a class with its folder. The page stays the same. */
+  /** Takes the answer to the open advice about the folder. Nothing while it is not open. */
+  const [advice, setAdvice] = useState<{ onAnswer: (goesOn: boolean) => void } | null>(null);
+  /** Says which folder is right. Returns whether the teacher goes on. */
+  const advise = async () => {
+    const goesOn = await new Promise<boolean>((onAnswer) => setAdvice({ onAnswer }));
+    setAdvice(null);
+    return goesOn;
+  };
+  /**
+   * Lets the teacher make a class with its folder. The page stays the same. Whoever calls this or `create` shows the advice
+   * about the folder before: with `advise`, or on the page itself.
+   */
   const createClass = async () => {
     const result = await ask(commands.createClass(), explain);
     if ("message" in result) return result;
@@ -573,7 +585,7 @@ export function App() {
             holidays={holidays}
             timetable={timetable}
             classes={classes ?? NO_CLASSES}
-            onNewClass={createClass}
+            onNewClass={async () => await advise() ? createClass() : { data: null }}
             backup={backup}
             onFeedback={feedback.open}
           />
@@ -779,7 +791,9 @@ export function App() {
         onGo={go}
         onOpenChat={openChat}
         onDeleted={onDeleted}
-        onCreate={create}
+        onCreate={async () => {
+          if (await advise()) await create();
+        }}
       />
       <main className="sheet">
         <div role="tabpanel" id={PANEL} aria-labelledby={elementOf(tab.id)}>
@@ -823,6 +837,12 @@ export function App() {
           onWidth={(width) => arrange({ width })}
           onClose={() => arrange({ open: false })}
           onChanged={renew}
+        />
+      )}
+      {advice && (
+        <FolderDialog
+          onChoose={() => advice.onAnswer(true)}
+          onClose={() => advice.onAnswer(false)}
         />
       )}
       {feedback.isOpen && <FeedbackPanel feedback={feedback} />}

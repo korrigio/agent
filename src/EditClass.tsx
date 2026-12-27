@@ -2,6 +2,7 @@ import { Check, Folder, FolderPlus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import type { LinkedFolder_Serialize as LinkedFolder } from "./bindings.ts";
 import { DeleteQuestion } from "./DeleteQuestion.tsx";
+import { FolderAdvice } from "./FolderAdvice.tsx";
 
 /** The app cuts off a longer name, see `MAX_NAME` in `src-tauri/src/files/classes.rs`. */
 const MAX_NAME = 100;
@@ -70,6 +71,7 @@ export function EditClass({ name, folders, naming, busy, ...actions }: {
                 </li>
               ))}
             </ul>
+            <FolderAdvice />
             <button type="button" onClick={onLink} disabled={busy}>
               <FolderPlus />Ordner hinzufügen
             </button>
