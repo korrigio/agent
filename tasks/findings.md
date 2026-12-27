@@ -1690,7 +1690,7 @@ it and `drain-findings.sh` works through it.
 
 ### 2026-12-27 — The test for the picture of the window sometimes crashes at its end on Linux
 
-* **ID:** f-20261227-01 · **Status:** open · **Area:** app · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261227-01 · **Status:** handled · **Area:** app · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Filed from:** 7363472e-1836-4fa3-8120-eaf43f1d1041
 * **Defect:** the job "app (ubuntu-latest)" of the run for edd14af, a commit that only changed `tasks/`, ended with SIGSEGV after "the picture is right". The test calls `std::process::exit` in a thread of tokio. The libraries clean up there while the thread of the window still draws.
 * **CI run:** 52030768636
@@ -1700,3 +1700,7 @@ it and `drain-findings.sh` works through it.
 * **Proof:** measured under Xvfb with a page that draws all the time: with the old end 4 of 90 runs crash in the same way.
 * **Found by:** drain session 7363472e-1836-4fa3-8120-eaf43f1d1041, 2026-12-27.
 * **Impact class:** tooling
+* **Done 2026-12-27 (ba37352):** repaired by the session that filed this entry, which did not close it. After the right picture the test ends the program in the thread of the window, so that this thread cannot draw while the libraries clean up. After a wrong picture it still ends at once in its own thread, because the thread of the window can be what does not answer; that run is red anyway.
+* **Checked again at pickup:** the code on `main` has the repair, and nothing was left to change.
+* **Proof:** the commit names 360 runs under Xvfb without a crash, after 4 of 90 before; they were not repeated at pickup. "app (ubuntu-latest)" is green in all ten completed runs from 52035240674 to 52072711967. The red ones among them have only cancelled macOS jobs.
+<!-- ledger-meta {"command":"close","effect_lines":3,"effect_sha256":"ad29053c50e8cb3fef3c51774a688a5413f9386585a10007c81e6b04169c5ec5","header_sha256":"1e5d1d25f01410c4cbc252282e9af97fef058c998e4ee1ce200da803bd3f44db","header_status":"handled","input_sha256":"6b86babe8fe2fab3085f23ea759750220a8aafacecd4bf7512fef9c34bcfdb94","kind":"mutation-receipt","operation":"98e93bfc896192a8623a2ae2eda7b5a460d903738b6a0da02d0f9ca9393a4c2e","options":{"section":null},"request_id_sha256":null,"results":["f-20261227-01"],"target":"f-20261227-01","v":1} -->
