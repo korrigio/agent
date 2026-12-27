@@ -202,18 +202,23 @@ export function LessonDialog(
   );
 }
 
-/** The lesson before this one, and what the agent remembers about the class. */
+/** Where it is in the plan of the school year, the lesson before this one, and what the agent remembers about the class. */
 function Standing({ situation, chats, onOpenChat, onNotes }: {
   situation: Situation;
   chats: ChatEntry[];
   onNotes: (classId: number) => void;
 } & Pick<Ways, "onOpenChat">) {
-  const { before, notes, preparation } = situation;
+  const { before, notes, preparation, sequence } = situation;
   const { class: classId } = preparation.occasion;
-  if (classId === null || (!before && notes.length === 0)) return null;
+  if (classId === null || (!before && notes.length === 0 && !sequence)) return null;
   return (
     <section aria-labelledby="standing">
       <h3 id="standing">Hier stehst du</h3>
+      {sequence && (
+        <p>
+          Nach deinem Schuljahresplan: <strong>„{sequence.title}“</strong>, {placeOf(sequence)}
+        </p>
+      )}
       {before && (
         <div className="before">
           <p>Die Stunde davor war am {shortDay(before.preparation.occasion.first)}</p>
@@ -236,6 +241,12 @@ function Standing({ situation, chats, onOpenChat, onNotes }: {
     </section>
   );
 }
+
+/** Which of its lessons this one is, or these are. */
+const placeOf = ({ first, last, lessons }: NonNullable<Situation["sequence"]>) =>
+  first === last
+    ? `Stunde ${first} von ${lessons}`
+    : `Stunden ${first} ${last === first + 1 ? "und" : "bis"} ${last} von ${lessons}`;
 
 function Remembered({ section: { place, notes } }: { section: Section }) {
   return (

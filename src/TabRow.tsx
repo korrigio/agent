@@ -1,6 +1,7 @@
 import {
   Brain,
   CalendarDays,
+  CalendarRange,
   ChevronDown,
   CircleQuestionMark,
   Copy,
@@ -79,6 +80,8 @@ function faceOf(view: View, chats: ChatEntry[], classNames: Map<number, string>)
       return { icon: Brain, name: "Gedächtnis", about };
     case "curriculum":
       return { icon: GraduationCap, name: "Lehrplan", about };
+    case "year":
+      return { icon: CalendarRange, name: "Mein Schuljahr", about };
   }
   if (view.chat === null) return { icon: MessageSquarePlus, name: "Neuer Chat", about };
   const chat = chats.find(({ id }) => id === view.chat);

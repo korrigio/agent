@@ -40,8 +40,8 @@ pub use timetable::{
     WeeklyLesson, Weeks,
 };
 pub use year::{
-    Balance, NewSequence, NewYear, PlannedSequence, SequenceDetails, SequenceState, YearChange,
-    YearPlan,
+    Balance, LessonOfSequence, NewSequence, NewYear, PlannedSequence, SequenceDetails,
+    SequenceState, YearChange, YearPlan,
 };
 
 /// Characters. The window knows both too, see `src/EventForm.tsx`.

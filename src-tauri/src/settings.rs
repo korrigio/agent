@@ -64,6 +64,10 @@ pub enum TabPage {
     Curriculum {
         class: u32,
     },
+    /// The plan of a class for its school year.
+    Year {
+        class: u32,
+    },
 }
 
 /// Leaves out what this version does not know, so that one tab does not cost the teacher all other settings.

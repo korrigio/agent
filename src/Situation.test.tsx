@@ -76,6 +76,7 @@ const nothing: Situation = {
   before: null,
   notes: [],
   exam: null,
+  sequence: null,
 };
 const exam: CalendarEvent = {
   id: 5,
@@ -303,10 +304,13 @@ test("shows where the class stands", async () => {
       { place: { kind: "series", class: 7, name: "Gradnetz" }, notes },
     ],
     exam: { event: exam, lessons: 3, isMinimum: true },
+    sequence: { title: "Regenwald", first: 5, last: 5, lessons: 8 },
   };
   await open();
   expect(headings()).toEqual(["Hier stehst du", "Für diese Stunde", "Nächste Prüfung"]);
   const standing = within(screen.getByRole("region", { name: "Hier stehst du" }));
+  const plan = () => screen.getByText(/^Nach deinem Schuljahresplan/).textContent;
+  expect(plan()).toBe("Nach deinem Schuljahresplan: „Regenwald“, Stunde 5 von 8");
   standing.getByText("Die Stunde davor war am Do., 7. Jan.");
   standing.getByText("Zu laut.");
   standing.getByText("Unterrichtssequenz „Gradnetz“");
@@ -323,6 +327,16 @@ test("shows where the class stands", async () => {
   expect(ways.onOpenChat).toHaveBeenCalledWith(globe);
   click("Alles, was sich der Agent merkt");
   expect(ways.onNotes).toHaveBeenCalledWith(7);
+
+  // Without anything else the place in the plan is reason enough. A double lesson has two places.
+  cleanup();
+  situation = { ...nothing, sequence: { title: "Regenwald", first: 5, last: 6, lessons: 8 } };
+  await open();
+  expect(plan()).toMatch(/Stunden 5 und 6 von 8$/);
+  cleanup();
+  situation = { ...nothing, sequence: { title: "Regenwald", first: 5, last: 7, lessons: 8 } };
+  await open();
+  expect(plan()).toMatch(/Stunden 5 bis 7 von 8$/);
 });
 
 test("shows chats, files and the tick, and changes them", async () => {

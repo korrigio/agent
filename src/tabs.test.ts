@@ -146,11 +146,12 @@ test("a removed class takes its pages along, but no chat", () => {
     newChat(2),
     { kind: "notes", classId: 7 },
     { kind: "curriculum", classId: 7 },
+    { kind: "year", classId: 7 },
     chat(5, 7),
     newChat(7, "new 1"),
   );
   const left = dropClass(closeTab(tabs, 3), 7);
-  expect(ids(left)).toEqual([0, 2, 5, 6]);
+  expect(ids(left)).toEqual([0, 2, 6, 7]);
   expect(openTab(left).view).toEqual(newChat(null, "new 1"));
   expect(left.closed).toEqual([]);
 });
@@ -173,9 +174,17 @@ test("the keys go around", () => {
 
 test("the tabs come back after a restart", () => {
   const tabs = showTab(
-    opened(chat(1), { kind: "settings" }, { kind: "notes", classId: 7 }, newChat(7, "new 1"), {
-      kind: "help",
-    }, { kind: "curriculum", classId: 2 }),
+    opened(
+      chat(1),
+      { kind: "settings" },
+      { kind: "notes", classId: 7 },
+      newChat(7, "new 1"),
+      {
+        kind: "help",
+      },
+      { kind: "curriculum", classId: 2 },
+      { kind: "year", classId: 2 },
+    ),
     3,
   );
   const stored = storedTabs(tabs);
@@ -186,12 +195,13 @@ test("the tabs come back after a restart", () => {
     { kind: "newChat", class: 7 },
     { kind: "help" },
     { kind: "curriculum", class: 2 },
+    { kind: "year", class: 2 },
   ]);
   const all = { filesOpen: true, isThere: () => true };
   const back = restoreTabs(ONLY_START, stored, all);
   expect(storedTabs(back)).toEqual(stored);
   expect(back.all.slice(1).every(({ filesOpen }) => filesOpen)).toBe(true);
-  expect(new Set(ids(openView(back, { kind: "calendar" }, CLOSED))).size).toBe(8);
+  expect(new Set(ids(openView(back, { kind: "calendar" }, CLOSED))).size).toBe(9);
 
   // The open one is gone, and two are the same.
   const isThere = (view: View) => view.kind !== "notes";
@@ -208,5 +218,5 @@ test("the tabs come back after a restart", () => {
     tabs: [...stored.tabs, { kind: "chat", chat: 4 }],
     openTab: { kind: "chat", chat: 4 },
   });
-  expect(new Set(ids(since)).size).toBe(8);
+  expect(new Set(ids(since)).size).toBe(9);
 });

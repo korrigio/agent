@@ -1338,6 +1338,16 @@ export type Lesson = Lesson_Serialize | Lesson_Deserialize;
 /**  What is different for one lesson. */
 export type LessonChange = { kind: "cancelled" } | { kind: "moved"; day: string; begins: string; ends: string; room: string };
 
+/**  To which sequence a lesson belongs that still comes. */
+export type LessonOfSequence = {
+	title: string,
+	/**  Which of its lessons it is, counted from 1. A double lesson has two. */
+	first: number,
+	last: number,
+	/**  So many lessons the sequence has. */
+	lessons: number,
+};
+
 export type LessonState = "held" |
 /**  The teacher has moved it to where it is now. */
 "moved" | "cancelled";
@@ -2068,6 +2078,8 @@ export type Situation_Deserialize = {
 	notes: Section[],
 	/**  The first exam of the class that is not before the lesson. */
 	exam?: NextExam_Deserialize | null,
+	/**  Where the lesson is in the plan of the school year. */
+	sequence?: LessonOfSequence | null,
 };
 
 /**  Where the teacher stands with one lesson or exam. */
@@ -2081,6 +2093,8 @@ export type Situation_Serialize = {
 	notes: Section[],
 	/**  The first exam of the class that is not before the lesson. */
 	exam: NextExam_Serialize | null,
+	/**  Where the lesson is in the plan of the school year. */
+	sequence: LessonOfSequence | null,
 };
 
 export type Source = {
@@ -2142,14 +2156,18 @@ export type TabPage_Deserialize = { kind: "chat"; chat: number } |
 /**  A chat that has not begun, in a class or without one. */
 { kind: "newChat"; class?: number | null } | { kind: "calendar" } | { kind: "settings" } | { kind: "help" } |
 /**  What the agent remembers for a class. */
-{ kind: "notes"; class: number } | { kind: "curriculum"; class: number };
+{ kind: "notes"; class: number } | { kind: "curriculum"; class: number } |
+/**  The plan of a class for its school year. */
+{ kind: "year"; class: number };
 
 /**  What a tab shows. */
 export type TabPage_Serialize = { kind: "chat"; chat: number } |
 /**  A chat that has not begun, in a class or without one. */
 { kind: "newChat"; class: number | null } | { kind: "calendar" } | { kind: "settings" } | { kind: "help" } |
 /**  What the agent remembers for a class. */
-{ kind: "notes"; class: number } | { kind: "curriculum"; class: number };
+{ kind: "notes"; class: number } | { kind: "curriculum"; class: number } |
+/**  The plan of a class for its school year. */
+{ kind: "year"; class: number };
 
 /**  A template as the window shows it. */
 export type Template = Template_Serialize | Template_Deserialize;
@@ -2451,7 +2469,7 @@ export type YearPlan_Deserialize = {
 	/**  Lessons in two weeks: what the teacher has said, and what the app calculates with. */
 	rate?: number | null,
 	usual?: number | null,
-	/**  The timetable does not know all weeks that still come. There the app calculates with `usual`. */
+	/**  The timetable does not know all weeks with school that still come. There the app calculates with `usual`. */
 	hasGap: boolean,
 	/**  The last day that the timetable knows, if it ends before the school year. */
 	knownUntil?: string | null,
@@ -2478,7 +2496,7 @@ export type YearPlan_Serialize = {
 	/**  Lessons in two weeks: what the teacher has said, and what the app calculates with. */
 	rate: number | null,
 	usual: number | null,
-	/**  The timetable does not know all weeks that still come. There the app calculates with `usual`. */
+	/**  The timetable does not know all weeks with school that still come. There the app calculates with `usual`. */
 	hasGap: boolean,
 	/**  The last day that the timetable knows, if it ends before the school year. */
 	knownUntil: string | null,

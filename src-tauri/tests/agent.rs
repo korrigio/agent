@@ -7090,6 +7090,25 @@ async fn the_calendar_shows_what_is_prepared_and_where_the_class_stands() {
         .enter_as_teacher(exam(Some(class), "Netztest", &in_days(6)))
         .await;
 
+    // Without a plan for its school year, which begins in August, a lesson has no place in one.
+    let place = async || agent.situation(&double[1], &second).await.unwrap().sequence;
+    assert_eq!(place().await, None);
+    let (begin, month) = (&second[..4], &second[5..7]);
+    let begin = begin.parse::<i32>().unwrap() - i32::from(month < "08");
+    let details = SequenceDetails {
+        title: "Gradnetz".into(),
+        lessons: 8,
+        section: String::new(),
+        note: String::new(),
+    };
+    let year = format!("{begin}-08-01");
+    world
+        .change_year(class, &year, YearChange::Add { details })
+        .await;
+    let place = place().await.unwrap();
+    assert_eq!((place.title.as_str(), place.lessons), ("Gradnetz", 8));
+    assert_eq!(place.last, place.first + 1);
+
     let shown = agent.situation(&double[1], &second).await.unwrap();
     assert_eq!(shown.preparation.occasion.parts, double);
     let last = shown.before.unwrap();

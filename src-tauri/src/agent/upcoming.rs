@@ -12,8 +12,8 @@ use super::events::{list, unless_broken, when, with_weekday};
 use super::notes::{Place, Section};
 use super::store::Chat;
 use crate::calendar::{
-    CalendarEvent, ChosenPath, Day, FederalState, Look, Now, Occasion, Over, Overview, Part,
-    Planned, Remark, Week,
+    CalendarEvent, ChosenPath, Day, FederalState, LessonOfSequence, Look, Now, Occasion, Over,
+    Overview, Part, Planned, Remark, Week,
 };
 use crate::files::{Files, Problem, Whereabouts};
 
@@ -112,6 +112,8 @@ pub struct Situation {
     pub notes: Vec<Section>,
     /// The first exam of the class that is not before the lesson.
     pub exam: Option<NextExam>,
+    /// Where the lesson is in the plan of the school year.
+    pub sequence: Option<LessonOfSequence>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Type)]
@@ -234,9 +236,14 @@ impl Agent {
         let mut found = self.with_chats(planned).await?.into_iter();
         let preparation = found.next().ok_or(Problem::Failed)?;
         let before = found.next();
-        let (notes, exam) = match class {
-            Some(class) => (self.standing(class)?, self.next_exam(class, day)?),
-            None => (Vec::new(), None),
+        let (notes, exam, sequence) = match class {
+            Some(class) => (
+                self.standing(class)?,
+                self.next_exam(class, day)?,
+                self.calendar
+                    .sequence_of(class, &preparation.occasion.parts, day, state, &now)?,
+            ),
+            None => (Vec::new(), None, None),
         };
         Ok(Situation {
             preparation,
@@ -248,6 +255,7 @@ impl Agent {
             }),
             notes,
             exam,
+            sequence,
         })
     }
 

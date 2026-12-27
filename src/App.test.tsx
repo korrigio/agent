@@ -134,6 +134,7 @@ type Command =
   | "read_notes"
   | "read_templates"
   | "read_curricula"
+  | "read_year"
   | "read_calendar"
   | "renew_holidays"
   | "read_week"
@@ -248,6 +249,7 @@ beforeEach(() => {
       lowerSearch: "byHand",
       upperSearch: "byHand",
     }),
+    read_year: fail({ kind: "calendarUnavailable" }),
     read_calendar: () => ({ events: [], holidays: null }),
     renew_holidays: () => null,
     read_week: () => ({ lessons: [], letter: null, weekly: [] }),
@@ -1420,6 +1422,78 @@ test("a substitution begins with its task, also with words of the teacher", asyn
   expect(screen.queryByText(/^Vertretung für/)).toBeNull();
   await click("Senden");
   await vi.waitFor(() => expect(texts()[3]).toBe("Sie üben Karten."));
+});
+
+const klima = {
+  details: { title: "Klima", lessons: 6, section: "", note: "" },
+  state: "current",
+  had: 1,
+  first: "2027-01-11",
+  last: "2027-01-29",
+  missing: 0,
+  isEstimate: false,
+};
+const schoolYear = (input: unknown) => ({
+  plan: {
+    year: (input as { year: string | null }).year ?? "2026-08-01",
+    number: 1,
+    sequences: [klima],
+    balance: { coming: 9, needed: 5, isEstimate: false },
+    rate: null,
+    usual: 2,
+    hasGap: false,
+    knownUntil: null,
+    first: "2026-09-15",
+    last: "2027-07-30",
+    untilSummer: true,
+    knowsHolidays: true,
+    holidays: [],
+    exams: [],
+  },
+  years: ["2026-08-01", "2027-08-01"],
+  others: [],
+  next: null,
+});
+
+test("the school year of a class leads to a chat about a sequence", async () => {
+  answers.read_year = schoolYear;
+  await start();
+  await click("Mein Schuljahr");
+  expect(button("Mein Schuljahr").getAttribute("aria-current")).toBe("page");
+  expect(called("read_year")[0]).toEqual(["read_year", { class: 7, year: null }]);
+  await click("2027/28");
+  const open = async () => {
+    await click("Mein Schuljahr");
+    fireEvent.click(await screen.findByRole("button", { name: "Klima" }));
+    await screen.findByText(/^Für die Unterrichtssequenz/);
+  };
+  const texts = () => called("begin_chat").map(([, input]) => (input as { text: string }).text);
+  answers.begin_chat = fail({ kind: "failed" });
+  await open();
+  // It keeps its tab, and the page is as it was.
+  await click("10c Mathe");
+  fireEvent.click(tab(/^Mein Schuljahr/));
+  expect(button("2027/28").getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(tab("Neuer Chat, 8b Geografie"));
+  screen.getByText(/^Für die Unterrichtssequenz/);
+  await click("Unterrichtssequenz planen");
+  await vi.waitFor(() =>
+    expect(texts()).toEqual(["Plane mit mir die Unterrichtssequenz „Klima“."])
+  );
+  await screen.findByRole("alert");
+  // Words of the teacher follow what the chat is about.
+  fireEvent.change(screen.getByRole("textbox", { name: "Nachricht" }), {
+    target: { value: "Mit viel Film." },
+  });
+  await click("Senden");
+  await vi.waitFor(() =>
+    expect(texts()[1]).toBe("Es geht um die Unterrichtssequenz „Klima“.\nMit viel Film.")
+  );
+  await screen.findByRole("alert");
+  await click("Nicht für diese Unterrichtssequenz");
+  expect(screen.queryByText(/^Für die Unterrichtssequenz/)).toBeNull();
+  await click("Senden");
+  await vi.waitFor(() => expect(texts()[2]).toBe("Mit viel Film."));
 });
 
 test("the calendar stays as the teacher wants to see it", async () => {
@@ -2904,6 +2978,13 @@ test("what was taken along waits while a chosen lesson is prepared", async () =>
   expect(called("begin_chat")[0][1]).toMatchObject({
     background: { prepares: occasion.parts, origin: null },
   });
+  // So it does for a chosen teaching sequence.
+  answers.read_year = schoolYear;
+  await click("Neuer Chat");
+  await click("Mein Schuljahr");
+  await click("Klima");
+  screen.getByText(/^Für die Unterrichtssequenz/);
+  expect(ofOtherClass()).toBeNull();
   // It is still there afterwards, with its files.
   await click("Neuer Chat");
   await vi.waitFor(() => expect(ofOtherClass()).not.toBeNull());

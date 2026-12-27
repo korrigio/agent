@@ -119,6 +119,11 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
 - What the agent gets about lessons is in `src-tauri/src/agent/lessons.rs`. The app counts, never the model, and says when the number is not complete.
 - The holidays come from OpenHolidays, which learns only the state. What is read from a public service goes through
   `src-tauri/src/web.rs`; an answer that is wrong in one place replaces nothing.
+- The plan of a class for its school year is in `src-tauri/src/calendar/year.rs`, in `calendar.db`: only the sequences with their numbers of lessons are stored, and `year_plan` calculates the days,
+  the state and the balance each time from the lessons that are there. Never store a day or what is left over. Every change names the number of the plan that was seen. What the agent
+  reads and suggests and the Word file are in `src-tauri/src/agent/year.rs`; it stores nothing without words of the teacher.
+- The page of the plan is `src/YearPage.tsx`. Its band (`src/YearBand.tsx`) is only for the eye: whatever it shows also stands in words in the list below. A button that begins a chat with a
+  fixed message is a `BeginChat` (`src/BeginTalk.tsx`), and the question before a file is replaced is a `ReplaceQuestion`.
 - What the agent only shows at first and does after the teacher agreed goes through `src-tauri/src/agent/proposal.rs`: the
   agreement is in words that the teacher wrote after it.
 - Tidying (`src-tauri/src/agent/tidy.rs`) is a plan that the teacher sees and that waits in the file service.
@@ -146,7 +151,7 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
   their paths to itself: the window only gets numbers, names and previews. They wait in the memory until the message is sent. Then
   they are in the working folder below `Angehängt/` with the mark `added`, and no program of the agent changes them. Pictures are
   made upright and smaller in `src-tauri/src/photo.rs`.
-- The only way on which something of one class reaches another one is `src-tauri/src/agent/handover.rs`, after the teacher's own click
+- Something of one class reaches another one only through `src-tauri/src/agent/handover.rs` and by taking over the plan of a school year (`YearChange::TakeOver`). The first one goes after the teacher's own click
   (`src/HandOver.tsx`): the files that they chose, as added files, and a summary that they see and can change. The request for the summary has only what was
   said in the chat, never notes, dates, results of tools or contents of files. The model gets it in the `note` of the first message, so it does not count as words of the
   teacher. Until it is sent it waits in `src/useHandovers.ts`; whatever goes unsent gives its files back with `forget`.

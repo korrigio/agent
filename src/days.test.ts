@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import {
   beginOn,
+  daysBetween,
   daysFrom,
   inFull,
   isDay,
@@ -55,6 +56,8 @@ test("no day is missing or double when the clocks change", () => {
   }
   expect(plusDays("2026-10-24", 2)).toBe("2026-10-26");
   expect(plusDays("2027-03-28", 1)).toBe("2027-03-29");
+  expect(daysBetween("2026-10-24", "2026-10-26")).toBe(2);
+  expect(daysBetween("2027-03-29", "2027-03-28")).toBe(-1);
 });
 
 test("goes over the turn of the year and knows leap years", () => {

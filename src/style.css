@@ -2808,6 +2808,254 @@ progress {
   width: 100%;
 }
 
+/* The plan of a school year: whether everything fits, the year as one band, and below it the sequences in words. */
+.year {
+  max-width: 56rem;
+}
+
+.year .balance {
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.year .balance.short {
+  color: var(--danger);
+}
+
+/* Everything in it has its place in per cent of the width, so it has room in every window. */
+.year-band {
+  display: grid;
+  gap: 0.25rem;
+  width: 100%;
+}
+
+.year-band > * {
+  position: relative;
+  height: 1.125rem;
+}
+
+.year-band > * > * {
+  position: absolute;
+  top: 0;
+}
+
+.year-band .months {
+  overflow: hidden;
+  font-size: 0.75rem;
+  color: var(--ink-soft);
+}
+
+.year-band .months > span {
+  padding-left: 0.1875rem;
+  border-left: 1px solid var(--edge);
+}
+
+.year-band .band {
+  height: 2.5rem;
+  background: var(--raised-on-sheet);
+  border-radius: 0.375rem;
+}
+
+.notes .year-band button {
+  height: 100%;
+  padding: 0;
+  background: var(--tint);
+  border: 0;
+  border-right: 2px solid var(--sheet);
+  border-radius: 0.375rem;
+}
+
+.notes .year-band button.odd {
+  background: color-mix(in oklch, var(--teal) 24%, var(--sheet));
+}
+
+.notes .year-band button:is(.finished, .past) {
+  background: var(--edge);
+}
+
+.notes .year-band button.current {
+  background: var(--teal);
+}
+
+.notes .year-band button:hover {
+  filter: brightness(0.94);
+}
+
+/* Nothing happens there, so the sequence shines through only a little. */
+.year-band .free {
+  height: 100%;
+  pointer-events: none;
+  background: color-mix(in oklch, var(--sheet) 82%, transparent);
+}
+
+.year-band .band > b {
+  padding-left: 0.375rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 2.5rem;
+  pointer-events: none;
+}
+
+.year-band b:is(.finished, .past) {
+  color: var(--ink-soft);
+}
+
+.year-band b.current {
+  color: var(--on-teal);
+}
+
+.year-band .today {
+  top: -0.25rem;
+  width: 3px;
+  height: 3rem;
+  pointer-events: none;
+  background: var(--ink);
+  border: 1px solid var(--sheet);
+  border-width: 0 1px;
+  box-sizing: content-box;
+}
+
+.year-band .exams {
+  height: 0.75rem;
+}
+
+.year-band .exams > span {
+  width: 0.625rem;
+  height: 0.625rem;
+  margin-left: -0.3125rem;
+  background: var(--danger);
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+
+.basis {
+  display: grid;
+  gap: 0.5rem;
+  color: var(--ink-soft);
+}
+
+.basis > form,
+.sequences .longer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  align-items: center;
+}
+
+.basis label,
+.sequences .longer > label {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem 0.75rem;
+  align-items: center;
+}
+
+.basis label > input,
+.sequences .longer input {
+  width: 4.5rem;
+  padding: 0.25rem 0.5rem;
+  margin: 0;
+}
+
+.sequences {
+  width: 100%;
+}
+
+.notes .sequences > li {
+  gap: 0.75rem;
+  padding: 0.75rem 0.5rem;
+  border-top: 1px solid var(--edge);
+}
+
+.notes .sequences > li.current {
+  background: var(--tint);
+  border-color: transparent;
+  border-radius: 0.5rem;
+}
+
+.sequences > li > b {
+  flex: none;
+  width: 1.5rem;
+  font-weight: 600;
+  color: var(--ink-soft);
+  text-align: right;
+}
+
+.sequences > li.current > b {
+  color: var(--teal);
+}
+
+.sequences > li > div {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.125rem;
+  align-items: start;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sequences .head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.125rem 0.625rem;
+  align-items: center;
+}
+
+.sequences button.link {
+  font-size: 1rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.sequences button.link:hover {
+  text-decoration: underline;
+}
+
+.sequences .where {
+  padding: 0 0.5rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--ink-soft);
+  border: 1px solid currentColor;
+  border-radius: 1rem;
+}
+
+.sequences .current .where {
+  color: var(--teal);
+}
+
+.notes .sequences small {
+  white-space: normal;
+}
+
+.sequences .exam {
+  display: flex;
+  gap: 0.375rem;
+  align-items: center;
+}
+
+.sequences .exam > .lucide {
+  color: var(--danger);
+}
+
+.sequences .missing {
+  color: var(--danger);
+}
+
+.sequences .actions,
+.sequences .longer {
+  margin-top: 0.5rem;
+}
+
+.year .discard {
+  align-self: start;
+}
+
+.year .take-over > button {
+  border-color: var(--edge-strong);
+}
+
 .due {
   display: flex;
   flex-wrap: wrap;

@@ -1,4 +1,11 @@
-import { Brain, GraduationCap, MessageSquarePlus, SquarePen, Users } from "lucide-react";
+import {
+  Brain,
+  CalendarRange,
+  GraduationCap,
+  MessageSquarePlus,
+  SquarePen,
+  Users,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
   type ChatEntry_Serialize as ChatEntry,
@@ -34,7 +41,7 @@ export function OpenClass({ known, isNew, page, onChanged, onRemoved, ...props }
   /** It was just made and has only the name of its folder. */
   isNew: boolean;
   /** The page of the class that is open, if it is not one of its chats. */
-  page: "notes" | "curriculum" | null;
+  page: "notes" | "curriculum" | "year" | null;
   /** Reads the list of the classes again. */
   onChanged: () => Promise<void>;
   onRemoved: () => void;
@@ -121,6 +128,12 @@ export function OpenClass({ known, isNew, page, onChanged, onRemoved, ...props }
                 name="Lehrplan"
                 isHere={page === "curriculum"}
                 onClick={() => onGo({ kind: "curriculum", classId: id })}
+              />
+              <BarLink
+                icon={CalendarRange}
+                name="Mein Schuljahr"
+                isHere={page === "year"}
+                onClick={() => onGo({ kind: "year", classId: id })}
               />
             </div>
             {own.length > 0 && (

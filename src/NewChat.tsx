@@ -1,4 +1,4 @@
-import { CalendarCheck, X } from "lucide-react";
+import { CalendarCheck, CalendarRange, type LucideIcon, X } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import type {
   Choice,
@@ -22,6 +22,44 @@ export const START_PLACE = "start";
 /** Every first message about a substitution begins with it. What follows from it is in `src-tauri/src/agent/teaching.md`. */
 const SUBSTITUTION = "Bereite diese Stunde für eine Vertretung vor.";
 
+/** What a chat is about from its first message on, and what the app suggests to write. */
+type Task = {
+  /** Every first message begins with it. */
+  opening: string;
+  suggestion: { label: string; text: string };
+};
+
+/** A sequence of the plan for the school year. How it is planned is in `src-tauri/src/agent/teaching.md`. */
+const aboutSequence = (title: string): Task => ({
+  opening: `Es geht um die Unterrichtssequenz „${title}“.`,
+  suggestion: {
+    label: "Unterrichtssequenz planen",
+    text: `Plane mit mir die Unterrichtssequenz „${title}“.`,
+  },
+});
+
+const SUBSTITUTE: Task = {
+  opening: SUBSTITUTION,
+  suggestion: { label: "Vertretung vorbereiten", text: SUBSTITUTION },
+};
+
+/** What the new chat is about, until the teacher takes it away. */
+function About({ icon: Icon, label, onForget, children }: {
+  icon: LucideIcon;
+  /** What the button to take it away does. */
+  label: string;
+  onForget?: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <p className="for-lesson">
+      <Icon />
+      <span>{children}</span>
+      {onForget && <IconButton icon={X} name="Entfernen" label={label} onClick={onForget} />}
+    </p>
+  );
+}
+
 /** A chat before its first message, on the start page or in a class. */
 export function NewChat(
   {
@@ -39,6 +77,7 @@ export function NewChat(
     marked,
     prepares,
     isSubstitution = false,
+    sequence,
     onForget,
     from,
     onBegun,
@@ -56,7 +95,9 @@ export function NewChat(
     prepares?: Occasion;
     /** It prepares this lesson for a colleague who takes it. */
     isSubstitution?: boolean;
-    /** It shall not prepare this any more. */
+    /** The title of the teaching sequence that the chat will be about. */
+    sequence?: string;
+    /** It shall not be about this any more. */
     onForget?: () => void;
     /** What the teacher took along from another class. */
     from?: {
@@ -93,6 +134,7 @@ export function NewChat(
   });
 
   const problem = linkProblem ?? unsentProblem;
+  const task = isSubstitution ? SUBSTITUTE : sequence ? aboutSequence(sequence) : null;
   return (
     <div className="page new-chat">
       <Heading>{from ? "Für diese Klasse anpassen" : "Was möchtest du vorbereiten?"}</Heading>
@@ -105,21 +147,19 @@ export function NewChat(
       )}
       {notice}
       {prepares && (
-        <p className="for-lesson">
-          <CalendarCheck />
-          <span>
-            {isSubstitution ? "Vertretung für die" : "Für die"} {thing}
-            {prepares.title !== null && ` „${prepares.title}“`}: <strong>{whenOf(prepares)}</strong>
-          </span>
-          {onForget && (
-            <IconButton
-              icon={X}
-              name="Entfernen"
-              label={`Nicht für diese ${thing}`}
-              onClick={onForget}
-            />
-          )}
-        </p>
+        <About icon={CalendarCheck} label={`Nicht für diese ${thing}`} onForget={onForget}>
+          {isSubstitution ? "Vertretung für die" : "Für die"} {thing}
+          {prepares.title !== null && ` „${prepares.title}“`}: <strong>{whenOf(prepares)}</strong>
+        </About>
+      )}
+      {sequence && (
+        <About
+          icon={CalendarRange}
+          label="Nicht für diese Unterrichtssequenz"
+          onForget={onForget}
+        >
+          Für die Unterrichtssequenz <strong>„{sequence}“</strong>
+        </About>
       )}
       {from && <FromOtherClass {...from} />}
       <MessageField
@@ -132,15 +172,15 @@ export function NewChat(
         marked={marked}
         placeholder={isSubstitution
           ? "Sie üben gerade Längengrade. Das Buch haben alle dabei."
+          : sequence
+          ? "Sie sollen viel selbst ausprobieren. Was schlägst du vor?"
           : prepares
           ? "Das Thema ist Kapitel 1.8. Was schlägst du vor?"
           : "Nächste Woche beginne ich mit Kapitel 1.8. Was schlägst du vor?"}
-        suggestion={prepares && !from
-          ? isSubstitution ? { label: "Vertretung vorbereiten", text: SUBSTITUTION } : {
-            label: `Vorschlag für diese ${thing}`,
-            text: `Mach mir einen Vorschlag für diese ${thing}.`,
-          }
-          : undefined}
+        suggestion={from ? undefined : task?.suggestion ?? (prepares && {
+          label: `Vorschlag für diese ${thing}`,
+          text: `Mach mir einen Vorschlag für diese ${thing}.`,
+        })}
         below={
           <>
             {classChoice && classChoice.classes.length > 0 && (
@@ -158,8 +198,8 @@ export function NewChat(
         }
         onSend={(message) => {
           const { text } = message;
-          const needsTask = isSubstitution && text !== SUBSTITUTION;
-          return begin(needsTask ? { ...message, text: `${SUBSTITUTION}\n${text}` } : message);
+          if (!task || text === task.suggestion.text) return begin(message);
+          return begin({ ...message, text: `${task.opening}\n${text}` });
         }}
       >
         {problem && <p role="alert">{problem}</p>}

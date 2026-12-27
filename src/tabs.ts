@@ -17,6 +17,8 @@ export type View =
     prepares?: Occasion;
     /** A colleague takes this lesson. */
     isSubstitution?: boolean;
+    /** The title of the teaching sequence that a new chat is about. */
+    sequence?: string;
     /** The class was just made and has only the name of its folder. */
     isNew?: boolean;
   }
@@ -24,6 +26,8 @@ export type View =
   | { kind: "notes"; classId: number }
   /** What kind of class it is and which curriculum counts for it. */
   | { kind: "curriculum"; classId: number }
+  /** The plan of a class for its school year. */
+  | { kind: "year"; classId: number }
   | { kind: "calendar" }
   | { kind: "settings" }
   | { kind: "help" };
@@ -235,6 +239,7 @@ function pageOf(view: View): TabPage | null {
         : { kind: "chat", chat: view.chat };
     case "notes":
     case "curriculum":
+    case "year":
       return { kind: view.kind, class: view.classId };
     default:
       return { kind: view.kind };
@@ -249,6 +254,7 @@ function viewOf(page: TabPage): View {
       return { kind: "chat", classId: null, chat: page.chat };
     case "notes":
     case "curriculum":
+    case "year":
       return { kind: page.kind, classId: page.class };
     default:
       return page;

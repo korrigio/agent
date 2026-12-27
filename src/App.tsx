@@ -59,6 +59,7 @@ import { useTimetable } from "./useTimetable.ts";
 import { useUnsent } from "./useUnsent.ts";
 import { useUpdate } from "./useUpdate.ts";
 import { Help, Welcome } from "./Welcome.tsx";
+import { YearPage } from "./YearPage.tsx";
 
 const NO_CHATS: ChatEntry[] = [];
 const NO_CLASSES: Class[] = [];
@@ -90,7 +91,7 @@ function Hint({ onRead, children }: { onRead: () => void; children: string }) {
 }
 
 /** Pages with a place and half-written things of their own, which stay while another tab is open. A chat keeps its own outside. */
-const KEPT: View["kind"][] = ["settings", "calendar", "notes", "curriculum"];
+const KEPT: View["kind"][] = ["settings", "calendar", "notes", "curriculum", "year"];
 
 /** A page that is hidden does nothing and is not even drawn again. Before it was shown once, there is nothing of it. */
 const Kept = memo(function Kept({ isShown, children }: { isShown: boolean; children: ReactNode }) {
@@ -160,7 +161,7 @@ export function App() {
 
   const files = arranged ?? settings?.files ?? CLOSED;
   const isEmpty = (view: View) => {
-    if (view.kind !== "chat" || view.chat !== null || view.prepares) return false;
+    if (view.kind !== "chat" || view.chat !== null || view.prepares || view.sequence) return false;
     const place = view.place ?? newIn(view.classId);
     const isWaiting = !view.place && view.classId !== null && handovers.all.has(view.classId);
     return !isWaiting && !drafts.get(place)?.trim() && attached.isEmptyAt(place) &&
@@ -439,8 +440,9 @@ export function App() {
   const itemsOfChat = said !== null && said.chat === chat ? said.items : NO_ITEMS;
   /** What the teacher took along into this class for a new chat. */
   const taken = openId === null ? undefined : handovers.all.get(openId);
-  /** With a lesson chosen, the new chat is about that one. The other waits until the class is opened without it. */
-  const handover = view.kind === "chat" && (view.prepares || view.place) ? undefined : taken;
+  /** With a lesson or a sequence chosen, the new chat is about that one. The other waits until the class is opened without it. */
+  const isChosen = view.kind === "chat" && (view.prepares || view.sequence || view.place);
+  const handover = isChosen ? undefined : taken;
   /** The message that the marked places beside this chat go with. */
   const message = chat !== null
     ? `${chat}`
@@ -480,7 +482,9 @@ export function App() {
         key={known.id}
         known={known}
         isNew={view.kind === "chat" && (view.isNew ?? false)}
-        page={view.kind === "notes" || view.kind === "curriculum" ? view.kind : null}
+        page={view.kind === "notes" || view.kind === "curriculum" || view.kind === "year"
+          ? view.kind
+          : null}
         onChanged={renew}
         onRemoved={() => {
           void renew();
@@ -602,6 +606,22 @@ export function App() {
             onSettings={openCalendarSettings}
           />
         );
+      case "year": {
+        const { classId } = view;
+        return (
+          <YearPage
+            key={classId}
+            classId={classId}
+            classNames={classNames}
+            chats={chats}
+            news={newsOfLessons}
+            talk={talkIn(from, classId)}
+            onPrepare={(occasion) => prepare(occasion)}
+            onSequence={(sequence) => go({ kind: "chat", classId, chat: null, sequence })}
+            onSettings={openCalendarSettings}
+          />
+        );
+      }
       case "calendar":
         return (
           <CalendarPage
@@ -714,6 +734,7 @@ export function App() {
           marked={marked}
           prepares={view.prepares}
           isSubstitution={view.isSubstitution}
+          sequence={view.sequence}
           onForget={() => go({ kind: "chat", classId: openId, chat: null })}
           onBegun={(chat) => {
             // Of a chat that was discarded while it began, only the list says that it is there.

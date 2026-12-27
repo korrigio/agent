@@ -21,7 +21,7 @@ use super::{events_of, time};
 use crate::files::Problem;
 use crate::one_line;
 
-/// The window knows these limits too, see `src/SequenceForm.tsx`.
+/// The window knows these limits too, see `src/SequenceForm.tsx` and `src/YearPage.tsx`.
 const MAX_SEQUENCES: usize = 40;
 const MAX_LESSONS: u16 = 200;
 /// Characters.
@@ -120,7 +120,7 @@ pub struct YearPlan {
     /// Lessons in two weeks: what the teacher has said, and what the app calculates with.
     pub rate: Option<u8>,
     pub usual: Option<u8>,
-    /// The timetable does not know all weeks that still come. There the app calculates with `usual`.
+    /// The timetable does not know all weeks with school that still come. There the app calculates with `usual`.
     pub has_gap: bool,
     /// The last day that the timetable knows, if it ends before the school year.
     pub known_until: Option<String>,
@@ -136,6 +136,18 @@ pub struct YearPlan {
     /// The days of the lessons that still come.
     #[serde(skip)]
     pub coming: Vec<String>,
+}
+
+/// To which sequence a lesson belongs that still comes.
+#[derive(Clone, Debug, PartialEq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LessonOfSequence {
+    pub title: String,
+    /// Which of its lessons it is, counted from 1. A double lesson has two.
+    pub first: u16,
+    pub last: u16,
+    /// So many lessons the sequence has.
+    pub lessons: u16,
 }
 
 /// What the teacher changes by hand. Positions count from 0.
@@ -423,7 +435,11 @@ impl Lessons {
             None => vec![year],
         };
         gaps.retain(|(begin, end)| begin <= end);
-        let has_gap = gaps.iter().any(|(_, end)| *end >= today);
+        // The weeks before a timetable are often only the holidays in summer, and then nothing is missing.
+        let has_gap = gaps.iter().any(|(begin, end)| {
+            let begin = (*begin).max(today);
+            (0..=begin.days_until(*end)).any(|days| is_school_day(&free, &begin.plus(days), class))
+        });
         for (begin, end) in gaps {
             let Some(rate) = usual else { continue };
             let mut more: Vec<Slot> =
@@ -455,15 +471,17 @@ impl Lessons {
     /// The first and the last day of the school year on which there is school.
     fn school_days(&self, class: u32) -> (Day, Day) {
         let (first, last) = self.year;
-        let is_school = |day: &Day| {
-            let is_weekend = matches!(day.weekday(), Weekday::Saturday | Weekday::Sunday);
-            !is_weekend && !self.free.is_free_day(&day.to_string(), class)
-        };
+        let is_school = |day: &Day| is_school_day(&self.free, day, class);
         let days = 0..=first.days_until(last);
         let begin = days.clone().map(|days| first.plus(days)).find(is_school);
         let end = days.map(|days| last.plus(-days)).find(is_school);
         (begin.unwrap_or(first), end.unwrap_or(last))
     }
+}
+
+fn is_school_day(free: &Free, day: &Day, class: u32) -> bool {
+    let is_weekend = matches!(day.weekday(), Weekday::Saturday | Weekday::Sunday);
+    !is_weekend && !free.is_free_day(&day.to_string(), class)
 }
 
 /// How many lessons a class has in two weeks, on the average of the weeks that the timetable knows. Weeks with a free day say
@@ -781,6 +799,44 @@ impl Calendar {
             let plan = plan.unwrap_or_else(|| Plan::new(year, now));
             let lessons = Lessons::read(store, class, year, state, plan.rate, now.day)?;
             Ok(plan.show(class, &lessons, now))
+        })
+    }
+
+    /// The sequence of a class to which these lessons on this day belong, for lessons that still come.
+    pub fn sequence_of(
+        &self,
+        class: u32,
+        parts: &[Part],
+        day: Day,
+        state: Option<FederalState>,
+        now: &Now,
+    ) -> Result<Option<LessonOfSequence>, Problem> {
+        let year = day.school_year();
+        self.with(|store| {
+            let Some(plan) = read(store, class, year.0)? else {
+                return Ok(None);
+            };
+            let lessons = Lessons::read(store, class, year, state, plan.rate, now.day)?;
+            let at = plan.follow(&lessons.slots, now);
+            let is_meant = |slot: &Slot| slot.part.as_ref().is_some_and(|it| parts.contains(it));
+            let slots = lessons.slots.iter().enumerate().skip(at.start);
+            let meant = slots.filter(|(_, slot)| is_meant(slot));
+            let meant: Vec<usize> = meant.map(|(place, _)| place).collect();
+            let mut open = plan.sequences.iter().zip(plan.places(&at)).skip(at.done);
+            let Some((one, place)) = meant
+                .first()
+                .and_then(|first| open.find(|(_, place)| place.contains(first)))
+            else {
+                return Ok(None);
+            };
+            let numbers = meant.iter().filter(|lesson| place.contains(lesson));
+            let numbers: Vec<u16> = numbers.map(|it| saturated(it - place.start + 1)).collect();
+            Ok(Some(LessonOfSequence {
+                title: one.details.title.clone(),
+                first: numbers[0],
+                last: numbers[numbers.len() - 1],
+                lessons: saturated(place.len()),
+            }))
         })
     }
 

@@ -265,6 +265,13 @@ fn a_timetable_that_begins_late_is_estimated_before() {
     let later = at("2027-02-01", "07:00");
     assert_eq!(balance(&calendar, &later), Some((26, 0, false)));
     assert!(!plan_of(&calendar, 1, &later).has_gap);
+    // Nor on the Saturday before.
+    let weekend = at("2027-01-30", "07:00");
+    assert!(!plan_of(&calendar, 1, &weekend).has_gap);
+    // A timetable that begins after the holidays in summer misses nothing either.
+    program(&calendar, 1, &["2026-09-16"]);
+    let summer = at("2026-08-20", "07:00");
+    assert!(!plan_of(&calendar, 1, &summer).has_gap);
 }
 
 /// 1 August is seldom a Monday, so the first week of a school year reaches into the one before.
@@ -277,6 +284,8 @@ fn a_timetable_says_nothing_about_the_school_years_beside_its_own() {
         .unwrap();
     for (text, is_known) in [
         ("2027-01-11", false),
+        // In the week in which the next school year begins.
+        ("2027-07-26", false),
         ("2027-09-20", true),
         ("2028-09-20", false),
     ] {
@@ -402,6 +411,46 @@ fn the_class_goes_through_its_plan_by_itself() {
         lessons: 2,
     };
     assert_eq!(change(&calendar, &far, coming), Err(Problem::PlanInvalid));
+}
+
+#[test]
+fn a_lesson_that_comes_knows_its_place_in_the_plan() {
+    let (_data, calendar) = mondays();
+    let second = WeeklyDetails {
+        begins: "08:45".into(),
+        ends: "09:30".into(),
+        ..monday()
+    };
+    add(&calendar, &second);
+    let now = at("2027-01-11", "07:00");
+    let place = |now: &Now, on: &str, ids: &[u32]| {
+        let part = |id: &u32| Part::Weekly {
+            id: *id,
+            day: on.into(),
+        };
+        let parts: Vec<Part> = ids.iter().map(part).collect();
+        let found = calendar
+            .sequence_of(1, &parts, day(on), STATE, now)
+            .unwrap();
+        found.map(|one| (one.title, one.first, one.last, one.lessons))
+    };
+    assert_eq!(place(&now, "2027-01-18", &[1, 2]), None);
+    change(&calendar, &now, added("A", 3)).unwrap();
+    change(&calendar, &now, added("B", 5)).unwrap();
+    let a = |first, last| Some(("A".to_owned(), first, last, 3));
+    let b = |first, last| Some(("B".to_owned(), first, last, 5));
+    assert_eq!(place(&now, "2027-01-11", &[1, 2]), a(1, 2));
+    // The second half already belongs to the next one.
+    assert_eq!(place(&now, "2027-01-18", &[1, 2]), a(3, 3));
+    assert_eq!(place(&now, "2027-01-18", &[2]), b(1, 1));
+    assert_eq!(place(&now, "2027-01-25", &[1, 2]), b(2, 3));
+    // The plan has nothing for it.
+    assert_eq!(place(&now, "2027-02-08", &[1, 2]), None);
+    // What was before the last thing that is finished belongs to nothing that is still open.
+    let later = at("2027-01-11", "12:00");
+    change(&calendar, &later, YearChange::Finish { position: 0 }).unwrap();
+    assert_eq!(place(&later, "2027-01-11", &[1, 2]), None);
+    assert_eq!(place(&later, "2027-01-18", &[1, 2]), b(1, 2));
 }
 
 #[test]

@@ -42,6 +42,10 @@ export function isDay(text: string): boolean {
 export const plusDays = (day: string, days: number) =>
   dayOf(new Date(dateOf(day).getTime() + days * DAY));
 
+/** So many days later the second one is. Below zero if it is earlier. */
+export const daysBetween = (first: string, later: string) =>
+  (dateOf(later).getTime() - dateOf(first).getTime()) / DAY;
+
 /** 2027-01 for a day in January 2027. */
 export const monthOf = (day: string) => day.slice(0, 7);
 
@@ -98,6 +102,10 @@ export const dayAndMonth = form({ day: "numeric", month: "short" });
 const monthInWords = form({ month: "long", year: "numeric" });
 /** Januar 2027 */
 export const nameOfMonth = (month: string) => monthInWords(`${month}-01`);
+
+const monthInShort = form({ month: "short" });
+/** Jan. */
+export const shortMonth = (month: string) => monthInShort(`${month}-01`);
 
 /** 11. bis 17. Januar 2027, or with both months */
 export function nameOfWeek(monday: string): string {

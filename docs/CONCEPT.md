@@ -1,9 +1,9 @@
 # Product concept
 
-Status: 26 December 2026. The closed workspace, the app's window with the overview of the classes, the file service with
+Status: 28 December 2026. The closed workspace, the app's window with the overview of the classes, the file service with
 history and undo, the connections to ChatGPT and Gemini, the page images, the agent with its tools, many chats at the same
 time, the visible memory, templates of the teacher, the calendar with dates, holidays and the timetable, and the backup with its way to another computer exist, and the agent can tidy the folders of a class and
-interview the teacher to fill the memory. A lesson can be taken along into another class, and each class can have its curriculum. On 24 December Felix began the first test with real accounts: ChatGPT and Gemini's free
+interview the teacher to fill the memory. A lesson can be taken along into another class, and each class can have its curriculum and a plan for its school year. On 24 December Felix began the first test with real accounts: ChatGPT and Gemini's free
 plan both read his material and suggested ideas for a lesson. A file made with a real account has not been judged yet. The sections
 "The window" and "Wording" and what is marked with "(planned)" were decided on that day. `tasks/findings.md` says which of it is
 built. Items under "Still to settle" are open.
@@ -54,7 +54,8 @@ they do not have to guide through it. The agent suggests them only where they he
 presentation that nobody asked for or decided on.
 
 **A series or a chapter gets an overview first:** the goals, the order and number of lessons, and where practice and
-exams belong. Its lessons are worked out one by one, when the teacher wants that.
+exams belong. Its lessons are worked out one by one, when the teacher wants that. All series of a class together are its
+plan for the school year, see "The school year of a class".
 
 **The normal case is that there is no material.** New teachers, a new subject or a new curriculum mean
 starting with nothing. The agent therefore plans and creates a complete lesson on its own: from what
@@ -114,6 +115,26 @@ a teacher who adds book pages can do so like with any other file, on their own r
 
 For a figure from the book, the agent leaves a marked space in the worksheet, for example "book p. 47,
 figure 2". The teacher inserts it in Word, within the limits of the copying contract.
+
+## The school year of a class
+
+The page "Mein Schuljahr" of a class answers one question: does everything that is still to come fit into the lessons that are left? The plan is optional, and each
+class has one for each school year.
+
+- **A plan is a list of teaching sequences** in their order: title, number of lessons and, if the teacher wants, the place in the curriculum and a note. It has no dates. The app
+  calculates them each time from the timetable, the holidays, the exams and what is cancelled, so a lesson that drops out moves the days and changes the line at the top, but never
+  the plan. Lessons that are left over stand in that line and are not planned in.
+- **The app counts, never the agent.** Where the timetable is not known, it goes on with the usual number of lessons in a week, which the teacher can correct or say,
+  and calls the result "ungefähr". Without holidays it says that lessons in the holidays count too.
+- **The agent suggests, the teacher decides.** The agent shows the whole plan in the chat, with the curriculum when there is one, and stores it only when the teacher
+  has agreed. When time runs short, one click asks for another suggestion, which says what would be different. What is finished stays as it was.
+- **By hand** everything works without an AI: add, change, move and delete sequences, say that one is finished or how many lessons it still needs.
+- **One page:** the line, a band with the whole year, its sequences, holidays, exams and today, and below it the same in words. A click on a sequence begins a chat about it, and
+  another one a chat for its next lesson.
+- **Every chat of the class knows** which sequence it is in, which comes next and how many lessons are left. The dialog of a lesson says so too.
+- **The plan of another class** can be taken over with a click, as a new plan with nothing finished. The two are separate from then on.
+- **As a Word file:** a "Stoffverteilungsplan" for the school goes into the folder of the class, where its history begins. A file with this name that the app has not made is
+  replaced only after a question.
 
 ## Principles
 
@@ -223,7 +244,7 @@ The calendar belongs to the app and needs no account. Without internet it shows 
 - **When the link changes:** a lesson that is marked as cancelled is shown as cancelled, and a moved one at its new time. One that disappears counts as cancelled when the
   link still covers its day and nothing else has taken its place. If the link cannot be read, the last state stays, and the calendar says how old it is and why.
 - **What the agent knows:** the holidays, and the dates and lessons of the class of its chat: when the next lesson is, what is cancelled and
-  how many lessons are left before an exam. The app counts them, and it says when the number is not complete. A chat that prepares a lesson also knows the files that the teacher has chosen for it, and the lesson
+  how many lessons are left before an exam, and the plan for its school year. The app counts them, and it says when the number is not complete. A chat that prepares a lesson also knows the files that the teacher has chosen for it, and the lesson
   before it with the name of its chat and its files, so that it can go on from there. The agent does not get dates, lessons and sentences about lessons of other classes or without a class, and of what
   the timetable program writes it only gets the rooms.
 - **The next lessons** stand on the start page below the message field: those of today and of the next day with a lesson, and the exams of the next two weeks. Each
@@ -247,14 +268,15 @@ agent and does not take it into a backup.
 ## Context and memory
 
 The context is the core of the product. A chat loads the levels above it and nothing from other
-classes. There is one way on which something reaches another class, and only the teacher goes it, see "The same lesson in another class".
+classes. There are two ways on which something reaches another class, and only the teacher goes them: "The same lesson in another class", and the plan of a school
+year, see "The school year of a class".
 
 | Level | Contains |
 | --- | --- |
 | Teacher | school type, style, templates |
 | Subject | schoolbook; the curriculum has a page of its own, see "Schoolbook and curriculum" |
 | Class and subject, for example "8b Geography" | short description, folder, what has been covered; dates of exams are in the calendar |
-| Teaching sequence (optional) | topic, goals, the lessons so far |
+| Teaching sequence (optional) | topic, goals, the lessons so far; its place in the school year is in the plan of the class |
 | Chat | whatever the teacher wants to prepare or discuss: a lesson, a series, an exam, a worksheet, an idea |
 
 The agent keeps this memory up to date. The teacher can read, change and delete all of it at any
@@ -344,7 +366,7 @@ the teacher edits it afterwards, taking the change back keeps their work.
 ## Backup and a new computer
 
 Everything that the app has learned is on one computer. The settings therefore have the point "Sicherung": one click saves the
-classes, chats, memory, templates, curricula, dates, lessons, settings and the older versions of the files into one file where the teacher wants it. Before that the
+classes, chats, memory, templates, curricula, dates, lessons, plans for the school year, settings and the older versions of the files into one file where the teacher wants it. Before that the
 app says how large it will be, and the teacher can leave out the older versions. Chats go on meanwhile. The file is read again
 after writing, and only then it gets its name.
 
@@ -377,6 +399,7 @@ There are no automatic backups, no cloud and no synchronising of two computers.
   says that web search is not available.
 - Visible, editable memory
 - A calendar with exam dates, other dates, holidays and the timetable, by hand or from a calendar link
+- A plan for the school year of a class, which says whether everything still fits
 - One current file per document, with a history of its versions (see "Files and versions")
 - Undo for every change to a file
 - Saving documents as PDF, and opening them for printing in the teacher's program for PDFs

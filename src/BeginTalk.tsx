@@ -1,4 +1,4 @@
-import { MessagesSquare } from "lucide-react";
+import { type LucideIcon, MessagesSquare } from "lucide-react";
 import { useState } from "react";
 import type { Choice } from "./bindings.ts";
 import type { Talking } from "./Conversation.tsx";
@@ -17,16 +17,41 @@ const ABOUT_TEACHER = "Lern mich kennen: Stell mir ein paar Fragen zu mir und me
 const ABOUT_CLASS = "Lern diese Klasse kennen: Stell mir ein paar Fragen zu ihr.";
 
 /** Begins a chat in which the agent asks what it should know about the teacher or about a class. */
-export function BeginTalk({ classId, wanted, onBegun, onDecline, ...talking }: {
+export function BeginTalk({ classId, ...rest }: {
   /** Without a class the talk is about the teacher. */
   classId: number | null;
   /** Where the app offers the talk by itself. */
   onDecline?: () => void;
 } & TalkProps) {
+  return (
+    <BeginChat
+      place={`talk about ${classId}`}
+      classId={classId}
+      icon={MessagesSquare}
+      name="Gespräch beginnen"
+      text={classId === null ? ABOUT_TEACHER : ABOUT_CLASS}
+      {...rest}
+    />
+  );
+}
+
+/** A button that begins a chat with a message that is always the same. */
+export function BeginChat(
+  { place, classId, icon: Icon, name, text, wanted, onBegun, onDecline, ...talking }: {
+    /** Where the message waits when it could not be sent. */
+    place: string;
+    classId: number | null;
+    icon: LucideIcon;
+    name: string;
+    /** The message of the teacher. */
+    text: string;
+    onDecline?: () => void;
+  } & TalkProps,
+) {
   const [busy, setBusy] = useState(false);
   const choice = startingChoice(wanted, talking.access);
   const { begin, notice, problem } = useBegin({
-    place: `talk about ${classId}`,
+    place,
     classId,
     choice,
     onBegun,
@@ -34,7 +59,6 @@ export function BeginTalk({ classId, wanted, onBegun, onDecline, ...talking }: {
   });
   const start = async () => {
     setBusy(true);
-    const text = classId === null ? ABOUT_TEACHER : ABOUT_CLASS;
     await begin({ text, places: [], files: [] });
     setBusy(false);
   };
@@ -44,7 +68,8 @@ export function BeginTalk({ classId, wanted, onBegun, onDecline, ...talking }: {
       {problem && <p role="alert">{problem}</p>}
       <div className="actions">
         <button type="button" className="primary" onClick={start} disabled={busy}>
-          <MessagesSquare />Gespräch beginnen
+          <Icon />
+          {name}
         </button>
         {onDecline && (
           <button type="button" onClick={onDecline} disabled={busy}>
