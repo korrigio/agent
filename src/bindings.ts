@@ -54,6 +54,7 @@ export const commands = {
 	fileStamp: (_class: number, path: string, options?: InvokeOptions) => typedError<string, Problem>(__TAURI_INVOKE("file_stamp", { class: _class, path }, options)),
 	/** The panel shows no document any more. */
 	leaveDocument: (options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("leave_document", undefined, options)),
+	aboutApp: (options?: InvokeOptions) => typedError<AboutApp_Serialize, Problem>(__TAURI_INVOKE("about_app", undefined, options)),
 	/** Opens the file with the licences of everything the app contains. */
 	openLicences: (options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("open_licences", undefined, options)),
 	readSettings: (options?: InvokeOptions) => typedError<Settings_Serialize, Problem>(__TAURI_INVOKE("read_settings", undefined, options)),
@@ -268,6 +269,23 @@ export const tauriEvents = {
 };
 
 /* Types */
+/**  What the page about the app cannot know by itself. */
+export type AboutApp = AboutApp_Serialize | AboutApp_Deserialize;
+
+/**  What the page about the app cannot know by itself. */
+export type AboutApp_Deserialize = {
+	version: string,
+	/**  How many parts of others the file with the licences names. Nothing if it cannot be read. */
+	parts?: number | null,
+};
+
+/**  What the page about the app cannot know by itself. */
+export type AboutApp_Serialize = {
+	version: string,
+	/**  How many parts of others the file with the licences names. Nothing if it cannot be read. */
+	parts: number | null,
+};
+
 export type Account = Account_Serialize | Account_Deserialize;
 
 export type Account_Deserialize = { state: "notConnected" } | { state: "connected"; email?: string | null;
@@ -1599,6 +1617,12 @@ export type Overview_Serialize = {
 
 /**  The web pages that the window can open. ChatGPT shows on its page about the usage also which apps may use the plan. */
 export type Page = "chatGptUsage" | "geminiUsage" | "geminiKeys" |
+/**  What OpenAI does with the teacher's content, in its own words. */
+"openAiPrivacy" |
+/**  The same of Google. */
+"geminiTerms" | "korrigio" |
+/**  Where everybody can read the code of this app. */
+"sourceCode" |
 /**  Where the holidays come from. */
 "openHolidays" |
 /**  Where this state has its curricula. */

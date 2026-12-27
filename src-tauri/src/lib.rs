@@ -170,6 +170,7 @@ fn commands() -> Builder<tauri::Wry> {
             window::draw_pages,
             window::file_stamp,
             window::leave_document,
+            window::about_app,
             window::open_licences,
             window::read_settings,
             window::write_settings,

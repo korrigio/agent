@@ -166,6 +166,8 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
 - What the agent changed is compared page by page by what the pages look like (`src-tauri/src/pages/compare.rs`). The window
   undoes a change from there only when it is the last one in the class.
 - Files that are dropped on the window reach a page through `src/useDrops.ts`, one page at a time.
+- What the app is, where content goes and whom the app contacts is told to the teacher in `src/AboutApp.tsx`. Each sentence there has to be true in the code: a change that
+  sends something else, or to somebody else, changes the page in the same commit (`CONTACTS`).
 - The message to Felix is in `src-tauri/src/feedback.rs` and `src/Feedback.tsx`. Only what stands in the panel, the version and the system go along, and nothing of it
   gets into a log. The key of a message comes from its content, so a second try after a lost answer stores nothing twice. The picture of the window is made by the
   web view itself (`src-tauri/src/snapshot.rs`), because a page that draws itself loses the pages of documents in WebKit.

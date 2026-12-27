@@ -243,12 +243,6 @@ export function App() {
       return null;
     });
 
-  const openLicences = () =>
-    run(async () => {
-      const result = await ask(commands.openLicences(), explain);
-      return "message" in result ? result.message : null;
-    });
-
   const chat = view.kind === "chat" ? view.chat : null;
   const entry = chats?.find(({ id }) => id === chat);
   /** The class of this page. A chat can get one while it is open. Nothing on a page about all of them. */
@@ -387,10 +381,11 @@ export function App() {
     loading,
   };
 
-  const openCalendarSettings = () => {
-    setSettingsPoint("calendar");
+  const openSettings = (point: Point) => {
+    setSettingsPoint(point);
     go({ kind: "settings" });
   };
+  const openCalendarSettings = () => openSettings("calendar");
 
   const page = (): ReactNode => {
     const noticeOfService = notice && (
@@ -424,8 +419,7 @@ export function App() {
             classes={classes ?? NO_CLASSES}
             onNewClass={createClass}
             backup={backup}
-            busy={busy}
-            onOpenLicences={openLicences}
+            onFeedback={feedback.open}
           />
         </>
       );
@@ -435,7 +429,7 @@ export function App() {
     if (notice) return noticeOfService;
     switch (view.kind) {
       case "help":
-        return <Help />;
+        return <Help onAbout={() => openSettings("about")} />;
       case "notes":
         return notesOf(view.classId);
       case "curriculum":
@@ -571,10 +565,7 @@ export function App() {
         }}
         {...talking}
         marked={marked}
-        onConnect={() => {
-          setSettingsPoint("ai");
-          go({ kind: "settings" });
-        }}
+        onConnect={() => openSettings("ai")}
         onDeleted={() => onDeleted(chat)}
         onItems={onItems}
         onOpenFile={known ? (path, page) => showFile(known.id, path, page) : null}

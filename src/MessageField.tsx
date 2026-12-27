@@ -2,11 +2,11 @@ import { ExternalLink, Lightbulb, Paperclip, SendHorizontal } from "lucide-react
 import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
 import { USAGE } from "./Accounts.tsx";
 import { type AllAttached, FilesToSend, hasFiles, useAttached } from "./Attached.tsx";
-import { commands, type MarkedPlace, type Service } from "./bindings.ts";
+import { type MarkedPlace, type Service } from "./bindings.ts";
 import { IconButton } from "./IconButton.tsx";
 import { MarksToSend } from "./Marks.tsx";
 import type { Marked } from "./places.ts";
-import { ask, explainAi } from "./problems.ts";
+import { openPage } from "./problems.ts";
 import { SpeakButton, SpeakStatus } from "./Speak.tsx";
 import { type Speech, useDictation } from "./useSpeech.ts";
 
@@ -187,10 +187,7 @@ export function PlanInUse({ service, freeGemini, isNext = false, onProblem }: {
 
 /** Opens the page on which the service shows how much is left. */
 export function UsageLink({ service, onProblem }: { service: Service; onProblem: OnProblem }) {
-  const open = async () => {
-    const result = await ask(commands.openPage(USAGE[service]), explainAi);
-    onProblem("message" in result ? result.message : null);
-  };
+  const open = async () => onProblem(await openPage(USAGE[service]));
   return (
     <button type="button" className="link" onClick={open}>
       <ExternalLink />Verbrauch ansehen

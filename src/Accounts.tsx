@@ -9,7 +9,7 @@ import {
   type Page,
   type Service,
 } from "./bindings.ts";
-import { ask, explainAi } from "./problems.ts";
+import { ask, explainAi, openPage } from "./problems.ts";
 
 export const NAMES: Record<Service, string> = { chatGpt: "ChatGPT", gemini: "Google Gemini" };
 
@@ -130,9 +130,9 @@ export function Accounts({ accounts, problem, onChange, onConnected }: AccountsP
       return { text, settings: true };
     });
 
-  const openPage = async (service: Service, page: Page) => {
-    const result = await ask(commands.openPage(page), explainAi);
-    if ("message" in result) setMessage({ service, text: result.message });
+  const open = async (service: Service, page: Page) => {
+    const text = await openPage(page);
+    if (text) setMessage({ service, text });
   };
 
   const card = (service: Service, whenNotConnected: ReactNode) => (
@@ -143,7 +143,7 @@ export function Accounts({ accounts, problem, onChange, onConnected }: AccountsP
         busy={busy}
         whenNotConnected={whenNotConnected}
         onShowUsage={() =>
-          openPage(service, USAGE[service])}
+          open(service, USAGE[service])}
         onDisconnect={() =>
           disconnect(service)}
         onRetry={() => run(service, () => Promise.resolve(null))}
@@ -154,7 +154,7 @@ export function Accounts({ accounts, problem, onChange, onConnected }: AccountsP
           {message.settings && (
             <button
               type="button"
-              onClick={() => openPage("chatGpt", USAGE.chatGpt)}
+              onClick={() => open("chatGpt", USAGE.chatGpt)}
             >
               <ExternalLink />Einstellungen öffnen
             </button>
@@ -231,7 +231,7 @@ export function Accounts({ accounts, problem, onChange, onConnected }: AccountsP
             <button type="submit" className="primary" disabled={busy || key.trim() === ""}>
               <Plug />Verbinden
             </button>
-            <button type="button" onClick={() => openPage("gemini", "geminiKeys")}>
+            <button type="button" onClick={() => open("gemini", "geminiKeys")}>
               <ExternalLink />Schlüssel bei Google erstellen
             </button>
           </div>
@@ -332,8 +332,8 @@ export function Notice({ service, free, onRead, onCancel }: {
       </h2>
       <p>
         Was der Agent für eine Aufgabe braucht, geht an {COMPANIES[service]}: {free
-          ? "deine Nachrichten, die Inhalte der Dateien, die er dafür öffnet, und die Termine und Stunden der Klasse aus deinem Kalender mit dem, was du über sie schreibst."
-          : "deine Nachrichten, die Inhalte der Dateien, die er dafür öffnet, die Termine und Stunden der Klasse aus deinem Kalender mit dem, was du über sie schreibst, und seine Suchanfragen im Internet."}
+          ? "deine Nachrichten, die Inhalte der Dateien, die er dafür öffnet, was er sich über dich und die Klasse gemerkt hat, und die Termine und Stunden der Klasse aus deinem Kalender mit dem, was du über sie schreibst."
+          : "deine Nachrichten, die Inhalte der Dateien, die er dafür öffnet, was er sich über dich und die Klasse gemerkt hat, die Termine und Stunden der Klasse aus deinem Kalender mit dem, was du über sie schreibst, und seine Suchanfragen im Internet."}
       </p>
       {free
         ? (

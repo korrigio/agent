@@ -3,16 +3,17 @@ import {
   Bell,
   Brain,
   CalendarDays,
+  Info,
   KeyRound,
   LayoutTemplate,
   type LucideIcon,
   Mic,
   Plug,
-  Scale,
   SlidersHorizontal,
   Type,
 } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
+import { AboutApp } from "./AboutApp.tsx";
 import { Accounts, type AccountsProps, NoAccountsYet } from "./Accounts.tsx";
 import { BackupPoint } from "./Backup.tsx";
 import { BarLink } from "./Bar.tsx";
@@ -42,7 +43,7 @@ export type Point =
   | "messages"
   | "calendar"
   | "backup"
-  | "licences";
+  | "about";
 
 /** In the order of the menu. */
 const POINTS: Record<Point, { name: string; icon: LucideIcon }> = {
@@ -55,7 +56,7 @@ const POINTS: Record<Point, { name: string; icon: LucideIcon }> = {
   messages: { name: "Meldungen", icon: Bell },
   calendar: { name: "Kalender", icon: CalendarDays },
   backup: { name: "Sicherung", icon: Archive },
-  licences: { name: "Lizenzen", icon: Scale },
+  about: { name: "Über die App", icon: Info },
 };
 
 const WORDINGS: Record<Wording, string> = {
@@ -83,8 +84,7 @@ export function SettingsPage(
     classes,
     onNewClass,
     backup,
-    busy,
-    onOpenLicences,
+    onFeedback,
   }: {
     /** Something else stands in its place for a moment. */
     hidden: boolean;
@@ -112,8 +112,8 @@ export function SettingsPage(
     /** Lets the teacher make a class without leaving this page. */
     onNewClass: () => Promise<{ data: number | null } | { message: string }>;
     backup: Backup;
-    busy: boolean;
-    onOpenLicences: () => void;
+    /** Opens the message to Felix over the page. */
+    onFeedback: () => void;
   },
 ) {
   const group = useId();
@@ -253,18 +253,7 @@ export function SettingsPage(
         "backup",
         <BackupPoint backup={backup} isShown={!hidden && point === "backup"} />,
       )}
-      {section(
-        "licences",
-        <>
-          <p>
-            Korrigio Agent ist freie Software. Die Liste nennt alle Programme, die darin stecken,
-            mit ihren Lizenzen.
-          </p>
-          <button type="button" onClick={onOpenLicences} disabled={busy}>
-            <Scale />Lizenzen ansehen
-          </button>
-        </>,
-      )}
+      {section("about", <AboutApp onFeedback={onFeedback} />)}
     </div>
   );
 }

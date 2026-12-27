@@ -1570,6 +1570,13 @@ button.more {
   gap: 0.75rem;
 }
 
+/* What the app is made of, on the page about it. */
+.parts {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
 /* An icon in a small box. */
 :is(.facts li, .agent-picture .step) > .lucide {
   width: var(--icon);

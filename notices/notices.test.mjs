@@ -44,6 +44,13 @@ Deno.test("every part has a licence text", () => {
   }
 });
 
+Deno.test("no program has to warn about lines that are too long", () => {
+  const texts = notices.split("\nTexte\n=====\n")[1].split("\n");
+  // As `WIDTH` in generate.py. An address has no place for a new line.
+  const long = texts.filter((line) => line.length > 120 && line.trim().includes(" "));
+  check(long.length === 0, `too long: ${long[0]}`);
+});
+
 Deno.test("the licences name every wheel, Pyodide, Deno, what recognises speech and the holidays", () => {
   const wheels = lock.files.filter(({ file }) => file.endsWith(".whl"));
   check(wheels.length > 0, "no wheel is pinned");

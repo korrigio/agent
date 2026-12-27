@@ -167,6 +167,7 @@ impl Links {
         address: &Url,
         places: &[SocketAddr],
     ) -> Result<Response, TimetableProblem> {
+        // Whom the app contacts is named in `src/AboutApp.tsx`.
         let mut client = Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .user_agent(NAME);

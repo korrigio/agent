@@ -197,6 +197,7 @@ impl Official {
         };
         let protection = protection().inspect_err(|error| none(error)).ok();
         let client = protection.and_then(|protection| {
+            // Whom the app contacts is named in `src/AboutApp.tsx`.
             let client = Client::builder()
                 .redirect(reqwest::redirect::Policy::none())
                 .user_agent(name)

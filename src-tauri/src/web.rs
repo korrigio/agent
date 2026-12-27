@@ -1,4 +1,7 @@
 //! Reads something small from a public service on the internet, whose address the app builds itself.
+//!
+//! The page "Über die App" promises the teacher to name everybody whom the app contacts, here or with a client of its own. Whoever
+//! adds somebody names them in `CONTACTS` in `src/AboutApp.tsx`.
 
 use std::time::Duration;
 

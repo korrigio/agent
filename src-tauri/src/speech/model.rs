@@ -174,6 +174,7 @@ impl Model {
 
     async fn load_all(&self, tell: impl Fn(u64)) -> Result<(), LoadProblem> {
         fs::create_dir_all(self.place())?;
+        // Whom the app contacts is named in `src/AboutApp.tsx`.
         let client = Client::builder()
             .user_agent(concat!("KorrigioAgent/", env!("CARGO_PKG_VERSION")))
             .connect_timeout(CONNECTING)

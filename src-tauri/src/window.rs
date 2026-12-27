@@ -279,15 +279,48 @@ pub async fn leave_document(agent: TheAgent<'_>) -> Result<(), Problem> {
     Ok(())
 }
 
-/// Opens the file with the licences of everything the app contains.
-#[tauri::command]
-pub async fn open_licences(app: tauri::AppHandle) -> Result<(), Problem> {
+fn licences_file(app: &tauri::AppHandle) -> Result<PathBuf, Problem> {
     let resources = app.path().resource_dir().map_err(|error| {
         eprintln!("the app does not find its files: {error}");
         Problem::Failed
     })?;
-    let file = resources.join(LICENCES);
-    open_in_program(&file, LICENCES)
+    Ok(resources.join(LICENCES))
+}
+
+/// Opens the file with the licences of everything the app contains.
+#[tauri::command]
+pub async fn open_licences(app: tauri::AppHandle) -> Result<(), Problem> {
+    open_in_program(&licences_file(&app)?, LICENCES)
+}
+
+/// What the page about the app cannot know by itself.
+#[derive(Serialize, Type)]
+pub struct AboutApp {
+    version: &'static str,
+    /// How many parts of others the file with the licences names. Nothing if it cannot be read.
+    parts: Option<u32>,
+}
+
+#[tauri::command]
+pub async fn about_app(app: tauri::AppHandle) -> Result<AboutApp, Problem> {
+    let count = move || {
+        let text = std::fs::read_to_string(licences_file(&app).ok()?);
+        let text = text.inspect_err(|error| eprintln!("the licences cannot be read: {error}"));
+        text.ok().map(|text| count_parts(&text))
+    };
+    let parts = tauri::async_runtime::spawn_blocking(count).await;
+    let parts = parts.inspect_err(|error| eprintln!("the licences cannot be counted: {error}"));
+    Ok(AboutApp {
+        version: env!("CARGO_PKG_VERSION"),
+        parts: parts.ok().flatten(),
+    })
+}
+
+/// Every part has one line with its source. The texts of the licences come after all parts.
+fn count_parts(licences: &str) -> u32 {
+    let parts = licences.lines().take_while(|line| *line != "Texte");
+    let sources = parts.filter(|line| line.starts_with("  Quelle: "));
+    sources.map(|_| 1).sum()
 }
 
 #[tauri::command]
@@ -358,6 +391,13 @@ pub enum Page {
     ChatGptUsage,
     GeminiUsage,
     GeminiKeys,
+    /// What OpenAI does with the teacher's content, in its own words.
+    OpenAiPrivacy,
+    /// The same of Google.
+    GeminiTerms,
+    Korrigio,
+    /// Where everybody can read the code of this app.
+    SourceCode,
     /// Where the holidays come from.
     OpenHolidays,
     /// Where this state has its curricula.
@@ -370,6 +410,10 @@ pub async fn open_page(page: Page) -> Result<(), ai::Problem> {
         Page::ChatGptUsage => "https://chatgpt.com/settings/usage",
         Page::GeminiUsage => "https://aistudio.google.com/usage",
         Page::GeminiKeys => "https://aistudio.google.com/apikey",
+        Page::OpenAiPrivacy => "https://openai.com/de-DE/policies/eu-privacy-policy/",
+        Page::GeminiTerms => "https://aistudio.google.com/docs/terms",
+        Page::Korrigio => "https://korrigio.de",
+        Page::SourceCode => "https://github.com/korrigio/agent",
         Page::OpenHolidays => "https://www.openholidaysapi.org",
         Page::Curricula(state) => curricula_of(state),
     })
@@ -1157,6 +1201,15 @@ mod tests {
         let pages: std::collections::HashSet<_> = states.map(curricula_of).into();
         assert_eq!(pages.len(), states.len());
         assert!(pages.iter().all(|page| page.starts_with("https://")));
+    }
+
+    #[test]
+    fn counts_the_parts_in_the_licences_and_nothing_in_their_texts() {
+        let two = "Kopf\nQuelle: a\n\nEins 1\n  Quelle: b\n  Texte: 1, 2\n\nZwei\n  Quelle: c\n  Text: 1\n\nTexte\n=====\n  Quelle: d\n";
+        assert_eq!(count_parts(two), 2);
+        assert_eq!(count_parts(&two.replace('\n', "\r\n")), 2);
+        let supplied = include_str!("../../notices/Lizenzen.txt");
+        assert!(count_parts(supplied) > 1000);
     }
 
     #[test]

@@ -17,6 +17,7 @@ import re
 import subprocess
 import tarfile
 import tempfile
+import textwrap
 import tomllib
 import urllib.request
 import zipfile
@@ -36,6 +37,8 @@ INPUTS = [
     "workspace/office/LICENSE-HERMES.txt", "workspace/office/NOTICE.txt", "workspace/runtime-lock.json",
     *sorted(path.relative_to(ROOT).as_posix() for path in (HERE / "texts").iterdir()),
 ]
+# Characters in a line. Some programs warn about lines that are much longer.
+WIDTH = 120
 TARGETS = ["x86_64-unknown-linux-gnu", "aarch64-apple-darwin", "x86_64-pc-windows-msvc"]
 SPDX = "https://raw.githubusercontent.com/spdx/license-list-data/v3.27.0/text/"
 RUST = "https://raw.githubusercontent.com/rust-lang/rust/"
@@ -350,6 +353,21 @@ def collect():
     return groups
 
 
+def wrapped(text):
+    """The text with a new line in place of a space wherever a line is too long. Everything else stays as it is."""
+    lines = []
+    for line in text.split("\n"):
+        indent = line[: len(line) - len(line.lstrip(" "))]
+        if len(line) <= WIDTH or len(indent) > WIDTH // 2:
+            lines.append(line)
+            continue
+        lines += textwrap.wrap(
+            line.lstrip(" "), WIDTH, initial_indent=indent, subsequent_indent=indent, break_long_words=False,
+            break_on_hyphens=False, expand_tabs=False, replace_whitespace=False,
+        )
+    return "\n".join(lines)
+
+
 def main():
     numbers = {}
 
@@ -369,7 +387,7 @@ def main():
             lines.append(f"  {'Text' if len(found) == 1 else 'Texte'}: {', '.join(map(str, found))}")
     lines += ["", "", "Texte", "====="]
     for text, count in numbers.items():
-        lines += ["", "", f"---------- Text {count} ----------", "", text]
+        lines += ["", "", f"---------- Text {count} ----------", "", wrapped(text)]
     lines += ["", "", "---------- Erzeugt mit notices/generate.py aus ----------", ""]
     lines += [f"{hashlib.sha256((ROOT / path).read_bytes()).hexdigest()}  {path}" for path in INPUTS]
     RESULT.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")

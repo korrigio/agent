@@ -15,8 +15,16 @@ import { BeginTalk, type TalkProps } from "./BeginTalk.tsx";
 import type { Class_Serialize as Class, Service } from "./bindings.ts";
 import type { Backup } from "./useBackup.ts";
 
+/** Two sentences that say who gets what the teacher writes and has. */
+export const WHERE_CONTENT_GOES =
+  "Die KI läuft bei OpenAI (ChatGPT) oder bei Google (Gemini) und bekommt alles, was der Agent für seine Arbeit braucht. " +
+  "Dazu gehören deine Nachrichten, die Dateien und Fotos, die er ansieht, was er sich über dich und die Klasse gemerkt hat, " +
+  "die Termine und Stunden der Klasse mit dem, was du über sie schreibst, und seine Suchanfragen im Internet.";
+
+export type Fact = { icon: LucideIcon; title: string; text: string };
+
 /** What a teacher has to know before the agent begins: what it can reach, what can be undone and where their content goes. */
-const FACTS: { icon: LucideIcon; title: string; text: string }[] = [
+const FACTS: Fact[] = [
   {
     icon: FolderOpen,
     title: "Der Agent arbeitet nur in deinen Ordnern",
@@ -34,12 +42,25 @@ const FACTS: { icon: LucideIcon; title: string; text: string }[] = [
   {
     icon: Send,
     title: "Deine Inhalte gehen an OpenAI oder Google",
-    text:
-      "Die KI läuft nicht auf deinem Computer. Deine Nachrichten, alles, was der Agent liest, " +
-      "die Termine und Stunden der Klasse, was du über sie schreibst, und seine Suchanfragen im Internet gehen bei ChatGPT an OpenAI und " +
-      "bei Gemini an Google.",
+    text: WHERE_CONTENT_GOES,
   },
 ];
+
+export function Facts({ facts }: { facts: Fact[] }) {
+  return (
+    <ul className="facts">
+      {facts.map(({ icon: Icon, title, text }) => (
+        <li key={title}>
+          <Icon />
+          <div>
+            <strong>{title}</strong>
+            <p>{text}</p>
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 function Explanation({ children }: {
   /** What an agent is. It stands where the word is used first. */
@@ -52,23 +73,16 @@ function Explanation({ children }: {
         Idee, und der Agent erstellt die Dateien, die du dafür brauchst.
       </p>
       {children}
-      <ul className="facts">
-        {FACTS.map(({ icon: Icon, title, text }) => (
-          <li key={title}>
-            <Icon />
-            <div>
-              <strong>{title}</strong>
-              <p>{text}</p>
-            </div>
-          </li>
-        ))}
-      </ul>
+      <Facts facts={FACTS} />
     </>
   );
 }
 
 /** The explanation, whenever the teacher wants to read it again. */
-export function Help() {
+export function Help({ onAbout }: {
+  /** Leads to what the app is and whom it contacts. */
+  onAbout: () => void;
+}) {
   return (
     <div className="page">
       <h1>So funktioniert's</h1>
@@ -78,6 +92,10 @@ export function Help() {
           <AboutAgents />
         </section>
       </Explanation>
+      <p>
+        Wer die App entwickelt und mit wem sie sich verbindet, steht unter{" "}
+        <button type="button" className="link" onClick={onAbout}>Über die App</button>.
+      </p>
     </div>
   );
 }

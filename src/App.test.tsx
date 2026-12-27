@@ -21,6 +21,7 @@ import type {
   Settings_Serialize as Settings,
 } from "./bindings.ts";
 import { explain, explainAi, explainBackup } from "./problems.ts";
+import { WHERE_CONTENT_GOES } from "./Welcome.tsx";
 
 const TRUNCATED = /Du siehst nur einen Teil/;
 const UNREADABLE_PARTS = /lassen sich nicht öffnen. Sie fehlen hier/;
@@ -111,6 +112,8 @@ type Command =
   | "leave_document"
   | "sign_in_chatgpt"
   | "open_licences"
+  | "about_app"
+  | "open_page"
   | "speech_model"
   | "read_settings"
   | "write_settings"
@@ -207,6 +210,8 @@ beforeEach(() => {
     leave_document: () => null,
     sign_in_chatgpt: () => null,
     open_licences: () => null,
+    about_app: () => ({ version: "0.1.0", parts: 1678 }),
+    open_page: () => null,
     speech_model: () => ({ isReady: false, size: 672_000_000 }),
     read_settings: () => SETTINGS,
     write_settings: () => null,
@@ -414,7 +419,7 @@ test("the first start explains the app and leads to the first class", async () =
     const fact of [
       /Andere Ordner kann er nicht öffnen/,
       /400 Tage/,
-      /die Termine und Stunden der Klasse, was du über sie schreibst, .* an OpenAI .* an Google/,
+      /bei OpenAI .* bei Google .* die Termine und Stunden der Klasse mit dem, was du über sie schreibst/,
     ]
   ) {
     expect(page()).toMatch(fact);
@@ -695,7 +700,7 @@ test("a menu divides the settings, and only the open point is shown", async () =
     "Meldungen": /^Wenn du gerade etwas anderes machst/,
     "Kalender": /^Wähle dein Bundesland/,
     "Sicherung": /^Eine Sicherung ist eine einzige Datei/,
-    "Lizenzen": /ist freie Software/,
+    "Über die App": /^Mit dieser App bereitest du/,
   };
   const points = settingsMenu().getAllByRole("button");
   expect(points.map((one) => one.textContent)).toEqual(Object.keys(contents));
@@ -718,7 +723,7 @@ test("a menu divides the settings, and only the open point is shown", async () =
   // The point stays open until the app is closed.
   await click("Startseite");
   await click("Einstellungen");
-  expect(openPoints()).toEqual(["Lizenzen"]);
+  expect(openPoints()).toEqual(["Über die App"]);
 });
 
 test("the calendar stands below the start page and needs no AI", async () => {
@@ -1061,7 +1066,7 @@ test("a chosen model waits for its chat, and a missing service is connected in t
   calls = [];
   accounts = { chatGpt: NONE, gemini: accounts.gemini };
   await start();
-  await openSettings("Lizenzen");
+  await openSettings("Über die App");
   await click("8b Geografie");
   await openChat("Chat 1");
   // Whatever was open last, the teacher comes to what they need.
@@ -1574,13 +1579,59 @@ test("tells the files of several folders apart and says which folder is missing"
 test("opens the licences, also without a class", async () => {
   answers.list_classes = () => [];
   render(<App />);
-  await openSettings("Lizenzen");
-  await click("Lizenzen ansehen");
+  await openSettings("Über die App");
+  await click("Alle Lizenztexte öffnen");
   expect(called("open_licences").length).toBe(1);
   expect(alert()).toBeUndefined();
   answers.open_licences = fail({ kind: "noProgram" });
-  await click("Lizenzen ansehen");
-  expect(alert()).toBe(explain({ kind: "noProgram" }));
+  await click("Alle Lizenztexte öffnen");
+  await vi.waitFor(() => expect(alert()).toBe(explain({ kind: "noProgram" })));
+});
+
+test("the page about the app names its version and leads to every page it speaks of", async () => {
+  render(<App />);
+  await click("So funktioniert's");
+  await click("Über die App");
+  await screen.findByRole("heading", { name: "Über die App", level: 2 });
+  await screen.findByText("Du benutzt Version 0.1.0.");
+  screen.getByText(/Die ganze Liste nennt 1\.678 Teile/);
+  // The same words as on the first start and in "So funktioniert's".
+  screen.getByText((text) => text.endsWith(WHERE_CONTENT_GOES));
+  const pages = {
+    "korrigio.de öffnen": "korrigio",
+    "Datenschutz bei OpenAI": "openAiPrivacy",
+    "Bedingungen von Google (Englisch)": "geminiTerms",
+    "Quelltext der App ansehen": "sourceCode",
+  };
+  for (const name of Object.keys(pages)) await click(name);
+  expect(called("open_page").map(([, input]) => input))
+    .toEqual(Object.values(pages).map((page) => ({ page })));
+  answers.open_page = () => Promise.reject("noBrowser");
+  await click("Quelltext der App ansehen");
+  await vi.waitFor(() => expect(alert()).toBe(explainAi("noBrowser")));
+  await click("Felix etwas fragen");
+  await screen.findByRole("dialog", { name: "Nachricht an Felix" });
+});
+
+test("the page about the app is of use without the licences and without its version", async () => {
+  const ending = /^Dazu kommen viele kleine Bausteine.* mitliefert\.$/;
+  for (const parts of [null, 0]) {
+    answers.about_app = () => ({ version: "0.1.0", parts });
+    render(<App />);
+    await openSettings("Über die App");
+    await screen.findByText("Du benutzt Version 0.1.0.");
+    screen.getByText(ending);
+    cleanup();
+  }
+
+  const problem: Problem = { kind: "failed" };
+  answers.about_app = fail(problem);
+  render(<App />);
+  await openSettings("Über die App");
+  await vi.waitFor(() => expect(console.error).toHaveBeenCalledWith(problem));
+  screen.getByText(ending);
+  expect(screen.queryByText(/Du benutzt Version/)).toBeNull();
+  expect(alert()).toBeUndefined();
 });
 
 test("says why files are missing or that there are none", async () => {

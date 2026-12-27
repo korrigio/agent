@@ -1,14 +1,16 @@
-import type {
-  AiProblem,
-  BackupProblem_Serialize as BackupProblem,
-  DictationProblem,
-  FeedbackProblem,
-  LoadProblem,
-  Pause,
-  Problem,
-  Refusal,
-  Refused,
-  Unshown,
+import {
+  type AiProblem,
+  type BackupProblem_Serialize as BackupProblem,
+  commands,
+  type DictationProblem,
+  type FeedbackProblem,
+  type LoadProblem,
+  type Page,
+  type Pause,
+  type Problem,
+  type Refusal,
+  type Refused,
+  type Unshown,
 } from "./bindings.ts";
 
 type Answer<T, P> = Promise<{ status: "ok"; data: T } | { status: "error"; error: P }>;
@@ -33,6 +35,12 @@ export async function ask<T, P>(
   } catch (error) {
     return failed(error, FAILED);
   }
+}
+
+/** Opens a web page in the browser. Returns why it did not open, or nothing. */
+export async function openPage(page: Page): Promise<string | null> {
+  const result = await ask(commands.openPage(page), explainAi);
+  return "message" in result ? result.message : null;
 }
 
 /** What the teacher reads when something was not done. */

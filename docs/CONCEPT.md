@@ -163,8 +163,12 @@ the first start this is closed until the teacher wants to know it. The explanati
 With a timetable the next lessons stand below them, see "Calendar and timetable".
 
 **Settings** has everything in one place, divided into points: AI accounts, model and thoroughness, memory, wording, templates, speaking, messages of
-the computer, the calendar, the backup, and licences. A menu with an icon for each point stands on the right, in a small window above, and only the open point is shown.
+the computer, the calendar, the backup, and "Über die App". A menu with an icon for each point stands on the right, in a small window above, and only the open point is shown.
 What goes on in a point, such as signing in, continues while the teacher looks at another one.
+
+"Über die App" answers what a careful teacher asks before they trust it: what it is and who makes it, where their files and texts go, what
+Felix sees of them (nothing but feedback), whom the app contacts besides, what free software means and what is inside. It promises nothing for OpenAI or Google
+and leads to their own pages instead. The file with all licences is opened from there.
 
 A message of the computer says when the agent has finished, has a question or was stopped, for example by a limit, while the teacher does something else.
 It names the chat and nothing of its content, because others may see the screen. A click opens the chat. Several chats share one message, and the settings

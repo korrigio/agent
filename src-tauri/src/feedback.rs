@@ -147,6 +147,7 @@ impl Default for Sender {
 
 impl Sender {
     fn to(address: String, patience: Duration) -> Self {
+        // Whom the app contacts is named in `src/AboutApp.tsx`.
         let client = Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .user_agent(web::NAME)

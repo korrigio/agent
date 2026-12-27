@@ -1,13 +1,12 @@
 import { CalendarOff, MapPin, RotateCw } from "lucide-react";
 import {
-  commands,
   type FederalState,
   type Holiday_Serialize as Holiday,
   type HolidaysProblem,
 } from "./bindings.ts";
 import { inWords } from "./days.ts";
 import { type Choosable, ListMenu } from "./ListMenu.tsx";
-import { ask, explain, explainAi } from "./problems.ts";
+import { explain, openPage } from "./problems.ts";
 import { useAction } from "./useAction.ts";
 import type { Loading } from "./useHolidays.ts";
 
@@ -75,11 +74,7 @@ export function Holidays(
 ) {
   const { problem: chosenProblem, setProblem, run } = useAction();
   const { isLoading, problem, onRetry } = loading;
-  const openSource = () =>
-    run(async () => {
-      const result = await ask(commands.openPage("openHolidays"), explainAi);
-      return "message" in result ? result.message : null;
-    });
+  const openSource = () => run(() => openPage("openHolidays"));
   if (isUnreadable) {
     return (
       <p>Deine Einstellungen lassen sich nicht lesen. Deshalb fehlen hier gerade die Ferien.</p>
@@ -119,8 +114,7 @@ export function Holidays(
           Ferien und Feiertage:{" "}
           <button type="button" className="link" onClick={openSource}>OpenHolidays</button>, Lizenz
           {" "}
-          ODbL 1.0{loaded && `, Stand ${inWords(loaded)}`}. Die App fragt dort nur nach dem
-          Bundesland.
+          ODbL 1.0{loaded && `, Stand ${inWords(loaded)}`}. Die App nennt dort nur dein Bundesland.
         </small>
       </p>
     </div>

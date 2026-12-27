@@ -47,6 +47,7 @@ pub(super) struct Http {
 impl Http {
     pub(super) fn new(limits: Limits) -> Self {
         // A request that carries a secret is never sent on to another address.
+        // Whom the app contacts is named in `src/AboutApp.tsx`.
         let client = Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .user_agent(concat!("KorrigioAgent/", env!("CARGO_PKG_VERSION")))

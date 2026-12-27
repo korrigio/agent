@@ -27,7 +27,7 @@ import { IconButton } from "./IconButton.tsx";
 import { type Choosable, ListMenu } from "./ListMenu.tsx";
 import { Option } from "./ModelMenu.tsx";
 import { explainOfficial, OfficialCurricula } from "./OfficialCurricula.tsx";
-import { ask, explain, explainAi, FAILED } from "./problems.ts";
+import { ask, explain, explainAi, FAILED, openPage } from "./problems.ts";
 import { schoolsIn } from "./schools.ts";
 import { useAction, useChanges, useLatest } from "./useAction.ts";
 import { useDrops } from "./useDrops.ts";
@@ -201,11 +201,6 @@ export function CurriculumPage({ classId, classNames, state, onSettings }: {
   const message = problem ?? drops.problem;
   if (!known) return <Wrong message={message} />;
 
-  const openPage = (state: FederalState) =>
-    run(async () => {
-      const result = await ask(commands.openPage({ curricula: state }), explainAi);
-      return "message" in result ? result.message : null;
-    });
   const openSource = (address: string) =>
     run(async () => {
       const result = await ask(commands.openLink(address), explainAi);
@@ -299,7 +294,11 @@ export function CurriculumPage({ classId, classNames, state, onSettings }: {
                 </button>
               )
               : (
-                <button type="button" disabled={busy} onClick={() => void openPage(state)}>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void run(() => openPage({ curricula: state }))}
+                >
                   <ExternalLink />Seite für {STATES[state]} öffnen
                 </button>
               )}
