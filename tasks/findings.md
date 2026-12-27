@@ -1720,3 +1720,18 @@ it and `drain-findings.sh` works through it.
 * **Proof:** a test in which the first connection fails and the second one succeeds, which is red without the change. By hand on Linux: start the app without a key store on the bus, start the store, click "Noch einmal versuchen".
 * **Found by:** the release session on 2026-12-27, while it made pictures of the app.
 * **Impact class:** behaviour
+
+---
+
+## 2026-12-27 — filed through the inbox spool
+
+### 2026-12-27 — Narrow columns of a table in a chat break in the middle of words
+
+* **ID:** f-20261227-03 · **Status:** open · **Area:** app · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Defect:** in the version 1.0.0 the plan of a lesson that the agent wrote as a table shows "5 Min" with the full stop alone in a third line, "Einzelar|beit", "Sicherun|g", "Überprü|fung" and "Abschlu|ss", although the third column has much room. The columns get too little width and the words break anywhere. Seen in a window of 1440 and of 2880 points.
+* **Where:** the tables of an answer in `src/style.css` and the component that shows Markdown.
+* **Goal:** a column is at least as wide as its longest usual word, and short entries like "10 Min." stay in one line. Only a word that is longer than the whole chat breaks, and a table that does not fit scrolls sideways in its own frame.
+* **Failure scenario:** nearly every plan of a lesson is such a table, so the teacher sees broken words in the first answer.
+* **Proof:** the table "Zeit, Phase, Inhalt" with these words in a real browser at the usual width of the chat, narrow and wide, as a picture before and after.
+* **Found by:** the release session on 2026-12-27, in a real answer of ChatGPT.
+* **Impact class:** behaviour
