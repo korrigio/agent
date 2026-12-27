@@ -1623,7 +1623,7 @@ it and `drain-findings.sh` works through it.
 
 ### 2026-12-26 — The agent's documents say that they are English
 
-* **ID:** f-20261226-11 · **Status:** open · **Area:** workspace · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261226-11 · **Status:** handled · **Area:** workspace · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Defect:** new Word files of the agent have English as their language. Word and ONLYOFFICE check the German text with English words, and nearly every word gets a red line below it. Seen on 2026-12-26 in all three files that the agent made for Felix in one chat: `word/styles.xml` has `<w:lang w:val="en-US" w:eastAsia="en-US" w:bidi="ar-SA"/>`, `word/settings.xml` has `<w:themeFontLang w:val="en-US" …/>`, and nothing in the text says otherwise. This comes with the empty document of `python-docx`; nothing in `workspace/office/` sets a language (searched for `w:lang`, `de-DE` and `language`). Hyphenation, the thesaurus and reading aloud take the wrong language as well.
 * **Where:** `workspace/office/` (new documents in Word and PowerPoint, `template.py`), `word.md`, `powerpoint.md`.
 * **Goal:** (1) Every new document has German (`de-DE`) as its language, in Word and in PowerPoint, also in tables, headers and text fields. (2) Teachers of languages: a text in another language, for example an English or French text on a worksheet, gets its language, so that it is checked rightly; the instructions say how in one line. (3) A document made from a template of the teacher keeps the language of the template, except when the template says English only because of its program: then German, unless the text is in another language. (4) A document that the teacher made is not changed for this on its own. (5) It does not depend on the model thinking of it: the helpers or the check before saving do it.
@@ -1632,6 +1632,12 @@ it and `drain-findings.sh` works through it.
 * **Proof:** tests that a new Word and a new PowerPoint file, one from a template, and one with a paragraph in English have the right languages, which fail without the change. One file opened in ONLYOFFICE with checking switched on, as a picture before and after.
 * **Found by:** the planning session on 2026-12-26, in a picture that Felix sent of his first solution.
 * **Impact class:** behaviour
+* **Done 2026-12-27 (6647e79):** every new Word and PowerPoint file is German, also in tables, headers, footers, notes and charts. The workspace does it after each program of the agent (`workspace/office/language.py`), so it does not depend on the model. Its older files with the mistake get German the next time it changes them. A template keeps its language; where it says English only because of its program, it gets the language of its text, or German. `language.mark(text, "en-GB")` gives a text another language, with one point in `word.md` and `powerpoint.md`. Files that the teacher made keep their languages.
+* **Limits:** files that were made from a template of the teacher before this change cannot be told apart from the teacher's own and stay as they are.
+* **Reused:** nothing. A search for the language of documents in Korrigio, ChessRiddle Studio and Hermes found only the languages of their own interfaces and of program code.
+* **Proof:** `workspace/language.test.mjs` with new files, templates, marked texts and files of the teacher; with single parts of the change taken out in copies, the tests turned red, except for the language of a style, which no test needs alone. One pair of files opened in ONLYOFFICE 9.4 with checking on: before, nearly every German word was underlined; after, none, and the marked English sentence neither.
+* **Not proven:** Word and PowerPoint themselves, and whether a real model marks texts in other languages.
+<!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"712a2b7ba57c8da1e31beb4052bae7db27b7d9cb0c9e8b02cdee68e459932ed5","header_sha256":"e82a9ec48661e27096649b9824f0f8514614fe01491b137423318f18bbd2d3c5","header_status":"handled","input_sha256":"0a64401dd386185ecb54c1c7664b0bf2b7f3710bd8d81ab2c708c579e65d27d2","kind":"mutation-receipt","operation":"97e09502aa856fe15fda89021a074c29b726660b9c892bb1ef2dfa912a3c2ab0","options":{"section":null},"request_id_sha256":null,"results":["f-20261226-11"],"target":"f-20261226-11","v":1} -->
 
 ---
 
