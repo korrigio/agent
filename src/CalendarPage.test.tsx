@@ -469,3 +469,20 @@ test("a date without lessons of one class is among the next dates", async () => 
   const form = screen.getByRole("dialog", { name: "Termin ändern" });
   expect(form.textContent).toContain("fallen die Stunden der Klasse aus");
 });
+
+test.each(["month", "week"] as const)(
+  "the arrows of the %s stand before the dates, whose length would move them",
+  async (span) => {
+    answers.read_week = { lessons: [], weekly: [], letter: null, marks: [] };
+    render(<Page span={span} />);
+    await waitFor(() =>
+      expect(called(`read_${span === "month" ? "calendar" : "week"}`)).not.toEqual([])
+    );
+    const heading = document.getElementById(span)!;
+    const unit = span === "month" ? "Monat" : "Woche";
+    for (const name of [`${unit} davor`, `${unit} danach`, "Heute"]) {
+      const place = heading.compareDocumentPosition(button(name));
+      expect(place & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    }
+  },
+);

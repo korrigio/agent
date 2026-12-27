@@ -1,12 +1,4 @@
-import {
-  CalendarDays,
-  CalendarOff,
-  ChevronLeft,
-  ChevronRight,
-  GraduationCap,
-  type LucideIcon,
-  Plus,
-} from "lucide-react";
+import { CalendarDays, CalendarOff, GraduationCap, type LucideIcon, Plus } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 import {
   type CalendarEvent_Serialize as CalendarEvent,
@@ -34,8 +26,8 @@ import {
 import { EventButton } from "./EventButton.tsx";
 import { EventForm } from "./EventForm.tsx";
 import { Holidays, type HolidaysProps, nameOfHoliday } from "./Holidays.tsx";
-import { IconButton } from "./IconButton.tsx";
 import type { WaysOfLesson } from "./Prepared.tsx";
+import { SpanHead } from "./SpanHead.tsx";
 import { isUndecided, TimetableFailed } from "./Timetable.tsx";
 import { useAction, useChanges, useReading } from "./useAction.ts";
 import { useMinute } from "./useMinute.ts";
@@ -191,23 +183,17 @@ export function CalendarPage(
       )}
       <div className="month-and-next" hidden={shown !== "month"}>
         <section aria-labelledby="month">
-          <div className="month-head">
-            <h2 id="month" aria-live="polite">{nameOfMonth(month)}</h2>
-            <IconButton
-              icon={ChevronLeft}
-              name="Monat davor"
-              onClick={() => setMonth(plusMonths(month, -1))}
-            />
-            <IconButton
-              icon={ChevronRight}
-              name="Monat danach"
-              onClick={() => setMonth(plusMonths(month, 1))}
-            />
-            <button type="button" onClick={() => setMonth(monthOf(now))}>Heute</button>
+          <SpanHead
+            id="month"
+            unit="Monat"
+            dates={nameOfMonth(month)}
+            onMove={(by) => setMonth(plusMonths(month, by))}
+            onToday={() => setMonth(monthOf(now))}
+          >
             <button type="button" className="primary" onClick={() => enter(now)}>
               <Plus />Neuer Termin
             </button>
-          </div>
+          </SpanHead>
           <table aria-labelledby="month">
             <thead>
               <tr>

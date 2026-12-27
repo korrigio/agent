@@ -1,4 +1,4 @@
-import { ArrowLeftRight, ChevronLeft, ChevronRight, Link2, Plus } from "lucide-react";
+import { ArrowLeftRight, Link2, Plus } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 import {
   type CalendarEvent_Serialize as CalendarEvent,
@@ -27,9 +27,9 @@ import {
 } from "./days.ts";
 import { EventButton } from "./EventButton.tsx";
 import { nameOfHoliday } from "./Holidays.tsx";
-import { IconButton } from "./IconButton.tsx";
 import { LessonDialog } from "./LessonDialog.tsx";
 import { inWords, ReadinessMark, readinessOf, type WaysOfLesson } from "./Prepared.tsx";
+import { SpanHead } from "./SpanHead.tsx";
 import { useAction, useChanges, useReading } from "./useAction.ts";
 import { WeeklyForm } from "./WeeklyForm.tsx";
 
@@ -146,22 +146,18 @@ export function Week(
   const unprepared = (known?.marks ?? []).filter(({ readiness }) => readiness === "nothing").length;
   return (
     <section aria-labelledby="week" className="week">
-      <div className="month-head">
-        <h2 id="week" aria-live="polite">
-          {nameOfWeek(monday)}
-          <small>KW {numberOfWeek(monday)}{letter && `, Woche ${letter.toUpperCase()}`}</small>
-        </h2>
-        <IconButton
-          icon={ChevronLeft}
-          name="Woche davor"
-          onClick={() => setMonday(plusDays(monday, -7))}
-        />
-        <IconButton
-          icon={ChevronRight}
-          name="Woche danach"
-          onClick={() => setMonday(plusDays(monday, 7))}
-        />
-        <button type="button" onClick={() => setMonday(mondayOf(now))}>Heute</button>
+      <SpanHead
+        id="week"
+        unit="Woche"
+        dates={
+          <>
+            {nameOfWeek(monday)}
+            <small>KW {numberOfWeek(monday)}{letter && `, Woche ${letter.toUpperCase()}`}</small>
+          </>
+        }
+        onMove={(by) => setMonday(plusDays(monday, 7 * by))}
+        onToday={() => setMonday(mondayOf(now))}
+      >
         {letter && (
           <button
             type="button"
@@ -182,7 +178,7 @@ export function Week(
         >
           <Plus />Neuer Termin
         </button>
-      </div>
+      </SpanHead>
       {message && <p role="alert">{message}</p>}
       {unprepared > 0 && (
         <p>

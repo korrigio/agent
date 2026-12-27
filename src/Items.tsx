@@ -344,6 +344,27 @@ function onlyFormula(node?: Node): string | null {
   return text?.type === "text" ? text.value : null;
 }
 
+/** "10 bis 15 Min." and the like: a cell with at most so many signs stays in one line. */
+const SHORT_CELL = 15;
+
+/** A link or a picture can be longer in the window than its text here, so it is never short. */
+function lengthOf(node: Node | Node["children"][number]): number {
+  if (node.type === "text") return node.value.length;
+  if (node.type !== "element") return 0;
+  if (node.tagName === "a" || node.tagName === "img") return Infinity;
+  return node.children.reduce((sum, child) => sum + lengthOf(child), 0);
+}
+const classOfCell = (node?: Node) => node && lengthOf(node) <= SHORT_CELL ? "short" : undefined;
+
+const CELLS: Components = {
+  th: ({ node, children, style }) => {
+    return <th className={classOfCell(node)} style={style}>{children}</th>;
+  },
+  td: ({ node, children, style }) => {
+    return <td className={classOfCell(node)} style={style}>{children}</td>;
+  },
+};
+
 const FORMULAS: Components = {
   code: ({ node, className, children }) =>
     node && isFormula(node)
@@ -374,6 +395,7 @@ export function Markdown({ text, sources, onOpenLink }: {
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkFormulas]}
         components={{
+          ...CELLS,
           ...FORMULAS,
           a: ({ href = "", children }) => {
             if (sources.some(({ url }) => url === href)) {
