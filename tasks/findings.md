@@ -1637,3 +1637,20 @@ it and `drain-findings.sh` works through it.
 * **Proof:** tests of the window for the button and the message, also after the lesson was taken away, and of the instructions in a request. CI run 52025950528.
 * **Not proven:** a lesson made with a real account and judged by Felix as if he were a colleague of another subject; noted in f-20261223-06.
 <!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"09da2af483e8ca5d57783cd6d3f6d618e4cbf722a0552fc02b26894e4dc201cb","header_sha256":"2eacc423a9919f3f662bedc4152a55d9c5e1935c8c392e0dc93841e9ace86049","header_status":"handled","input_sha256":"42cea6955739215d2fe2e63e7d1724b3eaf493bd216790deead308b9c873b2ad","kind":"mutation-receipt","operation":"4aad1e1f09dd9d6b7e7b26638c644cc9533d8ad1ca1c9fa1864d972074e9a37f","options":{"section":null},"request_id_sha256":null,"results":["f-20261226-13"],"target":"f-20261226-13","v":1} -->
+
+---
+
+## 2026-12-27 — filed through the inbox spool
+
+### 2026-12-27 — The test for the picture of the window sometimes crashes at its end on Linux
+
+* **ID:** f-20261227-01 · **Status:** open · **Area:** app · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Filed from:** 7363472e-1836-4fa3-8120-eaf43f1d1041
+* **Defect:** the job "app (ubuntu-latest)" of the run for edd14af, a commit that only changed `tasks/`, ended with SIGSEGV after "the picture is right". The test calls `std::process::exit` in a thread of tokio. The libraries clean up there while the thread of the window still draws.
+* **CI run:** 52030768636
+* **Repair owner:** 7363472e-1836-4fa3-8120-eaf43f1d1041 on tuxedo-atlas, 2026-12-27T00:50:54Z
+* **Where:** the end of `main` in `src-tauri/tests/snapshot.rs`. The app itself does not end this way.
+* **Failure scenario:** a push is green in every respect, and the job is red by chance, so that nobody may push until somebody has looked at it.
+* **Proof:** measured under Xvfb with a page that draws all the time: with the old end 4 of 90 runs crash in the same way.
+* **Found by:** drain session 7363472e-1836-4fa3-8120-eaf43f1d1041, 2026-12-27.
+* **Impact class:** tooling
