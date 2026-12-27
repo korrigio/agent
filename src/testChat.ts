@@ -1,8 +1,10 @@
 /** What tests of a chat share. */
 
+import type { ReactNode } from "react";
 import { vi } from "vitest";
 import type { Conversation_Serialize as Talk, Item_Serialize as Item, Pause } from "./bindings.ts";
 import type { Speech } from "./useSpeech.ts";
+import { type Unsent, useUnsent } from "./useUnsent.ts";
 
 export const agent = (
   text: string,
@@ -21,6 +23,10 @@ export const talk = (items: Item[], pause: Pause | null = null): Talk => ({
   live: null,
   pause,
 });
+
+/** Keeps which messages are on their way and why others could not be sent, as the app does. */
+export const WithUnsent = ({ children }: { children: (unsent: Unsent) => ReactNode }) =>
+  children(useUnsent());
 
 /** Nobody speaks here, see Speak.test.tsx. */
 export const SILENT: Speech = {

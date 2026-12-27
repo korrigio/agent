@@ -54,6 +54,8 @@ beforeEach(() => {
           wording: "short",
           files: { open: false, width: 440 },
           silent: false,
+          tabs: [],
+          openTab: null,
         };
       case "watch_chats":
         return (given.list as Channel<unknown>).onmessage([]);
@@ -64,6 +66,8 @@ beforeEach(() => {
       case "watch_drops":
         drags.push((step) => (given.drag as Channel<Drag>).onmessage(step));
         return null;
+      case "window_shape":
+        return { maximized: false, fullscreen: false };
       default:
         return null;
     }

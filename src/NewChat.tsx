@@ -1,5 +1,5 @@
 import { CalendarCheck, X } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import type {
   Choice,
   Class_Serialize as Class,
@@ -16,8 +16,8 @@ import { serviceOf, startingChoice } from "./models.ts";
 import { useBegin } from "./useBegin.ts";
 import type { Handover } from "./useHandovers.ts";
 
-/** Where a message for a new chat in a class waits until it is sent. */
-export const newIn = (classId: number | null) => `new in ${classId}`;
+/** The place of the message on the start page. */
+export const START_PLACE = "start";
 
 /** Every first message about a substitution begins with it. What follows from it is in `src-tauri/src/agent/teaching.md`. */
 const SUBSTITUTION = "Bereite diese Stunde für eine Vertretung vor.";
@@ -25,6 +25,7 @@ const SUBSTITUTION = "Bereite diese Stunde für eine Vertretung vor.";
 /** A chat before its first message, on the start page or in a class. */
 export function NewChat(
   {
+    place,
     classId,
     classChoice,
     wanted,
@@ -34,6 +35,7 @@ export function NewChat(
     speech,
     choices,
     noticed,
+    unsent,
     marked,
     prepares,
     isSubstitution = false,
@@ -42,9 +44,11 @@ export function NewChat(
     onBegun,
     children,
   }: {
+    /** Where the message waits until it is sent. `START_PLACE` for the start page. */
+    place: string;
     /** The class in which it begins. */
     classId: number | null;
-    /** The start page lets the teacher choose the class. */
+    /** The teacher can choose the class here. */
     classChoice?: { classes: Class[]; onChoose: (classId: number | null) => void };
     /** The model and thoroughness that the settings have for new chats. */
     wanted: Choice | null | undefined;
@@ -65,18 +69,21 @@ export function NewChat(
     children?: ReactNode;
   } & Omit<Talking, "onConnect">,
 ) {
-  const place = classChoice ? "start" : from?.handover.place ?? newIn(classId);
   const [chosen, choose] = useChosen(place, choices);
   /** There is at least one connected service. */
   const next = startingChoice(chosen ?? wanted, access);
-  const Heading = classChoice ? "h1" : "h2";
+  // A class in the bar has the first heading already.
+  const Heading = place === START_PLACE ? "h1" : "h2";
   const thing = prepares?.title === null ? "Stunde" : "Prüfung";
 
-  const { begin, notice, problem, setProblem } = useBegin({
+  const [linkProblem, setLinkProblem] = useState<string | null>(null);
+  const { begin, notice, problem: unsentProblem } = useBegin({
+    place,
     classId,
     choice: next,
     access,
     noticed,
+    unsent,
     prepares: prepares?.parts ?? [],
     origin: from?.handover.origin,
     onBegun: (chat) => {
@@ -85,6 +92,7 @@ export function NewChat(
     },
   });
 
+  const problem = linkProblem ?? unsentProblem;
   return (
     <div className="page new-chat">
       <Heading>{from ? "Für diese Klasse anpassen" : "Was möchtest du vorbereiten?"}</Heading>
@@ -120,6 +128,7 @@ export function NewChat(
         drafts={drafts}
         attached={attached}
         speech={speech}
+        unsent={unsent}
         marked={marked}
         placeholder={isSubstitution
           ? "Sie üben gerade Längengrade. Das Buch haben alle dabei."
@@ -167,7 +176,7 @@ export function NewChat(
         <PlanInUse
           service={serviceOf(next)}
           freeGemini={access.freeGemini}
-          onProblem={setProblem}
+          onProblem={setLinkProblem}
         />
       </div>
       {children}

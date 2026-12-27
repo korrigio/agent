@@ -5,7 +5,8 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::Value;
 use specta::Type;
 
 use crate::ai::{Choice, Service};
@@ -30,6 +31,61 @@ pub struct Settings {
     pub state: Option<FederalState>,
     /// How much of the calendar the teacher wants to see. Without a choice it follows from whether there is a timetable.
     pub calendar_span: Option<CalendarSpan>,
+    /// The tabs in their order, so that they are there again after a restart. The start page is always the first one and not in it.
+    #[serde(deserialize_with = "known_tabs")]
+    #[specta(type = Vec<TabPage>)]
+    pub tabs: Vec<TabPage>,
+    /// The one that was open. Nothing for the start page.
+    #[serde(deserialize_with = "known_tab")]
+    #[specta(type = Option<TabPage>)]
+    pub open_tab: Option<TabPage>,
+    /// The teacher has read what closing a tab does.
+    pub tabs_explained: bool,
+}
+
+/// What a tab shows.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum TabPage {
+    Chat {
+        chat: u32,
+    },
+    /// A chat that has not begun, in a class or without one.
+    NewChat {
+        class: Option<u32>,
+    },
+    Calendar,
+    Settings,
+    Help,
+    /// What the agent remembers for a class.
+    Notes {
+        class: u32,
+    },
+    Curriculum {
+        class: u32,
+    },
+}
+
+/// Leaves out what this version does not know, so that one tab does not cost the teacher all other settings.
+fn known_tabs<'de, D: Deserializer<'de>>(tabs: D) -> Result<Vec<TabPage>, D::Error> {
+    let tabs = match Value::deserialize(tabs)? {
+        Value::Array(tabs) => tabs,
+        Value::Null => vec![],
+        other => vec![other],
+    };
+    Ok(tabs.into_iter().filter_map(understood).collect())
+}
+
+fn known_tab<'de, D: Deserializer<'de>>(tab: D) -> Result<Option<TabPage>, D::Error> {
+    let tab = Value::deserialize(tab)?;
+    Ok(if tab.is_null() { None } else { understood(tab) })
+}
+
+fn understood(tab: Value) -> Option<TabPage> {
+    let known = serde_json::from_value(tab);
+    known
+        .inspect_err(|error| eprintln!("a tab cannot be understood: {error}"))
+        .ok()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Type)]
@@ -122,6 +178,14 @@ mod tests {
             silent: true,
             state: Some(FederalState::BY),
             calendar_span: Some(CalendarSpan::Month),
+            tabs: vec![
+                TabPage::Chat { chat: 3 },
+                TabPage::NewChat { class: None },
+                TabPage::Notes { class: 7 },
+                TabPage::Calendar,
+            ],
+            open_tab: Some(TabPage::Notes { class: 7 }),
+            tabs_explained: true,
             ..introduced.clone()
         };
         for settings in [&introduced, &all] {
@@ -139,6 +203,16 @@ mod tests {
             ),
             (r#"{ "files": {} }"#, Settings::default()),
             ("{ half", Settings::default()),
+            // A tab of a later version does not cost the others, and nothing else either.
+            (
+                r#"{ "introduced": true, "openTab": { "kind": "map" },
+                    "tabs": [{ "kind": "map" }, { "kind": "chat", "chat": 3 }] }"#,
+                Settings {
+                    tabs: vec![TabPage::Chat { chat: 3 }],
+                    ..introduced.clone()
+                },
+            ),
+            (r#"{ "introduced": true, "tabs": 3 }"#, introduced.clone()),
         ] {
             fs::write(&file.0, stored).unwrap();
             assert_eq!(file.read().unwrap(), expected, "{stored}");

@@ -22,7 +22,7 @@ import {
 import { Comparison } from "./Comparison.tsx";
 import { nameOf } from "./Files.tsx";
 import { IconButton } from "./IconButton.tsx";
-import { Pages } from "./Pages.tsx";
+import { type DocumentPlace, Pages } from "./Pages.tsx";
 import { MAX_PLACES } from "./places.ts";
 import { ask, explain, explainUnshown } from "./problems.ts";
 import { ReplacePdf } from "./ReplacePdf.tsx";
@@ -103,11 +103,25 @@ function useDocument(classId: number, path: string) {
 
 /** One file of the class with all its pages, over the list of the files. */
 export function DocumentView(
-  { classId, path, start, places, lastChange, onMark, onChanged, onRenamed, onBack, onClose }: {
+  {
+    classId,
+    path,
+    start,
+    place,
+    places,
+    lastChange,
+    onMark,
+    onChanged,
+    onRenamed,
+    onBack,
+    onClose,
+  }: {
     classId: number;
     path: string;
     /** Goes to a page of it. */
     start?: { page?: number };
+    /** Where the teacher was in it. */
+    place: DocumentPlace;
     /** Everything that is marked for the next message, also in other documents. */
     places: MarkedPlace[];
     /** The only change in the class that can be undone at the moment. Undefined until the app has looked. */
@@ -123,9 +137,10 @@ export function DocumentView(
   },
 ) {
   const { shown, problem, readAgain } = useDocument(classId, path);
-  const [zoom, setZoom] = useState(0);
+  const [zoom, setZoom] = useState(place.zoom);
+  const zoomTo = (step: number) => setZoom(place.zoom = step);
   /** The page that the teacher sees, counted from 1. */
-  const [page, setPage] = useState(1);
+  const [page, setPage] = useState(place.page);
   /** The address of a picture that the window cannot show. */
   const [broken, setBroken] = useState<string | null>(null);
   const { busy, problem: actionProblem, run } = useAction();
@@ -218,13 +233,13 @@ export function DocumentView(
                 icon={ZoomOut}
                 name="Kleiner"
                 disabled={zoom === 0}
-                onClick={() => setZoom(zoom - 1)}
+                onClick={() => zoomTo(zoom - 1)}
               />
               <IconButton
                 icon={ZoomIn}
                 name="Größer"
                 disabled={zoom === ZOOMS.length - 1}
-                onClick={() => setZoom(zoom + 1)}
+                onClick={() => zoomTo(zoom + 1)}
               />
             </div>
           </>
@@ -306,6 +321,7 @@ export function DocumentView(
           {...content.value}
           zoom={ZOOMS[zoom]}
           start={start}
+          place={place}
           marks={marks}
           marking={isMarking && !isFull ? { onMark: mark, onEnd: () => setIsMarking(false) } : null}
           onPage={setPage}

@@ -44,6 +44,9 @@ const SETTINGS: Settings = {
   silent: false,
   state: null,
   calendarSpan: null,
+  tabs: [],
+  openTab: null,
+  tabsExplained: true,
 };
 const PLAN = `${ROOT}/Plan.docx`;
 const A4: [number, number] = [595, 842];
@@ -203,6 +206,8 @@ beforeEach(() => {
         return pdfs.shift();
       case "begin_chat":
         return 5;
+      case "window_shape":
+        return { maximized: false, fullscreen: false };
       default:
         return null;
     }
@@ -257,6 +262,13 @@ async function showPlan() {
 
 const pagesOfPlan = () => screen.findByRole("region", { name: "Seiten von Plan.docx" });
 
+/** Every new arrangement of the panel that was stored. The tabs are stored with the other settings as well. */
+const arranged = () => {
+  const all = called("write_settings").map(({ settings }) => (settings as Settings).files);
+  const before = [(settings as Settings).files, ...all];
+  return all.filter((files, index) => JSON.stringify(files) !== JSON.stringify(before[index]));
+};
+
 test("the panel opens, closes and changes its width, and remembers this", async () => {
   await start();
   expect(panel()).toBeNull();
@@ -273,7 +285,7 @@ test("the panel opens, closes and changes its width, and remembers this", async 
   await click("Dateien schließen");
   expect(panel()).toBeNull();
   await vi.waitFor(() => {
-    const stored = called("write_settings").map(({ settings }) => (settings as Settings).files);
+    const stored = arranged();
     expect(stored.slice(0, 2)).toEqual([{ open: true, width: 440 }, { open: true, width: 464 }]);
     expect(stored.at(-1)).toEqual({ open: false, width: 280 });
   });
@@ -292,13 +304,9 @@ test("the mouse moves the edge, and only the last width is stored", async () => 
   move(globalThis.innerWidth - 600);
   move(globalThis.innerWidth - 640);
   expect(edge.getAttribute("aria-valuenow")).toBe("640");
-  expect(called("write_settings")).toEqual([]);
+  expect(arranged()).toEqual([]);
   fireEvent(edge, new MouseEvent("lostpointercapture", { bubbles: true }));
-  await vi.waitFor(() => expect(called("write_settings").length).toBe(1));
-  expect((called("write_settings")[0].settings as Settings).files).toEqual({
-    open: true,
-    width: 640,
-  });
+  await vi.waitFor(() => expect(arranged()).toEqual([{ open: true, width: 640 }]));
 });
 
 test("the panel works without settings", async () => {
@@ -408,13 +416,45 @@ test("a click in the chat opens the panel with the document", async () => {
   await click("Plan.docx");
   await pagesOfPlan();
   expect(called("show_document")).toEqual([{ class: 7, path: PLAN }]);
-  // It stays while the teacher goes to another chat of the class, but not in another class.
+  // It belongs to the tab of this chat, and it is there again when the teacher comes back.
   await openChat("Chat 5");
+  await vi.waitFor(() => expect(screen.queryByRole("region", { name: "Plan.docx" })).toBeNull());
+  expect(panel()).not.toBeNull();
+  await openChat("Chat 4");
   await pagesOfPlan();
   await click("10c Mathe");
   await vi.waitFor(() => expect(called("list_files").at(-1)).toEqual({ class: 2 }));
   expect(screen.queryByRole("region", { name: "Plan.docx" })).toBeNull();
-  expect(called("leave_document").length).toBe(1);
+  expect(called("leave_document").length).toBe(2);
+});
+
+test("two tabs can be at different places of the same document", async () => {
+  // Each page is 500 high.
+  vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(
+    function (this: HTMLElement) {
+      return (Number(this.dataset.page ?? 1) - 1) * 500;
+    },
+  );
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(500);
+  items.push({ kind: "saved", description: "Neu.", files: [PLAN], unchecked: [] });
+  const width = async () => within(await pagesOfPlan()).getByRole("list").style.width;
+  await start();
+  await click("Plan.docx");
+  const box = await pagesOfPlan();
+  box.scrollTop = 1250;
+  fireEvent.scroll(box);
+  await screen.findByText("Seite 3 von 100");
+  await click("Größer");
+  await openChat("Chat 5");
+  await vi.waitFor(() => expect(rows()).toContain("Plan.docx"));
+  fireEvent.click(within(panel()!).getAllByRole("button", { name: "Plan.docx" })[0]);
+  expect((await pagesOfPlan()).scrollTop).toBe(0);
+  screen.getByText("Seite 1 von 100");
+  expect(await width()).toBe("100%");
+  await openChat("Chat 4");
+  await screen.findByText("Seite 3 von 100");
+  expect((await pagesOfPlan()).scrollTop).toBe(1250);
+  expect(await width()).toBe("150%");
 });
 
 test("a long document has a place for each page and pictures for the visible ones", async () => {
@@ -765,6 +805,7 @@ test("places wait for their chat, and only ten fit into a message", async () => 
   await vi.waitFor(() => expect(marks()).toEqual([]));
   await openChat("Chat 4");
   await vi.waitFor(() => expect(marks()[0].length).toBe(1));
+  await click("Stelle markieren");
   for (let press = 0; press < 12; press += 1) {
     fireEvent.keyDown(await pagesOfPlan(), { key: "Enter" });
   }
@@ -787,6 +828,29 @@ test("a new chat begins with a marked place", async () => {
     expect(called("begin_chat").at(-1)?.places).toEqual([markOf(1, [0, 0, 1000, 1000])])
   );
   await screen.findByText("Plane eine Stunde.");
+  expect(marks()).toEqual([]);
+});
+
+test("marked places keep a new chat, until it gets another class", async () => {
+  settings = { ...SETTINGS, files: { open: true, width: 440 } };
+  render(<App />);
+  await click("Neuer Chat in neuem Tab");
+  const choose = async (name: string) => {
+    fireEvent.click(await screen.findByRole("combobox"));
+    fireEvent.click(screen.getByRole("option", { name }));
+  };
+  await choose("8b Geografie");
+  await click("Plan.docx");
+  await click("Stelle markieren");
+  fireEvent.keyDown(await pagesOfPlan(), { key: "Enter" });
+  expect(marks()[0].length).toBe(1);
+  await click("10c Mathe");
+  expect(marks()).toEqual([]);
+  fireEvent.click(screen.getByRole("tab", { name: "Neuer Chat, 8b Geografie" }));
+  expect(marks()[0].length).toBe(1);
+  // They belong to files of the class.
+  await choose("10c Mathe");
+  await choose("8b Geografie");
   expect(marks()).toEqual([]);
 });
 

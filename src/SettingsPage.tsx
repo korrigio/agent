@@ -68,7 +68,6 @@ const WORDINGS: Record<Wording, string> = {
 /** Everything that the teacher can set, in one place, with a menu of its points. */
 export function SettingsPage(
   {
-    hidden,
     point,
     onPoint,
     accounts,
@@ -86,8 +85,6 @@ export function SettingsPage(
     backup,
     onFeedback,
   }: {
-    /** Something else stands in its place for a moment. */
-    hidden: boolean;
     /** The open one. */
     point: Point;
     onPoint: (point: Point) => void;
@@ -143,7 +140,7 @@ export function SettingsPage(
     );
   };
   return (
-    <div className="settings" hidden={hidden}>
+    <div className="settings">
       <h1>Einstellungen</h1>
       <nav aria-label="Bereiche der Einstellungen">
         {(Object.keys(POINTS) as Point[]).map((one) => (
@@ -251,7 +248,7 @@ export function SettingsPage(
       )}
       {section(
         "backup",
-        <BackupPoint backup={backup} isShown={!hidden && point === "backup"} />,
+        <BackupPoint backup={backup} isShown={point === "backup"} />,
       )}
       {section("about", <AboutApp onFeedback={onFeedback} />)}
     </div>

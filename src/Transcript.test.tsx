@@ -8,6 +8,7 @@ import type { Channel } from "@tauri-apps/api/core";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { AllAttached } from "./Attached.tsx";
 import type {
   Conversation_Serialize as Talk,
   Item_Serialize as Item,
@@ -134,7 +135,8 @@ const shownChat = (chat: number, place?: { item: number }) => (
     positions={positions}
     access={{ connected: ["chatGpt"], freeGemini: false }}
     drafts={new Map()}
-    attached={new Map()}
+    unsent={{ problems: new Map(), tell: vi.fn(), sending: new Set(), setSending: vi.fn() }}
+    attached={new AllAttached()}
     speech={SILENT}
     choices={new Map()}
     noticed={{ services: ["chatGpt"], onRead: vi.fn() }}

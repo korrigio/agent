@@ -5,9 +5,9 @@ const GAP = 6;
 
 /**
  * What every menu does that a button opens: it finds its place in the window and closes as soon as the teacher does something
- * else. `box` belongs to the element around both, `button` to the button.
+ * else. `box` belongs to the element around both, `button` to the button. `edge` is the one at which both end.
  */
-export function useMenu() {
+export function useMenu(edge: "left" | "right" = "left") {
   /** Where the menu stands in the window while it is open. */
   const [place, setPlace] = useState<CSSProperties>();
   const isOpen = place !== undefined;
@@ -20,14 +20,15 @@ export function useMenu() {
     if (!button.current) return;
     // On macOS a click alone does not do this, and the keys would go nowhere.
     button.current.focus({ preventScroll: true });
-    const { top, bottom, left } = button.current.getBoundingClientRect();
+    const { top, bottom, left, right } = button.current.getBoundingClientRect();
     const { innerWidth, innerHeight } = globalThis;
     const below = innerHeight - bottom;
     setPlace({
       ...(top > below ? { bottom: innerHeight - top + GAP } : { top: bottom + GAP }),
       maxHeight: Math.max(top, below) - 2 * GAP,
-      left,
-      maxWidth: innerWidth - left - GAP,
+      ...(edge === "left"
+        ? { left, maxWidth: innerWidth - left - GAP }
+        : { right: innerWidth - right, maxWidth: right - GAP }),
     });
   };
 

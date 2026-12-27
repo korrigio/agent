@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Notice } from "./Accounts.tsx";
 import type { Service } from "./bindings.ts";
 
@@ -17,10 +17,20 @@ export function useNotice({ services, onRead }: Noticed, freeGemini: boolean): {
     { service: Service; answer: (agrees: boolean) => void } | null
   >(null);
 
+  /** Answers what waits, if something does. */
+  const answerOpen = useRef((_agrees: boolean) => {});
+  // Whoever goes to another tab without an answer has not agreed. A page that is only hidden keeps its state, so the notice has to
+  // go as well.
+  useEffect(() => () => {
+    answerOpen.current(false);
+    setAsked(null);
+  }, []);
+
   const mayGoTo = (service: Service) =>
-    services.includes(service)
-      ? Promise.resolve(true)
-      : new Promise<boolean>((answer) => setAsked({ service, answer }));
+    services.includes(service) ? Promise.resolve(true) : new Promise<boolean>((answer) => {
+      answerOpen.current = answer;
+      setAsked({ service, answer });
+    });
 
   const close = (agrees: boolean) => {
     if (!asked) return;

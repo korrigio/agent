@@ -18,6 +18,7 @@ import {
 import { DocumentView } from "./DocumentView.tsx";
 import { FileList, type History, Undo } from "./Files.tsx";
 import { IconButton } from "./IconButton.tsx";
+import type { DocumentPlace } from "./Pages.tsx";
 import { ask, explain } from "./problems.ts";
 import { useAction, useChanges, useLatest } from "./useAction.ts";
 
@@ -53,14 +54,32 @@ export const filesOf = (items: Item[]) => [...usedFiles(items).keys()].reverse()
 
 /** The files of the class on the right of a chat, and one of them as a document. */
 export function FilesPanel(
-  { known, chats, ofChat, shown, places, width, onShow, onMark, onWidth, onClose, onChanged }: {
+  {
+    known,
+    tab,
+    chats,
+    ofChat,
+    shown,
+    placeIn,
+    places,
+    width,
+    onShow,
+    onMark,
+    onWidth,
+    onClose,
+    onChanged,
+  }: {
     known: Class;
+    /** The number of the open tab. Two tabs with the same document can be at different pages of it. */
+    tab: number;
     /** A new list of them can mean that the agent has saved something. */
     chats: ChatEntry[];
     /** The files that the open chat has used, the newest first. */
     ofChat: string[];
     /** The document that is shown, and a page of it to go to. */
     shown: { path: string; page?: number } | null;
+    /** Where the teacher was in this document of the tab. */
+    placeIn: (path: string) => DocumentPlace;
     /** What is marked for the next message. */
     places: MarkedPlace[];
     onMark: (place: MarkedPlace) => void;
@@ -160,7 +179,8 @@ export function FilesPanel(
       </div>
       {path !== null && (
         <DocumentView
-          key={path}
+          key={`${tab} ${path}`}
+          place={placeIn(path)}
           classId={id}
           path={path}
           start={shown ?? undefined}

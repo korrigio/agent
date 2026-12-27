@@ -18,6 +18,7 @@ mod photo;
 mod settings;
 pub mod snapshot;
 pub mod speech;
+mod title_row;
 mod web;
 mod window;
 pub mod workspace;
@@ -126,13 +127,19 @@ fn set_up(app: &mut App) -> Result<(), Box<dyn Error>> {
     app.manage(files);
     let window = app.config().app.windows.first().cloned();
     let window = window.ok_or("the configuration has no window")?;
-    let window = WebviewWindowBuilder::from_config(app, &window)?
+    #[cfg(target_os = "macos")]
+    if let Err(error) = title_row::set_menu_bar(app.handle()) {
+        eprintln!("the menu bar could not be made: {error}");
+    }
+    let window = title_row::without_title_bar(WebviewWindowBuilder::from_config(app, &window)?)
         // The links in the search suggestions of Google want a new window.
         .on_new_window(|address, _| {
             let _ = window::open_in_browser(address.as_str());
             NewWindowResponse::Deny
         })
         .build()?;
+    #[cfg(target_os = "linux")]
+    title_row::add_shadow(&window);
     tauri::async_runtime::spawn(messages::tell(window.clone(), agent));
     let handle = app.handle().clone();
     window.on_window_event(move |event| {
@@ -257,6 +264,8 @@ fn commands() -> Builder<tauri::Wry> {
             window::add_feedback_picture,
             window::take_screenshot,
             window::send_feedback,
+            window::change_window,
+            window::window_shape,
         ])
         .error_handling(ErrorHandlingMode::Result)
 }

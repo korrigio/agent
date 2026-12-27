@@ -1,4 +1,5 @@
 import {
+  AppWindow,
   ChevronDown,
   ChevronUp,
   CircleCheck,
@@ -17,7 +18,7 @@ const FIRST = 3;
 /** So many of the latest chats the bar shows, and older ones that are active. */
 const LATEST = 8;
 
-const STATES: Record<ChatState, { icon: LucideIcon; word: string }> = {
+export const STATES: Record<ChatState, { icon: LucideIcon; word: string }> = {
   working: { icon: LoaderCircle, word: "Arbeitet" },
   asks: { icon: MessageCircleQuestionMark, word: "Wartet auf dich" },
   paused: { icon: CirclePause, word: "Angehalten" },
@@ -25,12 +26,14 @@ const STATES: Record<ChatState, { icon: LucideIcon; word: string }> = {
 };
 
 /** Chats with their state, in the order in which they come. */
-export function ChatList({ chats, first = FIRST, open, classNames, onOpen, onDeleted }: {
+export function ChatList({ chats, first = FIRST, open, inTabs, classNames, onOpen, onDeleted }: {
   chats: ChatEntry[];
   /** So many are visible at first. */
   first?: number;
   /** The chat that is open beside the list. */
   open: number | null;
+  /** The chats that have a tab. */
+  inTabs: ReadonlySet<number>;
   /** Names of classes by their number, for chats of different classes in one list. */
   classNames?: Map<number, string>;
   onOpen: (chat: ChatEntry) => void;
@@ -59,7 +62,15 @@ export function ChatList({ chats, first = FIRST, open, classNames, onOpen, onDel
                   onClick={() => onOpen(chat)}
                 >
                   <Icon />
-                  <strong>{chat.name}</strong>
+                  <strong>
+                    {chat.name}
+                    {inTabs.has(chat.id) && (
+                      <>
+                        {" "}
+                        <AppWindow aria-label="In einem Tab offen" role="img" />
+                      </>
+                    )}
+                  </strong>
                   <span>
                     <em>{isNew && "Neu: "}{word}</em>
                     {className && <span>{className}</span>}
@@ -101,11 +112,12 @@ export function latestOf(chats: ChatEntry[]): ChatEntry[] {
 }
 
 /** The chats of all classes between which the teacher changes with one click. */
-export function LatestChats({ chats, open, classNames, onOpen, onDeleted }: {
+export function LatestChats({ chats, open, inTabs, classNames, onOpen, onDeleted }: {
   /** All chats, the newest first. */
   chats: ChatEntry[];
   /** The chat that is open beside the bar. */
   open: number | null;
+  inTabs: ReadonlySet<number>;
   classNames: Map<number, string>;
   onOpen: (chat: ChatEntry) => void;
   onDeleted: (chat: number) => void;
@@ -119,6 +131,7 @@ export function LatestChats({ chats, open, classNames, onOpen, onDeleted }: {
         chats={latest}
         first={latest.length}
         open={open}
+        inTabs={inTabs}
         classNames={classNames}
         onOpen={onOpen}
         onDeleted={onDeleted}

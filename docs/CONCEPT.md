@@ -137,7 +137,11 @@ The app looks like a part of Korrigio: the same logo with the name "Korrigio Age
 same set (Lucide). Icons help to recognise things at a glance. Where an icon stands alone, its meaning appears when the mouse or the
 keyboard reaches it.
 
-- **Left: chats and classes.** The same bar on every page, also with the settings and "So funktioniert's". The latest chats of all
+- **At the top: what is open.** One row takes the place of the title bar. The logo opens a menu. Beside it are the tabs, as in a browser:
+  the start page is always the first, and each chat, the calendar, the settings and the pages of a class have one of their own. A tab of a chat shows whether the agent works,
+  has a question or is finished. Closing one ends and deletes nothing, and every tab is as the teacher left it, with what they have written and the files beside it. After a restart the
+  same tabs are there. "Feedback" stands on the right.
+- **Left: chats and classes.** Everything there is, while the tabs are what is open now. The same bar on every page, also with the settings and "So funktioniert's". The latest chats of all
   classes stand at the top, those that wait for the teacher first, so that one click changes between classes. Older chats stay below them
   while they work, wait for the teacher or have something new. Then come the classes, and the open one has all its chats. A chat is renamed
   and deleted right there. A search finds words in all chats.
@@ -159,7 +163,8 @@ keyboard reaches it.
 folder, and, if the teacher likes, a talk with the agent to get to know each other. It says why a folder is needed, that the agent
 cannot open any other folder, that every change can be undone, and that messages, what the agent reads, the dates and lessons of the class and its web searches go
 to OpenAI or Google. What an AI agent is and how it differs from a chat with an AI is explained there too, in a few sentences and with a picture; on
-the first start this is closed until the teacher wants to know it. The explanation stays available as "So funktioniert's". **Every later start** begins with a message field and a choice of the class.
+the first start this is closed until the teacher wants to know it. The explanation stays available as "So funktioniert's". **Every later start** brings back the tabs of the last time. The
+start page has a message field and a choice of the class.
 With a timetable the next lessons stand below them, see "Calendar and timetable".
 
 **Settings** has everything in one place, divided into points: AI accounts, model and thoroughness, memory, wording, templates, speaking, messages of

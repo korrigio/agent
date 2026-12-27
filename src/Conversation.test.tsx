@@ -2,6 +2,7 @@ import type { Channel } from "@tauri-apps/api/core";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { AllAttached } from "./Attached.tsx";
 import type {
   AiProblem,
   Choice,
@@ -13,7 +14,7 @@ import type {
 } from "./bindings.ts";
 import { Conversation } from "./Conversation.tsx";
 import { NewChat } from "./NewChat.tsx";
-import { agent, SILENT, talk } from "./testChat.ts";
+import { agent, SILENT, talk, WithUnsent } from "./testChat.ts";
 
 const QUESTION: Item = {
   kind: "teacher",
@@ -93,7 +94,7 @@ const alert = () => screen.queryByRole("alert")?.textContent;
 const talking = (connected: Service[], freeGemini: boolean) => ({
   access: { connected, freeGemini },
   drafts,
-  attached: new Map(),
+  attached: new AllAttached(),
   speech: SILENT,
   choices,
   noticed: { services: noticed, onRead: events.onRead },
@@ -107,16 +108,34 @@ async function show(
 ) {
   const props = talking(connected, freeGemini);
   if (!stored) {
-    return render(<NewChat classId={3} wanted={wanted} {...props} onBegun={events.onBegun} />);
+    return render(
+      <WithUnsent>
+        {(unsent) => (
+          <NewChat
+            place="new in 3"
+            classId={3}
+            wanted={wanted}
+            {...props}
+            unsent={unsent}
+            onBegun={events.onBegun}
+          />
+        )}
+      </WithUnsent>,
+    );
   }
   render(
-    <Conversation
-      chat={4}
-      {...props}
-      positions={new Map()}
-      onItems={events.onItems}
-      onOpenFile={events.onOpenFile}
-    />,
+    <WithUnsent>
+      {(unsent) => (
+        <Conversation
+          unsent={unsent}
+          chat={4}
+          {...props}
+          positions={new Map()}
+          onItems={events.onItems}
+          onOpenFile={events.onOpenFile}
+        />
+      )}
+    </WithUnsent>,
   );
   await vi.waitFor(() => expect(screen.queryByRole("button", { name: /^Modell/ })).not.toBeNull());
 }
@@ -357,13 +376,18 @@ test("says why a chat cannot be shown", async () => {
   stored = talk([]);
   refusals.open_chat = { kind: "historyUnavailable" };
   render(
-    <Conversation
-      chat={4}
-      {...talking(["chatGpt"], false)}
-      positions={new Map()}
-      onItems={events.onItems}
-      onOpenFile={events.onOpenFile}
-    />,
+    <WithUnsent>
+      {(unsent) => (
+        <Conversation
+          unsent={unsent}
+          chat={4}
+          {...talking(["chatGpt"], false)}
+          positions={new Map()}
+          onItems={events.onItems}
+          onOpenFile={events.onOpenFile}
+        />
+      )}
+    </WithUnsent>,
   );
   await vi.waitFor(() => expect(alert()).toMatch(/Chats lassen sich nicht laden/));
   expect(input().disabled).toBe(true);
@@ -612,13 +636,18 @@ test("says in plain words what the agent did", async () => {
 test("names saved files without a link when their class is gone", async () => {
   stored = talk([saved]);
   render(
-    <Conversation
-      chat={4}
-      {...talking(["chatGpt"], false)}
-      positions={new Map()}
-      onItems={events.onItems}
-      onOpenFile={null}
-    />,
+    <WithUnsent>
+      {(unsent) => (
+        <Conversation
+          unsent={unsent}
+          chat={4}
+          {...talking(["chatGpt"], false)}
+          positions={new Map()}
+          onItems={events.onItems}
+          onOpenFile={null}
+        />
+      )}
+    </WithUnsent>,
   );
   await screen.findByText(/Gespeichert: „Blatt.docx“/);
   expect(screen.queryByRole("button", { name: /Blatt/ })).toBeNull();

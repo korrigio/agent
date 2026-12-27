@@ -172,12 +172,18 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
   gets into a log. The key of a message comes from its content, so a second try after a lost answer stores nothing twice. The picture of the window is made by the
   web view itself (`src-tauri/src/snapshot.rs`), because a page that draws itself loses the pages of documents in WebKit.
 - What lies over a page to be filled in is a `Dialog` (`src/Dialog.tsx`). The question before something is deleted is a `DeleteQuestion`.
-- A list to choose from is a `ListMenu` (`src/ListMenu.tsx`), which `ClassMenu` uses as well. In the window everything about days is in
+- A list to choose from is a `ListMenu` (`src/ListMenu.tsx`), which `ClassMenu` uses as well. A list of things to do is an `ActionMenu`. In the window everything about days is in
   `src/days.ts`.
+- What is open is in tabs. `src/tabs.ts` has the rules as pure functions, `src/useTabs.ts` the state and the keys, `src/TabRow.tsx` the row. Only the page of the open tab is mounted. So what a
+  chat has to keep lies outside of it, by the place of its message (`drafts`, `attached`, `marks`, `choices`, `useUnsent.ts`) or by tab (the panel with the files, the place in a document). The pages in `KEPT` in
+  `src/App.tsx` stay hidden instead, without effects. What a page begins and finishes later names its tab (`row.begin`), because the teacher can be in another one. The settings store the
+  tabs only after those of the last time are back.
+- The row is also the title bar (`src-tauri/src/title_row.rs`): Tauri moves the window at `data-tauri-drag-region`, and `src-tauri/capabilities/main.json` allows only that. Everything else goes
+  through the app's own commands, as always. On macOS the app has its own menu bar, because the usual one closes the window with Cmd+W.
 - The bar on the left is the same on every page (`src/Bar.tsx`); `src/App.tsx` decides which page stands beside it. A chat
   and a new one use the same message field (`src/MessageField.tsx`).
 - Colours are only the variables at the top of `src/style.css`, which come from Korrigio's website; icons are from Lucide. A button that is
-  only an icon is an `IconButton`, which shows its name with the mouse and the keyboard. The frame around what the keyboard is on always takes its colour from
+  only an icon is an `IconButton`, which shows its name with the mouse and the keyboard (`src/useTip.tsx`). The frame around what the keyboard is on always takes its colour from
   `--ring`, which disappears after the mouse was used (`src/watchMouse.ts`). In a list, what is under the mouse has `--hover` and what is open `--tint`.
 - When the app contains something new or another version, run `python3 notices/generate.py`; `deno task test` fails until
   then. What a package contains without naming it belongs in `notices/inside.json`. The script stops when an entry there

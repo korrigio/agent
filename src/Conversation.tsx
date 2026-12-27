@@ -30,6 +30,7 @@ import { positionIn, type ReadingPosition } from "./readingPosition.ts";
 import { Transcript, type TranscriptHandle } from "./Transcript.tsx";
 import { type Noticed, useNotice } from "./useNotice.tsx";
 import type { Speech } from "./useSpeech.ts";
+import type { Unsent } from "./useUnsent.ts";
 
 /** The chat after the next thing that happened in it. */
 function after(talk: Talk | null, step: Progress): Talk | null {
@@ -73,6 +74,7 @@ export type Talking = {
   /** Models and levels that were chosen for them. */
   choices: Map<string, Choice>;
   noticed: Noticed;
+  unsent: Unsent;
   /** The places in documents that the teacher has marked for the next message. */
   marked?: Marked;
   /** Goes to where a service can be connected. */
@@ -95,6 +97,7 @@ export function Conversation(
     speech,
     choices,
     noticed,
+    unsent,
     marked,
     onConnect,
     place,
@@ -113,7 +116,8 @@ export function Conversation(
   } & Talking,
 ) {
   const [talk, setTalk] = useState<Talk | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [ownProblem, setProblem] = useState<string | null>(null);
+  const problem = ownProblem ?? unsent.problems.get(`${chat}`);
   const transcript = useRef<TranscriptHandle>(null);
 
   useEffect(() => {
@@ -163,11 +167,12 @@ export function Conversation(
   /** Does something from which on the agent works with this choice. Says whether it was done. */
   const goOn = async (choice: Choice, command: () => ReturnType<typeof commands.sendMessage>) => {
     setProblem(null);
+    unsent.tell(`${chat}`, null);
     if (!await mayGoTo(serviceOf(choice))) return false;
     transcript.current?.toEnd();
     const result = await ask(command(), explain);
     if ("message" in result) {
-      setProblem(result.message);
+      unsent.tell(`${chat}`, result.message);
       return false;
     }
     choose(null);
@@ -252,6 +257,7 @@ export function Conversation(
         drafts={drafts}
         attached={attached}
         speech={speech}
+        unsent={unsent}
         marked={marked}
         placeholder="Antworte dem Agenten"
         disabled={!talk || lost}

@@ -1,5 +1,5 @@
 import { LoaderCircle, X } from "lucide-react";
-import { type ReactNode, useCallback, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useReducer } from "react";
 import {
   type Added_Serialize as Added,
   commands,
@@ -14,8 +14,56 @@ import { IconButton } from "./IconButton.tsx";
 import { ask, explain, explainRefused } from "./problems.ts";
 import { useDrops } from "./useDrops.ts";
 
-/** The files that wait for a message, by its place like the texts. The app itself keeps their contents. */
-export type AllAttached = Map<string, WaitingFile[]>;
+/** What is known about adding files at a place, besides those that wait there. */
+type Adding = {
+  /** So many times something is just being read. */
+  reading: number;
+  refused: Refused[];
+  problem: string | null;
+};
+const NOTHING: Adding = { reading: 0, refused: [], problem: null };
+
+/**
+ * The files that wait for a message, by its place like the texts. The app itself keeps their contents. They can still be read
+ * while the teacher is in another tab, so everything about that is here and not in the message field.
+ */
+export class AllAttached extends Map<string, WaitingFile[]> {
+  readonly #adding = new Map<string, Adding>();
+  readonly #fields = new Set<() => void>();
+  readonly #last = new Map<string, Promise<unknown>>();
+
+  addingAt = (place: string) => this.#adding.get(place) ?? NOTHING;
+
+  /** Changes both, and every field that can be seen shows it. */
+  change(place: string, files: WaitingFile[], adding: Partial<Adding> = {}) {
+    this.set(place, files);
+    this.#adding.set(place, { ...this.addingAt(place), ...adding });
+    this.#fields.forEach((redraw) => redraw());
+  }
+
+  /** Neither a file waits here nor anything that the teacher has to know about one. */
+  isEmptyAt(place: string) {
+    const { reading, refused, problem } = this.addingAt(place);
+    return !this.get(place)?.length && reading === 0 && refused.length === 0 && problem === null;
+  }
+
+  override delete(place: string) {
+    this.#adding.delete(place);
+    return super.delete(place);
+  }
+
+  /** One after the other at each place, because each time the app has to know what waits there already. */
+  inTurn(place: string, add: () => Promise<void>) {
+    const adding = (this.#last.get(place) ?? Promise.resolve()).then(add);
+    this.#last.set(place, adding);
+    return adding;
+  }
+
+  watch(redraw: () => void) {
+    this.#fields.add(redraw);
+    return () => void this.#fields.delete(redraw);
+  }
+}
 
 /** Photos and files for the message of this place, which the teacher chooses, pastes or drags into the window. */
 export function useAttached(
@@ -26,34 +74,28 @@ export function useAttached(
     takesDrops: boolean;
   },
 ) {
-  const [files, setFiles] = useState(all.get(place) ?? []);
-  /** So many times something is just being read. */
-  const [reading, setReading] = useState(0);
-  const [refused, setRefused] = useState<Refused[]>([]);
-  const [problem, setProblem] = useState<string | null>(null);
-  const last = useRef<Promise<unknown>>(Promise.resolve());
+  const [, redraw] = useReducer((count: number) => count + 1, 0);
+  useEffect(() => all.watch(redraw), [all]);
+  const files = all.get(place) ?? [];
+  const { reading, refused, problem } = all.addingAt(place);
 
-  const change = useCallback((changed: (files: WaitingFile[]) => WaitingFile[]) => {
-    const next = changed(all.get(place) ?? []);
-    all.set(place, next);
-    setFiles(next);
-  }, [place, all]);
-
-  /** One after the other, because each time the app has to know what waits already. */
   const add = useCallback((source: FileSource) => {
-    setReading((count) => count + 1);
-    const adding = last.current.then(async () => {
-      const beside = (all.get(place) ?? []).map(({ id }) => id);
+    const waiting = () => all.get(place) ?? [];
+    all.change(place, waiting(), { reading: all.addingAt(place).reading + 1 });
+    return all.inTurn(place, async () => {
+      if (!all.has(place)) return;
+      const beside = waiting().map(({ id }) => id);
       const result = await ask(commands.addFiles(source, beside), explain);
       const added: Added = "message" in result ? { files: [], refused: [] } : result.data;
-      setProblem("message" in result ? result.message : null);
-      setRefused(added.refused);
-      change((files) => [...files, ...added.files]);
-      setReading((count) => count - 1);
+      // The chat was deleted meanwhile, or what the files belong to was discarded.
+      if (!all.has(place)) return forget(added.files);
+      all.change(place, [...waiting(), ...added.files], {
+        reading: all.addingAt(place).reading - 1,
+        refused: added.refused,
+        problem: "message" in result ? result.message : null,
+      });
     });
-    last.current = adding;
-    return adding;
-  }, [place, all, change]);
+  }, [place, all]);
 
   const drops = useDrops(takesDrops, () => void add("drop"));
 
@@ -65,13 +107,14 @@ export function useAttached(
     isOver: drops.isOver,
     add,
     onRemove: (file: WaitingFile) => {
-      change((files) => files.filter((one) => one !== file));
+      all.change(place, (all.get(place) ?? []).filter((one) => one !== file));
       forget([file]);
     },
     /** These are on their way to the agent. */
     onSent: (sent: WaitingFile[]) => {
-      setRefused([]);
-      change((files) => files.filter((one) => !sent.includes(one)));
+      if (!all.has(place)) return;
+      const left = (all.get(place) ?? []).filter((one) => !sent.includes(one));
+      all.change(place, left, { refused: [] });
     },
   };
 }

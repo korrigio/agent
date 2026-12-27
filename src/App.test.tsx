@@ -84,6 +84,9 @@ const SETTINGS: Settings = {
   silent: false,
   state: null,
   calendarSpan: null,
+  tabs: [],
+  openTab: null,
+  tabsExplained: true,
 };
 const FIRST_START: Settings = { ...SETTINGS, introduced: false, noticed: [] };
 
@@ -140,9 +143,13 @@ type Command =
   | "read_occasions"
   | "read_situation"
   | "read_remarks"
-  | "search_chats";
+  | "search_chats"
+  | "change_window"
+  | "window_shape";
 
 let calls: [string, unknown][];
+/** The settings as they are stored now, without the tabs. Storing only those is not among the calls. */
+let others: string;
 let answers: Record<Command, (input?: unknown) => unknown>;
 let accounts: { chatGpt: Account; gemini: Account };
 let chats: ChatEntry[];
@@ -175,6 +182,7 @@ const handed = (
     ...rest,
   },
 });
+const without = ({ tabs: _tabs, openTab: _open, ...rest }: Settings) => rest;
 const fail = (problem: Problem) => () => Promise.reject(problem);
 
 beforeEach(() => {
@@ -249,8 +257,20 @@ beforeEach(() => {
     read_situation: fail({ kind: "lessonGone" }),
     read_remarks: () => [],
     search_chats: () => [],
+    change_window: () => null,
+    window_shape: () => ({ maximized: false, fullscreen: false }),
   };
+  others = "";
   mockIPC((command, input) => {
+    if (command === "write_settings") {
+      const rest = without((input as { settings: Settings }).settings);
+      const result = answers.write_settings(input);
+      others ||= JSON.stringify(without(answers.read_settings() as Settings));
+      if (JSON.stringify(rest) === others) return result;
+      others = JSON.stringify(rest);
+      calls.push([command, { settings: { ...rest, tabs: [], openTab: null } }]);
+      return result;
+    }
     calls.push([command, input]);
     if (command === "ai_accounts") return structuredClone(accounts);
     if (command === "watch_messages") {
@@ -294,6 +314,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const tab = (name: string | RegExp) => screen.getByRole("tab", { name });
+const toStart = () => fireEvent.click(tab("Startseite"));
 const heading = () => screen.getByRole("heading", { level: 1 }).textContent;
 const alert = () => screen.queryByRole("alert")?.textContent;
 const called = (command: Command) => calls.filter(([name]) => name === command);
@@ -304,6 +326,9 @@ async function start(name = "8b Geografie") {
   fireEvent.click(await screen.findByRole("button", { name }));
   await vi.waitFor(() => expect(called("list_files").length).toBe(1));
 }
+
+/** Waits until every answer that is there has been taken in. */
+const settle = () => act(async () => void await new Promise((done) => setTimeout(done)));
 
 /** Waits until the window can be used again. */
 const isReady = () =>
@@ -357,7 +382,7 @@ test("shows all classes first and opens one with a click", async () => {
   }
   // With one folder its name says nothing new.
   expect(screen.queryByText("Unterricht 8b")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Startseite" }));
+  toStart();
   await screen.findByRole("heading", START);
   expect(names()).toEqual(["8b Geografie", "10c Mathe"]);
   answers.list_files = () => ({ ...listing, ...maths });
@@ -473,7 +498,7 @@ test("the first start explains the app and leads to the first class", async () =
     ["write_settings", { settings: read }],
     ["write_settings", { settings: { ...read, introduced: true } }],
   ]);
-  await click("Startseite");
+  toStart();
   await screen.findByRole("heading", START);
 });
 
@@ -555,7 +580,7 @@ test("the first start ends with a talk if the teacher likes", async () => {
       ["write_settings", { settings: { ...FIRST_START, noticed: ["chatGpt"], introduced: true } }],
     )
   );
-  await click("Startseite");
+  toStart();
   await screen.findByRole("heading", START);
 });
 
@@ -721,19 +746,19 @@ test("a menu divides the settings, and only the open point is shown", async () =
     expect(Object.values(contents).filter((one) => isShown(screen.getByText(one)))).toEqual([text]);
   }
   // The point stays open until the app is closed.
-  await click("Startseite");
+  toStart();
   await click("Einstellungen");
   expect(openPoints()).toEqual(["Über die App"]);
 });
 
-test("the calendar stands below the start page and needs no AI", async () => {
+test("the calendar stands in the bar and needs no AI", async () => {
   accounts = { chatGpt: NONE, gemini: NONE };
   render(<App />);
   await click("Kalender");
   await screen.findByRole("heading", { name: "Kalender", level: 1 });
-  const links = within(screen.getByRole("navigation", { name: "Startseite und Kalender" }));
+  const links = within(screen.getByRole("navigation", { name: "Kalender" }));
   expect(links.getAllByRole("button").map((one) => [one.textContent, one.ariaCurrent]))
-    .toEqual([["Startseite", null], ["Kalender", "page"]]);
+    .toEqual([["Kalender", "page"]]);
   expect(called("renew_holidays").length).toBe(0);
   // The agent enters something in another chat.
   const before = called("read_calendar").length;
@@ -757,7 +782,7 @@ test("the holidays of the chosen state are renewed at the start and with every c
     ["write_settings", { settings: { ...SETTINGS, state: "HE" } }],
   ]);
   // The calendar can be opened weeks after the start.
-  await click("Startseite");
+  toStart();
   fireEvent.click(screen.getByRole("button", { name: "Kalender" }));
   await vi.waitFor(() => expect(renewed().length).toBe(3));
   expect(called("read_calendar").at(-1)).toEqual(["read_calendar", { state: "HE" }]);
@@ -856,7 +881,7 @@ test("the start page begins a chat in the chosen class or in none", async () => 
   fireEvent.change(screen.getByLabelText("Nachricht"), { target: { value: "Los." } });
   // Both stay while the teacher looks at something else.
   await click("Einstellungen");
-  await click("Startseite");
+  toStart();
   expect(classMenu().ariaLabel).toBe("Klasse: 10c Mathe");
   const begin = (id: number, inClass: number | null) => () => {
     chats = [chat(id, { class: inClass, state: "working" }), ...chats];
@@ -870,7 +895,7 @@ test("the start page begins a chat in the chosen class or in none", async () => 
   expect(heading()).toBe("10c Mathe");
   expect(called("begin_chat")[0][1]).toMatchObject({ class: 2, text: "Los." });
 
-  await click("Startseite");
+  toStart();
   await screen.findByRole("heading", START);
   expect(classMenu().ariaLabel).toBe("Klasse: Ohne Klasse");
   expect(screen.getByLabelText<HTMLTextAreaElement>("Nachricht").value).toBe("");
@@ -942,8 +967,9 @@ test("the settings hold the model and thoroughness for new chats", async () => {
   expect(called("write_settings")[0][1]).toEqual({ settings: { ...SETTINGS, newChats } });
   expect(radio(/Astra/).checked).toBe(true);
   store();
+  answers.write_settings = () => null;
   await vi.waitFor(() => expect(radio(/Neon/).checked).toBe(true));
-  await click("Startseite");
+  toStart();
   expect((await screen.findByRole("button", { name: MENU })).textContent)
     .toBe("Gemini 4 Neon · Ausgewogen");
 
@@ -1145,7 +1171,7 @@ test("a history and missing folders that are read again are the newest ones", as
   await act(() => Promise.resolve(answer()));
   expect(document.querySelector(".versions")).toBeNull();
 
-  await click("Startseite");
+  toStart();
   const gone = { class: 7, className: "8b Geografie", name: "8b", location: "/weg" };
   for (const older of [() => [], fail({ kind: "failed" })]) {
     await overtake("missing_folders", older, () => [gone]);
@@ -1231,12 +1257,12 @@ test("prepares a lesson in a new chat, which begins with the first message", asy
   // It can be taken away, and with "Neuer Chat" it is not chosen either.
   await click("Nicht für diese Stunde");
   expect(chosen()).toBeNull();
-  await click("Startseite");
+  toStart();
   await choose();
   expect(chosen()).toBeTruthy();
   await click("Neuer Chat");
   expect(chosen()).toBeNull();
-  await click("Startseite");
+  toStart();
   await choose();
   expect(called("begin_chat")).toEqual([]);
 
@@ -1356,7 +1382,7 @@ test("the calendar stays as the teacher wants to see it", async () => {
       settings: { calendarSpan: "month" },
     })
   );
-  await click("Startseite");
+  toStart();
   await click("Kalender");
   expect(await pressed("Monat")).toBe("true");
 });
@@ -1371,7 +1397,7 @@ test("an exam is prepared in the same way", async () => {
   screen.getByText(/Für die Prüfung „Globus“/);
   await click("Nicht für diese Prüfung");
   expect(screen.queryByText(/Für die Prüfung/)).toBeNull();
-  await click("Startseite");
+  toStart();
   fireEvent.click(await screen.findByRole("button", { name: "Noch nichts vorbereitet" }));
   answers.begin_chat = fail({ kind: "failed" });
   fireEvent.change(screen.getByRole("textbox"), { target: { value: "Los." } });
@@ -1425,7 +1451,7 @@ test("only a chat with a class can prepare lessons", async () => {
   };
   await open("Globus");
   screen.getByRole("button", { name: "Stunden zuordnen" });
-  await click("Startseite");
+  toStart();
   await open("Idee");
   expect(screen.queryByRole("button", { name: "Stunden zuordnen" })).toBeNull();
 });
@@ -1527,8 +1553,10 @@ test("a class can be removed from a chat that got it while it was open", async (
     return tellChats();
   };
   await click("Klasse entfernen");
-  await screen.findByRole("heading", START);
   await vi.waitFor(() => expect(names()).toEqual(["10c Mathe", "Ohne Klasse"]));
+  // The chat goes on without a class, so its tab stays.
+  expect(heading()).toBe("Ohne Klasse");
+  screen.getByText("Gesagt in Chat 5");
 });
 
 test("a class with a new name has it on the whole page", async () => {
@@ -1813,15 +1841,15 @@ test("every page shows the latest chats, those that wait for the teacher first",
     expect.stringMatching(/^GlobusNeu: Wartet auf dich8b Geografie23.12.2026/),
     expect.stringMatching(/^WandertagWartet auf dich$/),
     expect.stringMatching(/^ZeitzonenArbeitet8b Geografie/),
-    expect.stringMatching(/^Chat 11Fertig/),
-    expect.stringMatching(/^Chat 9Fertig10c Mathe/),
-    expect.stringMatching(/^Chat 7Angehalten/),
+    expect.stringMatching(/^Chat 11 ?Fertig/),
+    expect.stringMatching(/^Chat 9 ?Fertig10c Mathe/),
+    expect.stringMatching(/^Chat 7 ?Angehalten/),
     expect.stringMatching(/^Chat 6/),
     expect.stringMatching(/^Chat 5/),
     // Older ones only when they work, wait or have something new.
-    expect.stringMatching(/^Chat 4Wartet auf dich/),
-    expect.stringMatching(/^Chat 3Arbeitet/),
-    expect.stringMatching(/^Chat 2Neu: Fertig/),
+    expect.stringMatching(/^Chat 4 ?Wartet auf dich/),
+    expect.stringMatching(/^Chat 3 ?Arbeitet/),
+    expect.stringMatching(/^Chat 2 ?Neu: Fertig/),
   ];
   expect(rows()).toEqual(all);
   // They stay as they are when a class or another page is open.
@@ -1833,14 +1861,14 @@ test("every page shows the latest chats, those that wait for the teacher first",
   await screen.findByText("Gesagt in Globus");
   expect(heading()).toBe("8b Geografie");
   // It is not new any more, and keeps its place.
-  expect(rows()).toEqual([expect.stringMatching(/^GlobusWartet auf dich/), ...all.slice(1)]);
+  expect(rows()).toEqual([expect.stringMatching(/^Globus Wartet auf dich/), ...all.slice(1)]);
 });
 
 test("the classes can be used when the chats cannot be loaded", async () => {
   watching = { kind: "historyUnavailable" };
   await start();
   await vi.waitFor(() => expect(listed()).toEqual(closedFiles));
-  await click("Startseite");
+  toStart();
   expect(alert()).toMatch(/^Deine Chats fehlen hier.*Starte die App noch einmal/);
   expect(names().length).toBe(2);
 });
@@ -1876,7 +1904,7 @@ test("moves between chats while the agent works", async () => {
   chats = [chat(3, { state: "working" }), chat(2), chat(1, { class: 2, state: "working" })];
   await start();
   const latest = () => screen.getByRole("region", { name: "Letzte Chats" }).textContent;
-  await vi.waitFor(() => expect(latest()).toMatch(/Chat 1Arbeitet10c Mathe/));
+  await vi.waitFor(() => expect(latest()).toMatch(/Chat 1 ?Arbeitet10c Mathe/));
   // The folders of the class stay as they are until the agent has finished.
   const edit = screen.getByRole("button", { name: "Klasse bearbeiten" });
   const canEdit = () => edit.ariaDisabled !== "true";
@@ -1899,7 +1927,7 @@ test("moves between chats while the agent works", async () => {
   tellChats();
   await vi.waitFor(() => expect(canEdit()).toBe(true));
   await vi.waitFor(() => expect(called("list_files").length).toBe(before + 1));
-  expect(latest()).toMatch(/Chat 1Neu: Fertig10c Mathe/);
+  expect(latest()).toMatch(/Chat 1 ?Neu: Fertig10c Mathe/);
   await openChat("Chat 1");
   await screen.findByRole("heading", { name: "10c Mathe" });
   // A class that has got another name has it everywhere.
@@ -1907,16 +1935,16 @@ test("moves between chats while the agent works", async () => {
   answers.list_classes = () => [{ ...geography, name: "8b Erdkunde" }, maths];
   tellChats();
   await openChat("Chat 1");
-  await vi.waitFor(() => expect(latest()).toMatch(/Chat 3Neu: Fertig8b Erdkunde/));
+  await vi.waitFor(() => expect(latest()).toMatch(/Chat 3 ?Neu: Fertig8b Erdkunde/));
   chats = [chat(3), chat(1, { class: 2, isNew: true })];
   tellChats();
   // What the teacher sees right now is not new.
   await vi.waitFor(() =>
-    expect(latest()).toMatch(/Chat 3Fertig8b Erdkunde.*Chat 1Fertig10c Mathe/)
+    expect(latest()).toMatch(/Chat 3 ?Fertig8b Erdkunde.*Chat 1 ?Fertig10c Mathe/)
   );
   // Its row is marked, and a chat that was looked at stays one click away.
   const marked = document.querySelectorAll(".bar .chats [aria-current=page] strong");
-  expect([...marked].map((one) => one.textContent)).toEqual(["Chat 1", "Chat 1"]);
+  expect([...marked].map((one) => one.textContent)).toEqual(["Chat 1 ", "Chat 1 "]);
   await openChat("Chat 3");
   await screen.findByRole("heading", { name: "8b Erdkunde" });
 });
@@ -2012,8 +2040,8 @@ test("an open chat that is deleted among the latest ones closes", async () => {
     return tellChats();
   };
   await click("Chat löschen");
-  await screen.findByText("Was möchtest du vorbereiten?");
-  expect(heading()).toBe("8b Geografie");
+  await screen.findByRole("heading", START);
+  expect(screen.queryByRole("tab", { name: /Chat 3/ })).toBeNull();
 });
 
 test.each([["8b Geografie", 7], ["Ohne Klasse", null]])(
@@ -2082,15 +2110,14 @@ test("renames and deletes chats in the list", async () => {
   fireEvent.click(remove);
   expect(alert()).toBeUndefined();
 
-  // Without the open chat a new one can begin.
+  // The tab of the open chat goes with it.
   fireEvent.click(actions("Löschen", "Chat 3")[0]);
   answers.delete_chat = () => {
     chats = chats.slice(1);
     return tellChats();
   };
   await click("Chat löschen");
-  await screen.findByText("Was möchtest du vorbereiten?");
-  expect(heading()).toBe("8b Geografie");
+  await screen.findByRole("heading", START);
 });
 
 test("a chat that is opened while another one is deleted stays open", async () => {
@@ -2426,7 +2453,7 @@ test("saves a backup with or without older versions and says where it is", async
   expect(progress.getAttribute("value")).toBe("34");
 
   // It goes on while the teacher looks at something else.
-  fireEvent.click(button("Startseite"));
+  toStart();
   await screen.findByRole("heading", START);
   await finish(now, { location: "/media/stick/a.korrigio", megabytes: 230, leftOut: 2 });
   fireEvent.click(button("Einstellungen"));
@@ -2671,7 +2698,7 @@ test("takes a lesson along into another class, where it waits until it is sent",
 
   // It waits while the teacher is somewhere else.
   fireEvent.change(summary(), { target: { value: "Ziel: Orte schnell finden." } });
-  await click("Startseite");
+  toStart();
   await click("10c Mathe");
   expect(summary().value).toBe("Ziel: Orte schnell finden.");
   fireEvent.change(screen.getByLabelText("Nachricht"), { target: { value: "Mehr Übungen." } });
@@ -2719,6 +2746,36 @@ test("what was taken along can be discarded, and a message from before stays", a
   expect([ofOtherClass(), message()]).toEqual([null, "Angefangen"]);
   expect(screen.queryByText("22.docx")).toBeNull();
   expect(called("remove_files").at(-1)).toEqual(["remove_files", { files: [22] }]);
+
+  // Why it could not be sent goes with it, also when that comes only after it was discarded.
+  await take(24);
+  let refuse = () => {};
+  answers.begin_chat = () => new Promise((_, reject) => refuse = () => reject({ kind: "failed" }));
+  await click("Senden");
+  await vi.waitFor(() => expect(called("begin_chat").length).toBe(1));
+  refuse();
+  await screen.findByRole("alert");
+  await take(25);
+  expect(alert()).toBeUndefined();
+  fireEvent.click(button("Senden"));
+  await vi.waitFor(() => expect(called("begin_chat").length).toBe(2));
+  await click("Was aus der anderen Klasse kommt, verwerfen");
+  await take(26);
+  expect(button("Senden").disabled).toBe(false);
+  refuse();
+  await settle();
+  expect(alert()).toBeUndefined();
+  // Nor does the chat take the place of the next one, when it could be begun.
+  let begin = () => {};
+  answers.begin_chat = () => new Promise((done) => begin = () => done(6));
+  fireEvent.click(button("Senden"));
+  await vi.waitFor(() => expect(called("begin_chat").length).toBe(3));
+  await click("Was aus der anderen Klasse kommt, verwerfen");
+  await take(27);
+  begin();
+  await settle();
+  screen.getByText("27.docx");
+  expect(ofOtherClass()).not.toBeNull();
 
   // It goes with its class.
   await take(23);
@@ -2770,7 +2827,7 @@ test("what was taken along waits while a chosen lesson is prepared", async () =>
   await click(PREPARE);
   await isClosed();
   expect(ofOtherClass()).not.toBeNull();
-  await click("Startseite");
+  toStart();
   await click("Noch nichts vorbereitet");
   expect(ofOtherClass()).toBeNull();
   expect(message()).toBe("");

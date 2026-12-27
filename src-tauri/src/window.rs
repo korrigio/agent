@@ -34,6 +34,7 @@ use crate::messages::Clicks;
 use crate::official::OfficialList;
 use crate::settings::{Settings, SettingsFile};
 use crate::speech::{Dictation, DictationProblem, LoadProblem, Speech};
+use crate::title_row::{self, WindowChange, WindowShape};
 
 type Service<'a> = State<'a, Arc<FileService>>;
 type TheAgent<'a> = State<'a, Arc<Agent>>;
@@ -1186,6 +1187,24 @@ pub async fn send_feedback(
     feedback: Feedback,
 ) -> Result<(), FeedbackProblem> {
     sender.send(&feedback).await
+}
+
+/// A click on one of the window's own buttons.
+#[tauri::command]
+pub async fn change_window(
+    window: tauri::WebviewWindow,
+    change: WindowChange,
+) -> Result<(), Problem> {
+    title_row::change(&window, change).map_err(|error| {
+        eprintln!("the window could not be changed ({change:?}): {error}");
+        Problem::Failed
+    })
+}
+
+#[tauri::command]
+pub async fn window_shape(window: tauri::WebviewWindow) -> Result<WindowShape, Problem> {
+    // Asked with every change of the size, so only the window logs it, and once.
+    title_row::shape_of(&window).map_err(|_| Problem::Failed)
 }
 
 #[cfg(test)]

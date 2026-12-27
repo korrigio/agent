@@ -1,9 +1,18 @@
 import { Channel } from "@tauri-apps/api/core";
 import { X } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Activity,
+  memo,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Connect, NoAccountsYet, Notice, useAccounts } from "./Accounts.tsx";
-import { type AllAttached, forget } from "./Attached.tsx";
-import { Bar, type View } from "./Bar.tsx";
+import { AllAttached, forget } from "./Attached.tsx";
+import { Bar } from "./Bar.tsx";
 import { CalendarPage } from "./CalendarPage.tsx";
 import {
   type CalendarSpan,
@@ -25,23 +34,28 @@ import { IconButton } from "./IconButton.tsx";
 import { LooseChats } from "./LooseChats.tsx";
 import { MissingFolders } from "./MissingFolders.tsx";
 import type { Access } from "./models.ts";
-import { NewChat, newIn } from "./NewChat.tsx";
+import { NewChat, START_PLACE } from "./NewChat.tsx";
 import { Notes } from "./Notes.tsx";
 import { OpenClass } from "./OpenClass.tsx";
 import { compare, time } from "./Files.tsx";
 import { FeedbackPanel, useFeedback } from "./Feedback.tsx";
 import { FilesButton, filesOf, FilesPanel } from "./FilesPanel.tsx";
+import type { DocumentPlace } from "./Pages.tsx";
 import type { Ways } from "./Prepared.tsx";
 import { ask, explain } from "./problems.ts";
 import type { ReadingPosition } from "./readingPosition.ts";
 import { type Point, SettingsPage } from "./SettingsPage.tsx";
+import { elementOf, PANEL, TabRow } from "./TabRow.tsx";
+import { newIn, openTab, type ShownFile, START, storedTabs, type Tab, type View } from "./tabs.ts";
 import { useAction, useLatest } from "./useAction.ts";
 import { useBackup } from "./useBackup.ts";
 import { useHandovers } from "./useHandovers.ts";
 import { useHolidays } from "./useHolidays.ts";
 import { useSpeech } from "./useSpeech.ts";
+import { useTabKeys, useTabs } from "./useTabs.ts";
 import { Upcoming } from "./Upcoming.tsx";
 import { useTimetable } from "./useTimetable.ts";
+import { useUnsent } from "./useUnsent.ts";
 import { Help, Welcome } from "./Welcome.tsx";
 
 const NO_CHATS: ChatEntry[] = [];
@@ -53,20 +67,38 @@ const SERVICES: Service[] = ["chatGpt", "gemini"];
 const CLOSED: FilesSettings = { open: false, width: 440 };
 
 /** What the teacher reads once after the app has started with a backup. */
-function Restored({ end, onRead }: { end: RestoreEnd; onRead: () => void }) {
+const aboutRestore = (end: RestoreEnd) =>
+  end.kind === "restored"
+    ? `Deine Sicherung vom ${time(end.made)} Uhr ist zurückgeholt.`
+    : "Die Sicherung ließ sich nicht zurückholen. In der App ist alles wie vorher.";
+
+/** What the teacher reads when they close the tab of a chat for the first time. */
+const ABOUT_CLOSING =
+  "Der Tab ist zu, aber es ist nichts verloren. Den Chat findest du links in der Liste, und der " +
+  "Agent arbeitet dort weiter. Im Menü am Logo öffnest du den Tab wieder.";
+
+/** Says something once, above the page. */
+function Hint({ onRead, children }: { onRead: () => void; children: string }) {
   return (
-    <div role="status" className="restored">
-      <p>
-        {end.kind === "restored"
-          ? `Deine Sicherung vom ${time(end.made)} Uhr ist zurückgeholt.`
-          : "Die Sicherung ließ sich nicht zurückholen. In der App ist alles wie vorher."}
-      </p>
+    <div role="status" className="hint-above">
+      <p>{children}</p>
       <IconButton icon={X} name="Schließen" label="Hinweis schließen" onClick={onRead} />
     </div>
   );
 }
 
-/** The bar with all classes and chats, and beside it one page. */
+/** Pages with a place and half-written things of their own, which stay while another tab is open. A chat keeps its own outside. */
+const KEPT: View["kind"][] = ["settings", "calendar", "notes", "curriculum"];
+
+/** A page that is hidden does nothing and is not even drawn again. Before it was shown once, there is nothing of it. */
+const Kept = memo(function Kept({ isShown, children }: { isShown: boolean; children: ReactNode }) {
+  const [wasShown, setWasShown] = useState(isShown);
+  if (isShown && !wasShown) setWasShown(true);
+  if (!isShown && !wasShown) return null;
+  return <Activity mode={isShown ? "visible" : "hidden"}>{children}</Activity>;
+}, (before, after) => !before.isShown && !after.isShown);
+
+/** The row with the tabs, below it the bar with all classes and chats, and beside it the page of the open tab. */
 export function App() {
   const [listed, setListed] = useState<Class[] | null>(null);
   const classes = useMemo(
@@ -78,7 +110,6 @@ export function App() {
   /** Why there are no settings. Then none are stored either, and the app works without them. */
   const [settingsProblem, setSettingsProblem] = useState<string | null>(null);
   const { accounts, problem: accountsProblem, renew: renewAccounts, look } = useAccounts();
-  const [view, setView] = useState<View>({ kind: "start" });
   /** What the teacher has chosen on the start page for the next chat: a class, null for none, or nothing chosen yet. */
   const [startClass, setStartClass] = useState<number | null>();
   /** The part of the settings that was open last. */
@@ -91,7 +122,7 @@ export function App() {
   /** Messages that were not sent yet, by view. */
   const [drafts] = useState(() => new Map<string, string>());
   /** The files for them. */
-  const [attached] = useState<AllAttached>(() => new Map());
+  const [attached] = useState(() => new AllAttached());
   const speech = useSpeech(drafts);
   const backup = useBackup();
   const feedback = useFeedback();
@@ -106,19 +137,39 @@ export function App() {
   const [isIntroduced, setIsIntroduced] = useState(false);
   /** How the teacher has arranged the panel with the files since the app was started. It counts also when it cannot be stored. */
   const [arranged, setArranged] = useState<FilesSettings | null>(null);
-  /** The document beside the chats of a class, and a page of it to go to. */
-  const [shown, setShown] = useState<{ classId: number; path: string; page?: number } | null>(null);
+  /** Where the teacher was in the documents beside the chats, by tab and path. */
+  const [documentPlaces] = useState(() => new Map<string, DocumentPlace>());
   /** Marked places that were not sent yet, like `drafts`. */
   const [marks, setMarks] = useState<ReadonlyMap<string, MarkedPlace[]>>(new Map());
   /** Everything said and done in the chat that was opened last. */
   const [said, setSaid] = useState<{ chat: number; items: Item[] } | null>(null);
   const onItems = useCallback((chat: number, items: Item[]) => setSaid({ chat, items }), []);
+  const unsent = useUnsent();
+  const dropMarks = (place: string) => setMarks((known) => new Map(known).set(place, []));
   const handovers = useHandovers({
     drafts,
     attached,
-    onGone: (place) => setMarks((known) => new Map(known).set(place, [])),
+    onGone: (place) => {
+      dropMarks(place);
+      unsent.tell(place, null);
+    },
   });
   const { busy, problem, setProblem, run } = useAction();
+
+  const files = arranged ?? settings?.files ?? CLOSED;
+  const isEmpty = (view: View) => {
+    if (view.kind !== "chat" || view.chat !== null || view.prepares) return false;
+    const place = view.place ?? newIn(view.classId);
+    const isWaiting = !view.place && view.classId !== null && handovers.all.has(view.classId);
+    return !isWaiting && !drafts.get(place)?.trim() && attached.isEmptyAt(place) &&
+      !marks.get(place)?.length &&
+      !unsent.problems.has(place) && speech.speaking?.place !== place &&
+      !speech.problems.has(place);
+  };
+  const row = useTabs({ isEmpty, filesOpen: files.open });
+  const { tabs } = row;
+  const tab = openTab(tabs);
+  const { view } = tab;
 
   const begin = useLatest();
   const renew = useCallback(async () => {
@@ -168,11 +219,15 @@ export function App() {
    * Changes the settings, one change after the other. They count as soon as they are stored. Returns why they are not. Without
    * settings there is nothing to change.
    */
-  const change = useCallback((changed: (now: Settings) => Partial<Settings>) => {
+  const change = useCallback((
+    changed: (now: Settings) => Partial<Settings>,
+    /** The problem that is known already, so that it is only logged once. */
+    knownProblem: string | null = null,
+  ) => {
     const done = changes.current.then(async () => {
       if (!stored.current) return null;
       const next = { ...stored.current, ...changed(stored.current) };
-      const result = await ask(commands.writeSettings(next), explain);
+      const result = await ask(commands.writeSettings(next), explain, knownProblem);
       if ("message" in result) return result.message;
       setSettings(stored.current = next);
       return null;
@@ -208,11 +263,16 @@ export function App() {
     [classes],
   );
 
-  const go = useCallback((next: View) => {
+  const leaveNotices = useCallback(() => {
     setProblem(null);
     setNotice(null);
-    setView(next);
   }, [setProblem]);
+  /** Shows a view in its tab, and beside a chat this document. */
+  const { open: openInTab } = row;
+  const go = useCallback((next: View, shown: ShownFile | null = null) => {
+    leaveNotices();
+    openInTab(next, shown);
+  }, [leaveNotices, openInTab]);
   // The teacher has clicked a message of the computer. If it is about several chats, the bar has the list of them.
   useEffect(() => {
     const clicked = new Channel<number | null>((chat) =>
@@ -223,6 +283,69 @@ export function App() {
   }, [go]);
   const openChat = (chat: ChatEntry, item: number | null = null) =>
     go({ kind: "chat", classId: chat.class, chat: chat.id, item });
+
+  // The tabs of the last time come back as soon as it is known what still exists. If that cannot be read, they stay stored.
+  const [areTabsBack, setAreTabsBack] = useState(false);
+  const isKnown = settings !== null && chats !== null && classes !== null;
+  const { restore, drop } = row;
+  useEffect(() => {
+    if (areTabsBack || !isKnown) return;
+    restore(settings, (view) => {
+      if (view.kind === "chat" && view.chat !== null) {
+        return chats.some(({ id }) => id === view.chat);
+      }
+      return !("classId" in view) || view.classId === null ||
+        classes.some(({ id }) => id === view.classId);
+    });
+    setAreTabsBack(true);
+  }, [areTabsBack, isKnown, settings, chats, classes, restore]);
+  const wanted = JSON.stringify(storedTabs(tabs));
+  const tabsProblem = useRef<string | null>(null);
+  useEffect(() => {
+    if (!areTabsBack || !stored.current) return;
+    const { tabs: pages, openTab: last } = stored.current;
+    if (JSON.stringify({ tabs: pages, openTab: last }) === wanted) return;
+    void change(() => JSON.parse(wanted), tabsProblem.current).then((message) =>
+      tabsProblem.current = message
+    );
+  }, [areTabsBack, wanted, change]);
+
+  // A chat that was deleted has no tab. One that was just begun is not in the list yet.
+  const listedChats = useRef<ReadonlySet<number> | null>(null);
+  useEffect(() => {
+    if (!chats) return;
+    const now = new Set(chats.map(({ id }) => id));
+    const before = listedChats.current;
+    listedChats.current = now;
+    drop((view) =>
+      view.kind === "chat" && view.chat !== null && !now.has(view.chat) &&
+      (before === null || before.has(view.chat))
+    );
+  }, [chats, drop]);
+
+  const showTab = (id: number) => {
+    if (id !== tabs.open) leaveNotices();
+    row.show(id);
+  };
+  const [explainsClosing, setExplainsClosing] = useState(false);
+  /** Also when that cannot be stored. */
+  const wasExplained = useRef(false);
+  const closeTab = (id: number) => {
+    const closed = tabs.all.find((one) => one.id === id);
+    if (!closed || id === START) return;
+    if (id === tabs.open) leaveNotices();
+    row.close(id);
+    const isChat = closed.view.kind === "chat" && closed.view.chat !== null;
+    if (!isChat || !settings || settings.tabsExplained || wasExplained.current) return;
+    wasExplained.current = true;
+    setExplainsClosing(true);
+    void change(() => ({ tabsExplained: true }));
+  };
+  const reopenTab = () => {
+    if (tabs.closed.length === 0) return;
+    leaveNotices();
+    row.reopen();
+  };
 
   /** Lets the teacher make a class with its folder. The page stays the same. */
   const createClass = async () => {
@@ -244,6 +367,10 @@ export function App() {
     });
 
   const chat = view.kind === "chat" ? view.chat : null;
+  const inTabs = useMemo(
+    () => new Set(tabs.all.flatMap(({ view }) => view.kind === "chat" ? view.chat ?? [] : [])),
+    [tabs.all],
+  );
   const entry = chats?.find(({ id }) => id === chat);
   /** The class of this page. A chat can get one while it is open. Nothing on a page about all of them. */
   const known = "classId" in view &&
@@ -252,29 +379,46 @@ export function App() {
 
   /** The class whose files are beside the chat, also beside a new one. */
   const filed = view.kind === "chat" && known && notice === null && !isWelcome ? known : null;
-  const files = arranged ?? settings?.files ?? CLOSED;
+  const newChat = () => {
+    leaveNotices();
+    const only = classes?.length === 1 ? classes[0].id : null;
+    row.openNew(openId ?? only);
+  };
+  useTabKeys({
+    onNew: newChat,
+    onClose: () => closeTab(tabs.open),
+    onReopen: reopenTab,
+    onStep: (by) => {
+      if (tabs.all.length === 1) return;
+      leaveNotices();
+      row.step(by);
+    },
+  });
+
+  /** What the teacher does with the panel counts for this tab and for those that are opened from now on. */
   const arrange = (changed: Partial<FilesSettings>) => {
     const next = { ...files, ...changed };
     setArranged(next);
+    if (changed.open !== undefined) row.change(tab.id, () => ({ filesOpen: next.open }));
     void change(() => ({ files: next }));
   };
 
   /** Shows a document of this class beside the chat. */
   const showFile = (classId: number, path: string, page?: number) => {
-    setShown({ classId, path, page });
-    if (!files.open) arrange({ open: true });
+    row.change(tab.id, () => ({ shown: { classId, path, page } }));
+    if (!tab.filesOpen) arrange({ open: true });
   };
 
   /** Where the start page and the calendar lead from a lesson or an exam. */
-  const prepare = (prepares: Occasion, isSubstitution = false) =>
-    go({ kind: "chat", classId: prepares.class, chat: null, prepares, isSubstitution });
+  const prepare = (prepares: Occasion, isSubstitution = false, shown: ShownFile | null = null) =>
+    go({ kind: "chat", classId: prepares.class, chat: null, prepares, isSubstitution }, shown);
   const ways: Ways = {
     onPrepare: (occasion) => prepare(occasion),
     onOpenChat: openChat,
     onOpenFile: (chat, path, occasion) => {
-      if (chat) openChat(chat);
-      else prepare(occasion);
-      if (occasion.class !== null) showFile(occasion.class, path);
+      const shown = occasion.class === null ? null : { classId: occasion.class, path };
+      if (chat) go({ kind: "chat", classId: chat.class, chat: chat.id }, shown);
+      else prepare(occasion, false, shown);
     },
   };
 
@@ -282,9 +426,13 @@ export function App() {
   /** What the teacher took along into this class for a new chat. */
   const taken = openId === null ? undefined : handovers.all.get(openId);
   /** With a lesson chosen, the new chat is about that one. The other waits until the class is opened without it. */
-  const handover = view.kind === "chat" && view.prepares ? undefined : taken;
+  const handover = view.kind === "chat" && (view.prepares || view.place) ? undefined : taken;
   /** The message that the marked places beside this chat go with. */
-  const message = chat === null ? handover?.place ?? newIn(openId) : `${chat}`;
+  const message = chat !== null
+    ? `${chat}`
+    : view.kind === "chat" && view.place
+    ? view.place
+    : handover?.place ?? newIn(openId);
   const places = (filed && marks.get(message)) || NO_PLACES;
   const changePlaces = (changed: (places: MarkedPlace[]) => MarkedPlace[]) =>
     setMarks((known) => new Map(known).set(message, changed(known.get(message) ?? NO_PLACES)));
@@ -295,20 +443,23 @@ export function App() {
       changePlaces((all) => all.filter((one) => !sent.includes(one))),
   };
 
-  /** A chat is gone. If it is the open one, a new one takes its place; the teacher can have opened another one meanwhile. */
+  /** A chat is gone, and its tab goes with it. */
   const onDeleted = (deleted: number) => {
     forget(attached.get(`${deleted}`) ?? []);
     attached.delete(`${deleted}`);
     positions.delete(deleted);
-    setView((now) =>
-      now.kind === "chat" && now.chat === deleted
-        ? { kind: "chat", classId: openId, chat: null }
-        : now
-    );
+    row.drop((view) => view.kind === "chat" && view.chat === deleted);
   };
 
   const openContents = () => {
-    const props = { chats: chats ?? NO_CHATS, chat, onGo: go, onOpenChat: openChat, onDeleted };
+    const props = {
+      chats: chats ?? NO_CHATS,
+      chat,
+      inTabs,
+      onGo: go,
+      onOpenChat: openChat,
+      onDeleted,
+    };
     if (!known) return <LooseChats classes={classes ?? []} {...props} />;
     return (
       <OpenClass
@@ -322,10 +473,13 @@ export function App() {
           // Its lessons have gone with it.
           void timetable.onChanged();
           handovers.discard(known.id);
-          // The teacher can be somewhere else by now. A chat that got its class while it was open does not name it here.
-          setView((now) =>
-            now === view || ("classId" in now && now.classId === known.id) ? { kind: "start" } : now
-          );
+          // Their marked places are in its files.
+          for (const { view } of [...tabs.all, ...tabs.closed.map(({ tab }) => tab)]) {
+            if (view.kind === "chat" && view.place && view.classId === known.id) {
+              dropMarks(view.place);
+            }
+          }
+          row.dropClass(known.id);
         }}
         {...props}
       />
@@ -351,26 +505,27 @@ export function App() {
       .then((message) => message && setSettingsProblem(message));
   };
 
-  const wanted = settings?.newChats;
+  const newChats = settings?.newChats;
   const noticed = { services: [...settings?.noticed ?? [], ...readNow], onRead };
   /** A talk to get to know the teacher, or the class of this page. */
-  const talkIn = (classId: number | null) =>
+  const talkIn = (from: Tab, classId: number | null) =>
     connected.length > 0 && (settings || settingsProblem)
       ? {
-        wanted,
+        wanted: newChats,
         access,
         noticed,
-        onBegun: (chat: number) => go({ kind: "chat", classId, chat }),
+        unsent,
+        onBegun: (chat: number) => row.begin(from.id, { classId, chat }),
       }
       : null;
 
-  const notesOf = (classId: number | null) => (
+  const notesOf = (from: Tab, classId: number | null) => (
     <Notes
       key={classId}
       classId={classId}
       classNames={classNames}
       chats={chats}
-      talk={talkIn(classId)}
+      talk={talkIn(from, classId)}
     />
   );
 
@@ -387,23 +542,22 @@ export function App() {
   };
   const openCalendarSettings = () => openSettings("calendar");
 
-  const page = (): ReactNode => {
-    const noticeOfService = notice && (
-      <Notice
-        {...notice}
-        onRead={() => {
-          onRead(notice.service);
-          setNotice(null);
-        }}
-      />
-    );
-    if (view.kind === "settings") {
-      // They stay behind the notice, so that nothing gets lost that the teacher was just writing there.
-      return (
-        <>
-          {noticeOfService}
+  const noticeOfService = notice && (
+    <Notice
+      {...notice}
+      onRead={() => {
+        onRead(notice.service);
+        setNotice(null);
+      }}
+    />
+  );
+  /** A page that stays while another tab is open. */
+  const keptPage = (from: Tab): ReactNode => {
+    const { view } = from;
+    switch (view.kind) {
+      case "settings":
+        return (
           <SettingsPage
-            hidden={notice !== null}
             point={settingsPoint}
             onPoint={setSettingsPoint}
             accounts={accountsProps}
@@ -413,7 +567,7 @@ export function App() {
             isUnreadable={settings === null && settingsProblem !== null}
             onChange={(changed) => change(() => changed)}
             speech={speech}
-            notes={notesOf(null)}
+            notes={notesOf(from, null)}
             holidays={holidays}
             timetable={timetable}
             classes={classes ?? NO_CLASSES}
@@ -421,17 +575,9 @@ export function App() {
             backup={backup}
             onFeedback={feedback.open}
           />
-        </>
-      );
-    }
-    // The settings are there all the same: a backup helps when the classes cannot be read.
-    if (!classes) return listProblem && <p role="alert">{listProblem}</p>;
-    if (notice) return noticeOfService;
-    switch (view.kind) {
-      case "help":
-        return <Help onAbout={() => openSettings("about")} />;
+        );
       case "notes":
-        return notesOf(view.classId);
+        return notesOf(from, view.classId);
       case "curriculum":
         return (
           <CurriculumPage
@@ -445,7 +591,7 @@ export function App() {
       case "calendar":
         return (
           <CalendarPage
-            classes={classes}
+            classes={classes ?? NO_CLASSES}
             chats={chats}
             holidays={holidays}
             timetable={timetable}
@@ -461,9 +607,21 @@ export function App() {
           />
         );
     }
+    return null;
+  };
+
+  /** The page of the open tab if it is not one of those that stay. */
+  const page = (): ReactNode => {
+    // The settings are there all the same: a backup helps when the classes cannot be read.
+    if (view.kind === "settings") return noticeOfService;
+    if (!classes) return listProblem && <p role="alert">{listProblem}</p>;
+    if (notice) return noticeOfService;
+    if (KEPT.includes(view.kind)) return null;
+    if (view.kind === "help") return <Help onAbout={() => openSettings("about")} />;
     if (!accountsProps) return <NoAccountsYet problem={accountsProblem} />;
     // Until everything is known, the start page would only appear for a moment.
     if (!(settings || settingsProblem) || !(chats || chatsProblem)) return null;
+    if (isKnown && !areTabsBack) return null;
     if (isWelcome) {
       return (
         <Welcome
@@ -472,7 +630,7 @@ export function App() {
           classes={classes}
           busy={busy}
           onChooseFolder={create}
-          talk={talkIn(null)}
+          talk={talkIn(tab, null)}
           backup={backup}
           onDone={() => {
             setIsIntroduced(true);
@@ -490,6 +648,7 @@ export function App() {
       speech,
       choices,
       noticed,
+      unsent,
     };
     if (view.kind === "start") {
       const only = classes.length === 1 ? classes[0].id : null;
@@ -497,13 +656,14 @@ export function App() {
       const classId = startClass !== undefined && isThere ? startClass : only;
       return (
         <NewChat
+          place={START_PLACE}
           classId={classId}
           classChoice={{ classes, onChoose: setStartClass }}
-          wanted={wanted}
+          wanted={newChats}
           {...talking}
           onBegun={(chat) => {
             setStartClass(undefined);
-            go({ kind: "chat", classId, chat });
+            row.begin(tab.id, { classId, chat });
           }}
         >
           <MissingFolders classes={classes} onFound={renew} />
@@ -516,25 +676,35 @@ export function App() {
         </NewChat>
       );
     }
+    if (view.kind !== "chat") return null;
     if (view.chat === null) {
       return (
         <NewChat
           key={message}
+          place={message}
           classId={openId}
+          classChoice={view.place === undefined ? undefined : {
+            classes,
+            onChoose: (classId) => {
+              dropMarks(message);
+              row.change(tab.id, () => ({ view: { ...view, classId }, shown: null }));
+            },
+          }}
           from={openId === null || !handover ? undefined : {
             handover,
             onChange: (summary) => handovers.write(openId, summary),
             onDiscard: () => handovers.discard(openId),
           }}
-          wanted={wanted}
+          wanted={newChats}
           {...talking}
           marked={marked}
           prepares={view.prepares}
           isSubstitution={view.isSubstitution}
           onForget={() => go({ kind: "chat", classId: openId, chat: null })}
           onBegun={(chat) => {
-            if (openId !== null && handover) handovers.onSent(openId);
-            go({ kind: "chat", classId: openId, chat });
+            // Of a chat that was discarded while it began, only the list says that it is there.
+            if (openId !== null && handover && !handovers.onSent(openId, handover)) return;
+            row.begin(tab.id, { classId: openId, chat });
           }}
         >
           {openId !== null && (
@@ -575,10 +745,28 @@ export function App() {
 
   return (
     <div className="app">
+      <TabRow
+        tabs={tabs.all}
+        open={tabs.open}
+        chats={chats ?? NO_CHATS}
+        classNames={classNames}
+        canReopen={tabs.closed.length > 0}
+        onShow={showTab}
+        onClose={closeTab}
+        onMove={row.move}
+        onNew={newChat}
+        onReopen={reopenTab}
+        onSettings={() => go({ kind: "settings" })}
+        onHelp={() => go({ kind: "help" })}
+        onAbout={() => openSettings("about")}
+        onFeedback={feedback.open}
+        onProblem={setProblem}
+      />
       <Bar
         view={view}
         classes={classes}
         chats={chats ?? NO_CHATS}
+        inTabs={inTabs}
         open={hasOpen ? { classId: openId, contents: openContents() } : null}
         classNames={classNames}
         problem={problem ?? settingsProblem ?? (classes && listProblem)}
@@ -588,24 +776,46 @@ export function App() {
         onOpenChat={openChat}
         onDeleted={onDeleted}
         onCreate={create}
-        onFeedback={feedback.open}
       />
       <main className="sheet">
-        {filed && !files.open && <FilesButton onOpen={() => arrange({ open: true })} />}
-        {restoreEnd && <Restored end={restoreEnd} onRead={() => setRestoreEnd(null)} />}
-        {page()}
+        <div role="tabpanel" id={PANEL} aria-labelledby={elementOf(tab.id)}>
+          {filed && !tab.filesOpen && <FilesButton onOpen={() => arrange({ open: true })} />}
+          {restoreEnd && <Hint onRead={() => setRestoreEnd(null)}>{aboutRestore(restoreEnd)}</Hint>}
+          {explainsClosing && <Hint onRead={() => setExplainsClosing(false)}>{ABOUT_CLOSING}</Hint>}
+          {page()}
+          {tabs.all.filter(({ view }) => KEPT.includes(view.kind)).map((one) => (
+            // Behind a notice too, so that nothing gets lost that the teacher was just writing there.
+            <Kept
+              key={one.id}
+              isShown={one === tab && notice === null &&
+                (classes !== null || one.view.kind === "settings")}
+            >
+              {keptPage(one)}
+            </Kept>
+          ))}
+        </div>
       </main>
-      {filed && files.open && (
+      {filed && tab.filesOpen && (
         <FilesPanel
           key={filed.id}
           known={filed}
+          tab={tab.id}
           chats={chats ?? NO_CHATS}
           ofChat={filesOf(itemsOfChat)}
-          shown={shown?.classId === filed.id ? shown : null}
+          shown={tab.shown?.classId === filed.id ? tab.shown : null}
+          placeIn={(path) => {
+            const key = `${tab.id} ${path}`;
+            const place = documentPlaces.get(key) ?? { page: 1, above: 0, zoom: 0 };
+            documentPlaces.set(key, place);
+            return place;
+          }}
           places={places}
           onMark={(place) => changePlaces((all) => [...all, place])}
           width={files.width}
-          onShow={(path) => setShown(path === null ? null : { classId: filed.id, path })}
+          onShow={(path) =>
+            row.change(tab.id, () => ({
+              shown: path === null ? null : { classId: filed.id, path },
+            }))}
           onWidth={(width) => arrange({ width })}
           onClose={() => arrange({ open: false })}
           onChanged={renew}

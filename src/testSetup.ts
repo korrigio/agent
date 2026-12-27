@@ -1,4 +1,4 @@
-/** What all tests of the window need: jsdom has no dialogs, and nothing in it has a size that could change. */
+/** What all tests of the window need: jsdom has no dialogs and no layout, so nothing in it has a size or can be scrolled to. */
 HTMLDialogElement.prototype.showModal = function () {
   this.open = true;
 };
@@ -10,3 +10,4 @@ globalThis.ResizeObserver = class {
   unobserve() {}
   disconnect() {}
 };
+Element.prototype.scrollIntoView = () => {};

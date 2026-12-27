@@ -230,6 +230,9 @@ export const commands = {
 	takeScreenshot: (options?: InvokeOptions) => typedError<string, FeedbackProblem>(__TAURI_INVOKE("take_screenshot", undefined, options)),
 	/** Sends the message to Felix. */
 	sendFeedback: (feedback: Feedback_Deserialize, options?: InvokeOptions) => typedError<null, FeedbackProblem>(__TAURI_INVOKE("send_feedback", { feedback }, options)),
+	/** A click on one of the window's own buttons. */
+	changeWindow: (change: WindowChange, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("change_window", { change }, options)),
+	windowShape: (options?: InvokeOptions) => typedError<WindowShape, Problem>(__TAURI_INVOKE("window_shape", undefined, options)),
 };
 
 /** Built-in Tauri events */
@@ -1883,6 +1886,12 @@ export type Settings_Deserialize = {
 	state?: FederalState | null,
 	/**  How much of the calendar the teacher wants to see. Without a choice it follows from whether there is a timetable. */
 	calendarSpan?: CalendarSpan | null,
+	/**  The tabs in their order, so that they are there again after a restart. The start page is always the first one and not in it. */
+	tabs?: TabPage_Deserialize[],
+	/**  The one that was open. Nothing for the start page. */
+	openTab?: TabPage_Deserialize | null,
+	/**  The teacher has read what closing a tab does. */
+	tabsExplained?: boolean,
 };
 
 /**  Every field needs a default, so that the file of an older version still counts. */
@@ -1901,6 +1910,12 @@ export type Settings_Serialize = {
 	state: FederalState | null,
 	/**  How much of the calendar the teacher wants to see. Without a choice it follows from whether there is a timetable. */
 	calendarSpan: CalendarSpan | null,
+	/**  The tabs in their order, so that they are there again after a restart. The start page is always the first one and not in it. */
+	tabs: TabPage_Serialize[],
+	/**  The one that was open. Nothing for the start page. */
+	openTab: TabPage_Serialize | null,
+	/**  The teacher has read what closing a tab does. */
+	tabsExplained: boolean,
 };
 
 /**  One version of a page. */
@@ -1975,6 +1990,23 @@ export type SuggestedNote_Serialize = {
 	/**  What the agent said about a similar line that the teacher deleted. It is checked again when this one is stored. */
 	isNew: boolean,
 };
+
+/**  What a tab shows. */
+export type TabPage = TabPage_Serialize | TabPage_Deserialize;
+
+/**  What a tab shows. */
+export type TabPage_Deserialize = { kind: "chat"; chat: number } |
+/**  A chat that has not begun, in a class or without one. */
+{ kind: "newChat"; class?: number | null } | { kind: "calendar" } | { kind: "settings" } | { kind: "help" } |
+/**  What the agent remembers for a class. */
+{ kind: "notes"; class: number } | { kind: "curriculum"; class: number };
+
+/**  What a tab shows. */
+export type TabPage_Serialize = { kind: "chat"; chat: number } |
+/**  A chat that has not begun, in a class or without one. */
+{ kind: "newChat"; class: number | null } | { kind: "calendar" } | { kind: "settings" } | { kind: "help" } |
+/**  What the agent remembers for a class. */
+{ kind: "notes"; class: number } | { kind: "curriculum"; class: number };
 
 /**  A template as the window shows it. */
 export type Template = Template_Serialize | Template_Deserialize;
@@ -2188,6 +2220,19 @@ export type Weeks = "every" | "a" | "b";
 export type Whereabouts = "there" | "missing" |
 /**  Its folder cannot be reached or does not belong to the class any more, or the system refused. */
 "unreachable";
+
+/**  What a button in the row does with the window. */
+export type WindowChange = "minimize" |
+/**  Or back to the size before. */
+"maximize" |
+/**  Ends the app, because it has only this window. */
+"close";
+
+export type WindowShape = {
+	maximized: boolean,
+	/**  Then macOS hides its buttons. */
+	fullscreen: boolean,
+};
 
 /**  How the agent names groups of people. Without a choice it writes "die Schüler" (Felix, 2026-12-24). */
 export type Wording =

@@ -10,22 +10,28 @@ export type TalkProps = {
   /** The model and thoroughness that the settings have for new chats. */
   wanted: Choice | null | undefined;
   onBegun: (chat: number) => void;
-} & Pick<Talking, "access" | "noticed">;
+} & Pick<Talking, "access" | "noticed" | "unsent">;
 
 /** The teacher sees these as their own first message. How the talk goes on is in `src-tauri/src/agent/instructions.md`. */
 const ABOUT_TEACHER = "Lern mich kennen: Stell mir ein paar Fragen zu mir und meinem Unterricht.";
 const ABOUT_CLASS = "Lern diese Klasse kennen: Stell mir ein paar Fragen zu ihr.";
 
 /** Begins a chat in which the agent asks what it should know about the teacher or about a class. */
-export function BeginTalk({ classId, wanted, access, noticed, onBegun, onDecline }: {
+export function BeginTalk({ classId, wanted, onBegun, onDecline, ...talking }: {
   /** Without a class the talk is about the teacher. */
   classId: number | null;
   /** Where the app offers the talk by itself. */
   onDecline?: () => void;
 } & TalkProps) {
   const [busy, setBusy] = useState(false);
-  const choice = startingChoice(wanted, access);
-  const { begin, notice, problem } = useBegin({ classId, choice, access, noticed, onBegun });
+  const choice = startingChoice(wanted, talking.access);
+  const { begin, notice, problem } = useBegin({
+    place: `talk about ${classId}`,
+    classId,
+    choice,
+    onBegun,
+    ...talking,
+  });
   const start = async () => {
     setBusy(true);
     const text = classId === null ? ABOUT_TEACHER : ABOUT_CLASS;

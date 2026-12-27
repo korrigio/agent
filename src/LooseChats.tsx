@@ -14,7 +14,7 @@ import { useAction } from "./useAction.ts";
 
 /** The chats without a class. The agent reaches no files in them until the teacher chooses a class. */
 export function LooseChats({ classes, ...props }: { classes: Class[] } & OpenProps) {
-  const { chats, chat, onGo, onOpenChat, onDeleted } = props;
+  const { chats, chat, inTabs, onGo, onOpenChat, onDeleted } = props;
   const loose = chats.filter((one) => one.class === null);
   const open = loose.find((one) => one.id === chat);
   return (
@@ -38,7 +38,13 @@ export function LooseChats({ classes, ...props }: { classes: Class[] } & OpenPro
       {loose.length > 0 && (
         <section aria-label="Chats">
           <h2>Chats</h2>
-          <ChatList chats={loose} open={chat} onOpen={onOpenChat} onDeleted={onDeleted} />
+          <ChatList
+            chats={loose}
+            open={chat}
+            inTabs={inTabs}
+            onOpen={onOpenChat}
+            onDeleted={onDeleted}
+          />
         </section>
       )}
     </div>

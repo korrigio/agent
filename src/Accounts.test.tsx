@@ -33,9 +33,18 @@ beforeEach(() => {
       case "list_classes":
         return [];
       case "read_settings":
-        return { introduced: true, newChats: null, noticed: [], wording: "short" };
+        return {
+          introduced: true,
+          newChats: null,
+          noticed: [],
+          wording: "short",
+          tabs: [],
+          openTab: null,
+        };
       case "watch_chats":
         return (input as { list: Channel<unknown[]> }).list.onmessage([]);
+      case "window_shape":
+        return { maximized: false, fullscreen: false };
       default:
         return null;
     }
@@ -58,6 +67,7 @@ async function showSettings() {
 }
 const called = (command: string) => calls.filter(([name]) => name === command);
 const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+const toStart = () => fireEvent.click(screen.getByRole("tab", { name: "Startseite" }));
 const card = (name: string) => within(screen.getByRole("region", { name }));
 const heading = (name: string) => screen.findByRole("heading", { name });
 const message = () => vi.waitFor(() => screen.getByRole("alert").textContent);
@@ -94,7 +104,7 @@ test("asks for an AI first and says once where the content goes", async () => {
   await heading("Einstellungen");
   expect(card("Google Gemini").getByText("Verbunden.")).toBeDefined();
   expect(card("Google Gemini").queryByText(/kostenlosen Zugang/)).toBeNull();
-  click("Startseite");
+  toStart();
   await heading("Was möchtest du vorbereiten?");
 });
 
@@ -221,7 +231,7 @@ test("disconnects and says when OpenAI did not confirm it", async () => {
   fireEvent.click(card("Google Gemini").getByRole("button", { name: "Trennen" }));
   await screen.findByLabelText("Gemini-Schlüssel");
   expect(screen.queryByRole("alert")).toBeNull();
-  click("Startseite");
+  toStart();
   await heading("Verbinde eine KI");
 });
 
@@ -287,11 +297,11 @@ test("says what it waits for while the computer asks for a password", async () =
   click("Modell und Gründlichkeit");
   expect(screen.getByRole("status").textContent).toMatch(/wartet auf den Passwortspeicher/);
   expect(screen.queryByText(/^Verbinde zuerst eine KI/)).toBeNull();
-  click("Startseite");
+  toStart();
   expect(called("ai_accounts")).toHaveLength(1);
   unlock();
   await heading("Was möchtest du vorbereiten?");
-  expect(screen.queryByText(/wartet auf den Passwortspeicher/)).toBeNull();
+  expect(screen.queryByRole("status")).toBeNull();
 });
 
 test("what was read before a change does not bring an account back", async () => {

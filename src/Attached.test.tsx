@@ -73,6 +73,8 @@ beforeEach(() => {
           wording: "short",
           files: { open: false, width: 440 },
           silent: false,
+          tabs: [],
+          openTab: null,
         };
       case "watch_chats": {
         const chat = { class: chatClass, at: 1, state: "finished", isNew: false };
@@ -94,6 +96,8 @@ beforeEach(() => {
       }
       case "begin_chat":
         return 4;
+      case "window_shape":
+        return { maximized: false, fullscreen: false };
       default:
         return null;
     }

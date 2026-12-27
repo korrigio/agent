@@ -49,6 +49,8 @@ beforeEach(() => {
           wording: "short",
           files: { open: false, width: 440 },
           silent: false,
+          tabs: [],
+          openTab: null,
         };
       case "watch_chats": {
         const chat = { class: 7, at: 1, state: "finished", isNew: false };
@@ -85,6 +87,8 @@ beforeEach(() => {
         if (refusal) return Promise.reject(refusal);
         tell = (step) => act(() => (given.dictation as Channel<Dictation>).onmessage(step));
         return null;
+      case "window_shape":
+        return { maximized: false, fullscreen: false };
       default:
         return null;
     }

@@ -1,5 +1,5 @@
 import { ExternalLink, Lightbulb, Paperclip, SendHorizontal } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { USAGE } from "./Accounts.tsx";
 import { type AllAttached, FilesToSend, hasFiles, useAttached } from "./Attached.tsx";
 import { type MarkedPlace, type Service } from "./bindings.ts";
@@ -9,6 +9,7 @@ import type { Marked } from "./places.ts";
 import { openPage } from "./problems.ts";
 import { SpeakButton, SpeakStatus } from "./Speak.tsx";
 import { type Speech, useDictation } from "./useSpeech.ts";
+import type { Unsent } from "./useUnsent.ts";
 
 /** What the teacher sends to the agent. */
 export type NewMessage = {
@@ -26,6 +27,7 @@ export function MessageField(
     drafts,
     attached,
     speech,
+    unsent,
     marked,
     placeholder,
     suggestion,
@@ -43,6 +45,7 @@ export function MessageField(
     /** Files that were not sent yet. */
     attached: AllAttached;
     speech: Speech;
+    unsent: Unsent;
     /** The places in documents that go with the text. */
     marked?: Marked;
     placeholder: string;
@@ -62,7 +65,11 @@ export function MessageField(
   },
 ) {
   const [draft, setDraft] = useState(drafts.get(place) ?? "");
-  const [sending, setSending] = useState(false);
+  const isSending = unsent.sending.has(place);
+  // The message can have been sent from this field before the teacher went to another tab and came back.
+  useEffect(() => {
+    if (!isSending) setDraft(drafts.get(place) ?? "");
+  }, [isSending, drafts, place]);
   const files = useAttached({ place, all: attached, takesDrops: !disabled && !hidden });
 
   const write = (text: string) => {
@@ -72,12 +79,12 @@ export function MessageField(
   const textarea = useRef<HTMLTextAreaElement>(null);
   const dictating = useDictation({ place, speech, textarea, write });
   const { speaking } = dictating;
-  const isBlocked = disabled || sending || files.isReading || speaking !== null;
+  const isBlocked = disabled || isSending || files.isReading || speaking !== null;
   const isEmpty = draft.trim() === "";
 
   const send = async (text = draft.trim()) => {
     if (isBlocked || text === "" || instead) return;
-    setSending(true);
+    unsent.setSending(place, true);
     const places = marked?.places ?? [];
     const sent = files.files;
     if (await onSend({ text, places, files: sent.map(({ id }) => id) })) {
@@ -85,7 +92,7 @@ export function MessageField(
       marked?.onSent(places);
       files.onSent(sent);
     }
-    setSending(false);
+    unsent.setSending(place, false);
   };
 
   const onEnter = (event: KeyboardEvent) => {

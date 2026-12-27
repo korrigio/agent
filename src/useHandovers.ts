@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { type AllAttached, forget } from "./Attached.tsx";
 import type { AiProblem, ChatOrigin } from "./bindings.ts";
 import type { Ready } from "./HandOver.tsx";
@@ -23,6 +23,9 @@ export function useHandovers({ drafts, attached, onGone }: {
   onGone: (place: string) => void;
 }) {
   const [all, setAll] = useState<ReadonlyMap<number, Handover>>(new Map());
+  const count = useRef(0);
+  const latest = useRef(all);
+  latest.current = all;
   const set = (classId: number, handover: Handover | null) =>
     setAll((known) => {
       const next = new Map(known);
@@ -45,7 +48,8 @@ export function useHandovers({ drafts, attached, onGone }: {
     /** Takes the place of what waited for the class before. */
     add: (classId: number, chat: number, { origin, files, problem }: Ready) => {
       clear(classId);
-      const place = `from ${chat} in ${classId}`;
+      // Each one has its own place. What was discarded can still get an answer, and that is not about the next one.
+      const place = `from ${chat} in ${classId}, ${++count.current}`;
       drafts.set(place, MESSAGE);
       attached.set(place, files);
       set(classId, { origin, problem, place });
@@ -58,7 +62,11 @@ export function useHandovers({ drafts, attached, onGone }: {
       clear(classId);
       set(classId, null);
     },
-    /** It belongs to a chat now. */
-    onSent: (classId: number) => set(classId, null),
+    /** This one belongs to a chat now. Says whether it still waited, because it can have been discarded meanwhile. */
+    onSent: (classId: number, { place }: Handover) => {
+      const isWaiting = latest.current.get(classId)?.place === place;
+      if (isWaiting) set(classId, null);
+      return isWaiting;
+    },
   };
 }

@@ -5,11 +5,12 @@ import {
   type Class_Serialize as Class,
   commands,
 } from "./bindings.ts";
-import { BarLink, type View } from "./Bar.tsx";
+import { BarLink } from "./Bar.tsx";
 import { ChatList, latestOf } from "./ChatList.tsx";
 import { EditClass } from "./EditClass.tsx";
 import { IconButton } from "./IconButton.tsx";
 import { ask, explain } from "./problems.ts";
+import type { View } from "./tabs.ts";
 import { changeAnd, useAction } from "./useAction.ts";
 
 /** What belongs to the open class or to the chats without one, in the bar. */
@@ -18,9 +19,11 @@ export type OpenProps = {
   chats: ChatEntry[];
   /** The open one. */
   chat: number | null;
+  /** Those that have a tab. */
+  inTabs: ReadonlySet<number>;
   onGo: (view: View) => void;
   onOpenChat: (chat: ChatEntry) => void;
-  /** The chat is gone. If it was open, a new one takes its place. */
+  /** The chat is gone, and its tab with it. */
   onDeleted: (chat: number) => void;
 };
 
@@ -37,7 +40,7 @@ export function OpenClass({ known, isNew, page, onChanged, onRemoved, ...props }
   onRemoved: () => void;
 } & OpenProps) {
   const { id, name, folders } = known;
-  const { chats, chat, onGo, onOpenChat, onDeleted } = props;
+  const { chats, chat, inTabs, onGo, onOpenChat, onDeleted } = props;
   const [editing, setEditing] = useState(isNew);
   const [naming, setNaming] = useState(isNew);
   const { busy, problem, run } = useAction();
@@ -123,7 +126,13 @@ export function OpenClass({ known, isNew, page, onChanged, onRemoved, ...props }
             {own.length > 0 && (
               <section aria-label="Chats">
                 <h2>Chats</h2>
-                <ChatList chats={own} open={chat} onOpen={onOpenChat} onDeleted={onDeleted} />
+                <ChatList
+                  chats={own}
+                  open={chat}
+                  inTabs={inTabs}
+                  onOpen={onOpenChat}
+                  onDeleted={onDeleted}
+                />
               </section>
             )}
           </>

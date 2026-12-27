@@ -14,6 +14,16 @@ const FAR = 30;
 /** A marked place on one of the pages. */
 export type Mark = { page: number; area: Area; number: number };
 
+/** Where the teacher is in a document. It outlives the panel, so that a tab is as they left it. */
+export type DocumentPlace = {
+  /** The page at the upper edge, counted from 1. */
+  page: number;
+  /** The part of it that is above the edge. */
+  above: number;
+  /** The step of `ZOOMS` in `DocumentView.tsx`. */
+  zoom: number;
+};
+
 /** What is known about a page. */
 type Page = {
   /** The version of the document from which it was drawn. */
@@ -26,7 +36,7 @@ type Page = {
  * The pages of a document. Every one has its place from the beginning, and only those that the teacher sees get a picture,
  * so that a long document is there at once.
  */
-export function Pages({ name, version, sizes, zoom, start, marks, marking, onPage }: {
+export function Pages({ name, version, sizes, zoom, start, place, marks, marking, onPage }: {
   name: string;
   version: string;
   /** Width and height of every page. */
@@ -35,6 +45,8 @@ export function Pages({ name, version, sizes, zoom, start, marks, marking, onPag
   zoom: number;
   /** Goes to this page, counted from 1. Another object means that it is wanted again. */
   start?: { page?: number };
+  /** Kept up to date here. */
+  place: DocumentPlace;
   marks: Mark[];
   /** The teacher marks places. */
   marking: { onMark: (page: number, area: Area) => void; onEnd: () => void } | null;
@@ -120,8 +132,6 @@ export function Pages({ name, version, sizes, zoom, start, marks, marking, onPag
 
   useEffect(() => void draw(), [version, draw]);
 
-  /** Where the teacher is: the page at the upper edge, and how much of it is above. */
-  const place = useRef({ page: 1, above: 0 });
   const onScroll = () => {
     const [top, all] = [box.current?.scrollTop ?? 0, list.current?.children ?? []];
     // The first page that ends below the upper edge.
@@ -134,19 +144,20 @@ export function Pages({ name, version, sizes, zoom, start, marks, marking, onPag
     }
     const at = all[from] as HTMLElement | undefined;
     if (!at) return;
-    place.current = { page: from + 1, above: (top - at.offsetTop) / (at.offsetHeight || 1) };
+    place.page = from + 1;
+    place.above = (top - at.offsetTop) / (at.offsetHeight || 1);
     onPage(from + 1);
   };
   const goBack = useCallback(() => {
     const all = list.current?.children;
-    const { page, above } = place.current;
+    const { page, above } = place;
     const at = all?.[Math.min(page, all.length) - 1] as HTMLElement | undefined;
     if (at && box.current) box.current.scrollTop = at.offsetTop + above * at.offsetHeight;
-  }, []);
+  }, [place]);
   useLayoutEffect(() => {
-    if (start?.page) place.current = { page: start.page, above: 0 };
+    if (start?.page) Object.assign(place, { page: start.page, above: 0 });
     goBack();
-  }, [start, goBack]);
+  }, [start, place, goBack]);
   useLayoutEffect(goBack, [zoom, sizes, goBack]);
   useEffect(() => {
     const observer = new ResizeObserver(goBack);
@@ -155,7 +166,7 @@ export function Pages({ name, version, sizes, zoom, start, marks, marking, onPag
   }, [goBack]);
 
   const frame = useFrame({
-    page: () => place.current.page,
+    page: () => place.page,
     onMark: (page, area) => marking?.onMark(page, area),
     onEnd: () => marking?.onEnd(),
   });
