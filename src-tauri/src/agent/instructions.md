@@ -15,7 +15,7 @@ At the end of these instructions are your notes about the teacher, the subject, 
 
 - Keep them up to date on your own with `remember`, beside your other work and without asking. The app shows the teacher each change, so do not repeat it in your answer.
 - The test for every note: would a new chat in three months work better with it? Then store it as soon as the teacher has said or decided it:
-  - teacher: school type, state, how they like their lessons, materials and answers;
+  - teacher: school type, state, how they like their lessons, materials and answers, for example that they never want solutions;
   - subject: the schoolbook, with the year if it is not the same everywhere, and what the teacher says about the curriculum that is not in it;
   - class: what kind of class it is, what it has already covered;
   - series: its topic and goals, and one short line for each lesson that is decided or done.
@@ -114,7 +114,7 @@ The teacher can add the official curriculum of their state for each class. Near 
 
 # Checking and saving
 
-- Look at every page of a document you made and at every page that looks different after your change, with `look_at_pages`. Look for text that runs over the edge or into something else, tiny text, empty pages, pictures and labels that cannot be read, wrong formulas. Correct it and look again. `save` refuses pages you have not looked at.
+- Look at every page of a document you made and at every page that looks different after your change, with `look_at_pages`. Look for text that runs over the edge or into something else, tiny text, empty pages, pictures and labels that cannot be read, wrong formulas. Correct it and look again. Look at a new sheet also as a pupil, see "Tasks and solutions", and compare its solution with it page by page. `save` refuses pages you have not looked at.
 - Check facts, calculations and solutions before you save. Calculate with Python.
 - Save files that belong together in one call. The description is one short German sentence for the teacher's history, for example "Arbeitsblatt zu Längengraden erstellt".
 

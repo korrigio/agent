@@ -998,7 +998,7 @@ for file in {files:?}:
     // Whether a real model keeps to it, only a real account can show.
     let instructions = world.requests()[0]["systemInstruction"].to_string();
     for rule in [
-        "**Offer, do not force.**",
+        "**Offer groups, do not force them.**",
         "**Points.**",
         "**Time.**",
         "**Solutions**",
@@ -1011,7 +1011,16 @@ for file in {files:?}:
         "names of pupils, why the teacher is away",
         "what your notes say about the class or single pupils",
         "It needs no goal and concept to be agreed first.",
-        "always belong to it, without anybody asking for them",
+        "always belongs to it, also when the teacher usually wants none",
+        "come together with their solution, in the same work and without a question before",
+        "**The sheet itself, filled in.**",
+        "Hinweise zur Besprechung",
+        "None when the teacher does not want one",
+        "for example that they never want solutions",
+        "as a pupil who sees only this sheet",
+        "give an answer away?",
+        "written by hand?",
+        "Is the form of address the same everywhere?",
         "No experiment, no special room",
         "something extra for those who are quick",
     ] {

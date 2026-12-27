@@ -11,6 +11,8 @@ for (
       "E = (U)/(d)",
       "(v)_(0) = 2(a)_(x)s + (t)^(2)",
       "Das Klima der Erde\nBeschreibe die Karte.\n| Klimazone |  |  |",
+      "| E = (U)/(d) mit U = 20 V |",
+      "| Oslo | Norwegen |",
     ],
     [
       "powerpoint.md",
@@ -21,8 +23,9 @@ for (
   ]
 ) {
   const examples = [...read(name).matchAll(/```python\n(.*?)```/gs)].map(([, code]) => code);
+  const given = name === "word.md" ? [4, 5] : [3, 3];
   Deno.test(`the examples in ${name} work`, async () => {
-    check(examples.length === 3, `${examples.length} examples`);
+    check(examples.length === given[0], `${examples.length} examples`);
     const { files, output } = await succeed(`${examples.join("\n")}
 import glob, read_text
 for path in sorted(glob.glob("*.docx") + glob.glob("*.pptx")):
@@ -30,7 +33,7 @@ for path in sorted(glob.glob("*.docx") + glob.glob("*.pptx")):
 `);
     for (const expected of contents) check(output.includes(expected), `${expected}: ${output}`);
     const documents = Object.keys(files).filter((file) => !file.endsWith(".json"));
-    check(documents.length === 3, documents.join());
+    check(documents.length === given[1], documents.join());
   });
 }
 

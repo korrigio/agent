@@ -240,6 +240,102 @@ document.save("Formel.docx")
     assert!(pictures[1] != pictures[2]);
 }
 
+/// Where the lines of black text and pictures begin on each page, in pixels, and how many pixels there are red as the answers.
+async fn lines_and_red(document: &File) -> (Vec<Vec<u32>>, Vec<usize>) {
+    let seen = pages().look(document, 1..=PAGES).await.unwrap();
+    assert_eq!(seen.converted_by, Some(Converter::OnlyOffice));
+    let looked_at = seen.pictures.iter().map(|picture| {
+        let page = image::load_from_memory(&picture.jpeg).unwrap().to_rgb8();
+        let is_black = |row: &u32| {
+            (0..page.width()).any(|column| page.get_pixel(column, *row).0.iter().all(|it| *it < 90))
+        };
+        let rows = (0..page.height()).filter(is_black);
+        let red = page.pixels().filter(|it| it.0[0] > 150 && it.0[1] < 90);
+        let (lines, _) = rows.fold((Vec::new(), None), |(mut lines, last), row| {
+            if last.is_none_or(|last| row > last + 1) {
+                lines.push(row);
+            }
+            (lines, Some(row))
+        });
+        (lines, red.count())
+    });
+    looked_at.unzip()
+}
+
+/// The solution of a sheet is the sheet, filled in: every task and picture stands on the same page in the same place.
+#[tokio::test]
+async fn a_solution_moves_nothing_on_the_sheet() {
+    let sheet = made(
+        r##"
+import os, solution
+from docx import Document
+from docx.shared import Mm
+from PIL import Image
+Image.new("RGB", (400, 200), "black").save("bild.png")
+sheet = Document()
+for number in range(1, 5):
+    sheet.add_heading(f"Aufgabe {number}", 1)
+    sheet.add_paragraph(f"Berechne die Kraft {number}.")
+    solution.add_lines(sheet, 3, height_mm=11)
+    sheet.add_paragraph(f"Der Ort {number} liegt bei ____________________ Breite.")
+    sheet.add_paragraph(f"Stimmt es {number}?  ☐ ja  ☐ nein")
+    table = sheet.add_table(2, 2, style="Table Grid")
+    table.cell(0, 0).text, table.cell(1, 0).text = "Stadt", f"Oslo {number}"
+    table.rows[1].height = Mm(9)
+sheet.add_picture("bild.png", width=Mm(60))
+os.remove("bild.png")
+sheet.save("Blatt.docx")
+"##,
+    )
+    .await;
+    let fill = |more: &str| {
+        format!(
+            r##"
+import os, solution
+from formula import frac, sub
+from PIL import Image, ImageDraw
+picture = Image.new("RGB", (400, 200), "black")
+picture.save("alt.png")
+ImageDraw.Draw(picture).rectangle((100, 50, 300, 150), fill="#C00000")
+picture.save("neu.png")
+filled = solution.load("Blatt.docx")
+for number in range(1, 5):
+    filled.lines(f"Berechne die Kraft {{number}}", ("F = ", frac("W", "s")), " ist die Kraft, die den Wagen auf dem ganzen Weg nach vorn zieht, bis er am Ende steht.")
+    filled.gaps(f"Der Ort {{number}}", "30° nördlicher")
+    filled.tick(f"Stimmt es {{number}}", "nein")
+    filled.write(filled.table(f"Oslo {{number}}").cell(1, 1), ("x = ", sub("x", "0")))
+filled.picture("alt.png", "neu.png")
+{more}
+filled.save("Blatt Lösung.docx")
+os.remove("Blatt.docx")
+os.remove("alt.png")
+os.remove("neu.png")
+"##
+        )
+    };
+    let (empty, no_red) = lines_and_red(&sheet).await;
+    assert!(empty.len() > 1, "a sheet of several pages");
+    assert!(no_red.iter().all(|red| *red == 0), "{no_red:?}");
+    // The edges of the red answers are partly dark in a JPEG, so there can be more lines, but none may be missing.
+    let same = |other: &[Vec<u32>]| {
+        other.len() == empty.len()
+            && empty.iter().zip(other).all(|(lines, others)| {
+                let is_there = |line: &u32| others.iter().any(|it| it.abs_diff(*line) <= 2);
+                lines.iter().all(is_there)
+            })
+    };
+    let (solution, red) =
+        lines_and_red(&made_from(std::slice::from_ref(&sheet), &fill("")).await).await;
+    assert!(same(&solution), "{empty:?}\n{solution:?}");
+    assert!(
+        red.iter().all(|red| *red > 500),
+        "answers on every page: {red:?}"
+    );
+    let longer = fill("filled.document.paragraphs[1].add_run(' Und noch viel mehr.' * 9)");
+    let (moved, _) = lines_and_red(&made_from(&[sheet], &longer).await).await;
+    assert!(!same(&moved), "it would be seen");
+}
+
 /// Counts the requests that arrive and answers them with nothing.
 fn listen() -> (u16, Arc<AtomicUsize>) {
     let server = TcpListener::bind("127.0.0.1:0").unwrap();

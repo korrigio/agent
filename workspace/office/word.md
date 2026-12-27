@@ -71,21 +71,65 @@ look.save(sheet, "Klima Arbeitsblatt.docx")       # names the old texts that are
 - Give a text in several pieces when `show` puts a plus between them:
   `look.add(sheet, 3, "Aufgabe 1:", " Miss …")`. Each piece gets the format of the piece in its
   place.
-- Number, name and mark the tasks as the template does, with points and lines for the answers in the
-  same way. The part that you copy can also be an empty line or a line to write on.
+- Number, name and mark the tasks as the template does, with points in the same way. The part that
+  you copy can also be an empty line. Rows of underscores or dots to write on can be copied too,
+  because the solution fills them. Make all other lines for answers with `add_lines`, see below.
 - Formulas and pictures go into a new part: `add_formula(look.add(sheet, 3, ""), …)`.
 - `save` prints what is the same as in the template. "Name:" and the school belong to the look.
   Replace everything else, then look at the pages of both side by side.
 - For the rest, what the template shows counts more than the advice below.
 
+## Room for answers, and the solution
+
+The solution is the finished sheet, filled in. It is made from the file of the sheet and never
+written again, so everything stands in the same place in both.
+
+```python
+import solution
+from docx import Document
+from docx.shared import Mm
+from formula import frac
+sheet = Document()
+sheet.add_paragraph("1. Berechne die Feldstärke.")
+solution.add_lines(sheet, 2, height_mm=11)        # 9 mm without a number; a fraction needs 11
+sheet.add_paragraph("2. Kairo liegt bei ______________ Breite.")
+sheet.add_paragraph("3. Kairo liegt in Asien.  ☐ wahr  ☐ falsch")
+table = sheet.add_table(2, 2, style="Table Grid")
+table.cell(0, 0).text, table.cell(0, 1).text, table.cell(1, 0).text = "Stadt", "Land", "Oslo"
+table.rows[1].height = Mm(9)
+sheet.save("Feld Arbeitsblatt.docx")
+
+filled = solution.load("Feld Arbeitsblatt.docx")  # title="Erwartungshorizont" for another word at the top
+filled.lines("Berechne die Feldstärke", ("E = ", frac("U", "d")), " mit U = 20 V")  # a formula is a tuple
+filled.gaps("Kairo liegt bei", "30° Nord")        # one answer for each gap
+filled.tick("Kairo liegt in Asien", "falsch")
+filled.write(filled.table("Oslo").cell(1, 1), "Norwegen")
+filled.save("Feld Lösung.docx")                   # names what is still empty
+```
+
+- Make lines only with `add_lines`, and gaps within a text with underscores. A task is found by some
+  of its words, and its answer goes on the first lines after them.
+- An answer that does not fit is refused. Then shorten it, or make more room on the sheet and begin
+  the solution again.
+- Draw into the same picture: keep the program for it, run it again with the addition in `C00000`
+  and the same `figsize`, without `bbox_inches="tight"`, and put it in with
+  `filled.picture("feld.png", "feld Lösung.png")`. For a picture that you did not make, draw on a
+  copy with `pillow`.
+- `filled.document` is the document of `python-docx`, for everything else. Hints for the teacher
+  begin on a new page at the end: `add_heading(…).paragraph_format.page_break_before = True`.
+- Keep the program for the solution as a file in your working folder. When the sheet has changed,
+  also by the teacher, run it with the sheet as it is now and correct what it refuses. If the
+  teacher has changed the solution itself, change only the place in it that is meant.
+- On a sheet of the teacher, rows of underscores or dots are filled as well. Where they have other
+  lines, write as well as it goes, look whether something has moved, and say what you could not fill
+  in.
+
 ## Worksheets for class
 
 - A4, at least 11 pt, a clear font, margins of about 2 cm. One look for all headings and tasks.
 - Number the tasks. Leave room for the answers that fits the task: lines, a grid, or a table to fill
-  in.
+  in, whose rows have a fixed height. By hand an answer needs about twice the room of a printed one.
 - Tasks match the rest of the lesson: the same terms, symbols and diagrams.
-- A solution is a file of its own and only made when the teacher wants one. A lesson for a colleague
-  ("Vertretung") always has one.
 - A diagram has labels that can be read in black and white. Draw it with matplotlib at 200 dpi or
   more.
 

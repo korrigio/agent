@@ -87,6 +87,8 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
 - The teacher's templates are in `src-tauri/src/agent/templates.rs`, in the store of the chats and for all classes. In a working folder they are added files. How a new
   document gets the look of an old one is in `workspace/office/template.py`: nothing old comes along unless the agent keeps it on purpose, and `save` there names what is left. A
   new kind of old content that can hide in a file is left out there, with a test.
+- The solution of a sheet is the sheet itself, filled in by `workspace/office/solution.py`. Nothing on the sheet moves by that: an answer that does not fit is refused. The lines that it fills are
+  made by its `add_lines`. When there is a solution and how it reads is in `src-tauri/src/agent/teaching.md`.
 - Curricula are in `src-tauri/src/agent/curricula.rs`, in the store of the chats, with the text of every page, which `workspace/office/curriculum.py` reads once when the teacher adds one. The
   agent gets them only through its two tools and never as a file: a tool uses the one that counts at this moment and limits what comes into the chat. Which one counts only the
   teacher says (`curricula_in_use`), never the app. How words are found in the pages is in `passages.rs`. No real curriculum is committed; the tests make theirs with
