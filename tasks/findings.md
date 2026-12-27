@@ -1639,6 +1639,9 @@ it and `drain-findings.sh` works through it.
 * **Not proven:** Word and PowerPoint themselves, and whether a real model marks texts in other languages.
 <!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"712a2b7ba57c8da1e31beb4052bae7db27b7d9cb0c9e8b02cdee68e459932ed5","header_sha256":"e82a9ec48661e27096649b9824f0f8514614fe01491b137423318f18bbd2d3c5","header_status":"handled","input_sha256":"0a64401dd386185ecb54c1c7664b0bf2b7f3710bd8d81ab2c708c579e65d27d2","kind":"mutation-receipt","operation":"97e09502aa856fe15fda89021a074c29b726660b9c892bb1ef2dfa912a3c2ab0","options":{"section":null},"request_id_sha256":null,"results":["f-20261226-11"],"target":"f-20261226-11","v":1} -->
 
+* **CI 2026-12-27:** run 52072711967 for fab6e2d: Windows and Linux green, the workspace job on macOS green, which has the tests of this change. The app job on macOS found no free machine twice: macOS not proven for the app.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"11794e8eeee45dcf7e0084de0dad5b020ca7073de3f399ba857af95db3f88f20","input_sha256":"17da692777c854c8bc45511a1ecca0d3e4a19fb34ae3e8bf4b99d4cf3432b14c","kind":"mutation-receipt","operation":"b9476d34f327a6a3b35b6a71779dbd387bc493a9ae6a21bc0f998f559ccd37a8","options":{"section":null},"request_id_sha256":null,"results":["f-20261226-11"],"target":"f-20261226-11","v":1} -->
+
 ---
 
 ## 2026-12-26 — filed through the inbox spool
