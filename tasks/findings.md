@@ -1780,3 +1780,20 @@ it and `drain-findings.sh` works through it.
 
 * **CI 2026-12-27:** run 52126437504 is green for both jobs on Windows and Linux and for the app on macOS. The job `workspace (macos-latest)` got no machine from GitHub in two attempts, so for it: macOS not proven. The change touches only `src/`.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"6d2690c88c90bfdff09d37ad04cb72894ad13d4faebc44f1dea16f0f59461441","input_sha256":"8e87881f07dcff02bcda315870ae0984170b24fc51e875b5f4d49d21223367ca","kind":"mutation-receipt","operation":"285c59f08c836420157a53b02a06fd0e88d12a93ffc430a12e7c30844235515a","options":{"section":null},"request_id_sha256":null,"results":["f-20261227-04"],"target":"f-20261227-04","v":1} -->
+
+---
+
+## 2026-12-27 — filed through the inbox spool
+
+### 2026-12-27 — The app does not say that a folder with pupils' data does not belong in a class
+* **ID:** f-20261227-05 · **Status:** open · **Area:** app · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Defect:** nothing in the window says that the teacher should choose a folder with teaching material only. The first steps say "Wähle den Ordner, in dem dein Material für eine Klasse liegt", and "Neue Klasse" in the bar and "Ordner hinzufügen" open the choice of the system without a word. A chosen folder counts with all its subfolders (`src-tauri/src/files/listing.rs`), which is not said either.
+* **Felix, 2026-12-27:** "it isn't made clear enough in my estimation that the teacher should only share folders with his teaching material but not with the student data. For example, no class list and something like this. Because maybe some teachers have all of this in one folder, then we should make clear that you should select the folder without student data. Because this might be one of the most frequently asked questions." It can go with the next version.
+* **Where:** `FACTS` and the step "Ordner auswählen" in `src/Welcome.tsx`, "Neue Klasse" (`src/Bar.tsx`, `src/SettingsPage.tsx`, `createClass` in `src/App.tsx`), "Ordner dieser Klasse" in `src/EditClass.tsx`, the page "So funktioniert's", and "Was passiert mit meinen Dateien und Texten?" in `src/AboutApp.tsx`.
+* **Goal:** wherever a folder is chosen, one short sentence stands before the choice of the system opens, in the same words everywhere. Draft: "Wähle einen Ordner nur mit Unterrichtsmaterial, ohne Klassenlisten, Noten oder Schülerarbeiten. Der Agent kann alles darin öffnen, auch die Unterordner." Whoever has everything in one folder learns what to do: choose the subfolder with the material, or make a new folder and copy the material into it. For another class it is a small step before the choice of the system, not one more question to confirm.
+* **Goal, "Über die App":** a question of its own, "Was ist mit Schülerdaten?". It says that the agent needs none, that it opens only the chosen folders with their subfolders, and that names of pupils do not belong in the chat or in added photos and files either, because these go to OpenAI or Google as well. No sentence promises that a use is legal: that depends on what the teacher gives.
+* **Failure scenario:** a teacher keeps "8b" with material, class list and marks in one folder, chooses it for the class, and the agent opens the class list while it looks for a worksheet.
+* **Not part of it:** a search for names or a warning about files. The rule of the product stays (`CLAUDE.md`, "No scanning or warning about pupils' names"); this only informs once at the choice. `docs/CONCEPT.md`, principle 7, gets the sentence that the app says so at the choice of a folder.
+* **Proof:** tests that the sentence stands at every way to choose a folder, and pictures of the first start, "Neue Klasse" and "Ordner hinzufügen".
+* **Found by:** Felix, before the first teachers get the app.
+* **Impact class:** behaviour
