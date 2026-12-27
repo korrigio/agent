@@ -1756,6 +1756,9 @@ it and `drain-findings.sh` works through it.
 * **Not seen:** the built app itself with a real answer.
 <!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"dd2937d26c0c7f76e320e6753b9c095bfcdbebaa25562da384215b0e6d1371bd","header_sha256":"53473c9ba3e3ca79d6522fe764ff776ae58f4654a27d281754e85ee5a2b2b751","header_status":"handled","input_sha256":"757b610558f60f9c8e135bdb2d166e37cd9a51e4fe67a601fe63ff4b8b8951a5","kind":"mutation-receipt","operation":"79891c7108c937f88b77c03017178c988890f321a499b29aed966cce4531c2a6","options":{"section":null},"request_id_sha256":null,"results":["f-20261227-03"],"target":"f-20261227-03","v":1} -->
 
+* **CI 2026-12-27:** run 52126437504 is green for both jobs on Windows and Linux and for the app on macOS. The job `workspace (macos-latest)` got no machine from GitHub in two attempts, so for it: macOS not proven. The change touches only `src/`.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"6d2690c88c90bfdff09d37ad04cb72894ad13d4faebc44f1dea16f0f59461441","input_sha256":"8e87881f07dcff02bcda315870ae0984170b24fc51e875b5f4d49d21223367ca","kind":"mutation-receipt","operation":"19ce77d95420cfdc4d57369d0672a8e4d2ed1b04fe85e63990e971fc64c1172c","options":{"section":null},"request_id_sha256":null,"results":["f-20261227-03"],"target":"f-20261227-03","v":1} -->
+
 ---
 
 ## 2026-12-27 — filed through the inbox spool
