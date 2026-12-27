@@ -1742,7 +1742,7 @@ it and `drain-findings.sh` works through it.
 
 ### 2026-12-27 — Narrow columns of a table in a chat break in the middle of words
 
-* **ID:** f-20261227-03 · **Status:** open · **Area:** app · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261227-03 · **Status:** handled · **Area:** app · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Defect:** in the version 1.0.0 the plan of a lesson that the agent wrote as a table shows "5 Min" with the full stop alone in a third line, "Einzelar|beit", "Sicherun|g", "Überprü|fung" and "Abschlu|ss", although the third column has much room. The columns get too little width and the words break anywhere. Seen in a window of 1440 and of 2880 points.
 * **Where:** the tables of an answer in `src/style.css` and the component that shows Markdown.
 * **Goal:** a column is at least as wide as its longest usual word, and short entries like "10 Min." stay in one line. Only a word that is longer than the whole chat breaks, and a table that does not fit scrolls sideways in its own frame.
@@ -1750,6 +1750,11 @@ it and `drain-findings.sh` works through it.
 * **Proof:** the table "Zeit, Phase, Inhalt" with these words in a real browser at the usual width of the chat, narrow and wide, as a picture before and after.
 * **Found by:** the release session on 2026-12-27, in a real answer of ChatGPT.
 * **Impact class:** behaviour
+* **Done 2026-12-27:** 6d28879. The tables of an answer inherited `overflow-wrap: anywhere`, with which the least width of a column is a single letter. They have `break-word` now, so a column is at least as wide as its longest word. A cell with at most 15 signs, such as "10 bis 15 Min.", stays in one line (`lengthOf` in `src/Items.tsx`); one with a link or a picture never counts as short, because the window can show more than its text. A cell is at most as wide as the chat, so only a longer word breaks, and a table that does not fit scrolls in its own frame.
+* **Proof:** the plan of a lesson, a long address, a link, seven columns and a table in a list, in Playwright's Chromium and WebKit with the real component and stylesheet at 420, 760 and 1100 points: 5 to 17 broken words in the plan before, none after. Pictures before and after were looked at. A test for the short cells fails without the change. jsdom has no layout, so no test in the repository checks the widths.
+* **Rejected:** calculating a second time how a link is shown (two reviews found differences to `Markdown`).
+* **Not seen:** the built app itself with a real answer.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"dd2937d26c0c7f76e320e6753b9c095bfcdbebaa25562da384215b0e6d1371bd","header_sha256":"53473c9ba3e3ca79d6522fe764ff776ae58f4654a27d281754e85ee5a2b2b751","header_status":"handled","input_sha256":"757b610558f60f9c8e135bdb2d166e37cd9a51e4fe67a601fe63ff4b8b8951a5","kind":"mutation-receipt","operation":"79891c7108c937f88b77c03017178c988890f321a499b29aed966cce4531c2a6","options":{"section":null},"request_id_sha256":null,"results":["f-20261227-03"],"target":"f-20261227-03","v":1} -->
 
 ---
 
