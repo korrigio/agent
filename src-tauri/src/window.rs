@@ -40,8 +40,9 @@ type Service<'a> = State<'a, Arc<FileService>>;
 type TheAgent<'a> = State<'a, Arc<Agent>>;
 
 /// Files that a click opens in their program. Everything else is shown in the file manager instead, because
-/// the agent can create files of any kind, and a click must not start a program.
-const DOCUMENTS: &[&str] = &[
+/// the agent can create files of any kind, and a click must not start a program. The window gets them as `DOCUMENT_ENDINGS`,
+/// so that its buttons say what a click does.
+pub(crate) const DOCUMENTS: &[&str] = &[
     "docx", "doc", "odt", "rtf", "pptx", "ppt", "ppsx", "pps", "odp", "xlsx", "xls", "ods", "csv",
     "pdf", "txt", "md", "png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff", "heic", "mp3",
     "wav", "m4a", "ogg", "mp4", "mov", "webm", "ggb",
@@ -201,7 +202,7 @@ pub async fn open_file(files: Service<'_>, class: u32, path: String) -> Result<(
             }
             tauri_plugin_opener::reveal_item_in_dir(file).map_err(|error| {
                 eprintln!("{path} could not be shown: {error}");
-                Problem::NoProgram
+                Problem::Failed
             })
         })
         .await

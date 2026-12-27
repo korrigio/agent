@@ -25,7 +25,7 @@ import {
   waysOut,
 } from "./models.ts";
 import type { Marked } from "./places.ts";
-import { ask, explain, explainAi, explainPause } from "./problems.ts";
+import { ask, explain, explainAi, explainPause, openFile } from "./problems.ts";
 import { positionIn, type ReadingPosition } from "./readingPosition.ts";
 import { Transcript, type TranscriptHandle } from "./Transcript.tsx";
 import { type Noticed, useNotice } from "./useNotice.tsx";
@@ -103,6 +103,7 @@ export function Conversation(
     place,
     positions,
     onItems,
+    classId,
     onOpenFile,
   }: {
     chat: number;
@@ -112,6 +113,8 @@ export function Conversation(
     positions: Map<number, ReadingPosition>;
     /** Everything said and done in the chat, now and after every step. */
     onItems: (chat: number, items: Item[]) => void;
+    /** The class whose files these are. */
+    classId: number | null;
     onOpenFile: OpenFile;
   } & Talking,
 ) {
@@ -188,6 +191,12 @@ export function Conversation(
     setProblem("message" in result ? result.message : null);
   };
 
+  const openOutside = classId === null ? null : async (path: string) => {
+    setProblem(null);
+    const reason = await openFile(classId, path);
+    if (reason) setProblem(reason);
+  };
+
   const openLink = async (address: string) => {
     const result = await ask(commands.openLink(address), explainAi);
     setProblem("message" in result ? result.message : null);
@@ -204,7 +213,12 @@ export function Conversation(
   return (
     <>
       <Transcript position={positionIn(positions, chat)} ref={transcript}>
-        <Items items={items ?? []} onOpenFile={onOpenFile} onOpenLink={openLink} />
+        <Items
+          items={items ?? []}
+          onOpenFile={onOpenFile}
+          onOpenOutside={openOutside}
+          onOpenLink={openLink}
+        />
         {live?.text && (
           // The place that the finished answer will have, so that the teacher's line is found in it again.
           <div data-item={talk?.items.length}>

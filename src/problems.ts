@@ -43,6 +43,12 @@ export async function openPage(page: Page): Promise<string | null> {
   return "message" in result ? result.message : null;
 }
 
+/** Opens a file in its program or shows it in its folder. Returns why this did not work, or nothing. */
+export async function openFile(classId: number, path: string): Promise<string | null> {
+  const result = await ask(commands.openFile(classId, path), explain);
+  return "message" in result ? result.message : null;
+}
+
 /** What the teacher reads when something was not done. */
 export function explain(problem: Problem): string {
   switch (problem.kind) {

@@ -16,6 +16,7 @@ export function Chat({ chat, entry, handOver, onDeleted, ...conversation }: {
   place: { item?: number | null };
   positions: Map<number, ReadingPosition>;
   onItems: (chat: number, items: Item[]) => void;
+  classId: number | null;
   onOpenFile: OpenFile;
 } & Talking) {
   return (

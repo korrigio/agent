@@ -53,6 +53,9 @@ const A4: [number, number] = [595, 842];
 
 let calls: [string, Record<string, unknown>][];
 let files: string[];
+let gone: ListedFile[];
+/** What `open_file` waits for. */
+let opening: Promise<null> | null;
 let settings: Settings | Problem;
 let items: Item[];
 let chats: ChatEntry[];
@@ -110,6 +113,8 @@ beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   calls = [];
   files = [PLAN, `${ROOT}/Globus/1.10 Zeitzonen.pptx`, `${ROOT}/Globus/1.9 Längengrade.pptx`];
+  gone = [];
+  opening = null;
   settings = SETTINGS;
   items = [{ kind: "teacher", origin: null, text: "Plane eine Stunde.", places: [], files: [] }];
   chats = [4, 5].map((id) => ({
@@ -185,7 +190,7 @@ beforeEach(() => {
       }
       case "list_files": {
         const known = given.class === 7 ? geography : maths;
-        const rest = { truncated: false, unreadable: false, missing: [], gone: [] };
+        const rest = { truncated: false, unreadable: false, missing: [], gone };
         return {
           ...known,
           ...rest,
@@ -193,6 +198,10 @@ beforeEach(() => {
           last_change: lastChange,
         } satisfies Listing;
       }
+      case "open_file":
+        return opening;
+      case "show_history":
+        return [];
       case "show_document":
         return reading?.() ?? orFail(shown);
       case "file_stamp":
@@ -383,7 +392,7 @@ test("the files of the chat come first", async () => {
   const used = await screen.findByRole("region", { name: "In diesem Chat" });
   const names = () => within(used).getAllByRole("listitem").map((one) => one.textContent);
   expect(names()).toEqual(["Plan.docx", ...[6, 5, 4, 3].map((one) => `${one}.docxNeu`)]);
-  await click("Weitere 2 anzeigen");
+  await click("2 weitere Dateien anzeigen");
   expect(names().length).toBe(7);
   // The next step of the agent brings the next file.
   act(() =>
@@ -395,6 +404,139 @@ test("the files of the chat come first", async () => {
   await openChat("Chat 5");
   await screen.findByText("Etwas anderes.");
   expect(screen.queryByRole("region", { name: "In diesem Chat" })).toBeNull();
+});
+
+test("says that one more file is hidden", async () => {
+  files = range(1, 6).map((number) => `${ROOT}/${number}.docx`);
+  items.push({ kind: "opened", files, added: [] });
+  await start();
+  await click("Dateien");
+  await click("1 weitere Datei anzeigen");
+  const used = screen.getByRole("region", { name: "In diesem Chat" });
+  expect(within(used).getAllByRole("listitem").length).toBe(6);
+});
+
+/** What the browser sends for so many quick clicks. */
+const clicks = (element: HTMLElement, count: number) =>
+  range(1, count).forEach((detail) => fireEvent.click(element, { detail }));
+
+test("a button in the list opens a file at once, one after the other", async () => {
+  files = [PLAN, `${ROOT}/Karte.GGB`, `${ROOT}/Skript.py`, `${ROOT}/ohne Endung`, `${ROOT}/.docx`];
+  await start();
+  await click("Dateien");
+  await screen.findByRole("button", { name: "Plan.docx" });
+  const names = () =>
+    screen.getAllByRole("button", { name: /Programm|Ordner/ }).map((one) => one.ariaLabel);
+  expect(names()).toEqual([
+    "Im Ordner zeigen: .docx",
+    "In deinem Programm öffnen: Karte.GGB",
+    "Im Ordner zeigen: ohne Endung",
+    "In deinem Programm öffnen: Plan.docx",
+    "Im Ordner zeigen: Skript.py",
+  ]);
+  // Whoever clicks twice wants it once, and nobody waits for the first file.
+  clicks(button("In deinem Programm öffnen: Plan.docx"), 2);
+  clicks(button("In deinem Programm öffnen: Karte.GGB"), 1);
+  expect(called("open_file").map(({ path }) => path)).toEqual([PLAN, `${ROOT}/Karte.GGB`]);
+  await wait(1);
+  expect(called("show_document")).toEqual([]);
+  expect(screen.queryByRole("alert")).toBeNull();
+  // The list of a search has the buttons as well.
+  fireEvent.change(screen.getByRole("searchbox", { name: "Dateien suchen" }), {
+    target: { value: "skript" },
+  });
+  expect(names()).toEqual(["Im Ordner zeigen: Skript.py"]);
+  await click("Skript.py");
+  const shownFile = within(await screen.findByRole("region", { name: "Skript.py" }));
+  shownFile.getByRole("button", { name: "Im Ordner zeigen" });
+});
+
+test("a double click opens a file, and only a single one shows it", async () => {
+  await start();
+  await click("Dateien");
+  const row = await screen.findByRole("button", { name: "Plan.docx" });
+  const region = () => screen.queryByRole("region", { name: "Plan.docx" });
+  fireEvent.click(row, { detail: 1 });
+  await wait(0.2);
+  expect(region()).toBeNull();
+  fireEvent.click(row, { detail: 2 });
+  expect(called("open_file")).toEqual([{ class: 7, path: PLAN }]);
+  await wait(1);
+  expect(region()).toBeNull();
+  clicks(row, 1);
+  await wait(0.35);
+  expect(region()).not.toBeNull();
+  expect(called("open_file").length).toBe(1);
+  // The keyboard has no double click, so nothing waits.
+  await click("Alle Dateien");
+  expect(region()).toBeNull();
+  fireEvent.click(row, { detail: 0 });
+  expect(region()).not.toBeNull();
+});
+
+test("what follows a click at once is not covered by the document", async () => {
+  gone = [{ ...file(`${ROOT}/weg.docx`), document: 3 }];
+  await start();
+  await click("Dateien");
+  const row = await screen.findByRole("button", { name: "Plan.docx" });
+  for (
+    const name of [
+      "In deinem Programm öffnen: Plan.docx",
+      "Verlauf von weg.docx",
+      /^Globus/,
+      "Dateien schließen",
+    ]
+  ) {
+    clicks(row, 1);
+    clicks(button(name), 1);
+    await wait(0.5);
+    expect(called("show_document")).toEqual([]);
+  }
+  expect(panel()).toBeNull();
+  // With the keys the teacher can leave the list without a click.
+  await click("Dateien");
+  clicks(await screen.findByRole("button", { name: "Plan.docx" }), 1);
+  fireEvent.keyDown(document.body, { key: "Tab", ctrlKey: true });
+  await vi.waitFor(() => expect(panel()).toBeNull());
+  await wait(0.5);
+  await openChat("Chat 4");
+  await screen.findByRole("button", { name: "Plan.docx" });
+  expect(called("show_document")).toEqual([]);
+});
+
+test("the list says why a file cannot be opened", async () => {
+  refusals.open_file = { kind: "noProgram" };
+  await start();
+  await click("Dateien");
+  await click("In deinem Programm öffnen: Plan.docx");
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toBe(explain({ kind: "noProgram" }));
+  expect(alert.closest(".files-list")).not.toBeNull();
+  // Another file that was slower and has opened does not take the message away.
+  refusals = {};
+  let open = (_: null) => {};
+  opening = new Promise((resolve) => open = resolve);
+  await click("In deinem Programm öffnen: Plan.docx");
+  expect(screen.queryByRole("alert")).toBeNull();
+  refusals.open_file = { kind: "noProgram" };
+  await click("In deinem Programm öffnen: Plan.docx");
+  await screen.findByRole("alert");
+  open(null);
+  await wait(0.1);
+  screen.getByRole("alert");
+  refusals = {};
+  await click("In deinem Programm öffnen: Plan.docx");
+  await wait(0.1);
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("a file that is no longer in the folder has only its history", async () => {
+  gone = [{ ...file(`${ROOT}/weg.docx`), document: 3 }];
+  await start();
+  await click("Dateien");
+  const section = await screen.findByRole("region", { name: "Nicht mehr im Ordner" });
+  expect(within(section).getAllByRole("button").map((one) => one.ariaLabel))
+    .toEqual(["Verlauf von weg.docx"]);
 });
 
 test("a file of the chat is known by the name that tidying gave it", () => {
@@ -413,6 +555,9 @@ test("a file of the chat is known by the name that tidying gave it", () => {
 test("a click in the chat opens the panel with the document", async () => {
   items.push({ kind: "saved", description: "Neu.", files: [PLAN], unchecked: [] });
   await start();
+  await click("In deinem Programm öffnen: Plan.docx");
+  expect(called("open_file")).toEqual([{ class: 7, path: PLAN }]);
+  expect(panel()).toBeNull();
   await click("Plan.docx");
   await pagesOfPlan();
   expect(called("show_document")).toEqual([{ class: 7, path: PLAN }]);

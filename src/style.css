@@ -891,6 +891,15 @@ button.more {
   flex: none;
 }
 
+/* A problem can be about a file far down in the list. */
+.files-list > [role="alert"] {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  /* In the dark the notice lets through what is behind it. */
+  background: linear-gradient(var(--notice), var(--notice)) var(--page);
+}
+
 .files-panel header {
   display: flex;
   gap: 0.5rem;
@@ -982,7 +991,6 @@ button.more {
   display: flex;
   gap: 0.25rem;
   align-items: start;
-  justify-content: space-between;
   margin-left: -0.375rem;
 }
 
@@ -993,6 +1001,7 @@ button.more {
 
 .file > :first-child {
   display: flex;
+  flex: 1;
   gap: 0.5rem;
   align-items: start;
   min-width: 0;
@@ -2279,8 +2288,33 @@ button.more {
   margin-top: 0.5rem;
 }
 
-:is(.sources, .steps) .link {
+:is(.sources .link, .file-link) {
   margin-right: 0.75rem;
+}
+
+/* A long name goes on below itself, and the button stays beside it. */
+.file-link {
+  display: inline-flex;
+  gap: 0.25rem;
+  align-items: start;
+  max-width: 100%;
+  vertical-align: top;
+}
+
+.file-link > .link {
+  display: flex;
+  gap: 0;
+  align-items: start;
+  min-width: 0;
+}
+
+.file-link > .link > .lucide {
+  margin-top: 0.1875rem;
+}
+
+.file-link > button.icon {
+  width: 1.5rem;
+  height: 1.5rem;
 }
 
 .link > .lucide {

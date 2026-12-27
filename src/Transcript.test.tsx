@@ -142,6 +142,7 @@ const shownChat = (chat: number, place?: { item: number }) => (
     noticed={{ services: ["chatGpt"], onRead: vi.fn() }}
     onConnect={vi.fn()}
     onItems={vi.fn()}
+    classId={7}
     onOpenFile={vi.fn()}
   />
 );

@@ -271,6 +271,9 @@ export const tauriEvents = {
 	dragLeave: makeEvent<null>("tauri://drag-leave"),
 };
 
+/* Constants */
+export const DOCUMENT_ENDINGS = ["docx","doc","odt","rtf","pptx","ppt","ppsx","pps","odp","xlsx","xls","ods","csv","pdf","txt","md","png","jpg","jpeg","gif","webp","bmp","tif","tiff","heic","mp3","wav","m4a","ogg","mp4","mov","webm","ggb"] as const;
+
 /* Types */
 /**  What the page about the app cannot know by itself. */
 export type AboutApp = AboutApp_Serialize | AboutApp_Deserialize;

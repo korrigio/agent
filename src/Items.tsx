@@ -33,7 +33,7 @@ import { type ChatOrigin, commands, type Item_Serialize as Item, type Source } f
 import { copied } from "./copyAnswer.ts";
 import { EventStep } from "./EventStep.tsx";
 import { FileIcon } from "./FileIcon.tsx";
-import { nameOf } from "./Files.tsx";
+import { nameOf, OpenButton } from "./Files.tsx";
 import { Formula } from "./Formula.tsx";
 import { IconButton } from "./IconButton.tsx";
 import { MarksOfMessage } from "./Marks.tsx";
@@ -46,6 +46,8 @@ import { SuggestedNotes } from "./SuggestedNotes.tsx";
 type OpenLink = (address: string) => void;
 /** Nothing in a chat without a class: the app does not know any more where the files are. */
 export type OpenFile = ((path: string, page?: number) => void) | null;
+/** Opens a file in its program or shows it in its folder. Nothing in a chat without a class as well. */
+type OpenOutside = ((path: string) => void) | null;
 
 type Step = Exclude<Item, { kind: "teacher" | "agent" }>;
 
@@ -74,9 +76,10 @@ const STEPS: Record<Step["kind"], LucideIcon> = {
 };
 
 /** Everything said and done in a chat. */
-export function Items({ items, onOpenFile, onOpenLink }: {
+export function Items({ items, onOpenFile, onOpenOutside = null, onOpenLink }: {
   items: Item[];
   onOpenFile: OpenFile;
+  onOpenOutside?: OpenOutside;
   onOpenLink: OpenLink;
 }) {
   return inGroups(items).map((group, index) => {
@@ -89,7 +92,7 @@ export function Items({ items, onOpenFile, onOpenLink }: {
               <li key={position}>
                 <Icon />
                 <div>
-                  <StepText step={step} onOpenFile={onOpenFile} />
+                  <StepText step={step} onOpenFile={onOpenFile} onOpenOutside={onOpenOutside} />
                 </div>
               </li>
             );
@@ -211,7 +214,11 @@ function withoutRepeats(steps: Step[]): Step[] {
   return steps.filter((step, index) => !same(step, steps[index - 1]));
 }
 
-function StepText({ step, onOpenFile }: { step: Step; onOpenFile: OpenFile }) {
+function StepText({ step, onOpenFile, onOpenOutside }: {
+  step: Step;
+  onOpenFile: OpenFile;
+  onOpenOutside: OpenOutside;
+}) {
   switch (step.kind) {
     case "listed":
       return "Im Ordner nachgesehen";
@@ -220,7 +227,7 @@ function StepText({ step, onOpenFile }: { step: Step; onOpenFile: OpenFile }) {
         <>
           Gelesen: {onOpenFile === null ? names([...step.files, ...step.added]) : (
             <>
-              <Files paths={step.files} onOpen={onOpenFile} />
+              <Files paths={step.files} onShow={onOpenFile} />
               {names(step.added)}
             </>
           )}
@@ -273,7 +280,8 @@ function StepText({ step, onOpenFile }: { step: Step; onOpenFile: OpenFile }) {
     case "saved":
       return (
         <>
-          {step.description} Gespeichert: <Files paths={step.files} onOpen={onOpenFile} />
+          {step.description} Gespeichert:{" "}
+          <Files paths={step.files} onShow={onOpenFile} onOpenOutside={onOpenOutside} />
           {step.unchecked.length > 0 && (
             <strong>
               Das Aussehen ist nicht geprüft:{" "}
@@ -285,19 +293,21 @@ function StepText({ step, onOpenFile }: { step: Step; onOpenFile: OpenFile }) {
   }
 }
 
-/** A click on one of them shows it beside the chat. */
-function Files({ paths, onOpen }: { paths: string[]; onOpen: OpenFile }) {
-  if (onOpen === null) return names(paths);
+/** A click on one of them shows it beside the chat. The button beside it is only for what the agent has saved. */
+function Files({ paths, onShow, onOpenOutside = null }: {
+  paths: string[];
+  onShow: OpenFile;
+  onOpenOutside?: OpenOutside;
+}) {
+  if (onShow === null) return names(paths);
   return paths.map((path) => (
-    <button
-      type="button"
-      className="link"
-      key={path}
-      onClick={() => onOpen(path)}
-    >
-      <FileIcon name={path} />
-      {nameOf(path)}
-    </button>
+    <span className="file-link" key={path}>
+      <button type="button" className="link" onClick={() => onShow(path)}>
+        <FileIcon name={path} />
+        {nameOf(path)}
+      </button>
+      {onOpenOutside && <OpenButton path={path} onOpen={onOpenOutside} />}
+    </span>
   ));
 }
 

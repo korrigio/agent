@@ -267,6 +267,7 @@ fn commands() -> Builder<tauri::Wry> {
             window::change_window,
             window::window_shape,
         ])
+        .constant("DOCUMENT_ENDINGS", window::DOCUMENTS)
         .error_handling(ErrorHandlingMode::Result)
 }
 

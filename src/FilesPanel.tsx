@@ -19,7 +19,7 @@ import { DocumentView } from "./DocumentView.tsx";
 import { FileList, type History, Undo } from "./Files.tsx";
 import { IconButton } from "./IconButton.tsx";
 import type { DocumentPlace } from "./Pages.tsx";
-import { ask, explain } from "./problems.ts";
+import { ask, explain, openFile } from "./problems.ts";
 import { useAction, useChanges, useLatest } from "./useAction.ts";
 
 /** In pixels. The chat keeps its own share of a small window, see `.files-panel` in `style.css`. */
@@ -132,6 +132,14 @@ export function FilesPanel(
   // The teacher comes back from Word or the file manager, where files can have changed.
   const change = useChanges(action, renew, chats);
 
+  // Not one thing at a time: a teacher opens several files one after the other.
+  const open = async (path: string) => {
+    action.setProblem(null);
+    const reason = await openFile(id, path);
+    // What works says nothing, because it can be ready after another file that did not open.
+    if (reason) action.setProblem(reason);
+  };
+
   // A folder was added to the class, taken out of it or found in another place.
   const folders = known.folders.map(({ name, location }) => `${name}/${location}`).join("//");
   const listedFolders = useRef(folders);
@@ -170,6 +178,7 @@ export function FilesPanel(
             history={history}
             busy={busy}
             onShow={onShow}
+            onOpen={open}
             onShowHistory={showHistory}
             onRestore={(entry) => change(() => commands.restoreVersion(id, entry))}
             onFindFolder={(name) =>

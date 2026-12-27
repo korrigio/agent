@@ -738,6 +738,7 @@ export function App() {
         onConnect={() => openSettings("ai")}
         onDeleted={() => onDeleted(chat)}
         onItems={onItems}
+        classId={known ? known.id : null}
         onOpenFile={known ? (path, page) => showFile(known.id, path, page) : null}
       />
     );

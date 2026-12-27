@@ -3,6 +3,7 @@ import {
   ExternalLink,
   FileDiff,
   FileDown,
+  FolderOpen,
   LoaderCircle,
   Printer,
   RefreshCw,
@@ -20,11 +21,11 @@ import {
   type MarkedPlace,
 } from "./bindings.ts";
 import { Comparison } from "./Comparison.tsx";
-import { nameOf } from "./Files.tsx";
+import { nameOf, opensInProgram } from "./Files.tsx";
 import { IconButton } from "./IconButton.tsx";
 import { type DocumentPlace, Pages } from "./Pages.tsx";
 import { MAX_PLACES } from "./places.ts";
-import { ask, explain, explainUnshown } from "./problems.ts";
+import { ask, explain, explainUnshown, openFile } from "./problems.ts";
 import { ReplacePdf } from "./ReplacePdf.tsx";
 import { changeAnd, useAction } from "./useAction.ts";
 import { usePdf } from "./usePdf.ts";
@@ -157,13 +158,19 @@ export function DocumentView(
     <button
       type="button"
       disabled={busy}
-      onClick={() =>
-        run(async () => {
-          const result = await ask(commands.openFile(classId, path), explain);
-          return "message" in result ? result.message : null;
-        })}
+      onClick={() => run(() => openFile(classId, path))}
     >
-      <ExternalLink />Öffnen
+      {opensInProgram(path)
+        ? (
+          <>
+            <ExternalLink />Öffnen
+          </>
+        )
+        : (
+          <>
+            <FolderOpen />Im Ordner zeigen
+          </>
+        )}
     </button>
   );
   const message = actionProblem ?? problem;

@@ -1,5 +1,6 @@
 import {
   ChevronRight,
+  ExternalLink,
   FolderClosed,
   FolderOpen,
   FolderSearch,
@@ -7,12 +8,13 @@ import {
   RotateCcw,
   Undo2,
 } from "lucide-react";
-import { useMemo, useState } from "react";
-import type {
-  Entry_Serialize as Entry,
-  LastChange,
-  ListedFile_Serialize as ListedFile,
-  Listing_Serialize as Listing,
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  DOCUMENT_ENDINGS,
+  type Entry_Serialize as Entry,
+  type LastChange,
+  type ListedFile_Serialize as ListedFile,
+  type Listing_Serialize as Listing,
 } from "./bindings.ts";
 import { FileIcon } from "./FileIcon.tsx";
 import { IconButton } from "./IconButton.tsx";
@@ -53,10 +55,38 @@ export function Undo({ change, busy, onUndo }: {
 type FileActions = {
   history: History | null;
   busy: boolean;
-  onShow: (path: string) => void;
+  /** Opens a file in its program or shows it in its folder. */
+  onOpen: (path: string) => void;
   onShowHistory: (document: number | null) => void;
   onRestore: (entry: number) => void;
 };
+
+type RowActions = FileActions & {
+  /** `count` is how many clicks there were in a row, and 0 for the keyboard. */
+  onClick: (path: string, count: number) => void;
+};
+
+/** So long a click waits for a second one, so that a double click does not show the file as well. In milliseconds. */
+const DOUBLE_CLICK = 300;
+
+/** What a click on a file does, as in a file manager: one shows it, and two open it. */
+function useClicks(onShow: (path: string) => void, onOpen: (path: string) => void) {
+  const waiting = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // Whoever clicks somewhere else in the meantime wants that, and no document over it. This counts as soon as the list is there.
+  useLayoutEffect(() => {
+    const stop = () => clearTimeout(waiting.current);
+    globalThis.addEventListener("click", stop, true);
+    return () => {
+      stop();
+      globalThis.removeEventListener("click", stop, true);
+    };
+  }, []);
+  return (path: string, count: number) => {
+    if (count === 0) onShow(path);
+    if (count === 1) waiting.current = setTimeout(() => onShow(path), DOUBLE_CLICK);
+    if (count === 2) onOpen(path);
+  };
+}
 
 /** So many files of the chat are shown at first. */
 const OF_CHAT = 5;
@@ -64,16 +94,18 @@ const OF_CHAT = 5;
 const MAX_FOUND = 200;
 
 /** The files of a class: those of the chat first, then its folders, or what was searched for. */
-export function FileList({ listing, ofChat, onFindFolder, ...actions }:
+export function FileList({ listing, ofChat, onShow, onFindFolder, ...rest }:
   & {
     listing: Listing;
     /** Paths that the chat has used, the newest first. Not all of them have to be there. */
     ofChat: string[];
+    onShow: (path: string) => void;
     /** The teacher says where a folder is now. */
     onFindFolder: (name: string) => void;
   }
   & FileActions) {
   const { folders, files, missing, gone } = listing;
+  const actions = { ...rest, onClick: useClicks(onShow, rest.onOpen) };
   const [words, setWords] = useState("");
   /** The folders that the teacher has opened. */
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
@@ -95,6 +127,7 @@ export function FileList({ listing, ofChat, onFindFolder, ...actions }:
   const search = useMemo(() => searchIn(files), [files]);
   const found = words.trim() === "" ? null : search(words);
   const used = ofChat.flatMap((path) => files.find((file) => pathOf(file) === path) ?? []);
+  const hidden = used.length - OF_CHAT;
   const row = (file: ListedFile) => (
     <FileRow key={pathOf(file)} file={file} place={short(file.folder)} {...actions} />
   );
@@ -134,13 +167,13 @@ export function FileList({ listing, ofChat, onFindFolder, ...actions }:
               <section aria-label="In diesem Chat">
                 <h3>In diesem Chat</h3>
                 <ul>{used.slice(0, showsAll ? undefined : OF_CHAT).map(row)}</ul>
-                {used.length > OF_CHAT && !showsAll && (
+                {hidden > 0 && !showsAll && (
                   <button
                     type="button"
                     className="plain more"
                     onClick={() => setShowsAll(true)}
                   >
-                    Weitere {used.length - OF_CHAT} anzeigen
+                    {hidden === 1 ? "1 weitere Datei" : `${hidden} weitere Dateien`} anzeigen
                   </button>
                 )}
               </section>
@@ -260,7 +293,7 @@ function tree(name: string, files: ListedFile[]): Folder {
 type FolderActions = {
   open: ReadonlySet<string>;
   onToggle: (folder: string) => void;
-} & FileActions;
+} & RowActions;
 
 function Contents({ folder, open, onToggle, ...actions }: { folder: Folder } & FolderActions) {
   if (folder.count === 0) return <p>In diesem Ordner sind keine Dateien.</p>;
@@ -299,15 +332,17 @@ function FolderRow({ folder, ...rest }: { folder: Folder } & FolderActions) {
   );
 }
 
-function FileRow({ file, place, isGone, history, busy, onShow, onShowHistory, onRestore }:
-  & {
-    file: ListedFile;
-    /** The folder, where the list does not show it. */
-    place?: string;
-    /** It is not there any more and has only its history. */
-    isGone?: boolean;
-  }
-  & FileActions) {
+function FileRow(
+  { file, place, isGone, history, busy, onClick, onOpen, onShowHistory, onRestore }:
+    & {
+      file: ListedFile;
+      /** The folder, where the list does not show it. */
+      place?: string;
+      /** It is not there any more and has only its history. */
+      isGone?: boolean;
+    }
+    & RowActions,
+) {
   const { document, name } = file;
   const open = history !== null && history.document === document;
   const label = (
@@ -322,13 +357,15 @@ function FileRow({ file, place, isGone, history, busy, onShow, onShowHistory, on
   return (
     <li>
       <div className="file">
-        {isGone
-          ? <span>{label}</span>
-          : (
-            <button type="button" className="plain" onClick={() => onShow(pathOf(file))}>
-              {label}
-            </button>
-          )}
+        {isGone ? <span>{label}</span> : (
+          <button
+            type="button"
+            className="plain"
+            onClick={({ detail }) => onClick(pathOf(file), detail)}
+          >
+            {label}
+          </button>
+        )}
         {document !== null && (
           <IconButton
             icon={HistoryIcon}
@@ -338,6 +375,7 @@ function FileRow({ file, place, isGone, history, busy, onShow, onShowHistory, on
             onClick={() => onShowHistory(open ? null : document)}
           />
         )}
+        {!isGone && <OpenButton path={pathOf(file)} onOpen={onOpen} />}
       </div>
       {open && <Versions entries={history.entries} busy={busy} onRestore={onRestore} />}
     </li>
@@ -396,6 +434,29 @@ function Versions({ entries, busy, onRestore }: {
 export const { compare } = new Intl.Collator("de", { numeric: true });
 
 export const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+
+/** The app only shows every other file in its folder, because a click must not start a program that the agent has made. */
+export function opensInProgram(path: string): boolean {
+  const name = nameOf(path);
+  const dot = name.lastIndexOf(".");
+  // Without a name before it, this is no ending for the app.
+  return dot > 0 && DOCUMENT_ENDINGS.some((one) => one === name.slice(dot + 1).toLowerCase());
+}
+
+/** Opens a file at once, without showing it beside the chat. */
+export function OpenButton({ path, onOpen }: { path: string; onOpen: (path: string) => void }) {
+  const inProgram = opensInProgram(path);
+  const does = inProgram ? "In deinem Programm öffnen" : "Im Ordner zeigen";
+  return (
+    <IconButton
+      icon={inProgram ? ExternalLink : FolderOpen}
+      name={does}
+      label={`${does}: ${nameOf(path)}`}
+      // A double click does the same as a click.
+      onClick={({ detail }) => detail < 2 && onOpen(path)}
+    />
+  );
+}
 
 /** Everything in groups by folder, all of it in the order in which teachers number. */
 export function byFolder<T>(

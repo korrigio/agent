@@ -167,6 +167,8 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
   anybody from the document.
 - What the agent changed is compared page by page by what the pages look like (`src-tauri/src/pages/compare.rs`). The window
   undoes a change from there only when it is the last one in the class.
+- Only the kinds of files in `DOCUMENTS` (`src-tauri/src/window.rs`) are opened in their program; every other file is shown in its folder. The window gets the list as
+  `DOCUMENT_ENDINGS`, so that a button to open a file says which of the two it does (`OpenButton` in `src/Files.tsx`).
 - Files that are dropped on the window reach a page through `src/useDrops.ts`, one page at a time.
 - What the app is, where content goes and whom the app contacts is told to the teacher in `src/AboutApp.tsx`. Each sentence there has to be true in the code: a change that
   sends something else, or to somebody else, changes the page in the same commit (`CONTACTS`).

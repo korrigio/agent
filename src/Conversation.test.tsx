@@ -1,6 +1,6 @@
 import type { Channel } from "@tauri-apps/api/core";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { AllAttached } from "./Attached.tsx";
 import type {
@@ -132,6 +132,7 @@ async function show(
           {...props}
           positions={new Map()}
           onItems={events.onItems}
+          classId={7}
           onOpenFile={events.onOpenFile}
         />
       )}
@@ -384,6 +385,7 @@ test("says why a chat cannot be shown", async () => {
           {...talking(["chatGpt"], false)}
           positions={new Map()}
           onItems={events.onItems}
+          classId={7}
           onOpenFile={events.onOpenFile}
         />
       )}
@@ -633,6 +635,33 @@ test("says in plain words what the agent did", async () => {
   expect(events.onOpenFile.mock.calls).toEqual([["b.pdf"], ["Globus/Blatt.docx"]]);
 });
 
+test("opens a file at once that the agent has saved", async () => {
+  stored = talk([
+    { kind: "opened", files: ["Globus/Quelle.pdf"], added: [] },
+    { ...saved, files: ["Globus/Blatt.docx", "Globus/Daten.py"] },
+  ]);
+  await show();
+  const names = screen.getAllByRole("button", { name: /Programm|Ordner/ }).map((one) =>
+    one.ariaLabel
+  );
+  expect(names).toEqual(["In deinem Programm öffnen: Blatt.docx", "Im Ordner zeigen: Daten.py"]);
+  fireEvent.click(button(names[0]!));
+  expect(called("open_file")).toEqual([["open_file", { class: 7, path: "Globus/Blatt.docx" }]]);
+  expect(events.onOpenFile).not.toHaveBeenCalled();
+  refusals.open_file = { kind: "noProgram" };
+  fireEvent.click(button(names[0]!));
+  await vi.waitFor(() => expect(alert()).toMatch(/kein passendes Programm/));
+  delete refusals.open_file;
+  fireEvent.click(button(names[1]!));
+  // Also when the answer is there.
+  await act(() => new Promise((resolve) => setTimeout(resolve)));
+  expect(alert()).toBeUndefined();
+  expect(called("open_file").at(-1)).toEqual([
+    "open_file",
+    { class: 7, path: "Globus/Daten.py" },
+  ]);
+});
+
 test("names saved files without a link when their class is gone", async () => {
   stored = talk([saved]);
   render(
@@ -644,6 +673,7 @@ test("names saved files without a link when their class is gone", async () => {
           {...talking(["chatGpt"], false)}
           positions={new Map()}
           onItems={events.onItems}
+          classId={null}
           onOpenFile={null}
         />
       )}
