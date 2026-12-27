@@ -1590,7 +1590,7 @@ it and `drain-findings.sh` works through it.
 
 ### 2026-12-26 — Prepare a lesson that a colleague will give
 
-* **ID:** f-20261226-13 · **Status:** open · **Area:** lessons · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261226-13 · **Status:** handled · **Area:** lessons · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Defect:** when a teacher is ill or away, they have to send work for their classes, often early in the morning. What the agent makes now is for the teacher who planned it: it needs their knowledge and often an experiment. The app has nothing for this case, and the instructions do not mention it.
 * **Where:** `src-tauri/src/agent/teaching.md`, the dialog of a lesson from f-20261226-06, `src/NewChat.tsx`.
 * **Depends on:** f-20261226-06 for the button. The instructions can be built without it.
@@ -1600,3 +1600,8 @@ it and `drain-findings.sh` works through it.
 * **Proof:** window tests for the button and the chat that it begins; the tests of the instructions. With a real account, noted in f-20261223-06: one lesson, judged by Felix as if he were the colleague of another subject.
 * **Found by:** the planning session, 2026-12-26, after Felix asked for more ideas. It is not his own wish.
 * **Impact class:** behaviour
+* **Done 2026-12-27 (6d1474f):** the dialog of a lesson that is still to come has the quiet button "Vertretung vorbereiten", also when it is ticked. The new chat says "Vertretung für die Stunde", begins with one click, and every first message there begins with "Bereite diese Stunde für eine Vertretung vor.", also with words of the teacher. The rules are in "A lesson for a colleague" in `teaching.md`: suggest at once, at most one question, the sheet, always its solutions, one short page for the colleague, no names, no reason and no notes without asking.
+* **Rejected:** the button writes the task into the message field. It would have stayed there for other lessons of the class.
+* **Proof:** tests of the window for the button and the message, also after the lesson was taken away, and of the instructions in a request. CI run 52025950528.
+* **Not proven:** a lesson made with a real account and judged by Felix as if he were a colleague of another subject; noted in f-20261223-06.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"09da2af483e8ca5d57783cd6d3f6d618e4cbf722a0552fc02b26894e4dc201cb","header_sha256":"2eacc423a9919f3f662bedc4152a55d9c5e1935c8c392e0dc93841e9ace86049","header_status":"handled","input_sha256":"42cea6955739215d2fe2e63e7d1724b3eaf493bd216790deead308b9c873b2ad","kind":"mutation-receipt","operation":"4aad1e1f09dd9d6b7e7b26638c644cc9533d8ad1ca1c9fa1864d972074e9a37f","options":{"section":null},"request_id_sha256":null,"results":["f-20261226-13"],"target":"f-20261226-13","v":1} -->
