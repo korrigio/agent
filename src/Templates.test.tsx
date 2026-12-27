@@ -87,8 +87,9 @@ test("the teacher adds a template and says what it is for", async () => {
   expect(button("Vorlage hinzufügen").disabled).toBe(true);
   read({ ...sheet, purpose: "" });
   await vi.waitFor(() => expect(field("Name")?.value).toBe("Arbeitsblatt"));
-  expect(scrolledTo).toEqual(["template-text"]);
-  expect(screen.queryByRole("status")).toBeNull();
+  // React scrolls a moment after the field is there.
+  await vi.waitFor(() => expect(scrolledTo).toEqual(["template-text"]));
+  await vi.waitFor(() => expect(screen.queryByRole("status")).toBeNull());
   // First the one is finished.
   expect(button("Vorlage hinzufügen").disabled).toBe(true);
   write("Name", " ");
