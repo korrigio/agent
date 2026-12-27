@@ -18,6 +18,10 @@ const { header, files } = decode(
   new Uint8Array(await new Response(Deno.stdin.readable).arrayBuffer()),
 );
 
+function isSame(bytes, others) {
+  return bytes.length === others?.length && bytes.every((byte, at) => byte === others[at]);
+}
+
 let output = "";
 const collect = (line) => {
   output += `${line}\n`;
@@ -70,6 +74,20 @@ function collectFiles(folder) {
   }
 }
 collectFiles("");
+
+/** The documents that the code has made or changed. Its own ones get their language, whichever way it saved them. */
+const documents = Object.keys(results).filter((path) =>
+  /\.(docx|pptx)$/i.test(path) && !isSame(results[path], files[path])
+);
+if (documents.length) {
+  const paths = JSON.stringify(documents.map((path) => `${WORK}/${path}`));
+  try {
+    python.runPython(`import language; language.finish(${paths})`);
+    for (const path of documents) results[path] = python.FS.readFile(`${WORK}/${path}`);
+  } catch (cause) {
+    collect(`The language of the documents could not be set: ${cause}`);
+  }
+}
 const frame = encode({ output, error }, results);
 for (let sent = 0; sent < frame.length;) sent += await Deno.stdout.write(frame.subarray(sent));
 Deno.exit(0);

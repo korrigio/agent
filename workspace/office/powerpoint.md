@@ -87,6 +87,10 @@ look.save(deck, "Klima.pptx")            # names the old texts that are still in
 
 ## Traps
 
+- German is the language in which PowerPoint checks a text, without your doing. When a text is in
+  another language, say it after writing it:
+  `import language; language.mark(slide.shapes[1], "en-GB")`, also with a paragraph, a cell, a slide
+  or the whole presentation.
 - PowerPoint does not make a text box larger or the text smaller by itself here. Long titles and
   lists run over the edge or into other things: look at every page.
 - A slide with a chart cannot be copied. Make a new slide with a new chart.

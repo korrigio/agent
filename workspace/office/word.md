@@ -135,6 +135,10 @@ filled.save("Feld Lösung.docx")                   # names what is still empty
 
 ## Traps
 
+- German is the language in which Word checks a document, without your doing. When a text is in
+  another language, say it after writing it:
+  `import language; language.mark(sheet.paragraphs[3], "en-GB")`, also with a run, a cell, a table
+  or the whole document.
 - Word splits text into pieces with the same look. Run `normalize` before replacing longer texts.
 - `set-cell` and `cell.text = …` remove the format in the cell.
 - A style must exist in the file. In German files the styles have German names in Word, but

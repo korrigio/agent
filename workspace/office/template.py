@@ -17,6 +17,7 @@ import os
 
 from lxml import etree
 
+import language
 import office
 import read_text
 
@@ -129,6 +130,7 @@ class Word(_Look):
         for root in iter_part_roots(document):
             for element in list(root.iter(*(W + name for name in LOOSE))):
                 element.getparent().remove(element)
+        language.follow_text(document)
         return document
 
     def show(self):
@@ -210,7 +212,13 @@ class Word(_Look):
 class Slides(_Look):
     def _open(self, path):
         from pptx import Presentation
-        return Presentation(path)
+        deck = Presentation(path)
+        language.follow_text(deck)
+        return deck
+
+    def save(self, document, path):
+        language.fill_slides(document)
+        super().save(document, path)
 
     def show(self):
         deck = self._open(self.path)

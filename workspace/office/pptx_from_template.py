@@ -18,6 +18,8 @@ import sys
 
 from pptx import Presentation
 
+import language
+
 
 def fill_tokens(prs, values):
     from pptx_edit import replace_text  # same scripts/ directory
@@ -69,6 +71,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     prs = Presentation(args.template)
+    language.follow_text(prs)
     filled = 0
     if args.values:
         with open(args.values, encoding="utf-8") as fh:
@@ -76,6 +79,7 @@ def main(argv=None):
     if args.add_slides:
         with open(args.add_slides, encoding="utf-8") as fh:
             add_slides(prs, json.load(fh))
+    language.fill_slides(prs)
     prs.save(args.output)
     print(json.dumps({"ok": True, "output": args.output,
                       "tokens_filled": filled}))

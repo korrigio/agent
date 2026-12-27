@@ -22,6 +22,7 @@ import sys
 
 from docx import Document
 
+import language
 from docx_common import iter_all_paragraphs, replace_in_paragraph
 
 TOKEN_RE = re.compile(r"\{\{\s*([A-Za-z0-9_.-]+)\s*\}\}")
@@ -41,6 +42,7 @@ def main() -> int:
         values = json.load(f)
 
     doc = Document(args.template)
+    language.follow_text(doc)
     filled = {}
     for para in iter_all_paragraphs(doc):
         # Normalize whitespace variants like {{ name }} first.

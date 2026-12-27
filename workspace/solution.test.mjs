@@ -1,4 +1,4 @@
-import { check, succeed } from "./testing.mjs";
+import { check, expect, succeed } from "./testing.mjs";
 
 const SHEET = `
 import solution, read_text
@@ -44,10 +44,6 @@ sheet.save("Blatt.docx")
 const { files } = await succeed(SHEET);
 const PREPARED = SHEET.slice(0, SHEET.indexOf('Image.new("RGB"'));
 const using = async (code) => (await succeed(PREPARED + code, { files })).output;
-
-function expect(output, ...lines) {
-  for (const line of lines) check(output.includes(line), `${line} is missing in ${output}`);
-}
 
 Deno.test("fills in every kind of room and keeps the rest of the sheet", async () => {
   const output = await using(`

@@ -1,4 +1,4 @@
-import { check, succeed } from "./testing.mjs";
+import { check, expect, succeed } from "./testing.mjs";
 
 /** A finished worksheet with everything that can stand in the way, and a finished presentation. Every old text has "alt". */
 const TEMPLATES = `
@@ -135,10 +135,6 @@ const using = (code, ...names) =>
   succeed(LOOK_INSIDE + code, {
     files: Object.fromEntries(names.map((name) => [name, files[name]])),
   });
-
-function expect(output, ...lines) {
-  for (const line of lines) check(output.includes(line), `${line} is missing in ${output}`);
-}
 
 Deno.test("a worksheet gets the look of an old one and nothing of its content", async () => {
   const { output } = await using(
