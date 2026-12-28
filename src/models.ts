@@ -12,11 +12,14 @@ export const MODELS: Record<Model, { service: Service; name: string; about: stri
   neon: { service: "gemini", name: "Gemini 4 Neon", about: "Stärker, kostet aber mehr" },
 };
 
-/** The names say what a level costs in quality, so that nobody takes the fast one for the best one. */
-export const EFFORTS: Record<Effort, { name: string; about?: string }> = {
-  fast: { name: "Schnell, weniger gründlich" },
-  balanced: { name: "Ausgewogen", about: "Empfohlen" },
-  thorough: { name: "Gründlich, dauert länger" },
+/**
+ * Every level with its name and what it costs, so that nobody takes the fast one for the best one. Where a level stands
+ * without the others, `full` says both.
+ */
+export const EFFORTS: Record<Effort, { name: string; about: string; full: string }> = {
+  fast: { name: "Schnell", about: "Weniger gründlich", full: "Schnell, weniger gründlich" },
+  balanced: { name: "Ausgewogen", about: "Empfohlen", full: "Ausgewogen" },
+  thorough: { name: "Gründlich", about: "Dauert länger", full: "Gründlich, dauert länger" },
 };
 
 /** What the teacher can use at the moment. */
@@ -30,7 +33,7 @@ export type Access = {
 export const serviceOf = ({ model }: Choice): Service => MODELS[model].service;
 
 export const describe = ({ model, effort }: Choice) =>
-  `${MODELS[model].name} · ${EFFORTS[effort].name}`;
+  `${MODELS[model].name} · ${EFFORTS[effort].full}`;
 
 export const isSame = (a: Choice, b: Choice) => a.model === b.model && a.effort === b.effort;
 

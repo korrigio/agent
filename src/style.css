@@ -2545,18 +2545,12 @@ progress {
   color: var(--ink-soft);
 }
 
-.options,
-.options fieldset {
-  display: flex;
-  flex-direction: column;
-}
-
-.options {
-  gap: 0.875rem;
+/* No flex boxes: with them, WebKit leaves room for the legend a second time at the end of these fieldsets. */
+.options > :not(:first-child) {
+  margin-top: 0.875rem;
 }
 
 .options fieldset {
-  gap: 0.375rem;
   padding: 0;
   margin: 0;
   border: 0;
@@ -2578,9 +2572,89 @@ progress {
   accent-color: var(--teal);
 }
 
+.options > small {
+  display: block;
+}
+
 .options small {
   margin-left: 0.5rem;
   color: var(--ink-soft);
+}
+
+/* One of several: the whole row is the button, and the chosen one has the colours of what is chosen. */
+.options .option {
+  padding: 0.25rem 0.625rem;
+  border-radius: 0.5rem;
+}
+
+.options .option + .option {
+  margin-top: 0.125rem;
+}
+
+.options .option:hover {
+  background: var(--hover);
+}
+
+.options .option:has(:checked) {
+  color: var(--teal);
+  background: var(--tint);
+}
+
+.options .option small {
+  margin-left: 0;
+}
+
+/* Drawn here, because WebKit fills an empty one with white in the dark, which looks chosen. */
+.options .option input {
+  flex: none;
+  align-self: start;
+  width: 1rem;
+  height: 1rem;
+  margin-top: calc((1lh - 1rem) / 2);
+  font: inherit;
+  appearance: none;
+  cursor: pointer;
+  border: 1px solid var(--edge-strong);
+  border-radius: 50%;
+}
+
+.options .option input:checked {
+  border: 0.3125rem solid var(--teal);
+}
+
+/* The names below each other, with room for the longest one, and beside them what speaks for each. */
+.options.in-columns .option > span {
+  flex: none;
+  width: 8.5em;
+}
+
+/* The services within the choice of the model. */
+.options .box legend {
+  padding: 0 0.625rem 0.125rem;
+  font-size: 0.875em;
+  font-weight: 400;
+  color: var(--ink-soft);
+}
+
+.options .box fieldset + fieldset {
+  margin-top: 0.5rem;
+}
+
+/* On a page a frame holds together what belongs to one choice. In the menu there is no room for it. */
+.settings .options:has(.box) {
+  width: 100%;
+  max-width: 36rem;
+}
+
+.settings .options .box {
+  padding: 0.5rem;
+  border: 1px solid var(--edge);
+  border-radius: 0.75rem;
+}
+
+/* The name of the service stands in the line. */
+.settings .options .box fieldset + fieldset {
+  border-top: 1px solid var(--edge);
 }
 
 /* In a small window its text wraps, and the button stays beside it. */

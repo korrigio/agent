@@ -84,7 +84,7 @@ export type Talking = {
 /** What a chat would go on with, as part of a sentence. */
 function nameOfWay(way: Choice, now: Choice): string {
   if (serviceOf(way) !== serviceOf(now)) return NAMES[serviceOf(way)];
-  return way.model === now.model ? `„${EFFORTS[way.effort].name}“` : MODELS[way.model].name;
+  return way.model === now.model ? `„${EFFORTS[way.effort].full}“` : MODELS[way.model].name;
 }
 
 /** One chat. The agent works on when the teacher leaves it. */

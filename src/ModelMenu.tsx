@@ -28,12 +28,10 @@ export function Option({ group, name, about, isChosen, onChoose }: {
   onChoose: () => void;
 }) {
   return (
-    <label>
+    <label className="option">
       <input type="radio" name={group} checked={isChosen} onChange={onChoose} />
-      <span>
-        {name}
-        {about && <small>{about}</small>}
-      </span>
+      <span>{name}</span>
+      {about && <small>{about}</small>}
     </label>
   );
 }
@@ -45,7 +43,7 @@ export function ModelChoice({ choice, access, onChoose }: Props) {
     kind: "model" | "effort",
     key: string,
     name: string,
-    about: string | undefined,
+    about: string,
     next: Choice,
   ) => (
     <Option
@@ -59,26 +57,33 @@ export function ModelChoice({ choice, access, onChoose }: Props) {
   );
   const models = offered(access);
   return (
-    <div className="options">
-      {access.connected.map((service) => (
-        <fieldset key={service}>
-          <legend>{NAMES[service]}</legend>
-          {models.filter((model) => MODELS[model].service === service).map((model) =>
-            option("model", model, MODELS[model].name, aboutModel(model, access), {
-              ...choice,
-              model,
-            })
-          )}
-        </fieldset>
-      ))}
+    <div className="options in-columns">
+      <fieldset>
+        <legend>Modell</legend>
+        <div className="box">
+          {access.connected.map((service) => (
+            <fieldset key={service}>
+              <legend>{NAMES[service]}</legend>
+              {models.filter((model) => MODELS[model].service === service).map((model) =>
+                option("model", model, MODELS[model].name, aboutModel(model, access), {
+                  ...choice,
+                  model,
+                })
+              )}
+            </fieldset>
+          ))}
+        </div>
+      </fieldset>
       <fieldset>
         <legend>Gründlichkeit</legend>
-        {(Object.keys(EFFORTS) as Effort[]).map((effort) =>
-          option("effort", effort, EFFORTS[effort].name, EFFORTS[effort].about, {
-            ...choice,
-            effort,
-          })
-        )}
+        <div className="box">
+          {(Object.keys(EFFORTS) as Effort[]).map((effort) =>
+            option("effort", effort, EFFORTS[effort].name, EFFORTS[effort].about, {
+              ...choice,
+              effort,
+            })
+          )}
+        </div>
       </fieldset>
     </div>
   );

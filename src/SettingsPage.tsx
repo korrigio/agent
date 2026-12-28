@@ -194,7 +194,7 @@ export function SettingsPage(
                 gilt ab deiner nächsten Nachricht.
               </p>
               <div className="options">
-                <fieldset aria-labelledby="settings-wording">
+                <fieldset className="box" aria-labelledby="settings-wording">
                   {(Object.keys(WORDINGS) as Wording[]).map((wording) => (
                     <Option
                       key={wording}

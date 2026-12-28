@@ -432,7 +432,7 @@ There are no automatic backups, no cloud and no synchronising of two computers.
   | Gemini's free plan | Gemini Helium, without web search | nothing: Google offers no other of these models there |
 
   The names of the three levels say what they cost in quality, so that nobody takes the fast one for the best one: "Schnell, weniger gründlich", "Ausgewogen"
-  (already chosen) and "Gründlich, dauert länger".
+  (already chosen) and "Gründlich, dauert länger". In the list the cost stands beside the name, in a column of its own.
 - A chat can change to the other AI service at any time and goes on with everything that was said and made. The app never changes by itself, because that uses another account and sends the chat to another company.
 - German user interface
 - Windows, macOS and Linux, on teachers' own computers

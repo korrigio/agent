@@ -435,16 +435,28 @@ test("one menu shows the model and offers what the teacher can use", async () =>
   expect(screen.queryByRole("radio")).toBeNull();
   fireEvent.click(menu());
   const groups = () =>
-    screen.getAllByRole("group").filter((one) => one.tagName === "FIELDSET").map((group) =>
-      within(group).getAllByRole("radio").map((one) => one.closest("label")!.textContent)
-    );
-  const levels = ["Schnell, weniger gründlich", "AusgewogenEmpfohlen", "Gründlich, dauert länger"];
+    screen.getAllByRole("group").filter((one) => one.tagName === "FIELDSET").map((group) => [
+      group.querySelector("legend")!.textContent,
+      ...within(group).getAllByRole("radio").map((one) => one.closest("label")!.textContent),
+    ]);
+  const levels = [
+    "Gründlichkeit",
+    "SchnellWeniger gründlich",
+    "AusgewogenEmpfohlen",
+    "GründlichDauert länger",
+  ];
   const chatGpt = ["GPT-6.3 AstraEmpfohlen", "GPT-6.2 SolVerbraucht weniger von deinem Abo"];
+  const gemini = ["Gemini HeliumEmpfohlen", "Gemini 4 NeonStärker, kostet aber mehr"];
   expect(groups()).toEqual([
-    chatGpt,
-    ["Gemini HeliumEmpfohlen", "Gemini 4 NeonStärker, kostet aber mehr"],
+    ["Modell", ...chatGpt, ...gemini],
+    ["ChatGPT", ...chatGpt],
+    ["Google Gemini", ...gemini],
     levels,
   ]);
+  // Only one of all models can be chosen, whatever service it belongs to.
+  const radioGroups = (names: RegExp[]) => new Set(names.map((name) => radio(name).name)).size;
+  expect(radioGroups([/Astra/, /Sol/, /Helium/, /Neon/])).toBe(1);
+  expect(radioGroups([/Astra/, /Ausgewogen/])).toBe(2);
   expect(radio(/Astra/).checked && radio(/Ausgewogen/).checked).toBe(true);
   fireEvent.click(radio(/Neon/));
   fireEvent.click(radio(/^Gründlich/));
@@ -466,10 +478,8 @@ test("one menu shows the model and offers what the teacher can use", async () =>
   // Google's free plan has only one model.
   await show(["gemini"], true);
   fireEvent.click(menu());
-  expect(groups()).toEqual([
-    ["Gemini HeliumKostenloser Zugang, ohne Suche im Internet"],
-    levels,
-  ]);
+  const free = "Gemini HeliumKostenloser Zugang, ohne Suche im Internet";
+  expect(groups()).toEqual([["Modell", free], ["Google Gemini", free], levels]);
 });
 
 test("a new chat begins with the choice of the settings, if it can be used", async () => {
