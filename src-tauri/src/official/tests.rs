@@ -1509,6 +1509,10 @@ async fn finds_the_plans_of_the_states_with_web_pages() {
         "fachlehrplan/gymnasium/8/pug",
         "fachlehrplan/gymnasium/12/physik/grundlegend",
         "fachlehrplan/gymnasium/12/physik/erhoeht",
+        "fachlehrplan/gymnasium/12/physik/grundlegend-bio",
+        "fachlehrplan/gymnasium/10/chemie/ch",
+        "fachlehrplan/gymnasium/10/chemie/ch-ntg",
+        "fachlehrplan/gymnasium/11/chemie/ch",
         "fachlehrplan/gymnasium/alle/physik",
     ];
     world.put(BY_LIST, sitemap(&physics, 150));
@@ -1516,7 +1520,7 @@ async fn finds_the_plans_of_the_states_with_web_pages() {
         .await
         .unwrap();
     assert_eq!(fitting(&found), ["Physik 8 | Gymnasium | Jahrgangsstufe 8"]);
-    assert_eq!(found.documents.len(), 155);
+    assert_eq!(found.documents.len(), 159);
     let found = search(BY, "Gymnasium", Level::Lower, None, "Physik")
         .await
         .unwrap();
@@ -1536,8 +1540,28 @@ async fn finds_the_plans_of_the_states_with_web_pages() {
         fitting(&found),
         [
             format!("{begin} grundlegendes Anforderungsniveau"),
-            format!("{begin} erhöhtes Anforderungsniveau")
+            format!("{begin} erhöhtes Anforderungsniveau"),
+            format!("{begin} grundlegendes Anforderungsniveau, Biophysik")
         ]
+    );
+    // The same short form is another branch in another year.
+    let found = search(BY, "Gymnasium", Level::Lower, Some(10), "Chemie")
+        .await
+        .unwrap();
+    let begin = "Chemie 10 | Gymnasium | Jahrgangsstufe 10 |";
+    assert_eq!(
+        fitting(&found),
+        [
+            format!("{begin} HG, SG, MuG, WWG, SWG"),
+            format!("{begin} NTG")
+        ]
+    );
+    let found = search(BY, "Gymnasium", Level::Upper, Some(11), "Chemie")
+        .await
+        .unwrap();
+    assert_eq!(
+        fitting(&found),
+        ["Chemie 11 | Gymnasium | Jahrgangsstufe 11 | NTG"]
     );
     let of_realschule: Vec<_> = (0..70)
         .map(|it| format!("fachlehrplan/realschule/9/f{it}"))

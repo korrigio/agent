@@ -636,7 +636,8 @@ const SHORT_NAMES: &[(&str, &str)] = &[
     ("wik", "Wirtschaft und Kommunikation"),
 ];
 
-/// The same for the different plans of one subject and year.
+/// The same for the different plans of one subject and year, where possible in the words on their pages. Those have the branches of
+/// the Gymnasium, like NTG, only in short. Looked at on 2026-12-28.
 const VARIANTS: &[(&str, &str)] = &[
     ("erhoeht", "erhöhtes Anforderungsniveau"),
     ("grundlegend", "grundlegendes Anforderungsniveau"),
@@ -652,6 +653,29 @@ const VARIANTS: &[(&str, &str)] = &[
         "grundlegend-spaet",
         "grundlegendes Anforderungsniveau, spät beginnend",
     ),
+    (
+        "grundlegend-astro",
+        "grundlegendes Anforderungsniveau, Astrophysik",
+    ),
+    (
+        "grundlegend-bio",
+        "grundlegendes Anforderungsniveau, Biophysik",
+    ),
+    ("vertieft", "Vertiefungskurs"),
+    // Branches of the Gymnasium, in Chemie, Informatik, and Wirtschaft und Recht.
+    ("andere", "HG, SG, NTG, MuG, SWG"),
+    ("ch", "HG, SG, MuG, WWG, SWG"),
+    ("ch-ntg", "NTG"),
+    ("mug_swg_sg", "HG, SG, MuG, SWG"),
+    ("ntg", "NTG"),
+    ("wsg-w", "WWG"),
+    ("wwg", "WWG"),
+    // For Politik und Gesellschaft. Which branch has how many lessons is different in each year.
+    ("einstuendig", "einstündig"),
+    ("zweistuendig", "zweistündig"),
+    ("dreistuendig", "dreistündig"),
+    ("basis_sport", "Basissport"),
+    ("diff_sport", "Differenzierter Sport"),
     ("regulaer", "regulär"),
     ("spaet", "spät beginnend"),
     ("spaet-fremdsprache", "spät beginnende Fremdsprache"),
@@ -666,7 +690,7 @@ const VARIANTS: &[(&str, &str)] = &[
     ("mittlere-reife-zug", "Mittlere-Reife-Zug"),
 ];
 
-/// A part of an address in the words of the state. One that the app does not know stays as it is.
+/// A part of an address in the words of the state. One that the app does not know stays as it is, only with spaces and capitals.
 fn written(part: &str, known: &[(&str, &str)]) -> String {
     if let Some((_, name)) = known.iter().find(|(short, _)| *short == part) {
         return (*name).into();
@@ -709,7 +733,11 @@ fn read_sitemap(reader: &mut Reader<'_>, sitemap: &str) -> Result<(), OfficialPr
             &format!("{} {year}", written(subject, SHORT_NAMES)),
             MAX_TITLE,
         );
-        let variants = variants.iter().map(|part| written(part, VARIANTS));
+        let variants = variants.iter().map(|part| match (*subject, year, *part) {
+            // Its page says NTG, unlike those of the years 9 and 10 with the same ending.
+            ("chemie", 11, "ch") => written("ntg", VARIANTS),
+            (_, _, part) => written(part, VARIANTS),
+        });
         let variants = clean(&variants.collect::<Vec<_>>().join(", "), MAX_REMARK);
         if let Some(entry) = reader.add(address.as_str(), title, true)? {
             entry.years = Some((year, year));
