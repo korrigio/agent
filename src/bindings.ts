@@ -1944,7 +1944,7 @@ export type SchoolYear_Deserialize = {
 	plan: YearPlan_Deserialize,
 	/**  The first days of the school years that the teacher can look at: this one, the next one, and those with a plan. */
 	years: string[],
-	/**  Other classes that have a plan for this school year. */
+	/**  Other classes with teaching sequences for this school year, which can be taken over. */
 	others: number[],
 	/**  The next lesson of the class, if the timetable knows one. Nothing for another school year. */
 	next?: Occasion_Deserialize | null,
@@ -1955,7 +1955,7 @@ export type SchoolYear_Serialize = {
 	plan: YearPlan_Serialize,
 	/**  The first days of the school years that the teacher can look at: this one, the next one, and those with a plan. */
 	years: string[],
-	/**  Other classes that have a plan for this school year. */
+	/**  Other classes with teaching sequences for this school year, which can be taken over. */
 	others: number[],
 	/**  The next lesson of the class, if the timetable knows one. Nothing for another school year. */
 	next: Occasion_Serialize | null,
@@ -2469,6 +2469,8 @@ export type YearPlan_Deserialize = {
 	/**  Lessons in two weeks: what the teacher has said, and what the app calculates with. */
 	rate?: number | null,
 	usual?: number | null,
+	/**  What the timetable itself says about it, whatever the teacher has said. */
+	counted?: number | null,
 	/**  The timetable does not know all weeks with school that still come. There the app calculates with `usual`. */
 	hasGap: boolean,
 	/**  The last day that the timetable knows, if it ends before the school year. */
@@ -2496,6 +2498,8 @@ export type YearPlan_Serialize = {
 	/**  Lessons in two weeks: what the teacher has said, and what the app calculates with. */
 	rate: number | null,
 	usual: number | null,
+	/**  What the timetable itself says about it, whatever the teacher has said. */
+	counted: number | null,
 	/**  The timetable does not know all weeks with school that still come. There the app calculates with `usual`. */
 	hasGap: boolean,
 	/**  The last day that the timetable knows, if it ends before the school year. */
@@ -2522,7 +2526,7 @@ export type YearSuggestion_Deserialize = {
 	replaces?: number | null,
 	/**  Lessons in two weeks, if the teacher has said it in this chat. */
 	rate?: number | null,
-	/**  Everything that is not finished in the present plan. */
+	/**  Those that would come after what is finished, in their order. */
 	sequences: SuggestedSequence_Deserialize[],
 	/**  Those that would go. */
 	gone: SequenceDetails[],
@@ -2539,7 +2543,7 @@ export type YearSuggestion_Serialize = {
 	replaces: number | null,
 	/**  Lessons in two weeks, if the teacher has said it in this chat. */
 	rate: number | null,
-	/**  Everything that is not finished in the present plan. */
+	/**  Those that would come after what is finished, in their order. */
 	sequences: SuggestedSequence_Serialize[],
 	/**  Those that would go. */
 	gone: SequenceDetails[],

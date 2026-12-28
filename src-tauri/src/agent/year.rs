@@ -58,7 +58,7 @@ pub struct SchoolYear {
     pub plan: YearPlan,
     /// The first days of the school years that the teacher can look at: this one, the next one, and those with a plan.
     pub years: Vec<String>,
-    /// Other classes that have a plan for this school year.
+    /// Other classes with teaching sequences for this school year, which can be taken over.
     pub others: Vec<u32>,
     /// The next lesson of the class, if the timetable knows one. Nothing for another school year.
     pub next: Option<Occasion>,
@@ -88,7 +88,7 @@ pub struct YearSuggestion {
     pub replaces: Option<u32>,
     /// Lessons in two weeks, if the teacher has said it in this chat.
     pub rate: Option<u8>,
-    /// Everything that is not finished in the present plan.
+    /// Those that would come after what is finished, in their order.
     pub sequences: Vec<SuggestedSequence>,
     /// Those that would go.
     pub gone: Vec<SequenceDetails>,
@@ -170,7 +170,7 @@ impl SuggestYearPlan {
         let rate = match self.lessons_per_week {
             None => None,
             Some(number) => {
-                // Half a lesson is one in every second week. More than possible is refused with the rest.
+                // Half a lesson is one in every second week. What is not possible is refused with the rest.
                 let rate = number * 2.0;
                 if rate.fract() != 0.0 {
                     return Err(format!(
@@ -428,13 +428,22 @@ fn document(plan: &YearPlan, class: &str, subject: Option<&str>, today: Day) -> 
         None => format!("Klasse: {class}"),
     };
     let mut lines = vec![about, format!("Stand: {}", in_german(&today.to_string()))];
-    if let Some(balance) = &plan.balance
-        && let Some(free) = balance.coming.checked_sub(balance.needed)
-    {
-        lines.push(match free {
-            1 => "Frei für Wiederholung und Ausfall: 1 Stunde".into(),
-            free => format!("Frei für Wiederholung und Ausfall: {free} Stunden"),
+    if let Some(balance) = &plan.balance {
+        let about = match balance.is_estimate {
+            true => "ungefähr ",
+            false => "",
+        };
+        let count = |lessons: u16| match lessons {
+            1 => format!("{about}1 Stunde"),
+            more => format!("{about}{more} Stunden"),
+        };
+        lines.push(match balance.coming.checked_sub(balance.needed) {
+            Some(free) => format!("Frei für Wiederholung und Ausfall: {}", count(free)),
+            None => format!("Es fehlen: {}", count(balance.needed - balance.coming)),
         });
+    }
+    if !plan.knows_holidays {
+        lines.push("Die Ferien sind nicht berücksichtigt.".into());
     }
     let rows = plan.sequences.iter().map(|one| {
         let SequenceDetails {
@@ -807,6 +816,7 @@ mod tests {
             usual: None,
             has_gap: false,
             known_until: None,
+            counted: None,
             first: "2026-09-15".into(),
             last: "2027-07-30".into(),
             until_summer: false,
@@ -870,6 +880,93 @@ mod tests {
         assert_eq!(name_of("2026-08-01"), "2026/27");
         assert_eq!(name_of("2099-08-01"), "2099/00");
         assert_eq!([per_week(5), per_week(4), per_week(1)], ["2.5", "2", "0.5"]);
+    }
+
+    #[test]
+    fn the_word_file_says_what_is_left_or_missing_and_what_it_does_not_know() {
+        let lines = |coming, needed, is_estimate, knows_holidays| {
+            let plan = YearPlan {
+                balance: Some(Balance {
+                    coming,
+                    needed,
+                    is_estimate,
+                }),
+                knows_holidays,
+                ..present(&[("A", 2, SequenceState::Coming)])
+            };
+            let blocks = document(&plan, "8b", None, Day::parse("2026-12-28").unwrap());
+            let blocks = blocks["blocks"].as_array().unwrap().iter();
+            let texts = blocks.filter(|block| block["type"] == "paragraph");
+            let texts = texts.map(|block| block["text"].as_str().unwrap().to_owned());
+            texts.collect::<Vec<_>>()
+        };
+        let free = "Frei für Wiederholung und Ausfall:";
+        assert_eq!(
+            lines(8, 2, false, true),
+            [
+                "Klasse: 8b",
+                "Stand: 28.12.2026",
+                &format!("{free} 6 Stunden")
+            ]
+        );
+        assert_eq!(
+            lines(3, 2, true, false)[2..],
+            [
+                format!("{free} ungefähr 1 Stunde"),
+                "Die Ferien sind nicht berücksichtigt.".into()
+            ]
+        );
+        assert_eq!(lines(1, 4, false, true)[2..], ["Es fehlen: 3 Stunden"]);
+    }
+
+    #[test]
+    fn the_agent_reads_how_many_lessons_are_left_and_how_sure_that_is() {
+        let text = |plan: YearPlan, needed, is_estimate| {
+            describe_balance(&YearPlan {
+                balance: Some(Balance {
+                    coming: 10,
+                    needed,
+                    is_estimate,
+                }),
+                ..plan
+            })
+        };
+        let plan = || present(&[("A", 2, SequenceState::Coming)]);
+        let summer = YearPlan {
+            until_summer: true,
+            ..plan()
+        };
+        assert!(text(summer, 4, false).contains("until the summer holidays"));
+        let known = text(plan(), 4, false);
+        assert!(known.contains("until the end of July") && known.contains("6 stay free."));
+        assert!(!known.contains("estimate"));
+        let unsure = YearPlan {
+            knows_holidays: false,
+            ..plan()
+        };
+        let unsure = text(unsure, 13, true);
+        for part in [
+            "3 are missing.",
+            "an estimate.",
+            "The holidays are not known",
+        ] {
+            assert!(unsure.contains(part), "{part}: {unsure}");
+        }
+        let late = YearPlan {
+            has_gap: true,
+            usual: Some(5),
+            ..plan()
+        };
+        let short = YearPlan {
+            known_until: Some("2027-02-28".into()),
+            ..late.clone()
+        };
+        let late = text(late, 4, true);
+        let rest = "and for the others the app counts with 2.5 lessons a week.";
+        assert!(late.contains(&format!("does not know all weeks, {rest}")));
+        assert!(!late.contains("holidays are not known"));
+        let short = text(short, 4, true);
+        assert!(short.contains(&format!("only known until 2027-02-28, {rest}")));
     }
 
     #[test]

@@ -7729,8 +7729,19 @@ async fn plans_a_school_year_only_with_the_agreement_of_the_teacher() {
     assert!((60..=81).contains(&suggested[0].free), "{suggested:?}");
     assert!(suggested[0].is_estimate);
 
+    // The page of the plan learns that there is another one while the agent goes on. A list comes when it begins, with what
+    // the agent has stored, and when it ends.
+    let told = Arc::new(Mutex::new(0));
+    let count_lists = told.clone();
+    let watcher = move |_| *count_lists.lock().unwrap() += 1;
+    world.agent.watch_chats(watcher).await.unwrap();
+    let begun = *told.lock().unwrap();
+    world.then(vec![say("Ja?")]);
+    world.finish("Moment.").await;
+    let usual = *told.lock().unwrap() - begun;
     world.then(vec![store_year("passt so"), say("Gespeichert.")]);
     let chat = world.finish("Ja, passt so!").await;
+    assert_eq!(*told.lock().unwrap(), begun + 2 * usual + 1);
     assert_eq!(count(&chat, |item| *item == Item::StoredYear), 1);
     let stored = year().await;
     assert_eq!(sequences_of(&stored), ["Globus 20", "Klima 30"]);

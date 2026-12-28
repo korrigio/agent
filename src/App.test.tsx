@@ -1441,6 +1441,7 @@ const schoolYear = (input: unknown) => ({
     balance: { coming: 9, needed: 5, isEstimate: false },
     rate: null,
     usual: 2,
+    counted: 2,
     hasGap: false,
     knownUntil: null,
     first: "2026-09-15",

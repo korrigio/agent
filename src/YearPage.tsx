@@ -149,8 +149,10 @@ export function YearPage(
     });
 
   const isEmpty = sequences.length === 0;
+  /** The agent only plans the present and the next school year. */
+  const isOver = plan.last < today();
   const begin = (name: string, text: string) =>
-    talk && (
+    talk && !isOver && (
       <BeginChat
         key={`${year} ${name}`}
         place={`year ${classId} ${year}`}
@@ -380,7 +382,7 @@ function Basis({ plan, busy, onRate, onSettings }: {
   onRate: (rate: number | null) => void;
   onSettings: () => void;
 }) {
-  const { hasGap, knownUntil, usual, rate, knowsHolidays } = plan;
+  const { hasGap, knownUntil, usual, rate, counted, knowsHolidays } = plan;
   const known = usual === null ? "" : perWeek(usual);
   const [text, setText] = useState(known);
   const [isWrong, setIsWrong] = useState(false);
@@ -417,7 +419,7 @@ function Basis({ plan, busy, onRate, onSettings }: {
               <Check />Speichern
             </button>
           )}
-          {rate !== null && knownUntil && (
+          {rate !== null && counted !== null && (
             <button
               type="button"
               className="link"

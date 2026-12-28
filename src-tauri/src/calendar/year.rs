@@ -15,7 +15,7 @@ use specta::Type;
 use time::Weekday;
 
 use super::prepared::{Now, Part};
-use super::timetable::{self, Free, LessonState};
+use super::timetable::{self, Free, Lesson, LessonState};
 use super::{AgentCall, Calendar, CalendarEvent, Day, EventKind, FederalState, Holiday, MAX_TITLE};
 use super::{events_of, time};
 use crate::files::Problem;
@@ -120,6 +120,8 @@ pub struct YearPlan {
     /// Lessons in two weeks: what the teacher has said, and what the app calculates with.
     pub rate: Option<u8>,
     pub usual: Option<u8>,
+    /// What the timetable itself says about it, whatever the teacher has said.
+    pub counted: Option<u8>,
     /// The timetable does not know all weeks with school that still come. There the app calculates with `usual`.
     pub has_gap: bool,
     /// The last day that the timetable knows, if it ends before the school year.
@@ -244,6 +246,7 @@ struct Lessons {
     year: (Day, Day),
     slots: Vec<Slot>,
     usual: Option<u8>,
+    counted: Option<u8>,
     known_until: Option<String>,
     /// The timetable does not know all weeks that still come.
     has_gap: bool,
@@ -298,7 +301,7 @@ impl NewYear {
         }
         if !is_rate(self.rate) {
             return Err(format!(
-                "A class has at most {} lessons in a week.",
+                "A class has half a lesson to {} lessons in a week.",
                 MAX_RATE / 2
             ));
         }
@@ -354,20 +357,19 @@ fn moment(now: &Now) -> String {
 fn estimated(
     rate: u8,
     (first, last): (Day, Day),
-    is_free: impl Fn(&str) -> bool,
+    free: &Free,
+    class: u32,
 ) -> impl Iterator<Item = Slot> {
     let mut parts = 0;
     let days = (0..=first.days_until(last)).map(move |days| first.plus(days));
-    let days = days.filter(|day| !matches!(day.weekday(), Weekday::Saturday | Weekday::Sunday));
-    let days = days.map(|day| day.to_string());
-    let days = days.filter(move |day| !is_free(day));
+    let days = days.filter(move |day| is_school_day(free, day, class));
     days.flat_map(move |day| {
         parts += u32::from(rate);
         let complete = parts / SCHOOL_DAYS;
         parts %= SCHOOL_DAYS;
         (0..complete).map(move |_| Slot {
             part: None,
-            day: day.clone(),
+            day: day.to_string(),
             begins: String::new(),
             ends: "24:00".into(),
         })
@@ -401,16 +403,8 @@ impl Lessons {
             }
             _ => None,
         };
-        let usual = rate.or_else(|| {
-            let known = known?;
-            let days: Vec<&str> = all.lessons.iter().map(|one| one.day.as_str()).collect();
-            usual_rate(
-                &days,
-                known,
-                |day| free.is_free_day(day, class),
-                free.holidays.is_some(),
-            )
-        });
+        let counted = known.and_then(|known| usual_rate(&all.lessons, known, &free, class));
+        let usual = rate.or(counted);
 
         let held = all.lessons.into_iter().filter(|lesson| {
             let is_known = known.is_some_and(|(from, until)| {
@@ -442,8 +436,7 @@ impl Lessons {
         });
         for (begin, end) in gaps {
             let Some(rate) = usual else { continue };
-            let mut more: Vec<Slot> =
-                estimated(rate, (begin, end), |day| free.is_free_day(day, class)).collect();
+            let mut more: Vec<Slot> = estimated(rate, (begin, end), &free, class).collect();
             for exam in &exams {
                 let day = &exam.details.first;
                 if *day < begin.to_string() || *day > end.to_string() || more.is_empty() {
@@ -459,6 +452,7 @@ impl Lessons {
             year,
             slots,
             usual,
+            counted,
             known_until: known
                 .filter(|(_, until)| *until < last)
                 .map(|(_, until)| until.to_string()),
@@ -487,21 +481,19 @@ fn is_school_day(free: &Free, day: &Day, class: u32) -> bool {
 /// How many lessons a class has in two weeks, on the average of the weeks that the timetable knows. Weeks with a free day say
 /// nothing about it. Without the holidays, those without any lesson are taken for free ones.
 fn usual_rate(
-    lessons: &[&str],
+    lessons: &[Lesson],
     (from, until): (Day, Day),
-    is_free: impl Fn(&str) -> bool,
-    knows_holidays: bool,
+    free: &Free,
+    class: u32,
 ) -> Option<u8> {
     let (mut weeks, mut count) = (0, 0);
     let mut monday = from.monday();
     while monday.plus(4) <= until {
         let days: [String; 7] = std::array::from_fn(|day| monday.plus(day as i64).to_string());
-        let here = lessons
-            .iter()
-            .filter(|day| days.iter().any(|one| one == *day));
+        let here = lessons.iter().filter(|lesson| days.contains(&lesson.day));
         let here = here.count();
-        let is_whole = monday >= from && !days[..5].iter().any(|day| is_free(day));
-        if is_whole && (here > 0 || knows_holidays) {
+        let is_whole = monday >= from && !days[..5].iter().any(|day| free.is_free_day(day, class));
+        if is_whole && (here > 0 || free.holidays.is_some()) {
             weeks += 1;
             count += here;
         }
@@ -704,6 +696,7 @@ impl Plan {
             usual: lessons.usual,
             has_gap: lessons.has_gap,
             known_until: lessons.known_until.clone(),
+            counted: lessons.counted,
             first: first.to_string(),
             last: last.to_string(),
             until_summer: (general.iter())
@@ -898,10 +891,7 @@ impl Calendar {
         let year = day.school_year();
         self.with(|store| {
             let known = read(store, class, year.0)?;
-            let known = known.unwrap_or_else(|| Plan::new(year, now));
-            let rate = new.rate.or(known.rate);
-            let lessons = Lessons::read(store, class, year, state, rate, now.day)?;
-            let plan = known.renewed(new, &lessons, now)?;
+            let (plan, lessons) = renew(store, class, year, state, now, known, new)?;
             Ok(plan.show(class, &lessons, now))
         })
     }
@@ -928,15 +918,28 @@ impl Calendar {
             if known.as_ref().and_then(|plan| plan.number) != seen {
                 return Ok(false);
             }
-            let known = known.unwrap_or_else(|| Plan::new(year, now));
-            let rate = new.rate.or(known.rate);
-            let lessons = Lessons::read(&change, by.class, year, state, rate, now.day)?;
-            let plan = known.renewed(new, &lessons, now)?;
+            let (plan, _) = renew(&change, by.class, year, state, now, known, new)?;
             write(&change, by.class, year.0, &plan)?;
             change.commit()?;
             Ok(true)
         })
     }
+}
+
+/// The plan after this suggestion, and the lessons with which it was calculated.
+fn renew(
+    store: &Connection,
+    class: u32,
+    year: (Day, Day),
+    state: Option<FederalState>,
+    now: &Now,
+    known: Option<Plan>,
+    new: &NewYear,
+) -> Result<(Plan, Lessons), Problem> {
+    let known = known.unwrap_or_else(|| Plan::new(year, now));
+    let rate = new.rate.or(known.rate);
+    let lessons = Lessons::read(store, class, year, state, rate, now.day)?;
+    Ok((known.renewed(new, &lessons, now)?, lessons))
 }
 
 fn read(store: &Connection, class: u32, year: Day) -> Result<Option<Plan>, Problem> {

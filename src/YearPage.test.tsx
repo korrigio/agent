@@ -69,6 +69,7 @@ const PLAN: YearPlan = {
   balance: { coming: 41, needed: 32, isEstimate: false },
   rate: null,
   usual: 5,
+  counted: 5,
   hasGap: false,
   knownUntil: null,
   first: "2026-09-15",
@@ -479,9 +480,19 @@ test("asks for the number of lessons when the timetable does not say it", async 
   expect(changes().at(-1)).toEqual({ kind: "rate", rate: null });
   cleanup();
 
-  await show({ hasGap: true, knownUntil: null });
-  screen.getByText(/^Wo die App keinen Stundenplan dieser Klasse kennt, rechnet sie/);
+  // A timetable that only begins later has a number of its own as well.
+  await show({ hasGap: true, knownUntil: null, rate: 7, usual: 7 });
+  expect(has("Wieder aus dem Stundenplan")).toBe(true);
   cleanup();
+  for (const knownUntil of ["2027-02-28", null]) {
+    await show({ hasGap: true, knownUntil, rate: 7, usual: 7, counted: null });
+    expect(has("Wieder aus dem Stundenplan")).toBe(false);
+    expect(
+      screen.queryByText(/^Wo die App keinen Stundenplan dieser Klasse kennt, rechnet/) === null,
+    )
+      .toBe(knownUntil !== null);
+    cleanup();
+  }
 
   // Without a timetable and without a number nothing can be counted.
   await show({ hasGap: true, knownUntil: null, usual: null, rate: null, balance: null });
@@ -539,6 +550,14 @@ test("the agent is asked for a plan or another one, but only with an AI", async 
   cleanup();
   await show({}, false);
   expect(has("Neuen Vorschlag holen")).toBe(false);
+  cleanup();
+  // The agent does not plan a year that is over.
+  const over = { first: "2025-09-16", last: "2026-07-31" };
+  await show(over);
+  expect(has("Neuen Vorschlag holen")).toBe(false);
+  cleanup();
+  await show({ ...over, sequences: [], balance: null });
+  expect(has("Mit dem Agenten planen")).toBe(false);
   cleanup();
   await show({ sequences: [], number: null, balance: null }, false);
   expect(has("Mit dem Agenten planen")).toBe(false);

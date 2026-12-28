@@ -465,8 +465,13 @@ async fn a_class_knows_only_its_own_lessons() {
         goes_to: GoesTo::Class(1),
     };
     desk.calendar.assign_kinds(&[choice]).unwrap();
-    // The timetable goes on until the lesson of the other class.
-    assert_eq!(of(1), (1, Some(desk.day(1))));
+    // The timetable goes on until the lesson of the other class, unless that is already in the next school year.
+    let year = |day: &str| Day::parse(day).unwrap().school_year();
+    let until = match year(&desk.day(0)) == year(&desk.day(1)) {
+        true => desk.day(1),
+        false => desk.day(0),
+    };
+    assert_eq!(of(1), (1, Some(until)));
     assert_eq!(of(2), (0, None));
 }
 

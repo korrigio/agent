@@ -209,6 +209,27 @@ test("shows what the agent would like to remember and that it was stored", async
   screen.getByText("Gemerkt, wie du es bestätigt hast.");
 });
 
+test("shows a suggested plan for the school year and that it was stored", async () => {
+  const suggestion = {
+    year: "2026-08-01",
+    replaces: null,
+    rate: null,
+    sequences: [{
+      details: { title: "Globus", lessons: 8, section: "", note: "" },
+      isOver: false,
+      before: null,
+    }],
+    gone: [],
+    free: 6,
+    isEstimate: false,
+  };
+  stored = talk([{ kind: "suggestedYear", ...suggestion }, { kind: "storedYear" }]);
+  await show();
+  const shown = within(screen.getByRole("region", { name: "Vorschlag für das Schuljahr" }));
+  expect(shown.getByRole("listitem").textContent).toMatch(/^Globus/);
+  screen.getByText("Der Plan steht jetzt unter „Mein Schuljahr“, wie du ihn bestätigt hast.");
+});
+
 test("shows the steps while the agent works and then the answer", async () => {
   stored = talk([agent("Hallo.")]);
   await show();

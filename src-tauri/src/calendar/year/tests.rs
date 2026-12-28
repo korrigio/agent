@@ -261,6 +261,10 @@ fn a_timetable_that_begins_late_is_estimated_before() {
     assert_eq!(balance(&calendar, &early), Some((17 + 26, 0, true)));
     let plan = plan_of(&calendar, 1, &early);
     assert!(plan.has_gap && plan.known_until.is_none());
+    // Whatever the teacher says, the timetable still has its own number.
+    change(&calendar, &early, YearChange::Rate { rate: Some(6) }).unwrap();
+    let plan = plan_of(&calendar, 1, &early);
+    assert_eq!((plan.usual, plan.counted), (Some(6), Some(2)));
     // Later nothing is missing any more.
     let later = at("2027-02-01", "07:00");
     assert_eq!(balance(&calendar, &later), Some((26, 0, false)));
@@ -299,6 +303,78 @@ fn a_timetable_says_nothing_about_the_school_years_beside_its_own() {
     }
 }
 
+/// Lessons of the program stay for the school year before, and those by hand for ever.
+#[test]
+fn what_is_left_of_another_school_year_does_not_hide_the_timetable() {
+    let known = |calendar: &Calendar, now: &str| {
+        let plan = plan_of(calendar, 1, &at(now, "07:00"));
+        (plan.has_gap, plan.known_until, plan.usual)
+    };
+    // The program knew the last year, and now the lessons are entered by hand.
+    let (_data, calendar) = mondays();
+    program(&calendar, 1, &["2025-10-06", "2026-07-20"]);
+    assert_eq!(known(&calendar, "2027-01-11"), (false, None, Some(2)));
+    // The other way round.
+    let (_data, calendar) = mondays();
+    let days: Vec<String> = (0..46)
+        .map(|week| day("2027-09-14").plus(7 * week).to_string())
+        .collect();
+    let days: Vec<&str> = days.iter().map(String::as_str).collect();
+    program(&calendar, 1, &days);
+    let until = Some("2028-07-30".to_owned());
+    assert_eq!(known(&calendar, "2027-09-20"), (true, until, Some(2)));
+    // Between two school years that are known, there can be one that is not.
+    let (_data, calendar) = self::calendar();
+    for (first, last) in [("2025-08-01", "2026-07-31"), ("2027-08-01", "2028-07-31")] {
+        let year = (day(first), day(last));
+        let added =
+            calendar.with(|store| super::super::timetable::tests::add_in(store, &monday(), year));
+        added.unwrap();
+    }
+    assert_eq!(known(&calendar, "2027-01-11"), (true, None, None));
+    assert_eq!(known(&calendar, "2027-09-20"), (false, None, Some(2)));
+    let (_data, calendar) = self::calendar();
+    program(&calendar, 1, &["2025-10-06", "2027-10-04"]);
+    assert_eq!(known(&calendar, "2027-01-11"), (true, None, None));
+    // The program knows this class only in the last year, and another one in this year.
+    let (_data, calendar) = mondays();
+    program(&calendar, 1, &["2025-10-06"]);
+    program(&calendar, 2, &["2026-09-21", "2026-12-14"]);
+    assert_eq!(known(&calendar, "2026-11-02"), (false, None, Some(2)));
+}
+
+/// How far the timetable is known, for a part of a school year that it may not know.
+#[test]
+fn each_school_year_says_only_for_itself_how_far_it_is_known() {
+    let (_data, calendar) = calendar();
+    // The other class still has a lesson in July, and this one begins in September.
+    program(&calendar, 1, &["2025-10-06", "2026-09-21", "2028-10-02"]);
+    program(&calendar, 2, &["2026-07-20", "2027-07-19"]);
+    let until = |first: &str, last: &str| {
+        let known = calendar.lessons_of(1, STATE, day(first), day(last));
+        known.unwrap().known_until.unwrap()
+    };
+    assert_eq!(until("2026-09-01", "2027-07-31"), "2027-07-19");
+    // In the last year this class had a lesson too, so its timetable goes to the last lesson of all.
+    assert_eq!(until("2025-09-01", "2026-07-31"), "2026-07-20");
+    // Between them the last one before counts, and before all of them the first one.
+    assert_eq!(until("2027-08-01", "2028-07-31"), "2027-07-19");
+    assert_eq!(until("2024-08-01", "2025-07-31"), "2026-07-20");
+    // Without this class a school year says nothing.
+    let days = |class| calendar.with(|store| super::super::import::known(store, class));
+    let (first, second) = ("2025-10-06".into(), "2026-09-21".into());
+    let (third, day) = ("2028-10-02".to_string(), "2028-10-02".to_string());
+    assert_eq!(
+        days(1).unwrap(),
+        [
+            (first, "2026-07-20".into()),
+            (second, "2027-07-19".into()),
+            (third, day)
+        ]
+    );
+    assert_eq!(days(2).unwrap().len(), 2);
+}
+
 #[test]
 fn works_without_a_timetable_and_without_holidays() {
     let (_data, calendar) = calendar();
@@ -306,6 +382,7 @@ fn works_without_a_timetable_and_without_holidays() {
     let plan = plan_of(&calendar, 1, &now);
     assert_eq!((plan.balance, plan.usual, plan.number), (None, None, None));
     assert!(plan.has_gap && !plan.knows_holidays && plan.known_until.is_none());
+    assert!(!plan.until_summer && plan.counted.is_none());
 
     change(&calendar, &now, added("Globus", 10)).unwrap();
     assert_eq!(balance(&calendar, &now), None);
@@ -589,13 +666,13 @@ fn the_teacher_changes_everything_by_hand() {
         added("A", 201),
         YearChange::Add {
             details: SequenceDetails {
-                note: long.clone(),
+                note: long,
                 ..details("A", 1)
             },
         },
         YearChange::Add {
             details: SequenceDetails {
-                section: long,
+                section: "ä".repeat(201),
                 ..details("A", 1)
             },
         },
@@ -886,8 +963,16 @@ fn refuses_a_suggestion_that_cannot_be_a_plan() {
             None,
             "Only the first",
         ),
-        (vec![("A", 1, false)], Some(41), "at most 20 lessons"),
-        (vec![("A", 1, false)], Some(0), "at most 20 lessons"),
+        (
+            vec![("A", 1, false)],
+            Some(41),
+            "half a lesson to 20 lessons",
+        ),
+        (
+            vec![("A", 1, false)],
+            Some(0),
+            "half a lesson to 20 lessons",
+        ),
     ] {
         let refused = new_year(&sequences, rate).checked().unwrap_err();
         assert!(refused.contains(reason), "{refused}");

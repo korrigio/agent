@@ -366,16 +366,33 @@ pub(super) fn of_class(
 ) -> Result<ClassLessons, Problem> {
     let mut lessons = lessons(store, state, first, last)?;
     lessons.retain(|lesson| lesson.class == Some(class));
-    let mut by_hand = weekly(store)?;
-    by_hand.retain(|row| row.lesson.details.class == class);
-    let (from, until) = import::known(store, class)?.unzip();
-    let by_hand_from = by_hand.iter().map(|row| row.first.to_string()).min();
-    let by_hand_until = by_hand.iter().map(|row| row.last.to_string()).max();
+    let by_hand = weekly(store)?.into_iter();
+    let by_hand = by_hand.filter(|row| row.lesson.details.class == class);
+    let by_hand: Vec<_> = by_hand
+        .map(|row| (row.first.to_string(), row.last.to_string()))
+        .collect();
+    let has_weekly = !by_hand.is_empty();
+    let mut sources = [by_hand, import::known(store, class)?];
+    // Another school year does not say how far this one is known. If there is nothing else, it says how far something was known.
+    let (from, to) = (first.to_string(), last.to_string());
+    let is_here = |days: &(String, String)| days.0 <= to && days.1 >= from;
+    if sources.iter().flatten().any(is_here) {
+        sources.iter_mut().for_each(|days| days.retain(is_here));
+    } else {
+        let all = sources.concat();
+        let before = all.iter().filter(|days| days.1 < from);
+        let nearest = before.max_by_key(|days| &days.1).or(all.iter().min());
+        sources = [nearest.into_iter().cloned().collect(), Vec::new()];
+    }
+    let days = sources.iter();
+    let known_from = days.clone().flatten().map(|days| &days.0).min();
+    // Each source as far as it goes, and all of them only as far as the shortest one.
+    let known_until = days.filter_map(|days| days.iter().map(|days| &days.1).max());
     Ok(ClassLessons {
         lessons,
-        has_weekly: !by_hand.is_empty(),
-        known_from: by_hand_from.into_iter().chain(from).min(),
-        known_until: by_hand_until.into_iter().chain(until).min(),
+        has_weekly,
+        known_from: known_from.cloned(),
+        known_until: known_until.min().cloned(),
     })
 }
 

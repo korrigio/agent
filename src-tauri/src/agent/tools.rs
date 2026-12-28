@@ -365,7 +365,7 @@ pub fn tools() -> Vec<Tool> {
                 "sequences": {
                     "type": "array",
                     "description": "All teaching sequences in their order, without those that the present plan calls finished: they \
-                                    always stay. At most 40.",
+                                    always stay. At most 40 together with those.",
                     "items": {
                         "type": "object",
                         "properties": {
