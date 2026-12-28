@@ -435,3 +435,14 @@ The contract is in `~/.claude/references/findings-ledger-contract.md`. Product d
 * **Reversal path:** another kind is added in `KINDS` and `WITH_NAMES` with a test.
 * **Decided by:** Claude Code (Opus 5.6), drain session 948483fe-76b0-49a0-8a42-ffb97ae42a46, full auto, 2026-12-28 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"76e357f9ca89b8d60cff9bbe6ad5a5e602de9fec926a3a64b0ca4e13f968d847","input_sha256":"80bc8fea11c58be390e4e0ddefc353272f8a8da05df3871f16e472a37808497f","kind":"mutation-receipt","operation":"2a8f77b4ee247261df897e0987046f54b5b9f633b093990e078bdf3add6bfc7f","options":{"section":null},"request_id_sha256":null,"results":["d-20261228-02"],"target":"decisions-ledger","v":1} -->
+
+### d-20261228-04 — How many tabs do the pages of the classes have?
+
+* **Governs:** f-20261226-08, `src/tabs.ts`, `src/useTabs.ts`, `src/useUnfinished.ts`, `src/App.tsx`
+* **Question:** Each page of each class (memory, curriculum, school year) had a tab of its own, as f-20261226-08 (3) says. Felix, 2026-12-28: "those small settings, I think they should just stay in one tab and close the previous one, because like this it gets crowded."
+* **Chosen:** All pages of all classes share one tab. The next page takes the place of the one before. A page where something is half-written or still going on keeps its tab, and the next one gets another; as soon as nothing would be lost, one is enough again. Of the tabs that an older version stored, one comes back. Chats, calendar, settings and help are as before.
+* **Rejected:** One tab for each class (eight classes would still leave eight, and the bar leads to each page). Replacing without looking (a half-written note would be lost).
+* **Reason:** Felix agreed to this recommendation on 2026-12-28 ("Do everything as you recommend"). Each form and each action tells for itself that it is unfinished, in an insertion effect, because React ends the other effects when a page is hidden.
+* **Reversal path:** without `canReplace` in `openView` and `ofClass` in `restoreTabs` each page has its own tab again.
+* **Decided by:** Felix, on the recommendation of Claude Code (Opus 5.6), 2026-12-28 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"043ef4f4dc463ef6fec9bf5f3cd56ea13e9a63d93dac83a18defdaacd53a825b","input_sha256":"9880b9e1f0f9ed6673c7040b27f4a62c5db6e6572544ce39c5739d7b1bde2492","kind":"mutation-receipt","operation":"c6cd6b616031bacf10e7972a0b4ef0bc63510e4928cb8dcadd983013914b67b4","options":{"section":null},"request_id_sha256":null,"results":["d-20261228-04"],"target":"decisions-ledger","v":1} -->
