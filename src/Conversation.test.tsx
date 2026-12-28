@@ -395,9 +395,18 @@ test("Escape stops the agent, but not from a dialog or another place", async () 
   expect(called("stop_chat")).toEqual([]);
   fireEvent.keyDown(input(), { key: "Escape" });
   await vi.waitFor(() => expect(called("stop_chat").length).toBe(1));
+  // The key comes in the moment in which the window shows the end.
+  const pressed = new Promise<void>((resolve) => {
+    const observer = new MutationObserver(() => {
+      if (!screen.queryByRole("button", { name: "Weiter" })) return;
+      observer.disconnect();
+      fireEvent.keyDown(input(), { key: "Escape" });
+      resolve();
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+  });
   now(talk([QUESTION], { kind: "stopped" }));
-  await screen.findByRole("button", { name: "Weiter" });
-  fireEvent.keyDown(input(), { key: "Escape" });
+  await pressed;
   expect(called("stop_chat").length).toBe(1);
 });
 

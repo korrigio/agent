@@ -1,6 +1,6 @@
 import { Channel } from "@tauri-apps/api/core";
 import { ArrowLeftRight, LoaderCircle, Pencil, Play, Plug, SendHorizontal, X } from "lucide-react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { NAMES } from "./Accounts.tsx";
 import { type AllAttached, forget } from "./Attached.tsx";
 import {
@@ -257,7 +257,8 @@ export function Conversation(
     void stop();
   });
   const isWorking = Boolean(live);
-  useEffect(() => {
+  // Before the window is drawn: a key that comes right after the end must not stop anything any more.
+  useLayoutEffect(() => {
     if (!isWorking) return;
     const onKey = (event: KeyboardEvent) => stopByKey(event);
     document.addEventListener("keydown", onKey);
