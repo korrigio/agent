@@ -25,7 +25,7 @@ use crate::files::{Class, Problem, Version, is_version, now, version_of, write_w
 use crate::one_line;
 
 /// What `Store::open` makes and converts to.
-pub(crate) const FORMAT: i32 = 10;
+pub(crate) const FORMAT: i32 = 11;
 
 /// Format 1. The current one is made from it step by step, also for a new database.
 const TABLES: &str = "
@@ -318,6 +318,10 @@ impl Store {
             database.execute_batch(&format!(
                 "BEGIN; {column} PRAGMA user_version = 10; COMMIT;"
             ))?;
+        }
+        if format < 11 {
+            // Since then a chat can come from a colleague, and so from no class. An older app could not read it.
+            database.pragma_update(None, "user_version", 11)?;
         }
         let mut store = Self {
             database,

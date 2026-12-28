@@ -23,7 +23,7 @@ use specta::Type;
 use tokio::sync::Mutex;
 
 use crate::agent::Agent;
-use crate::files::{Class, FileService, Files, Problem, disk, now};
+use crate::files::{Class, FileService, Files, Problem, disk, now, numbered};
 use crate::settings::SettingsFile;
 pub use exchange::Start;
 pub(crate) use exchange::is_marked;
@@ -48,8 +48,6 @@ const GIVEN: &str = "given";
 
 /// The ending of a backup. It is a ZIP, but nobody shall unpack it with a click.
 pub const ENDING: &str = "korrigio";
-/// Behind the name of a file that is not complete and checked yet.
-const UNFINISHED: &str = "unfertig";
 
 /// Why there is no backup, or why it cannot be restored. The present state is then as it was.
 #[derive(Clone, Debug, PartialEq, Serialize, Type)]
@@ -226,34 +224,21 @@ fn write(
     copied: &Copied,
     tell: &mut dyn FnMut(u32),
 ) -> Result<SavedBackup, BackupProblem> {
-    let mut unfinished = target.as_os_str().to_owned();
-    unfinished.push(format!(".{UNFINISHED}"));
-    let unfinished = PathBuf::from(unfinished);
     let mut done = 0;
     let mut tell = |piece| {
         done += piece;
         tell(percent(done, 2 * copied.size));
     };
-    let written =
-        archive::write(&unfinished, &copied.parts, now(), &mut tell).and_then(|left_out| {
-            disk::point();
-            archive::Archive::open(&unfinished)?.check(&mut tell)?;
-            let size = fs::metadata(&unfinished)?.len();
-            disk::replace(&unfinished, target)?;
-            Ok(SavedBackup {
-                location: dunce::simplified(target).display().to_string(),
-                megabytes: megabytes(size),
-                left_out,
-            })
-        });
-    if written.is_err()
-        && let Err(error) = fs::remove_file(&unfinished)
-        && error.kind() != ErrorKind::NotFound
-    {
-        // Its name says what it is.
-        eprintln!("the unfinished backup could not be deleted: {error}");
-    }
-    written
+    disk::finish(target, true, |unfinished| {
+        let left_out = archive::write(unfinished, &copied.parts, now(), &mut tell)?;
+        disk::point();
+        archive::Archive::open(unfinished)?.check(&mut tell)?;
+        Ok(SavedBackup {
+            location: dunce::simplified(target).display().to_string(),
+            megabytes: megabytes(fs::metadata(unfinished)?.len()),
+            left_out,
+        })
+    })
 }
 
 fn percent(done: u64, all: u64) -> u32 {
@@ -285,9 +270,8 @@ fn place(chosen: &Path, classes: &[Class], data: &Path) -> Result<PathBuf, Backu
     if name.to_lowercase().ends_with(&format!(".{ENDING}")) {
         return Ok(folder.join(name));
     }
-    let numbered = (2..).map(|number| format!("{name} ({number}).{ENDING}"));
-    let names = std::iter::once(format!("{name}.{ENDING}")).chain(numbered);
-    let mut places = names.map(|name| folder.join(name));
+    let name = format!("{name}.{ENDING}");
+    let mut places = numbered(&name).map(|name| folder.join(name));
     Ok(places
         .find(|place| !place.exists())
         .expect("there is always a next number"))

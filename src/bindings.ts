@@ -90,10 +90,20 @@ export const commands = {
 	/** Forgets files that waited for a message. */
 	removeFiles: (files: number[], options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("remove_files", { files }, options)),
 	/**
-	 * Prepares what the teacher takes along from a chat into another class: copies of these files, which wait like added ones, and a summary
+	 * Prepares what the teacher takes along from a chat into another class or gives to a colleague: copies of these files, which wait like added ones, and a summary
 	 * of the goal and the concept. The new chat begins only with its first message.
 	 */
-	handOver: (chat: number, files: string[], options?: InvokeOptions) => typedError<HandedOver_Serialize, Problem>(__TAURI_INVOKE("hand_over", { chat, files }, options)),
+	handOver: (chat: number, files: string[], receiver: Receiver, options?: InvokeOptions) => typedError<HandedOver_Serialize, Problem>(__TAURI_INVOKE("hand_over", { chat, files, receiver }, options)),
+	/**
+	 * Saves what waits for a colleague into one file where the teacher wants it, and returns where it is. Nothing when they cancel. The
+	 * files go on waiting.
+	 */
+	saveLesson: (title: string, summary: string, files: number[], options?: InvokeOptions) => typedError<string | null, Problem>(__TAURI_INVOKE("save_lesson", { title, summary, files }, options)),
+	/**
+	 * Reads the file of a colleague that the teacher chooses or has dropped. Its documents wait for the first message of a new chat.
+	 * Nothing when the teacher cancels.
+	 */
+	openLesson: (isDropped: boolean, options?: InvokeOptions) => typedError<Taken_Serialize | null, LessonProblem>(__TAURI_INVOKE("open_lesson", { isDropped }, options)),
 	/** Tells from now on when files are dragged over the window or dropped. */
 	watchDrops: (drag: Channel<Drag>, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("watch_drops", { drag }, options)),
 	/** Tells from now on when the teacher clicks a message of the computer: the chat that it is about, or nothing for several. */
@@ -407,7 +417,7 @@ export type Background_Deserialize = {
 	/**  These lessons or this exam of its class. */
 	prepares: Part[],
 	/**  It continues a chat of another class. */
-	origin?: ChatOrigin | null,
+	origin?: ChatOrigin_Deserialize | null,
 };
 
 /**  What a new chat is for, besides its first message. */
@@ -415,7 +425,7 @@ export type Background_Serialize = {
 	/**  These lessons or this exam of its class. */
 	prepares: Part[],
 	/**  It continues a chat of another class. */
-	origin: ChatOrigin | null,
+	origin: ChatOrigin_Serialize | null,
 };
 
 /**  Why there is no backup, or why it cannot be restored. The present state is then as it was. */
@@ -533,11 +543,24 @@ export type ChatEntry_Serialize = {
 };
 
 /**  From where the content of a new chat comes. */
-export type ChatOrigin = {
-	/**  The name of the first chat, as it was then. */
+export type ChatOrigin = ChatOrigin_Serialize | ChatOrigin_Deserialize;
+
+/**  From where the content of a new chat comes. */
+export type ChatOrigin_Deserialize = {
+	/**  The name of the first chat, as it was then, or the title that a colleague has given their lesson. */
 	chat: string,
-	/**  The name of its class. */
-	class: string,
+	/**  The name of its class. Nothing if it comes from a colleague. */
+	class?: string | null,
+	/**  The goal and the concept, as the teacher has sent them. */
+	summary: string,
+};
+
+/**  From where the content of a new chat comes. */
+export type ChatOrigin_Serialize = {
+	/**  The name of the first chat, as it was then, or the title that a colleague has given their lesson. */
+	chat: string,
+	/**  The name of its class. Nothing if it comes from a colleague. */
+	class: string | null,
 	/**  The goal and the concept, as the teacher has sent them. */
 	summary: string,
 };
@@ -1128,24 +1151,12 @@ export type HandedOver = HandedOver_Serialize | HandedOver_Deserialize;
 /**  What the teacher takes along. */
 export type HandedOver_Deserialize =
 /**  Nothing was prepared, because these files cannot be taken along. They are named by their paths. */
-{ kind: "refused"; value: Refused[] } | { kind: "ready"; value: {
-	origin: ChatOrigin,
-	/**  Copies that wait for the first message of the new chat. */
-	files: WaitingFile_Deserialize[],
-	/**  Why there is no summary. */
-	problem?: AiProblem | null,
-} };
+{ kind: "refused"; value: Refused[] } | { kind: "ready"; value: Taken_Deserialize };
 
 /**  What the teacher takes along. */
 export type HandedOver_Serialize =
 /**  Nothing was prepared, because these files cannot be taken along. They are named by their paths. */
-{ kind: "refused"; value: Refused[] } | { kind: "ready"; value: {
-	origin: ChatOrigin,
-	/**  Copies that wait for the first message of the new chat. */
-	files: WaitingFile_Serialize[],
-	/**  Why there is no summary. */
-	problem: AiProblem | null,
-} };
+{ kind: "refused"; value: Refused[] } | { kind: "ready"; value: Taken_Serialize };
 
 export type Holiday = Holiday_Serialize | Holiday_Deserialize;
 
@@ -1213,7 +1224,7 @@ places?: MarkedPlace[];
 /**  What the teacher has added to the message. */
 files?: SentFile_Deserialize[];
 /**  The chat in another class whose content the teacher uses here again. */
-origin?: ChatOrigin | null }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; first?: never; free?: never; isPaged?: never; last?: never; moved?: never; name?: never; notes?: never; removed?: never; searchSuggestions?: never; sources?: never; texts?: never; title?: never; unchecked?: never; words?: never } | ({ kind: "agent"; text: string; sources: Source[];
+origin?: ChatOrigin_Deserialize | null }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; first?: never; free?: never; isPaged?: never; last?: never; moved?: never; name?: never; notes?: never; removed?: never; searchSuggestions?: never; sources?: never; texts?: never; title?: never; unchecked?: never; words?: never } | ({ kind: "agent"; text: string; sources: Source[];
 /**  HTML from Google that has to be shown unchanged with the text. */
 searchSuggestions?: string | null }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; first?: never; free?: never; isPaged?: never; last?: never; moved?: never; name?: never; notes?: never; origin?: never; places?: never; removed?: never; texts?: never; title?: never; unchecked?: never; words?: never } | ({ kind: "listed" }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; first?: never; free?: never; isPaged?: never; last?: never; moved?: never; name?: never; notes?: never; origin?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } | ({ kind: "opened";
 /**  Files of the class. */
@@ -1270,7 +1281,7 @@ places: MarkedPlace[];
 /**  What the teacher has added to the message. */
 files: SentFile_Serialize[];
 /**  The chat in another class whose content the teacher uses here again. */
-origin: ChatOrigin | null }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; first?: never; free?: never; isPaged?: never; last?: never; moved?: never; name?: never; notes?: never; removed?: never; searchSuggestions?: never; sources?: never; texts?: never; title?: never; unchecked?: never; words?: never } | ({ kind: "agent"; text: string; sources: Source[];
+origin: ChatOrigin_Serialize | null }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; first?: never; free?: never; isPaged?: never; last?: never; moved?: never; name?: never; notes?: never; removed?: never; searchSuggestions?: never; sources?: never; texts?: never; title?: never; unchecked?: never; words?: never } | ({ kind: "agent"; text: string; sources: Source[];
 /**  HTML from Google that has to be shown unchanged with the text. */
 searchSuggestions: string | null }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; first?: never; free?: never; isPaged?: never; last?: never; moved?: never; name?: never; notes?: never; origin?: never; places?: never; removed?: never; texts?: never; title?: never; unchecked?: never; words?: never } | ({ kind: "listed" }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; first?: never; free?: never; isPaged?: never; last?: never; moved?: never; name?: never; notes?: never; origin?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } | ({ kind: "opened";
 /**  Files of the class. */
@@ -1347,6 +1358,19 @@ export type LessonOfSequence = {
 	/**  So many lessons the sequence has. */
 	lessons: number,
 };
+
+/**  Why a lesson of a colleague cannot be opened. Nothing of it is there then. */
+export type LessonProblem =
+/**  This is no lesson from this app. */
+{ kind: "foreign" } |
+/**  Something is missing in it, was added or cannot be read. */
+{ kind: "damaged" } |
+/**  A newer version of the app has made it. */
+{ kind: "newer" } | { kind: "tooLarge" } |
+/**  More than one file was dropped. */
+{ kind: "several" } |
+/**  These documents in it are of no use. */
+{ kind: "files"; detail: Refused[] } | { kind: "app"; detail: Problem };
 
 export type LessonState = "held" |
 /**  The teacher has moved it to where it is now. */
@@ -1878,6 +1902,11 @@ export type Readiness =
 /**  It is over, and something was there for it. */
 "past";
 
+/**  For whom the teacher takes something along. */
+export type Receiver = "otherClass" |
+/**  Then nothing in the copies names an author. */
+"colleague";
+
 export type Refusal =
 /**  There are already as many in this message as fit into one. */
 "tooMany" | "tooLarge" |
@@ -1888,7 +1917,11 @@ export type Refusal =
 /**  A video or sound. */
 "recording" | "locked" | "damaged" |
 /**  The system does not give it. */
-"unreadable";
+"unreadable" |
+/**  A lesson that a colleague has passed on. It is opened in another place. */
+"lesson" |
+/**  The app cannot take the names of its authors out of this kind of file, so it is not passed on. */
+"keepsNames";
 
 export type Refused = {
 	name: string,
@@ -2168,6 +2201,27 @@ export type TabPage_Serialize = { kind: "chat"; chat: number } |
 { kind: "notes"; class: number } | { kind: "curriculum"; class: number } |
 /**  The plan of a class for its school year. */
 { kind: "year"; class: number };
+
+/**  What waits until a new chat goes on with it, or until it is saved for a colleague. */
+export type Taken = Taken_Serialize | Taken_Deserialize;
+
+/**  What waits until a new chat goes on with it, or until it is saved for a colleague. */
+export type Taken_Deserialize = {
+	origin: ChatOrigin_Deserialize,
+	/**  Copies that wait like added files. */
+	files: WaitingFile_Deserialize[],
+	/**  Why there is no summary. */
+	problem?: AiProblem | null,
+};
+
+/**  What waits until a new chat goes on with it, or until it is saved for a colleague. */
+export type Taken_Serialize = {
+	origin: ChatOrigin_Serialize,
+	/**  Copies that wait like added files. */
+	files: WaitingFile_Serialize[],
+	/**  Why there is no summary. */
+	problem: AiProblem | null,
+};
 
 /**  A template as the window shows it. */
 export type Template = Template_Serialize | Template_Deserialize;

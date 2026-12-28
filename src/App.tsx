@@ -27,6 +27,7 @@ import {
   type RestoreEnd,
   type Service,
   type Settings_Serialize as Settings,
+  type Taken_Serialize as Taken,
 } from "./bindings.ts";
 import { Chat } from "./Chat.tsx";
 import { CurriculumPage, NewSchoolYear } from "./CurriculumPage.tsx";
@@ -37,6 +38,7 @@ import type { Access } from "./models.ts";
 import { NewChat, START_PLACE } from "./NewChat.tsx";
 import { Notes } from "./Notes.tsx";
 import { OpenClass } from "./OpenClass.tsx";
+import { OpenLesson } from "./OpenLesson.tsx";
 import { compare, time } from "./Files.tsx";
 import { FeedbackPanel, useFeedback } from "./Feedback.tsx";
 import { FolderDialog } from "./FolderAdvice.tsx";
@@ -438,7 +440,7 @@ export function App() {
   };
 
   const itemsOfChat = said !== null && said.chat === chat ? said.items : NO_ITEMS;
-  /** What the teacher took along into this class for a new chat. */
+  /** What the teacher took into this class for a new chat. */
   const taken = openId === null ? undefined : handovers.all.get(openId);
   /** With a lesson or a sequence chosen, the new chat is about that one. The other waits until the class is opened without it. */
   const isChosen = view.kind === "chat" && (view.prepares || view.sequence || view.place);
@@ -457,6 +459,12 @@ export function App() {
     onRemove: (place: MarkedPlace) => changePlaces((all) => all.filter((one) => one !== place)),
     onSent: (sent: MarkedPlace[]) =>
       changePlaces((all) => all.filter((one) => !sent.includes(one))),
+  };
+
+  /** A new chat waits in this class with what was taken along or comes from a colleague. */
+  const takeInto = (classId: number, taken: Taken) => {
+    handovers.add(classId, taken);
+    go({ kind: "chat", classId, chat: null });
   };
 
   /** A chat is gone, and its tab goes with it. */
@@ -707,6 +715,7 @@ export function App() {
             news={newsOfLessons}
             {...ways}
           />
+          <OpenLesson classes={classes} onReady={takeInto} />
         </NewChat>
       );
     }
@@ -763,10 +772,7 @@ export function App() {
         handOver={{
           classes,
           items: itemsOfChat,
-          onReady: (classId, ready) => {
-            handovers.add(classId, chat, ready);
-            go({ kind: "chat", classId, chat: null });
-          },
+          onReady: takeInto,
         }}
         {...talking}
         marked={marked}

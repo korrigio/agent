@@ -169,14 +169,16 @@ export const FilesOfMessage = ({ files }: { files: SentFile[] }) => (
   />
 );
 
-function FileChips({ files, children }: {
+/** Files with their names, and pictures with a small preview. */
+export function FileChips({ files, label = "Hinzugefügte Dateien", children }: {
+  label?: string;
   files: { key: string | number; name: string; preview: string | null }[];
   /** What stands behind the name of a file. */
   children?: (index: number) => ReactNode;
 }) {
   if (files.length === 0) return null;
   return (
-    <ul className="attached" aria-label="Hinzugefügte Dateien">
+    <ul className="attached" aria-label={label}>
       {files.map(({ key, name, preview }, index) => (
         <li key={key}>
           {preview ? <img src={preview} alt="" /> : <FileIcon name={name} />}

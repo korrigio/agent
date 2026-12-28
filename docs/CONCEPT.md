@@ -3,7 +3,7 @@
 Status: 28 December 2026. The closed workspace, the app's window with the overview of the classes, the file service with
 history and undo, the connections to ChatGPT and Gemini, the page images, the agent with its tools, many chats at the same
 time, the visible memory, templates of the teacher, the calendar with dates, holidays and the timetable, and the backup with its way to another computer exist, and the agent can tidy the folders of a class and
-interview the teacher to fill the memory. A lesson can be taken along into another class, and each class can have its curriculum and a plan for its school year. On 24 December Felix began the first test with real accounts: ChatGPT and Gemini's free
+interview the teacher to fill the memory. A lesson can be taken along into another class or given to a colleague as one file, and each class can have its curriculum and a plan for its school year. On 24 December Felix began the first test with real accounts: ChatGPT and Gemini's free
 plan both read his material and suggested ideas for a lesson. A file made with a real account has not been judged yet. The sections
 "The window" and "Wording" and what is marked with "(planned)" were decided on that day. `tasks/findings.md` says which of it is
 built. Items under "Still to settle" are open.
@@ -268,7 +268,7 @@ agent and does not take it into a backup.
 ## Context and memory
 
 The context is the core of the product. A chat loads the levels above it and nothing from other
-classes. There are two ways on which something reaches another class, and only the teacher goes them: "The same lesson in another class", and the plan of a school
+classes. There are two ways on which something reaches another class of the teacher, and only they go them: "The same lesson in another class", and the plan of a school
 year, see "The school year of a class".
 
 | Level | Contains |
@@ -309,6 +309,20 @@ Klasse verwenden". The teacher chooses the class and which files of this chat go
   of this class. The chat shows from which chat and class it comes.
 
 The two lessons are separate from then on: a change of one does not reach the other.
+
+## A lesson for a colleague
+
+What makes a lesson usable for somebody else, its goal, its course and why it is built like this, stands in the chat and not in the files. So beside "Für eine
+andere Klasse verwenden" there is "An Kollegen weitergeben". It makes one ordinary ZIP file, which the teacher gives away themselves. The app sends it to nobody.
+
+- **The teacher sees everything that goes along** before they save: the title, the summary of the goal and the concept, which they can change, and the files. One sentence reminds
+  them to pass on only what they may, and no pupils' data.
+- **Nothing else goes along:** no notes, dates, sentences about lessons, chats or older versions, and not the class. The app takes the names of the authors out of the properties, the comments and the
+  tracked changes of the copies. A file from which it cannot take them, for example an old .doc, is refused with the reason. What can be read in a document itself stays.
+- **Without the app** a colleague unpacks the ZIP, uses the documents and reads the page "Zuerst lesen" with the goal and the concept.
+- **With the app** they open it on the start page with "Material von Kollegen öffnen", see what is in it and choose a class. A new chat waits there as after "Für eine andere Klasse
+  verwenden", and the agent first says what it would change. The words of the colleague never count as words of the teacher.
+- **The file is complete or refused.** One from a newer version of the app says so.
 
 ## Files and versions
 

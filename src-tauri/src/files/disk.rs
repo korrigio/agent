@@ -5,7 +5,7 @@
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::names;
 
@@ -156,6 +156,36 @@ pub fn replace(new: &Path, target: &Path) -> io::Result<()> {
     system::patiently(|| fs::rename(new, target))?;
     sync_folders(new, target);
     Ok(())
+}
+
+/// Behind the name of a file that is not complete yet.
+pub const UNFINISHED: &str = "unfertig";
+
+/// Lets `write` make a file for the teacher beside its place, and gives it its name only when it is complete. Another file with
+/// this name is replaced only if `replaces` says so.
+pub fn finish<T, E: From<io::Error>>(
+    target: &Path,
+    replaces: bool,
+    write: impl FnOnce(&Path) -> Result<T, E>,
+) -> Result<T, E> {
+    let mut unfinished = target.as_os_str().to_owned();
+    unfinished.push(format!(".{UNFINISHED}"));
+    let unfinished = PathBuf::from(unfinished);
+    let written = write(&unfinished).and_then(|made| {
+        match replaces {
+            true => replace(&unfinished, target)?,
+            false => move_new(&unfinished, target)?,
+        }
+        Ok(made)
+    });
+    if written.is_err()
+        && let Err(error) = fs::remove_file(&unfinished)
+        && error.kind() != ErrorKind::NotFound
+    {
+        // Its name says what it is.
+        eprintln!("an unfinished file could not be deleted: {error}");
+    }
+    written
 }
 
 /// Puts `new` in the place of `target`, which is kept as `old`. When this fails halfway, all three are still

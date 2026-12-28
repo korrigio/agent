@@ -11,6 +11,7 @@ mod commons;
 mod curricula;
 mod events;
 mod handover;
+mod lesson;
 mod lessons;
 mod name;
 mod news;
@@ -54,7 +55,8 @@ pub(crate) use curricula::MAX_BYTES as MAX_CURRICULUM_BYTES;
 pub use curricula::{
     ClassCurricula, Curriculum, CurriculumProblem, ENDINGS as CURRICULUM_ENDINGS, Level,
 };
-pub use handover::{ChatOrigin, HandedOver};
+pub use handover::{ChatOrigin, HandedOver, Receiver, Taken};
+pub use lesson::{ENDING as LESSON_ENDING, LessonProblem, file_name as lesson_name};
 pub use news::News;
 pub(crate) use notes::words;
 pub use notes::{Note, Place, Section, SuggestedNote};

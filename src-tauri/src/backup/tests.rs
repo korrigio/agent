@@ -774,7 +774,7 @@ fn refuses_a_database_that_the_app_has_not_written() {
         (CALENDAR, "UPDATE sequences SET lessons = 0".into()),
         (CALENDAR, "UPDATE plans SET begins = 'bald'".into()),
     ];
-    let newer = [(HISTORY, 4), (CHATS, 11), (CALENDAR, 7)]
+    let newer = [(HISTORY, 4), (CHATS, 12), (CALENDAR, 7)]
         .map(|(store, format)| (store, format!("PRAGMA user_version = {format}")));
     let damaged = damaged.into_iter().map(|it| (it, BackupProblem::Damaged));
     let all = damaged.chain(newer.into_iter().map(|it| (it, BackupProblem::Newer)));
@@ -1063,7 +1063,7 @@ fn leaves_nothing_behind_when_the_disk_is_full() {
         assert!(
             !all(desk.folder.path())
                 .keys()
-                .any(|name| name.ends_with(UNFINISHED))
+                .any(|name| name.ends_with(disk::UNFINISHED))
         );
     }
     assert!(full.iter().all(|times| *times > 5), "{full:?}");

@@ -36,6 +36,7 @@ import { EventStep } from "./EventStep.tsx";
 import { FileIcon } from "./FileIcon.tsx";
 import { nameOf, OpenButton } from "./Files.tsx";
 import { Formula } from "./Formula.tsx";
+import { nameOfOrigin } from "./FromElsewhere.tsx";
 import { IconButton } from "./IconButton.tsx";
 import { MarksOfMessage } from "./Marks.tsx";
 import { describe, serviceOf } from "./models.ts";
@@ -177,13 +178,14 @@ function Answer({ said, place, onOpenLink }: {
   );
 }
 
-/** The chat of another class from which this one comes, and what the teacher has sent along about it. */
-function Origin({ of: { chat, class: className, summary } }: { of: ChatOrigin }) {
+/** The chat of another class or the file of a colleague from which this chat comes, and what the teacher has sent along about it. */
+function Origin({ of }: { of: ChatOrigin }) {
+  const { summary } = of;
   return (
     <div className="origin">
       <p>
         <CopyPlus />
-        <span>Aus dem Chat „{chat}“ der Klasse „{className}“</span>
+        <span>{nameOfOrigin(of)}</span>
       </p>
       {summary && (
         <details>

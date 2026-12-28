@@ -1,9 +1,8 @@
 import { useRef, useState } from "react";
 import { type AllAttached, forget } from "./Attached.tsx";
-import type { AiProblem, ChatOrigin } from "./bindings.ts";
-import type { Ready } from "./HandOver.tsx";
+import type { AiProblem, ChatOrigin, Taken_Serialize as Taken } from "./bindings.ts";
 
-/** What a new chat in a class begins with, because the teacher took it along from another class. */
+/** What a new chat in a class begins with, because the teacher took it along from another class or got it from a colleague. */
 export type Handover = {
   origin: ChatOrigin;
   /** Why there is no summary. */
@@ -14,6 +13,9 @@ export type Handover = {
 
 /** The teacher can send it as it is. */
 const MESSAGE = "Ich möchte das auch in dieser Klasse verwenden. Was würdest du dafür ändern?";
+const MESSAGE_OF_COLLEAGUE =
+  "Ich habe das von Kollegen bekommen und möchte es in dieser Klasse verwenden. Was würdest du " +
+  "dafür ändern?";
 
 /** What was taken along waits here for each class, until it is sent or discarded. */
 export function useHandovers({ drafts, attached, onGone }: {
@@ -46,11 +48,11 @@ export function useHandovers({ drafts, attached, onGone }: {
   return {
     all,
     /** Takes the place of what waited for the class before. */
-    add: (classId: number, chat: number, { origin, files, problem }: Ready) => {
+    add: (classId: number, { origin, files, problem }: Taken) => {
       clear(classId);
       // Each one has its own place. What was discarded can still get an answer, and that is not about the next one.
-      const place = `from ${chat} in ${classId}, ${++count.current}`;
-      drafts.set(place, MESSAGE);
+      const place = `taken into ${classId}, ${++count.current}`;
+      drafts.set(place, origin.class === null ? MESSAGE_OF_COLLEAGUE : MESSAGE);
       attached.set(place, files);
       set(classId, { origin, problem, place });
     },

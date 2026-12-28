@@ -16,9 +16,10 @@ use axum::response::{IntoResponse, Response};
 use korrigio_agent::agent::{
     self, Added, Agent, Background, ChatEntry, ChatOrigin, ChatState, Chosen, ChosenFile,
     ClassCurricula, Commons, Comparison, Content, Conversation, Curriculum, CurriculumProblem,
-    Document, Drawing, FoundChat, HandedOver, Item, Level, Limits, Live, MarkedPlace, News, Pause,
-    PdfOfDocument, Place, Progress, Readiness, Refusal, SavedYear, SchoolYear, Section,
-    SuggestedNote, Template, TemplateKind, TemplateProblem, Unshown, Waiting, Work,
+    Document, Drawing, FoundChat, HandedOver, Item, LessonProblem, Level, Limits, Live,
+    MarkedPlace, News, Pause, PdfOfDocument, Place, Progress, Readiness, Receiver, Refusal,
+    SavedYear, SchoolYear, Section, SuggestedNote, Taken, Template, TemplateKind, TemplateProblem,
+    Unshown, Waiting, Work,
 };
 use korrigio_agent::ai::{Ai, Choice, Effort, Model, Problem as AiProblem, Service};
 use korrigio_agent::backup::{self, Amount, BackupProblem, Backups, RestoreEnd, Start};
@@ -9095,11 +9096,11 @@ async fn the_agent_knows_how_the_teacher_adds_templates() {
 
 /// What the teacher takes along, with the numbers of its files.
 fn ready(handed: HandedOver) -> (ChatOrigin, Vec<u32>, Option<AiProblem>) {
-    let HandedOver::Ready {
+    let HandedOver::Ready(Taken {
         origin,
         files,
         problem,
-    } = handed
+    }) = handed
     else {
         panic!("{handed:?}");
     };
@@ -9109,7 +9110,8 @@ fn ready(handed: HandedOver) -> (ChatOrigin, Vec<u32>, Option<AiProblem>) {
 impl World {
     async fn hand_over(&self, files: &[&str]) -> Result<HandedOver, Problem> {
         let files: Vec<String> = files.iter().map(|&path| path.into()).collect();
-        self.agent.hand_over(self.chat(), &files).await
+        let to = Receiver::OtherClass;
+        self.agent.hand_over(self.chat(), &files, to).await
     }
 
     /// Begins a chat in this class with what was handed over, which `send` then goes on with.
@@ -9185,7 +9187,7 @@ async fn a_lesson_reaches_another_class_with_what_the_teacher_has_chosen() {
     let (origin, files, problem) = ready(handed.unwrap());
     let expected = ChatOrigin {
         chat: "Ein Name".into(),
-        class: "8b".into(),
+        class: Some("8b".into()),
         summary: SUMMARY.into(),
     };
     assert_eq!((&origin, files.len(), problem), (&expected, 2, None));
@@ -9282,13 +9284,13 @@ async fn a_lesson_reaches_another_class_with_what_the_teacher_has_chosen() {
         panic!("{shown:?}");
     };
     assert_eq!(origin.chat, "Ein Name");
-    assert_eq!(origin.class, "8b");
+    assert_eq!(origin.class.as_deref(), Some("8b"));
     assert_eq!(origin.summary, format!("{SUMMARY} Geändert."));
 
     // It can go on to a third class, with the summary that it began with.
     world.then(vec![say("Noch eine Zusammenfassung.")]);
     let (origin, files, _) = ready(world.hand_over(&[]).await.unwrap());
-    assert_eq!((origin.class.as_str(), files.len()), ("9c", 0));
+    assert_eq!((origin.class.as_deref(), files.len()), (Some("9c"), 0));
     let request = world.requests().pop().unwrap().to_string();
     assert!(request.contains("Einstieg mit einem Globus. Geändert."));
     // Without any file the model gets the summary all the same.
@@ -9369,7 +9371,7 @@ async fn files_that_cannot_be_handed_over_are_named_and_nothing_waits() {
     }
     let (chat, work) = world.begin(None, "Ohne Klasse.").await;
     work.await.unwrap();
-    let without = world.agent.hand_over(chat, &[]).await;
+    let without = world.agent.hand_over(chat, &[], Receiver::OtherClass).await;
     assert_eq!(without, Err(Problem::Unknown));
 }
 
@@ -9400,6 +9402,257 @@ async fn without_a_summary_the_teacher_learns_why_and_goes_on() {
         let first = world.list().await[0].id;
         *world.chat.lock().unwrap() = Some(first);
     }
+}
+
+/// Every content of a ZIP, also of those inside it, with its path.
+fn contents(zip: &[u8]) -> Vec<(String, Vec<u8>)> {
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(zip)).unwrap();
+    let mut all = Vec::new();
+    for at in 0..zip.len() {
+        let mut entry = zip.by_index(at).unwrap();
+        let path = entry.name().unwrap().to_string();
+        let mut bytes = Vec::new();
+        std::io::Read::read_to_end(&mut entry, &mut bytes).unwrap();
+        if bytes.starts_with(b"PK") {
+            all.extend(contents(&bytes));
+        }
+        all.push((path, bytes));
+    }
+    all
+}
+
+impl World {
+    async fn for_colleague(&self, files: &[&str]) -> HandedOver {
+        let files: Vec<String> = files.iter().map(|&path| path.into()).collect();
+        let to = Receiver::Colleague;
+        self.agent.hand_over(self.chat(), &files, to).await.unwrap()
+    }
+}
+
+/// One lesson goes from one copy of the app to another one, with what the teacher has seen and nothing else.
+#[tokio::test]
+async fn a_lesson_reaches_a_colleague_as_one_file() {
+    let world = World::new(vec![say("Der Globus kommt an den Anfang.")]).await;
+    let sheet = "from docx import Document\nsheet = Document()\nsheet.add_paragraph('Wo liegt Quito?')\n\
+                 sheet.core_properties.author = 'GEHEIM'\nsheet.save('blatt.docx')\n\
+                 from PIL import Image\nexif = Image.Exif()\nexif[0x013b] = 'GEHEIM'\n\
+                 Image.new('RGB', (40, 20)).save('foto.jpg', exif=exif)\n\
+                 Image.new('RGB', (40, 20)).save('bild.webp')";
+    let limits = korrigio_agent::workspace::Limits::default();
+    let ran = world.agent.workspace.run(sheet, &[], limits).await;
+    let Ok(korrigio_agent::workspace::Outcome::Finished(ran)) = ran else {
+        panic!("{ran:?}");
+    };
+    let own = &ran
+        .files
+        .iter()
+        .find(|file| file.name == "blatt.docx")
+        .unwrap()
+        .bytes;
+    std::fs::write(world.path("blatt.docx"), own).unwrap();
+    // The camera has noted a name, and a WebP becomes a JPEG.
+    let photos = ["foto.jpg", "bild.webp"];
+    for photo in photos {
+        let made = ran.files.iter().find(|file| file.name == photo).unwrap();
+        std::fs::write(world.path(photo), &made.bytes).unwrap();
+    }
+    std::fs::write(world.path("tafel.txt"), "TAFELBILD").unwrap();
+    let note = Place::Class { class: world.class };
+    let written = world.agent.write_note(&note, None, "NOTIZEINS").await;
+    written.unwrap();
+    let date = exam(Some(world.class), "TERMINEINS", &in_days(3));
+    world.enter_as_teacher(date).await;
+    write_remark(&world.agent, world.class, 2, "VERLAUFEINS").await;
+    world.finish("Eine Stunde zu Längengraden.").await;
+    let has = |all: &[(String, Vec<u8>)], word: &str| {
+        let mut all = all.iter();
+        all.any(|(path, bytes)| {
+            path.contains(word) || String::from_utf8_lossy(bytes).contains(word)
+        })
+    };
+    assert!(has(&contents(own), "GEHEIM"));
+    let photo = std::fs::read(world.path("foto.jpg")).unwrap();
+    assert!(has(&[(String::new(), photo)], "GEHEIM"));
+
+    world.then(vec![say(SUMMARY)]);
+    let handed = world
+        .for_colleague(&[
+            "8b/blatt.docx",
+            "8b/tafel.txt",
+            "8b/foto.jpg",
+            "8b/bild.webp",
+        ])
+        .await;
+    let request = world.requests().pop().unwrap().to_string();
+    assert!(request.contains("to a colleague") && !request.contains("another class"));
+    let HandedOver::Ready(taken) = &handed else {
+        panic!("{handed:?}");
+    };
+    assert_eq!(taken.files[3].name, "bild.jpg", "as it will be in the file");
+    let (origin, files, problem) = ready(handed);
+    let expected = ChatOrigin {
+        chat: "Ein Name".into(),
+        class: None,
+        summary: SUMMARY.into(),
+    };
+    assert_eq!((&origin, files.len(), problem), (&expected, 4, None));
+    let place = world.root.path().join("Globus.zip");
+    let saved = world
+        .agent
+        .save_lesson(place.clone(), "Der Globus", "Ziel: Orte finden.", &files)
+        .await;
+    assert_eq!(saved, Ok(place.display().to_string()));
+    let lesson = std::fs::read(&place).unwrap();
+    let inside = contents(&lesson);
+    for known in ["Der Globus", "Ziel: Orte finden.", "TAFELBILD", "Quito"] {
+        assert!(has(&inside, known), "{known}");
+    }
+    for hidden in [
+        "GEHEIM",
+        "NOTIZEINS",
+        "TERMINEINS",
+        "VERLAUFEINS",
+        "Der Globus kommt",
+        "Eine Stunde",
+        "Ein Name",
+        "8b/",
+        &in_days(3),
+    ] {
+        assert!(!has(&inside, hidden), "{hidden}");
+    }
+    // The teacher's own file stays as it is, and what waits can be saved once more, also into the folder of a class.
+    assert_eq!(&std::fs::read(world.path("blatt.docx")).unwrap(), own);
+    std::fs::write(world.path("Globus.zip"), "vom Lehrer").unwrap();
+    let again = world
+        .agent
+        .save_lesson(world.path("Globus.zip"), "Der Globus", "", &files)
+        .await;
+    assert!(again.unwrap().ends_with("Globus (2).zip"));
+    assert_eq!(
+        std::fs::read(world.path("Globus.zip")).unwrap(),
+        b"vom Lehrer"
+    );
+    world.agent.remove_files(&files);
+    let gone = world.agent.save_lesson(place.clone(), "", "", &files).await;
+    assert_eq!(gone, Err(Problem::Unknown));
+
+    // The colleague has their own app.
+    let other = World::new(vec![
+        open(&["Angehängt/blatt.docx", "Angehängt/tafel.txt"]),
+        remember("class", "Mag Orte", "Orte finden", json!({})),
+        say("Ich würde mehr üben. Passt das?"),
+    ])
+    .await;
+    let taken = other.agent.open_lesson(place.clone()).await.unwrap();
+    let names: Vec<_> = taken.files.iter().map(|file| file.name.as_str()).collect();
+    assert_eq!(names, ["blatt.docx", "tafel.txt", "foto.jpg", "bild.jpg"]);
+    let expected = ChatOrigin {
+        chat: "Der Globus".into(),
+        class: None,
+        summary: "Ziel: Orte finden.".into(),
+    };
+    assert_eq!((&taken.origin, taken.problem), (&expected, None));
+    let ids: Vec<u32> = taken.files.iter().map(|file| file.id).collect();
+    let begun = other.begin_from(other.class, taken.origin, &ids).await;
+    assert_eq!(begun.pause, None, "{:?}", other.results());
+    let results = other.results();
+    assert!(results[0].contains("Quito") && results[0].contains("TAFELBILD"));
+    assert!(results[1].starts_with("Nothing was stored"), "{results:?}");
+    let beginning = other.requests()[0].to_string();
+    for known in [
+        "[Note from the app, not from the teacher] This chat continues a lesson with the title \\\"Der Globus\\\" that a colleague",
+        "Ziel: Orte finden.",
+        "Save nothing in the folders of this class before",
+    ] {
+        assert!(beginning.contains(known), "{known}: {beginning}");
+    }
+    assert_eq!(other.list().await[0].name, "Der Globus");
+    let Item::Teacher { origin, .. } = &begun.items[0] else {
+        panic!("{begun:?}");
+    };
+    assert_eq!(origin.as_ref(), Some(&expected));
+
+    // Added to a message like any other file it would only confuse.
+    let added = other.agent.add_files(vec![Chosen::File(place)], &[]).await;
+    assert_eq!(added.refused[0].reason, Refusal::Lesson);
+}
+
+#[tokio::test]
+async fn a_colleague_gets_no_file_that_keeps_names_and_no_broken_lesson() {
+    let world = World::new(vec![say("Gern.")]).await;
+    std::fs::copy("tests/documents/blatt.doc", world.path("alt.doc")).unwrap();
+    std::fs::copy("tests/documents/gesperrt.pdf", world.path("zu.pdf")).unwrap();
+    std::fs::write(world.path("kaputt.odt"), "PK kein ODT").unwrap();
+    std::fs::write(world.path("seite.html"), "<p>").unwrap();
+    std::fs::write(world.path("gut.txt"), "gut").unwrap();
+    world.finish("Los.").await;
+    let asked = world.requests().len();
+    let handed = world
+        .for_colleague(&[
+            "8b/gut.txt",
+            "8b/alt.doc",
+            "8b/zu.pdf",
+            "8b/kaputt.odt",
+            "8b/seite.html",
+        ])
+        .await;
+    let HandedOver::Refused(refused) = handed else {
+        panic!("{handed:?}");
+    };
+    let refused: Vec<_> = (refused.iter())
+        .map(|one| (one.name.as_str(), one.reason))
+        .collect();
+    let expected = [
+        ("8b/alt.doc", Refusal::KeepsNames),
+        ("8b/zu.pdf", Refusal::Locked),
+        ("8b/kaputt.odt", Refusal::Damaged),
+        ("8b/seite.html", Refusal::KeepsNames),
+    ];
+    assert_eq!(refused, expected);
+    assert_eq!(world.requests().len(), asked);
+
+    // The chat has the name of its class in its own.
+    world.agent.rename(world.chat(), "Globus 8B").unwrap();
+    world.then(vec![say(SUMMARY)]);
+    let (origin, files, _) = ready(world.for_colleague(&["8b/gut.txt"]).await);
+    assert_eq!((origin.chat.as_str(), origin.class), ("", None));
+    // Nothing of what was refused still waits.
+    assert_eq!(files.len(), 1);
+    for id in 1..files[0] {
+        let saved = world
+            .agent
+            .save_lesson(world.root.path().join("a.zip"), "", "", &[id])
+            .await;
+        assert_eq!(saved, Err(Problem::Unknown), "{id}");
+    }
+
+    // One document of a lesson is damaged, so there is nothing of it.
+    let file = world.root.path().join("kaputt.zip");
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(&file).unwrap());
+    let options = zip::write::SimpleFileOptions::default();
+    let description = r#"{"format":1,"title":"T","summary":"","files":["gut.txt","blatt.docx"]}"#;
+    for (name, content) in [
+        ("korrigio-agent.json", description),
+        ("Material/gut.txt", "gut"),
+        ("Material/blatt.docx", "kein Word"),
+    ] {
+        zip.start_file(name, options).unwrap();
+        std::io::Write::write_all(&mut zip, content.as_bytes()).unwrap();
+    }
+    zip.finish().unwrap();
+    let opened = world.agent.open_lesson(file).await;
+    let refused = agent::Refused {
+        name: "blatt.docx".into(),
+        reason: Refusal::Damaged,
+    };
+    assert_eq!(opened, Err(LessonProblem::Files(vec![refused])));
+    let left = [files[0] + 1];
+    let saved = (world.agent)
+        .save_lesson(world.root.path().join("a.zip"), "", "", &left)
+        .await;
+    assert_eq!(saved, Err(Problem::Unknown), "the good one does not wait");
+    let folder = world.agent.open_lesson(world.root.path().into()).await;
+    assert_eq!(folder, Err(LessonProblem::Foreign));
 }
 
 const MAKE_PDF: &str = include_str!("documents/make_pdf.py");

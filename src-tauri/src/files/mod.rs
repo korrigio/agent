@@ -39,7 +39,7 @@ pub use history::{Entry, FileChange, LastChange, Version};
 pub(crate) use history::{now, version_of, version_of_file};
 pub use listing::{Found, ListedFile};
 pub use moved::{MissingFolder, find_missing};
-pub(crate) use names::{ADDED, comparable, portable};
+pub(crate) use names::{ADDED, comparable, numbered, portable};
 pub use pdfs::{ForeignPdf, NewPdf, SavedPdfs};
 use save::{check_folders, missing_folders, problem_with};
 pub use service::FileService;

@@ -13,18 +13,20 @@ use specta::Type;
 use super::shared::TEACHER;
 use super::show::address;
 use super::store::{Chat, Work, WorkFile};
-use super::{Agent, Pause};
+use super::{Agent, Pause, lesson};
 use crate::ai::{Picture, PictureFormat};
-use crate::files::{ADDED, Problem, Unread, comparable, portable, read_chosen, version_of};
+use crate::files::{
+    ADDED, Problem, Unread, comparable, numbered, portable, read_chosen, version_of,
+};
 use crate::pages::{PagesError, ending_of};
 use crate::photo::{self, Photo, Unusable};
 use crate::workspace::File;
 
 /// Files in one message. The window names these three limits too, see `REFUSALS` in `src/problems.ts`.
-const MAX_FILES: usize = 10;
-const MAX_FILE_BYTES: u64 = 50 * 1024 * 1024;
+pub(super) const MAX_FILES: usize = 10;
+pub(super) const MAX_FILE_BYTES: u64 = 50 * 1024 * 1024;
 /// All added files of a chat together, so that half of the working folder stays for the agent.
-const MAX_ADDED_BYTES: u64 = 100 * 1024 * 1024;
+pub(super) const MAX_ADDED_BYTES: u64 = 100 * 1024 * 1024;
 
 /// Videos and sound, which the agent can neither see nor hear.
 const RECORDINGS: &[&str] = &[
@@ -110,6 +112,10 @@ pub enum Refusal {
     Damaged,
     /// The system does not give it.
     Unreadable,
+    /// A lesson that a colleague has passed on. It is opened in another place.
+    Lesson,
+    /// The app cannot take the names of its authors out of this kind of file, so it is not passed on.
+    KeepsNames,
 }
 
 impl From<Unread> for Refusal {
@@ -218,6 +224,13 @@ impl Agent {
         files.collect::<Option<_>>().ok_or(Problem::Unknown)
     }
 
+    /// Puts something else in the place of a waiting file, unless nobody wants it any more.
+    pub(super) fn change_file(&self, id: u32, changed: Prepared) {
+        if let Some(file) = self.waiting().files.get_mut(&id) {
+            *file = Arc::new(changed);
+        }
+    }
+
     async fn prepared(&self, name: String, chosen: Chosen) -> Result<Prepared, Refusal> {
         // It does not wait for the memory of the agent's programs: it needs much less, and only for a moment.
         let prepare = move || prepare(name, chosen);
@@ -324,6 +337,9 @@ fn prepare(name: String, chosen: Chosen) -> Result<Prepared, Refusal> {
     if let Some(format) = photo::format_of(&bytes, &ending)? {
         return Ok(picture(&name, photo::prepare(bytes, format)?));
     }
+    if ending == lesson::ENDING && lesson::is_lesson(&bytes) {
+        return Err(Refusal::Lesson);
+    }
     if PACKAGES.contains(&ending.as_str()) {
         check_package(&bytes)?;
     }
@@ -347,7 +363,7 @@ pub(super) fn check_package(bytes: &[u8]) -> Result<(), Refusal> {
 }
 
 /// The ending says what the picture is now.
-fn picture(name: &str, photo: Photo) -> Prepared {
+pub(super) fn picture(name: &str, photo: Photo) -> Prepared {
     let format = photo.format;
     let stem = Path::new(name).file_stem().and_then(|stem| stem.to_str());
     let name = match PictureFormat::named(&ending_of(name)) == Some(format) {
@@ -365,16 +381,11 @@ fn picture(name: &str, photo: Photo) -> Prepared {
 pub(super) fn put_into(work: &mut Work, files: &[Arc<Prepared>]) -> Vec<SentFile> {
     let mut sent = Vec::new();
     for file in files {
-        let (stem, ending) = match file.name.rsplit_once('.') {
-            Some((stem, ending)) => (stem, format!(".{ending}")),
-            None => (file.name.as_str(), String::new()),
-        };
-        let numbered = (2..).map(|number| format!("{ADDED}/{stem} ({number}){ending}"));
         let is_free = |path: &String| {
             let mut taken = work.keys();
             taken.all(|known| comparable(known) != comparable(path))
         };
-        let mut paths = std::iter::once(format!("{ADDED}/{}", file.name)).chain(numbered);
+        let mut paths = numbered(&file.name).map(|name| format!("{ADDED}/{name}"));
         let path = paths.find(is_free).expect("there is always a next number");
         let known = WorkFile::new(version_of(&file.bytes), file.bytes.len() as u64, None);
         work.insert(
@@ -399,6 +410,27 @@ pub(super) fn has_room(work: &Work) -> bool {
 }
 
 impl Prepared {
+    #[cfg(test)]
+    pub(super) fn new(name: &str, bytes: Vec<u8>) -> Self {
+        Self {
+            name: name.into(),
+            bytes,
+            preview: None,
+        }
+    }
+
+    pub(super) fn with_content(&self, bytes: Vec<u8>) -> Self {
+        Self {
+            name: self.name.clone(),
+            bytes,
+            preview: self.preview.clone(),
+        }
+    }
+
+    pub(super) fn name(&self) -> &str {
+        &self.name
+    }
+
     pub(super) fn bytes(&self) -> &[u8] {
         &self.bytes
     }

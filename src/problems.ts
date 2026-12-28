@@ -4,6 +4,7 @@ import {
   commands,
   type DictationProblem,
   type FeedbackProblem,
+  type LessonProblem,
   type LoadProblem,
   type Page,
   type Pause,
@@ -148,6 +149,10 @@ const REFUSALS: Record<Refusal, string> = {
   locked: "Ein Passwort schützt den Inhalt. Entferne es und füge die Datei noch einmal hinzu.",
   damaged: "Der Inhalt lässt sich nicht lesen. Vielleicht ist er beschädigt.",
   unreadable: "Der Computer gibt den Inhalt nicht her. Speichere die Datei zuerst bei dir.",
+  lesson: "Das ist Material von Kollegen aus Korrigio Agent. Öffne es auf der Startseite mit " +
+    "„Material von Kollegen öffnen“.",
+  keepsNames: "Aus dieser Art von Datei kann die App den Namen des Verfassers nicht entfernen. " +
+    "Speichere sie zum Beispiel als Word-Datei (.docx) oder als PDF.",
 };
 
 /** What the teacher reads about files that were not added, each reason once. */
@@ -344,6 +349,31 @@ export function explainBackup(problem: BackupProblem): string {
       return problem.detail.kind === "agentWorks"
         ? "Der Agent arbeitet gerade in einem Chat. Warte, bis er fertig ist, oder halte ihn an."
         : explain(problem.detail);
+    default:
+      return FAILED;
+  }
+}
+
+/** What the teacher reads when the file of a colleague was not opened. */
+export function explainLesson(problem: LessonProblem): string {
+  switch (problem.kind) {
+    case "foreign":
+      return "Diese Datei kommt nicht aus Korrigio Agent, oder sie ist beschädigt. Ist es ein Ordner, " +
+        "dann mach zuerst wieder eine ZIP-Datei daraus.";
+    case "damaged":
+      return "Diese ZIP-Datei ist unvollständig, oder jemand hat sie verändert. Lass sie dir noch einmal " +
+        "schicken.";
+    case "newer":
+      return "Diese Datei stammt von einer neueren Version von Korrigio Agent. Installiere zuerst die " +
+        "neueste Version und versuche es dann noch einmal.";
+    case "tooLarge":
+      return "Diese Datei ist zu groß. Der Inhalt darf zusammen höchstens 100 MB haben.";
+    case "several":
+      return "Das sind mehrere Dateien. Öffne eine nach der anderen.";
+    case "files":
+      return explainRefused(problem.detail).join(" ");
+    case "app":
+      return explain(problem.detail);
     default:
       return FAILED;
   }

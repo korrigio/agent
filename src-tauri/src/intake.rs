@@ -76,12 +76,24 @@ impl Drops {
         as_files(self.take_paths())
     }
 
+    /// The one file that was dropped last, or nothing if it was taken already.
+    pub fn take_one(&self) -> Result<Option<PathBuf>, Several> {
+        let mut paths = self.take_paths();
+        match paths.len() {
+            0 | 1 => Ok(paths.pop()),
+            _ => Err(Several),
+        }
+    }
+
     /// What was dropped last, once.
-    pub fn take_paths(&self) -> Vec<PathBuf> {
+    fn take_paths(&self) -> Vec<PathBuf> {
         let mut last = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         std::mem::take(&mut last.paths)
     }
 }
+
+/// More than one file was dropped where only one is wanted.
+pub struct Several;
 
 fn as_files(paths: Vec<PathBuf>) -> Vec<Chosen> {
     paths.into_iter().map(Chosen::File).collect()
@@ -178,6 +190,7 @@ fn unreadable(error: Error) -> Problem {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
     use std::sync::Arc;
 
     use tauri::PhysicalPosition;
@@ -220,5 +233,21 @@ mod tests {
         assert_eq!(*told, ["over", "left", "over", "dropped", "left"]);
         assert_eq!(drops.take().len(), 2);
         assert_eq!(drops.take().len(), 0);
+    }
+
+    #[test]
+    fn one_file_is_wanted_and_not_several() {
+        let drops = Drops::default();
+        let position = PhysicalPosition::new(0.0, 0.0);
+        let drop = |names: &[&str]| {
+            let paths = names.iter().map(PathBuf::from).collect();
+            drops.handle(&DragDropEvent::Drop { paths, position });
+        };
+        assert!(matches!(drops.take_one(), Ok(None)));
+        drop(&["a.zip", "b.zip"]);
+        assert!(drops.take_one().is_err());
+        assert!(matches!(drops.take_one(), Ok(None)), "they are gone");
+        drop(&["a.zip"]);
+        assert!(matches!(drops.take_one(), Ok(Some(path)) if path == Path::new("a.zip")));
     }
 }

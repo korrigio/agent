@@ -14,6 +14,7 @@ import type {
   Entry_Serialize as Entry,
   HandedOver_Serialize as HandedOver,
   Item_Serialize as Item,
+  LessonProblem,
   Listing_Serialize as Listing,
   Part,
   Preparation_Serialize as Preparation,
@@ -21,7 +22,7 @@ import type {
   Progress_Serialize as Progress,
   Settings_Serialize as Settings,
 } from "./bindings.ts";
-import { explain, explainAi, explainBackup } from "./problems.ts";
+import { explain, explainAi, explainBackup, explainLesson } from "./problems.ts";
 import { WHERE_CONTENT_GOES } from "./Welcome.tsx";
 
 const TRUNCATED = /Du siehst nur einen Teil/;
@@ -129,6 +130,8 @@ type Command =
   | "rename_chat"
   | "delete_chat"
   | "hand_over"
+  | "save_lesson"
+  | "open_lesson"
   | "remove_files"
   | "assign_chat"
   | "read_notes"
@@ -185,6 +188,12 @@ const handed = (
     ...rest,
   },
 });
+/** What a colleague has passed on. */
+const ofColleague = (id = 31) => ({
+  origin: { chat: "Der Globus", class: null, summary: "Ziel: Orte finden." },
+  files: [{ id, name: "Karte.pdf", preview: null }],
+  problem: null,
+});
 const without = ({ tabs: _tabs, openTab: _open, ...rest }: Settings) => rest;
 const fail = (problem: Problem) => () => Promise.reject(problem);
 
@@ -234,6 +243,8 @@ beforeEach(() => {
     rename_chat: () => null,
     delete_chat: () => null,
     hand_over: () => handed(),
+    save_lesson: () => "/home/ada/Der Globus.zip",
+    open_lesson: () => ofColleague(),
     remove_files: () => null,
     assign_chat: () => null,
     read_notes: () => [{ place: { kind: "teacher" }, notes: [] }],
@@ -2828,7 +2839,11 @@ test("takes a lesson along into another class, where it waits until it is sent",
   await click(PREPARE);
   await isClosed();
   expect(called("hand_over")).toEqual([
-    ["hand_over", { chat: 5, files: ["8b/Globus/Blatt.docx", "Angehängt/Tafel.jpg"] }],
+    ["hand_over", {
+      chat: 5,
+      files: ["8b/Globus/Blatt.docx", "Angehängt/Tafel.jpg"],
+      receiver: "otherClass",
+    }],
   ]);
 
   expect(heading()).toBe("10c Mathe");
@@ -2957,7 +2972,7 @@ test("says which files cannot come along and goes on without them", async () => 
   answers.hand_over = () => handed({ files: [] });
   await click(PREPARE);
   await isClosed();
-  expect(called("hand_over").at(-1)![1]).toEqual({ chat: 5, files: [] });
+  expect(called("hand_over").at(-1)![1]).toEqual({ chat: 5, files: [], receiver: "otherClass" });
   expect(ofOtherClass()).not.toBeNull();
 });
 
@@ -3090,4 +3105,164 @@ test("a chat says from which chat and class it comes", async () => {
   const origin = await screen.findByText("Aus dem Chat „Längengrade“ der Klasse „9c“");
   expect(origin.closest(".teacher")!.querySelector("details")!.textContent)
     .toBe("Ziel und KonzeptZiel: Orte finden.");
+});
+
+const PASS_ON = "An Kollegen weitergeben";
+const OPEN_LESSON = "Material von Kollegen öffnen";
+const field = (name: string) => screen.getByLabelText<HTMLTextAreaElement>(name);
+const saveLesson = () =>
+  screen.getByRole<HTMLButtonElement>("button", { name: "Als ZIP-Datei speichern" });
+
+test("gives a lesson to a colleague as a file, with what the teacher has seen", async () => {
+  // It needs no second class.
+  answers.list_classes = () => [geography];
+  await openGlobus();
+  answers.hand_over = () =>
+    handed({ origin: { chat: "", class: null, summary: "Ziel: Orte finden." } });
+  await click(PASS_ON);
+  await screen.findByRole("list", { name: "Dateien, die mitgehen" });
+  expect(screen.queryByRole("combobox", { name: /^Klasse/ })).toBeNull();
+  await click("Weiter");
+  await screen.findByLabelText("Titel");
+  expect(called("hand_over")).toEqual([
+    ["hand_over", { chat: 5, files: ["8b/Globus/Blatt.docx"], receiver: "colleague" }],
+  ]);
+  within(screen.getByRole("list", { name: "Dateien, die mitgehen" })).getByText("Blatt.docx");
+  screen.getByText(/das du weitergeben darfst, und keine Daten von Schülern/);
+  // Without a title nobody knows what it is.
+  expect(saveLesson().disabled).toBe(true);
+  fireEvent.change(field("Titel"), { target: { value: "Der Globus" } });
+  fireEvent.change(field("Ziel und Konzept"), { target: { value: "Ziel: Orte schnell finden." } });
+
+  // The teacher closes the dialog of the system, and then the drive is full.
+  answers.save_lesson = () => null;
+  fireEvent.click(saveLesson());
+  await vi.waitFor(() => expect(saveLesson().disabled).toBe(false));
+  expect(screen.queryByText(/^Gespeichert:/)).toBeNull();
+  answers.save_lesson = fail({ kind: "noSpace" });
+  fireEvent.click(saveLesson());
+  await vi.waitFor(() => expect(alert()).toMatch(/nicht genug Platz/));
+  answers.save_lesson = () => "/home/ada/Der Globus.zip";
+  fireEvent.click(saveLesson());
+  await screen.findByText(
+    /^Gespeichert: \/home\/ada\/Der Globus.zip. .* Die App verschickt nichts/,
+  );
+  expect(called("save_lesson").at(-1)).toEqual([
+    "save_lesson",
+    { title: "Der Globus", summary: "Ziel: Orte schnell finden.", files: [21] },
+  ]);
+  // What is written afterwards is not in the file.
+  fireEvent.change(field("Titel"), { target: { value: "Der Atlas" } });
+  expect(screen.queryByText(/^Gespeichert:/)).toBeNull();
+  expect(called("remove_files")).toEqual([]);
+  await click("Abbrechen");
+  await isClosed();
+  expect(called("remove_files")).toEqual([["remove_files", { files: [21] }]]);
+  expect(called("begin_chat")).toEqual([]);
+});
+
+test("the copies for a colleague are given back when the chat is left", async () => {
+  await openGlobus();
+  answers.hand_over = () => ({
+    kind: "refused",
+    value: [{ name: "8b/Globus/Blatt.docx", reason: "keepsNames" }],
+  });
+  await click(PASS_ON);
+  await screen.findByRole("list", { name: "Dateien, die mitgehen" });
+  await click("Weiter");
+  await vi.waitFor(() => expect(alert()).toMatch(/„Blatt.docx“.*Namen des Verfassers nicht/));
+  answers.hand_over = () =>
+    handed({ problem: "limitReached", origin: { chat: "Globus", class: null, summary: "" } });
+  await click("Weiter");
+  await screen.findByLabelText("Titel");
+  expect(alert()).toContain("Das Limit deines KI-Zugangs ist erreicht.");
+  act(() => clickMessage(null));
+  await isClosed();
+  expect(called("remove_files")).toEqual([["remove_files", { files: [21] }]]);
+});
+
+test("opens the file of a colleague, which then waits in a class", async () => {
+  render(<App />);
+  await click(OPEN_LESSON);
+  answers.open_lesson = () => null;
+  await click("ZIP-Datei auswählen");
+  await vi.waitFor(() => expect(called("open_lesson").length).toBe(1));
+  expect(screen.queryByText("Der Globus")).toBeNull();
+  answers.open_lesson = () => Promise.reject({ kind: "newer" });
+  await click("ZIP-Datei auswählen");
+  await vi.waitFor(() => expect(alert()).toMatch(/neueren Version/));
+  answers.open_lesson = () => ofColleague(31);
+  await click("ZIP-Datei auswählen");
+  await screen.findByRole("heading", { name: "Der Globus" });
+  screen.getByText("Ziel: Orte finden.");
+  screen.getByText("Karte.pdf");
+  expect(alert()).toBeUndefined();
+  // Another file is dropped on the dialog, and the app forgets the first one.
+  answers.open_lesson = () => ofColleague(32);
+  const { drag } = called("watch_drops" as Command).at(-1)![1] as { drag: Channel<string> };
+  act(() => drag.onmessage("dropped"));
+  await vi.waitFor(() =>
+    expect(called("remove_files")).toEqual([["remove_files", { files: [31] }]])
+  );
+  expect(called("open_lesson").map(([, input]) => input)).toEqual([
+    { isDropped: false },
+    { isDropped: false },
+    { isDropped: false },
+    { isDropped: true },
+  ]);
+  const prepare = screen.getByRole<HTMLButtonElement>("button", { name: PREPARE });
+  expect(prepare.disabled).toBe(true);
+  fireEvent.click(screen.getByRole("combobox", { name: "Klasse: Klasse auswählen" }));
+  fireEvent.click(screen.getByRole("option", { name: "10c Mathe" }));
+  await click(PREPARE);
+  await isClosed();
+  expect(heading()).toBe("10c Mathe");
+  const from = screen.getByRole("region", { name: "Von Kollegen" });
+  expect(from.textContent).toContain("„Der Globus“ aus einer ZIP-Datei von Kollegen");
+  expect(from.textContent).not.toContain("anderen Klasse");
+  expect(message()).toContain("von Kollegen bekommen");
+  await click("Senden");
+  await vi.waitFor(() => expect(called("begin_chat").length).toBe(1));
+  expect(called("begin_chat")[0][1]).toMatchObject({
+    class: 2,
+    files: [32],
+    background: { origin: { chat: "Der Globus", class: null, summary: "Ziel: Orte finden." } },
+  });
+  expect(called("remove_files").length).toBe(1);
+});
+
+test("the file of a colleague is forgotten without a class and after closing", async () => {
+  answers.list_classes = () => [];
+  render(<App />);
+  await click(OPEN_LESSON);
+  await click("ZIP-Datei auswählen");
+  await screen.findByText(/^Dafür brauchst du eine Klasse/);
+  expect(screen.queryByRole("button", { name: PREPARE })).toBeNull();
+  await click("Abbrechen");
+  await isClosed();
+  expect(called("remove_files")).toEqual([["remove_files", { files: [31] }]]);
+  // What arrives only after closing is not wanted either.
+  let arrive: (taken: unknown) => void = () => {};
+  answers.open_lesson = () => new Promise((resolve) => arrive = resolve);
+  await click(OPEN_LESSON);
+  fireEvent.click(button("ZIP-Datei auswählen"));
+  await screen.findByText("Die Datei wird gelesen …");
+  fireEvent.click(button("Abbrechen"));
+  await isClosed();
+  arrive(ofColleague(33));
+  await vi.waitFor(() =>
+    expect(called("remove_files").at(-1)).toEqual(["remove_files", { files: [33] }])
+  );
+});
+
+test("every problem with the file of a colleague has a sentence", () => {
+  const sentences: [LessonProblem, RegExp][] = [
+    [{ kind: "foreign" }, /nicht aus Korrigio Agent/],
+    [{ kind: "damaged" }, /unvollständig/],
+    [{ kind: "tooLarge" }, /100 MB/],
+    [{ kind: "several" }, /mehrere Dateien/],
+    [{ kind: "files", detail: [{ name: "a.docx", reason: "damaged" }] }, /„a.docx“/],
+    [{ kind: "app", detail: { kind: "historyUnavailable" } }, /lassen sich nicht laden/],
+  ];
+  for (const [problem, sentence] of sentences) expect(explainLesson(problem)).toMatch(sentence);
 });

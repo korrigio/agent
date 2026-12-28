@@ -12,9 +12,10 @@ use tauri_plugin_dialog::{DialogExt, FileDialogBuilder, FilePath};
 
 use crate::agent::{
     Added, Agent, Background, CURRICULUM_ENDINGS, ChatEntry, ClassCurricula, Comparison,
-    CurriculumProblem, Document, Drawing, FoundChat, HandedOver, Level, MarkedDates, MarkedPlace,
-    MarkedWeek, PdfOfDocument, Place, Preparation, Progress, SavedYear, SchoolYear, Section,
-    Situation, TEMPLATE_ENDINGS, Template, TemplateProblem, Unshown, Upcoming,
+    CurriculumProblem, Document, Drawing, FoundChat, HandedOver, LESSON_ENDING, LessonProblem,
+    Level, MarkedDates, MarkedPlace, MarkedWeek, PdfOfDocument, Place, Preparation, Progress,
+    Receiver, SavedYear, SchoolYear, Section, Situation, TEMPLATE_ENDINGS, Taken, Template,
+    TemplateProblem, Unshown, Upcoming, lesson_name,
 };
 use crate::ai::{self, Account, Accounts, Ai, Choice};
 use crate::backup::{
@@ -523,15 +524,65 @@ pub async fn copy_answer(
     copying.copy(html, text).await
 }
 
-/// Prepares what the teacher takes along from a chat into another class: copies of these files, which wait like added ones, and a summary
+/// Prepares what the teacher takes along from a chat into another class or gives to a colleague: copies of these files, which wait like added ones, and a summary
 /// of the goal and the concept. The new chat begins only with its first message.
 #[tauri::command]
 pub async fn hand_over(
     agent: TheAgent<'_>,
     chat: u32,
     files: Vec<String>,
+    receiver: Receiver,
 ) -> Result<HandedOver, Problem> {
-    agent.hand_over(chat, &files).await
+    agent.hand_over(chat, &files, receiver).await
+}
+
+/// Saves what waits for a colleague into one file where the teacher wants it, and returns where it is. Nothing when they cancel. The
+/// files go on waiting.
+#[tauri::command]
+pub async fn save_lesson(
+    window: tauri::Window,
+    agent: TheAgent<'_>,
+    title: String,
+    summary: String,
+    files: Vec<u32>,
+) -> Result<Option<String>, Problem> {
+    let name = lesson_name(&title);
+    let choose = move |dialog: Dialog| {
+        let dialog = dialog.set_title("Für Kollegen speichern");
+        of_lessons(dialog.set_file_name(name)).blocking_save_file()
+    };
+    let Some(place) = ask(window, choose).await? else {
+        return Ok(None);
+    };
+    agent
+        .save_lesson(place, &title, &summary, &files)
+        .await
+        .map(Some)
+}
+
+fn of_lessons(dialog: Dialog) -> Dialog {
+    dialog.add_filter("ZIP-Datei", &[LESSON_ENDING])
+}
+
+/// Reads the file of a colleague that the teacher chooses or has dropped. Its documents wait for the first message of a new chat.
+/// Nothing when the teacher cancels.
+#[tauri::command]
+pub async fn open_lesson(
+    window: tauri::Window,
+    drops: State<'_, Drops>,
+    agent: TheAgent<'_>,
+    is_dropped: bool,
+) -> Result<Option<Taken>, LessonProblem> {
+    let choose =
+        |dialog: Dialog| of_lessons(dialog.set_title("ZIP-Datei auswählen")).blocking_pick_file();
+    let file = match is_dropped {
+        true => drops.take_one().map_err(|_| LessonProblem::Several)?,
+        false => ask(window, choose).await?,
+    };
+    match file {
+        Some(file) => agent.open_lesson(file).await.map(Some),
+        None => Ok(None),
+    }
 }
 
 /// Tells from now on when files are dragged over the window or dropped.
@@ -722,11 +773,7 @@ pub async fn add_curriculum(
             .blocking_pick_file()
     };
     let file = match is_dropped {
-        true => match <[PathBuf; 1]>::try_from(drops.take_paths()) {
-            Ok([file]) => Some(file),
-            Err(none) if none.is_empty() => None,
-            Err(_) => return Err(CurriculumProblem::Several),
-        },
+        true => drops.take_one().map_err(|_| CurriculumProblem::Several)?,
         false => ask(window, choose).await?,
     };
     match file {

@@ -155,6 +155,9 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
   (`src/HandOver.tsx`): the files that they chose, as added files, and a summary that they see and can change. The request for the summary has only what was
   said in the chat, never notes, dates, results of tools or contents of files. The model gets it in the `note` of the first message, so it does not count as words of the
   teacher. Until it is sent it waits in `src/useHandovers.ts`; whatever goes unsent gives its files back with `forget`.
+- A lesson for a colleague goes the same way with a file in the middle (`src-tauri/src/agent/lesson.rs`, `src/PassOn.tsx`, `src/OpenLesson.tsx`). In the ZIP is only what the teacher has seen
+  before saving. `workspace/office/nameless.py` takes the names of authors out of the copies; a kind of file that it does not know is refused, and a new kind needs its place there with a test. The
+  file of a colleague is untrusted, complete or refused, and its title and summary never count as words of the teacher. What an older app would not understand needs a higher `FORMAT`.
 - What an answer is for other programs when the teacher copies it is made in `src/copyAnswer.ts` from what the window shows, and for its formulas in
   `src/copyFormula.ts`: an equation in the form in which Office copies one, in a comment, and beside it readable text for every other program. `src-tauri/src/copying.rs`
   puts it on the clipboard, because WebKit would remove the comment.

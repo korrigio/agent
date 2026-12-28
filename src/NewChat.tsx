@@ -7,7 +7,7 @@ import type {
 } from "./bindings.ts";
 import { ClassMenu } from "./ClassMenu.tsx";
 import type { Talking } from "./Conversation.tsx";
-import { FromOtherClass } from "./HandOver.tsx";
+import { FromElsewhere } from "./FromElsewhere.tsx";
 import { whenOf } from "./days.ts";
 import { IconButton } from "./IconButton.tsx";
 import { MessageField, PlanInUse } from "./MessageField.tsx";
@@ -99,7 +99,7 @@ export function NewChat(
     sequence?: string;
     /** It shall not be about this any more. */
     onForget?: () => void;
-    /** What the teacher took along from another class. */
+    /** What the teacher took along from another class or got from a colleague. */
     from?: {
       handover: Handover;
       onChange: (summary: string) => void;
@@ -161,7 +161,7 @@ export function NewChat(
           Für die Unterrichtssequenz <strong>„{sequence}“</strong>
         </About>
       )}
-      {from && <FromOtherClass {...from} />}
+      {from && <FromElsewhere {...from} />}
       <MessageField
         place={place}
         hidden={notice !== null}

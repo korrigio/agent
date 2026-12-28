@@ -92,6 +92,16 @@ pub fn portable(name: &str) -> String {
     }
 }
 
+/// This name, and then the same one with a number: "Plan.docx", "Plan (2).docx" and so on.
+pub fn numbered(name: &str) -> impl Iterator<Item = String> {
+    let (stem, ending) = match name.rsplit_once('.') {
+        Some((stem, ending)) => (stem, format!(".{ending}")),
+        None => (name, String::new()),
+    };
+    std::iter::once(name.into())
+        .chain((2..).map(move |number| format!("{stem} ({number}){ending}")))
+}
+
 /// The lock files with which Office and LibreOffice mark an open document. Word leaves out the first one or
 /// two characters of longer names.
 pub fn locks(name: &str) -> Vec<String> {

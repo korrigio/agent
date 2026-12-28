@@ -195,6 +195,8 @@ fn commands() -> Builder<tauri::Wry> {
             window::add_files,
             window::remove_files,
             window::hand_over,
+            window::save_lesson,
+            window::open_lesson,
             window::watch_drops,
             window::watch_messages,
             window::begin_chat,
