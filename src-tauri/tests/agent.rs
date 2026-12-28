@@ -9507,7 +9507,9 @@ async fn a_lesson_reaches_a_colleague_as_one_file() {
         .agent
         .save_lesson(place.clone(), "Der Globus", "Ziel: Orte finden.", &files)
         .await;
-    assert_eq!(saved, Ok(place.display().to_string()));
+    // The app says the whole path, and the temporary folder can have a shorter one.
+    let whole = std::fs::canonicalize(&place).unwrap();
+    assert_eq!(saved, Ok(dunce::simplified(&whole).display().to_string()));
     let lesson = std::fs::read(&place).unwrap();
     let inside = contents(&lesson);
     for known in ["Der Globus", "Ziel: Orte finden.", "TAFELBILD", "Quito"] {
