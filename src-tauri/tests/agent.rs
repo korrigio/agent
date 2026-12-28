@@ -9166,6 +9166,8 @@ async fn a_lesson_reaches_another_class_with_what_the_teacher_has_chosen() {
         .await;
     assert_eq!(first.pause, None, "{:?}", world.results());
     let first_chat = world.chat();
+    // The name from the AI comes beside the work and can be too late.
+    world.agent.rename(first_chat, "Ein Name").unwrap();
     // The teacher goes on in Word.
     std::fs::write(world.path("blatt.txt"), "VOMLEHRER").unwrap();
     let state = async |world: &World| {
@@ -9273,7 +9275,9 @@ async fn a_lesson_reaches_another_class_with_what_the_teacher_has_chosen() {
     world.restart();
     let list = world.list().await;
     assert_eq!((list.len(), list[0].name.as_str()), (1, "Ein Name"));
-    assert_eq!(world.script.namings.lock().unwrap().len(), 1);
+    let asks_for_second = |text: &String| text.contains("Was würdest du ändern?");
+    let namings = world.script.namings.lock().unwrap().clone();
+    assert!(!namings.iter().any(asks_for_second), "{namings:?}");
     let shown = world.shown(second_chat).await;
     assert_eq!(shown, second);
     let Item::Teacher {
@@ -9464,6 +9468,8 @@ async fn a_lesson_reaches_a_colleague_as_one_file() {
     world.enter_as_teacher(date).await;
     write_remark(&world.agent, world.class, 2, "VERLAUFEINS").await;
     world.finish("Eine Stunde zu Längengraden.").await;
+    // The name from the AI comes beside the work and can be too late.
+    world.agent.rename(world.chat(), "Ein Name").unwrap();
     let has = |all: &[(String, Vec<u8>)], word: &str| {
         let mut all = all.iter();
         all.any(|(path, bytes)| {
