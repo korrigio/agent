@@ -231,6 +231,9 @@ test("adds a file for the chosen level and says what happens meanwhile", async (
     ["add_curriculum", { class: 7, level: "upper", isDropped: false }],
     ["describe_class", { class: 7, school: "", year: 11 }],
   ]);
+  // The form alone would look as if it was not stored yet.
+  const news = "Der Lehrplan ist hinzugefügt. Du kannst den Titel noch ändern.";
+  expect(screen.getByText(news)).toBeTruthy();
   // First the teacher finishes this one.
   expect(button("Datei auswählen").disabled).toBe(true);
   act(() => drag("dropped"));
@@ -240,6 +243,9 @@ test("adds a file for the chosen level and says what happens meanwhile", async (
   act(() => void globalThis.dispatchEvent(new Event("focus")));
   await act(async () => {});
   expect(screen.queryByRole("textbox", { name: "Titel" })).toBeNull();
+  fireEvent.click(button("Ändern: Fachlehrplan Physik"));
+  expect(field("Titel")).toBeTruthy();
+  expect(screen.queryByText(news)).toBeNull();
 });
 
 test("one that the app has already keeps its title", async () => {

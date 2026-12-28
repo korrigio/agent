@@ -73,20 +73,29 @@ afterEach(() => {
 });
 
 const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>("button", { name });
+const row = (title: string) =>
+  within(
+    screen.getAllByRole("listitem").find((item) =>
+      item.closest(".official") && item.getAttribute("aria-label")?.endsWith(title)
+    )!,
+  );
 const titles = () =>
   within(screen.getByRole("list", { name: "Gefundene Lehrpläne" })).queryAllByRole("listitem")
     .map((item) => item.getAttribute("aria-label"));
 
+const pageOf = (state: "HE" | "BY" | null) => (
+  <CurriculumPage
+    classId={7}
+    classNames={new Map([[7, "8a"]])}
+    state={state}
+    onSettings={() => {}}
+  />
+);
+
 async function show(state: "HE" | "BY" | null = "HE") {
-  render(
-    <CurriculumPage
-      classId={7}
-      classNames={new Map([[7, "8a"]])}
-      state={state}
-      onSettings={() => {}}
-    />,
-  );
+  const page = render(pageOf(state));
   await screen.findByRole("heading", { name: "Lehrplan" });
+  return page;
 }
 
 const find = () => fireEvent.click(button("Auf der Seite von Hessen suchen"));
@@ -106,8 +115,14 @@ test("shows what fits, and the teacher chooses between the old and the new one",
   let end = (_: number) => {};
   loading = new Promise((resolve) => end = resolve);
   fireEvent.click(button("Laden: Kerncurriculum Physik (neu)"));
-  await screen.findByText(/lädt den Lehrplan von kultus\.hessen\.de/);
+  // Its own row says what happens, not a place that the teacher may not see.
+  await row("(neu)").findByText(/lädt den Lehrplan von kultus\.hessen\.de/);
+  expect(screen.getAllByText(/lädt den Lehrplan/)).toHaveLength(1);
+  expect(button("Lädt: Kerncurriculum Physik (neu)").disabled).toBe(true);
+  expect(screen.getAllByText("Lädt …")).toHaveLength(1);
+  expect(screen.getAllByText("Laden")).toHaveLength(1);
   expect(button("Laden: Kerncurriculum Physik (alt)").disabled).toBe(true);
+  expect(button("Auf der Seite von Hessen suchen").disabled).toBe(true);
   // The number is the one in the whole list.
   expect(calls[1]).toEqual([
     "add_official_curriculum",
@@ -116,11 +131,143 @@ test("shows what fits, and the teacher chooses between the old and the new one",
   known.all = [loaded];
   known.lower = 9;
   end(9);
-  expect((await screen.findByRole<HTMLInputElement>("textbox", { name: "Titel" })).value)
-    .toBe(loaded.title);
-  fireEvent.click(button("Abbrechen"));
+  expect(await row("(neu)").findByText("Gilt jetzt für die Sekundarstufe I")).toBeTruthy();
+  expect(row("(neu)").queryByRole("button")).toBeNull();
+  // It has a good title already, so nothing looks as if the teacher still had to save.
+  expect(screen.queryByRole("textbox", { name: "Titel" })).toBeNull();
+  await vi.waitFor(() => expect(button("Laden: Kerncurriculum Physik (alt)").disabled).toBe(false));
   fireEvent.click(button("Geladen von kultus.hessen.de"));
   await vi.waitFor(() => expect(calls.at(-1)).toEqual(["open_link", { address: loaded.address }]));
+
+  // Only the one that counts says so.
+  await vi.waitFor(() => expect(button("Herausnehmen").disabled).toBe(false));
+  known.lower = null;
+  fireEvent.click(button("Herausnehmen"));
+  await vi.waitFor(() => expect(button("Laden: Kerncurriculum Physik (neu)")).toBeTruthy());
+  expect(screen.queryByText(/^Gilt jetzt/)).toBeNull();
+});
+
+test("a refusal stands in the row, and goes when the next one is loaded", async () => {
+  await show();
+  find();
+  await screen.findByText(/Die App wählt nicht für dich/);
+  refusal = { kind: "official", detail: "noPdf" };
+  fireEvent.click(button("Laden: Kerncurriculum Physik (alt)"));
+  expect((await row("(alt)").findByRole("alert")).textContent).toBe(explainOfficial("noPdf"));
+  expect(screen.getAllByRole("alert")).toHaveLength(1);
+  refusal = null;
+  loading = new Promise(() => {});
+  fireEvent.click(button("Laden: Kerncurriculum Physik (neu)"));
+  await row("(neu)").findByText(/lädt den Lehrplan/);
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("a refusal that was seen does not appear somewhere else when its row goes", async () => {
+  const page = await show();
+  const refuse = async () => {
+    find();
+    await screen.findByText(/Die App wählt nicht für dich/);
+    refusal = { kind: "official", detail: "noPdf" };
+    fireEvent.click(button("Laden: Kerncurriculum Physik (alt)"));
+    await row("(alt)").findByRole("alert");
+    refusal = null;
+  };
+  const isGone = async () => {
+    await vi.waitFor(() =>
+      expect(screen.queryByRole("list", { name: "Gefundene Lehrpläne" })).toBeNull()
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+  };
+  await refuse();
+  fireEvent.click(screen.getByRole("radio", { name: /Oberstufe/ }));
+  await isGone();
+  // Its row still has it.
+  fireEvent.click(screen.getByRole("radio", { name: /Sekundarstufe I/ }));
+  expect(row("(alt)").getByRole("alert")).toBeTruthy();
+  find();
+  await isGone();
+  await refuse();
+  known.subject = "Chemie";
+  fireEvent.change(screen.getByRole("textbox", { name: "Fach" }), { target: { value: "Chemie" } });
+  fireEvent.click(button("Speichern"));
+  await isGone();
+  await refuse();
+  page.rerender(pageOf("BY"));
+  await isGone();
+});
+
+test("says what happens also when the row is not there any more", async () => {
+  let refuse = (_: CurriculumProblem) => {};
+  loading = new Promise((_, reject) => refuse = reject);
+  await show();
+  find();
+  await screen.findByText(/Die App wählt nicht für dich/);
+  fireEvent.click(button("Alle 3 Dokumente dieser Liste zeigen"));
+  fireEvent.click(button("Laden: Leitfaden Physik"));
+  await row("Leitfaden Physik").findByText(/lädt den Lehrplan/);
+  fireEvent.click(screen.getByRole("radio", { name: /Oberstufe/ }));
+  expect(screen.queryByRole("list", { name: "Gefundene Lehrpläne" })).toBeNull();
+  expect(screen.getByText(/lädt den Lehrplan/)).toBeTruthy();
+  // The app cannot search until it is finished.
+  expect(button("Auf der Seite von Hessen suchen").disabled).toBe(true);
+  // Back at its level the row is there again, although it does not fit.
+  fireEvent.click(screen.getByRole("radio", { name: /Sekundarstufe I/ }));
+  expect(row("Leitfaden Physik").getByText(/lädt den Lehrplan/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("radio", { name: /Oberstufe/ }));
+  refuse({ kind: "official", detail: "offline" });
+  expect((await screen.findByRole("alert")).textContent).toBe(explainOfficial("offline"));
+  // It does not belong to a row of another list.
+  found = { ...LIST, number: 5 };
+  find();
+  await screen.findByRole("list", { name: "Gefundene Lehrpläne" });
+  expect(titles()).toHaveLength(2);
+  expect(within(screen.getByRole("list", { name: "Gefundene Lehrpläne" })).queryByRole("alert"))
+    .toBeNull();
+});
+
+test("only the row of the one that counts says so, whatever is loaded after it", async () => {
+  const counts = () => screen.queryAllByText(/^Gilt jetzt/).map((one) => one.textContent);
+  const load = async (title: string, id: number) => {
+    known.all = [...known.all, { ...loaded, id, title }];
+    known.upper = id;
+    loading = Promise.resolve(id);
+    fireEvent.click(button(`Laden: ${title}`));
+    await row(title).findByText("Gilt jetzt für die Oberstufe");
+    await vi.waitFor(() => expect(button("Herausnehmen").disabled).toBe(false));
+  };
+  await show();
+  fireEvent.click(screen.getByRole("radio", { name: /Oberstufe/ }));
+  find();
+  await screen.findByText(/Die App wählt nicht für dich/);
+  await load("Kerncurriculum Physik (alt)", 9);
+  await load("Kerncurriculum Physik (neu)", 10);
+  expect(counts()).toHaveLength(1);
+  // Another one is chosen below.
+  known.upper = 9;
+  fireEvent.click(button("Für die Oberstufe nehmen: Kerncurriculum Physik (alt)"));
+  await row("(alt)").findByText("Gilt jetzt für die Oberstufe");
+  expect(counts()).toHaveLength(1);
+  // At the same place of a new list can be another document.
+  found = { ...LIST, number: 5 };
+  find();
+  await vi.waitFor(() => expect(button("Laden: Kerncurriculum Physik (alt)").disabled).toBe(false));
+  expect(counts()).toHaveLength(0);
+  await load("Kerncurriculum Physik (alt)", 11);
+  // While the next one is loading, it still counts.
+  loading = new Promise(() => {});
+  fireEvent.click(button("Laden: Kerncurriculum Physik (neu)"));
+  await row("(neu)").findByText("Lädt …");
+  expect(row("(alt)").getByText("Gilt jetzt für die Oberstufe")).toBeTruthy();
+});
+
+test("can load while the teacher writes about another one", async () => {
+  known.all = [{ ...loaded, id: 3, title: "Alter Lehrplan" }];
+  await show();
+  find();
+  await screen.findByText(/Die App wählt nicht für dich/);
+  fireEvent.click(button("Ändern: Alter Lehrplan"));
+  expect(button("Datei auswählen").disabled).toBe(true);
+  expect(button("Laden: Kerncurriculum Physik (neu)").disabled).toBe(false);
 });
 
 test("names what fits but cannot be loaded", async () => {

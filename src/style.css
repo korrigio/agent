@@ -728,7 +728,7 @@ mark {
   font-weight: 600;
 }
 
-:is(.chats .working, .tab .working, .actions-menu > .working, .status) > .lucide {
+:is(.chats .working, .tab .working, .actions-menu > .working, .official .loading, .status) > .lucide {
   animation: turn 1.6s linear infinite;
 }
 
@@ -739,7 +739,7 @@ mark {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :is(.chats .working, .tab .working, .actions-menu > .working, .status) > .lucide {
+  :is(.chats .working, .tab .working, .actions-menu > .working, .official .loading, .status) > .lucide {
     animation: none;
   }
 }
@@ -2804,6 +2804,12 @@ progress {
   font-size: 0.875rem;
 }
 
+/* As high as the buttons and menus beside them. */
+:is(.notes .line-editor, .curriculum dd) input {
+  padding: 0.125rem 0.625rem;
+  font-size: 0.875rem;
+}
+
 /* The curriculum of a class: what it is on the left, what can be done with it on the right. */
 .curriculum section {
   width: 100%;
@@ -2862,10 +2868,33 @@ progress {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
+  min-width: 0;
+}
+
+.curriculum dd > form > input {
+  flex: 1 1 12rem;
+  width: auto;
+  min-width: 0;
 }
 
 .curriculum .line-editor > label {
   flex: 1 1 14rem;
+}
+
+/* What the app says about an entry has a line of its own. */
+.curriculum :is(li, .line-editor) > p {
+  flex: 1 1 100%;
+}
+
+.curriculum li > .in-use {
+  display: inline-flex;
+  flex: none;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.curriculum .in-use > .lucide {
+  color: var(--teal);
 }
 
 /* What the site of the state has. */

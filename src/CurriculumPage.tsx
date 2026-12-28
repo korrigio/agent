@@ -142,7 +142,14 @@ export function NewSchoolYear({ classId, onLook }: { classId: number; onLook: ()
 }
 
 /** What the teacher is writing about a curriculum. */
-type Draft = { id: number; title: string; subject: string };
+type Draft = { id: number; title: string; subject: string; isNew: boolean };
+
+type Chosen = {
+  list: OfficialList;
+  document: number;
+  /** Its refusal stood in its row, so it does not appear again somewhere else when the row goes. */
+  isRefusalSeen: boolean;
+};
 
 /** What kind of class it is, which curriculum counts for it, and all that the app has. */
 export function CurriculumPage({ classId, classNames, state, onSettings }: {
@@ -155,48 +162,71 @@ export function CurriculumPage({ classId, classNames, state, onSettings }: {
 }) {
   const { known, action, renew, change, problem } = useCurricula(classId);
   const { busy, run } = action;
-  /** Reading a long file takes a while, and the teacher can go on meanwhile. Why it was refused stands beside the steps. */
+  /** Reading a long file takes a while, and the teacher can go on meanwhile. How it goes stands in the row of the document, or below the steps. */
   const adding = useAction();
-  /** From where the app loads the one that is being added. Nothing for a file of the teacher. */
-  const [host, setHost] = useState<string | null>(null);
+  /** What the search has found, and for which key of `OfficialCurricula`. */
+  const [found, setFound] = useState<{ key: string; list: OfficialList } | null>(null);
+  /** The document of a state that was chosen last. Nothing if a file of the teacher came after it. */
+  const [chosen, setChosen] = useState<Chosen | null>(null);
+  /** Which curricula came from documents of the states since this page is open. */
+  const [loaded, setLoaded] = useState<{ list: number; document: number; id: number }[]>([]);
   /** For what the next curriculum shall count. Nothing until the teacher has chosen it. */
   const [chosenLevel, setLevel] = useState<Level | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   /** The one that the teacher may want to delete. */
   const [deleting, setDeleting] = useState<number | null>(null);
-  /** The one that was just added. Its form opens, because files from official pages often have names that say nothing. */
+  /** The teacher's file that was just added. Its form opens, because the names of files often say nothing. */
   const [added, setAdded] = useState<number | null>(null);
   useEffect(() => {
     const one = known?.all.find(({ id }) => id === added);
     if (!one || draft) return;
-    setDraft({ id: one.id, title: one.title, subject: one.subject });
+    setDraft({ id: one.id, title: one.title, subject: one.subject, isNew: true });
     setAdded(null);
   }, [known, added, draft]);
 
   const level = chosenLevel ??
     (known?.year && known.year > LAST_LOWER_YEAR ? "upper" : "lower");
   const isFull = (known?.all.length ?? 0) >= MAX_CURRICULA;
-  /** First the teacher finishes what they are writing about another one. */
-  const canAdd = known !== null && !adding.busy && !isFull && draft === null;
-  const addWith = (command: () => ReturnType<typeof commands.addCurriculum>) =>
+  const canLoad = known !== null && !adding.busy && !isFull;
+  /** The form of a file opens, so first the teacher finishes what they are writing about another one. */
+  const canAdd = canLoad && draft === null;
+  const addWith = (
+    from: Chosen | null,
+    command: () => ReturnType<typeof commands.addCurriculum>,
+    onAdded: (id: number) => void,
+  ) =>
     adding.run(async () => {
+      setChosen(from);
       const result = await ask(command(), explainRefusal);
       if ("message" in result) return result.message;
       const { data } = result;
       if (data === null) return null;
-      if (!known?.all.some(({ id }) => id === data)) setAdded(data);
+      onAdded(data);
       await renew();
       return null;
     });
-  const add = (isDropped: boolean) => {
-    setHost(null);
-    return addWith(() => commands.addCurriculum(classId, level, isDropped));
-  };
-  const load = (list: OfficialList, document: number) => {
-    setHost(list.host);
-    return addWith(() => commands.addOfficialCurriculum(classId, level, list.number, document));
-  };
+  const add = (isDropped: boolean) =>
+    addWith(null, () => commands.addCurriculum(classId, level, isDropped), (id) => {
+      if (!known?.all.some((one) => one.id === id)) setAdded(id);
+    });
+  const load = (list: OfficialList, document: number) =>
+    addWith(
+      { list, document, isRefusalSeen: false },
+      () => commands.addOfficialCurriculum(classId, level, list.number, document),
+      (id) => setLoaded((all) => [...all, { list: list.number, document, id }]),
+    );
   const drops = useDrops(canAdd, () => void add(true));
+
+  const search = (level === "lower" ? known?.lowerSearch : known?.upperSearch) ?? "byHand";
+  const searchKey = [classId, level, state, known?.school, known?.year, known?.subject].join("|");
+  const canSearch = state !== null && search !== "byHand";
+  const list = canSearch && found?.key === searchKey ? found.list : null;
+  /** Otherwise the teacher has gone on to another level, for example, and its row is not there. */
+  const isInList = chosen !== null && chosen.list.number === list?.number;
+  const isSeenNow = isInList && !adding.busy && adding.problem !== null;
+  useEffect(() => {
+    if (isSeenNow) setChosen((one) => one && { ...one, isRefusalSeen: true });
+  }, [isSeenNow]);
 
   const message = problem ?? drops.problem;
   if (!known) return <Wrong message={message} />;
@@ -216,7 +246,17 @@ export function CurriculumPage({ classId, classNames, state, onSettings }: {
     change(() => commands.useCurriculum(classId, of, id));
   const inUse = (of: Level) => known.all.find(({ id }) => id === known[of]);
   const replaced = inUse(level);
-  const search = level === "lower" ? known.lowerSearch : known.upperSearch;
+  /** How far the adding is, or why it was refused. */
+  const progress = adding.busy
+    ? (
+      <p role="status">
+        {chosen === null
+          ? "Die App liest den Lehrplan. Bei vielen Seiten dauert das bis zu einer Minute …"
+          : `Die App lädt den Lehrplan von ${chosen.list.host} und liest ihn dann. Bei vielen Seiten dauert das ` +
+            "bis zu zwei Minuten …"}
+      </p>
+    )
+    : <Wrong message={adding.problem} />;
 
   return (
     <div className="notes curriculum" aria-busy={busy || adding.busy}>
@@ -266,16 +306,23 @@ export function CurriculumPage({ classId, classNames, state, onSettings }: {
       <section aria-label="Lehrplan hinzufügen">
         <h3>Lehrplan hinzufügen</h3>
         <LevelChoice level={level} onChoose={setLevel} />
-        {state !== null && search !== "byHand" && (
+        {canSearch && (
           <>
             <OfficialCurricula
-              key={[classId, level, state, known.school, known.year, known.subject].join("|")}
+              key={searchKey}
               classId={classId}
               level={level}
+              levelName={LEVELS[level]}
               search={search}
               of={STATES[state]}
-              canLoad={canAdd}
+              list={list}
+              isLoading={adding.busy && chosen !== null}
+              chosen={isInList ? { number: chosen.document, progress } : null}
+              inUse={loaded.filter((one) => one.list === list?.number && one.id === known[level])
+                .map(({ document }) => document)}
+              canLoad={canLoad}
               explain={explainRefusal}
+              onList={(list) => setFound(list && { key: searchKey, list })}
               onLoad={(list, document) => void load(list, document)}
             />
             <p>Oder füge die Datei selbst hinzu:</p>
@@ -317,15 +364,7 @@ export function CurriculumPage({ classId, classNames, state, onSettings }: {
             </button>
           </li>
         </ol>
-        <Wrong message={adding.problem} />
-        {adding.busy && (
-          <p role="status">
-            {host === null
-              ? "Die App liest den Lehrplan. Bei vielen Seiten dauert das bis zu einer Minute …"
-              : `Die App lädt den Lehrplan von ${host} und liest ihn dann. Bei vielen Seiten dauert das bis zu ` +
-                "zwei Minuten …"}
-          </p>
-        )}
+        {!isInList && (adding.busy || !chosen?.isRefusalSeen) && progress}
         <p className="hint">
           {isFull
             ? explainRefusal({ kind: "tooMany" })
@@ -410,7 +449,12 @@ export function CurriculumPage({ classId, classNames, state, onSettings }: {
                         disabled={busy || draft !== null}
                         onClick={() => {
                           setDeleting(null);
-                          setDraft({ id: one.id, title: one.title, subject: one.subject });
+                          setDraft({
+                            id: one.id,
+                            title: one.title,
+                            subject: one.subject,
+                            isNew: false,
+                          });
                         }}
                       />
                       <IconButton
@@ -556,15 +600,20 @@ function Form({ draft, busy, onChange, onSave, onCancel }: {
   };
   // That of a new one can lie below the edge.
   const form = useRef<HTMLFormElement>(null);
+  const news = useId();
   useEffect(() => void form.current?.scrollIntoView({ block: "nearest" }), []);
   return (
     <form className="line-editor" ref={form} onSubmit={save}>
+      {draft.isNew && (
+        <p id={news}>Der Lehrplan ist hinzugefügt. Du kannst den Titel noch ändern.</p>
+      )}
       <label>
         Titel
         <input
           value={draft.title}
           maxLength={MAX_TITLE}
           autoFocus
+          aria-describedby={draft.isNew ? news : undefined}
           onChange={(event) => onChange({ ...draft, title: event.target.value })}
         />
       </label>
