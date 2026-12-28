@@ -39,6 +39,7 @@ import { ask, explain, explainAi, FAILED, openPage } from "./problems.ts";
 import { schoolsIn } from "./schools.ts";
 import { useAction, useChanges, useLatest } from "./useAction.ts";
 import { useDrops } from "./useDrops.ts";
+import { useUnfinished } from "./useUnfinished.ts";
 
 /** The app cuts off longer ones and takes no more of them, see `src-tauri/src/agent/curricula.rs`. */
 const MAX_TITLE = 100;
@@ -191,6 +192,7 @@ export function CurriculumPage({ classId, classNames, state, onSettings }: {
   const [deleting, setDeleting] = useState<number | null>(null);
   /** The teacher's file that was just added. Its form opens, because the names of files often say nothing. */
   const [added, setAdded] = useState<number | null>(null);
+  useUnfinished(added !== null);
   useEffect(() => {
     const one = known?.all.find(({ id }) => id === added);
     if (!one || draft) return;
@@ -557,6 +559,8 @@ function AboutClass({ known, state, busy, onSettings, onDescribe, onSubject }: {
   onSubject: (subject: string) => void;
 }) {
   const [subject, setSubject] = useState(known.subject ?? "");
+  const isWriting = subject.trim() !== (known.subject ?? "");
+  useUnfinished(isWriting);
   // The teacher can have chosen another state since.
   const names = schoolsIn(state);
   if (known.school && !names.includes(known.school)) names.push(known.school);
@@ -628,7 +632,7 @@ function AboutClass({ known, state, busy, onSettings, onDescribe, onSubject }: {
               placeholder="Zum Beispiel Geografie"
               onChange={(event) => setSubject(event.target.value)}
             />
-            {subject.trim() !== (known.subject ?? "") && (
+            {isWriting && (
               <button type="submit" className="primary" disabled={busy}>
                 <Check />Speichern
               </button>
@@ -651,6 +655,7 @@ function Form({ draft, busy, onChange, onSave, onCancel }: {
     event.preventDefault();
     onSave();
   };
+  useUnfinished(true);
   // That of a new one can lie below the edge.
   const form = useRef<HTMLFormElement>(null);
   const news = useId();

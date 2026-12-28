@@ -13,6 +13,7 @@ import type {
 } from "./bindings.ts";
 import { CurriculumPage, NewSchoolYear } from "./CurriculumPage.tsx";
 import { explain, explainAi } from "./problems.ts";
+import { Unfinished } from "./useUnfinished.ts";
 
 const physics: Curriculum = {
   id: 3,
@@ -560,4 +561,22 @@ test("a new chat shows the question and leads to the page", async () => {
   known.isDue = false;
   fireEvent.click(button("Stimmt noch"));
   await vi.waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+});
+
+test("says that the form of a curriculum would be lost with the page", async () => {
+  const unfinished = new Set<string>();
+  render(
+    <Unfinished value={unfinished}>
+      <CurriculumPage classId={7} classNames={new Map()} state="BY" onSettings={() => {}} />
+    </Unfinished>,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Ändern: Fachlehrplan Physik" }));
+  expect(unfinished.size).toBe(1);
+  fireEvent.click(button("Abbrechen"));
+  expect(unfinished.size).toBe(0);
+  // Something that goes on.
+  fireEvent.click(button("Herausnehmen"));
+  expect(unfinished.size).toBe(1);
+  await settled(1);
+  expect(unfinished.size).toBe(0);
 });

@@ -13,6 +13,7 @@ import type {
   YearPlan_Serialize as YearPlan,
 } from "./bindings.ts";
 import { explain } from "./problems.ts";
+import { Unfinished } from "./useUnfinished.ts";
 import { YearPage } from "./YearPage.tsx";
 
 const YEAR = "2026-08-01";
@@ -616,4 +617,37 @@ test("deletes the plan only after a question", async () => {
   await click("Plan löschen …");
   await click("Plan löschen");
   expect(changes()).toEqual([{ kind: "discard" }]);
+});
+
+test("says what would be lost with the page", async () => {
+  known.plan = { ...PLAN, hasGap: true };
+  const unfinished = new Set<string>();
+  render(<Unfinished value={unfinished}>{page(true)}</Unfinished>);
+  await screen.findByRole("heading", { name: "Mein Schuljahr" });
+  await settled();
+  expect(unfinished.size).toBe(0);
+  write(/pro Woche/, "4");
+  expect(unfinished.size).toBe(1);
+  // It does not come along into another school year.
+  await click("2027/28");
+  await vi.waitFor(() => expect(unfinished.size).toBe(0));
+  await click("2026/27");
+  fireEvent.click(screen.getAllByRole("button", { name: /^Dauert länger/ })[0]);
+  expect(unfinished.size).toBe(1);
+  await click("Abbrechen");
+  expect(unfinished.size).toBe(0);
+  await click("Unterrichtssequenz hinzufügen");
+  expect(unfinished.size).toBe(1);
+  await click("Abbrechen");
+  expect(unfinished.size).toBe(0);
+  saved = { kind: "taken", path: "8b/Plan.docx", version: "1" };
+  await click("Als Word-Datei speichern");
+  await screen.findByRole("button", { name: "Behalten" });
+  expect(unfinished.size).toBe(1);
+  await click("Behalten");
+  expect(unfinished.size).toBe(0);
+  // A chat that begins would otherwise come to the front of another page.
+  fireEvent.click(button("Neuen Vorschlag holen"));
+  expect(unfinished.size).toBe(1);
+  await vi.waitFor(() => expect(unfinished.size).toBe(0));
 });

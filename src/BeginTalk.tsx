@@ -4,6 +4,7 @@ import type { Choice } from "./bindings.ts";
 import type { Talking } from "./Conversation.tsx";
 import { startingChoice } from "./models.ts";
 import { useBegin } from "./useBegin.ts";
+import { useUnfinished } from "./useUnfinished.ts";
 
 /** What a talk needs. There is at least one connected service. */
 export type TalkProps = {
@@ -49,6 +50,7 @@ export function BeginChat(
   } & TalkProps,
 ) {
   const [busy, setBusy] = useState(false);
+  useUnfinished(busy);
   const choice = startingChoice(wanted, talking.access);
   const { begin, notice, problem } = useBegin({
     place,

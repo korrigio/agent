@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Place, Problem, Remark, Section } from "./bindings.ts";
 import { Notes } from "./Notes.tsx";
+import { Unfinished } from "./useUnfinished.ts";
 
 const line = (id: number, text: string, byTeacher = false) => ({ id, text, byTeacher });
 const group: Place = { kind: "class", class: 7 };
@@ -333,4 +334,32 @@ test("the answer to an earlier question does not come back", async () => {
     expect(sentences().map((one) => one.textContent)).toEqual([`Sa., 2. Jan. 2027: Satz ${round}`]);
     expect(screen.queryByRole("alert")).toBeNull();
   }
+});
+
+test("says which lines and sentences would be lost with the page", async () => {
+  const lesson = { kind: "weekly" as const, id: 1, day: "2027-01-11" };
+  remarks = [{ lesson, class: 7, day: "2027-01-11", begins: "08:00", text: "Lief gut." }];
+  const unfinished = new Set<string>();
+  render(
+    <Unfinished value={unfinished}>
+      <Notes classId={7} classNames={new Map()} chats={[]} talk={null} />
+    </Unfinished>,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Zeile ergänzen: Über dich" }));
+  expect(unfinished.size).toBe(0);
+  write("Realschule");
+  expect(unfinished.size).toBe(1);
+  fireEvent.click(button("Abbrechen"));
+  expect(unfinished.size).toBe(0);
+  const sentences = within(await screen.findByRole("region", { name: "Wie die Stunden liefen" }));
+  fireEvent.click(await sentences.findByRole("button", { name: /^Ändern/ }));
+  expect(unfinished.size).toBe(1);
+  // Each one counts for itself.
+  fireEvent.click(button("Zeile ergänzen: Über dich"));
+  fireEvent.change(screen.getByLabelText("Neue Zeile"), { target: { value: "Realschule" } });
+  expect(unfinished.size).toBe(2);
+  fireEvent.click(section("Über dich").getByRole("button", { name: "Abbrechen" }));
+  expect(unfinished.size).toBe(1);
+  cleanup();
+  expect(unfinished.size).toBe(0);
 });

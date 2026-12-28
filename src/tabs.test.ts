@@ -42,10 +42,7 @@ test("everything has one tab, and the start is always the first one", () => {
     { kind: "calendar" },
     chat(4),
     { kind: "notes", classId: 7 },
-    {
-      kind: "notes",
-      classId: 2,
-    },
+    { kind: "settings" },
     newChat(7),
     newChat(null),
   );
@@ -57,6 +54,40 @@ test("everything has one tab, and the start is always the first one", () => {
   // Its class can have changed since then.
   expect(openView(tabs, chat(4, 2), CLOSED).open).toBe(3);
   expect(openView(tabs, { kind: "start" }, CLOSED).open).toBe(START);
+});
+
+test("the pages of all classes share one tab, except where something would be lost", () => {
+  const notes: View = { kind: "notes", classId: 7 };
+  const year: View = { kind: "year", classId: 2 };
+  const curriculum: View = { kind: "curriculum", classId: 7 };
+  const tabs = opened(chat(1), notes, chat(2));
+  const next = openView(tabs, year, CLOSED);
+  expect([ids(next), next.open, openTab(next).view]).toEqual([[0, 1, 2, 3], 2, year]);
+  // What was replaced was not closed.
+  expect(next.closed).toEqual([]);
+  // An empty new chat goes away here too.
+  const onEmpty = openView(opened(notes, newChat(7)), year, { ...CLOSED, givesWay: true });
+  expect([ids(onEmpty), openTab(onEmpty).view]).toEqual([[0, 1], year]);
+
+  const isUnfinished = ({ id }: { id: number }) => id === 2;
+  const beside = openView(tabs, year, { ...CLOSED, isUnfinished });
+  expect([ids(beside), beside.open]).toEqual([[0, 1, 2, 3, 4], 4]);
+  expect(beside.all[2].view).toEqual(notes);
+  // The next one takes the place of the finished one, and the unfinished one is found again.
+  const third = openView(beside, curriculum, { ...CLOSED, isUnfinished });
+  expect([ids(third), openTab(third)]).toMatchObject([[0, 1, 2, 3, 4], {
+    id: 4,
+    view: curriculum,
+  }]);
+  const found = openView(third, notes, { ...CLOSED, isUnfinished });
+  expect([ids(found), found.open]).toEqual([[0, 1, 2, 3], 2]);
+  // As soon as nothing would be lost, one is enough again.
+  const inOpen = openView(third, year, CLOSED);
+  expect([ids(inOpen), openTab(inOpen)]).toMatchObject([[0, 1, 3, 4], { id: 4, view: year }]);
+  const finished = openView(showTab(third, 2), year, CLOSED);
+  expect([ids(finished), openTab(finished)]).toMatchObject([[0, 1, 2, 3], { id: 2, view: year }]);
+  // Other pages leave all of them alone.
+  expect(ids(openView(third, { kind: "calendar" }, CLOSED))).toEqual([0, 1, 2, 3, 4, 5]);
 });
 
 test("an empty new chat gives its tab to what is opened next", () => {
@@ -145,13 +176,12 @@ test("a removed class takes its pages along, but no chat", () => {
     newChat(7),
     newChat(2),
     { kind: "notes", classId: 7 },
-    { kind: "curriculum", classId: 7 },
-    { kind: "year", classId: 7 },
     chat(5, 7),
     newChat(7, "new 1"),
   );
-  const left = dropClass(closeTab(tabs, 3), 7);
-  expect(ids(left)).toEqual([0, 2, 6, 7]);
+  const left = dropClass(tabs, 7);
+  expect(ids(left)).toEqual([0, 2, 4, 5]);
+  expect(dropClass(closeTab(tabs, 3), 7).closed).toEqual([]);
   expect(openTab(left).view).toEqual(newChat(null, "new 1"));
   expect(left.closed).toEqual([]);
 });
@@ -179,11 +209,7 @@ test("the tabs come back after a restart", () => {
       { kind: "settings" },
       { kind: "notes", classId: 7 },
       newChat(7, "new 1"),
-      {
-        kind: "help",
-      },
-      { kind: "curriculum", classId: 2 },
-      { kind: "year", classId: 2 },
+      { kind: "help" },
     ),
     3,
   );
@@ -194,14 +220,12 @@ test("the tabs come back after a restart", () => {
     { kind: "notes", class: 7 },
     { kind: "newChat", class: 7 },
     { kind: "help" },
-    { kind: "curriculum", class: 2 },
-    { kind: "year", class: 2 },
   ]);
   const all = { filesOpen: true, isThere: () => true };
   const back = restoreTabs(ONLY_START, stored, all);
   expect(storedTabs(back)).toEqual(stored);
   expect(back.all.slice(1).every(({ filesOpen }) => filesOpen)).toBe(true);
-  expect(new Set(ids(openView(back, { kind: "calendar" }, CLOSED))).size).toBe(9);
+  expect(new Set(ids(openView(back, { kind: "calendar" }, CLOSED))).size).toBe(7);
 
   // The open one is gone, and two are the same.
   const isThere = (view: View) => view.kind !== "notes";
@@ -218,5 +242,22 @@ test("the tabs come back after a restart", () => {
     tabs: [...stored.tabs, { kind: "chat", chat: 4 }],
     openTab: { kind: "chat", chat: 4 },
   });
-  expect(new Set(ids(since)).size).toBe(9);
+  expect(new Set(ids(since)).size).toBe(7);
+});
+
+test("of the pages of classes that an older version had open, one comes back", () => {
+  const pages = [
+    { kind: "notes" as const, class: 7 },
+    { kind: "chat" as const, chat: 1 },
+    { kind: "year" as const, class: 2 },
+    { kind: "curriculum" as const, class: 7 },
+  ];
+  const back = (openTab: (typeof pages)[number], tabs = ONLY_START) =>
+    storedTabs(
+      restoreTabs(tabs, { tabs: pages, openTab }, { filesOpen: false, isThere: () => true }),
+    );
+  expect(back(pages[2])).toEqual({ tabs: [pages[1], pages[2]], openTab: pages[2] });
+  expect(back(pages[1])).toEqual({ tabs: [pages[1], pages[3]], openTab: pages[1] });
+  const since = opened({ kind: "notes", classId: 2 });
+  expect(back(pages[0], since).tabs).toEqual([pages[1], { kind: "notes", class: 2 }]);
 });

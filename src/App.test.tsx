@@ -137,6 +137,7 @@ type Command =
   | "read_notes"
   | "read_templates"
   | "read_curricula"
+  | "add_curriculum"
   | "read_year"
   | "read_calendar"
   | "renew_holidays"
@@ -260,6 +261,7 @@ beforeEach(() => {
       lowerSearch: "byHand",
       upperSearch: "byHand",
     }),
+    add_curriculum: () => null,
     read_year: fail({ kind: "calendarUnavailable" }),
     read_calendar: () => ({ events: [], holidays: null }),
     renew_holidays: () => null,
@@ -1466,6 +1468,108 @@ const schoolYear = (input: unknown) => ({
   others: [],
   next: null,
 });
+
+/** The names of the tabs beside the start page. */
+const tabNames = () => screen.getAllByRole("tab").slice(1).map((one) => one.textContent);
+
+test("the pages of the classes take turns in one tab", async () => {
+  chats = [chat(1, { name: "Zeitzonen" })];
+  answers.read_year = schoolYear;
+  await start();
+  await click("Gedächtnis");
+  await click("Lehrplan");
+  await screen.findByRole("heading", { name: "Lehrplan" });
+  expect(tabNames()).toEqual(["Lehrplan"]);
+  await click("Mein Schuljahr");
+  await screen.findByRole("heading", { name: "Mein Schuljahr" });
+  expect(tabNames()).toEqual(["Mein Schuljahr"]);
+  // The same for another class, and a chat has its own tab.
+  await openChat("Zeitzonen");
+  await click("10c Mathe");
+  await click("Gedächtnis");
+  expect(tabNames()).toEqual(["Gedächtnis", "Zeitzonen"]);
+  expect(called("read_notes").at(-1)).toEqual(["read_notes", { class: 2 }]);
+});
+
+test.each([
+  ["Gedächtnis", "Welches Fach hat die Klasse?", "Erdkunde", ""],
+  ["Lehrplan", "Fach", "Erdkunde", ""],
+  ["Mein Schuljahr", /pro Woche/, "4", "2,5"],
+])("what is half-written on the page %s keeps its tab", async (page, field, text, before) => {
+  answers.read_year = (input) => {
+    const year = schoolYear(input);
+    return { ...year, plan: { ...year.plan, hasGap: true, usual: 5 } };
+  };
+  await start();
+  const other = page === "Lehrplan" ? "Gedächtnis" : "Lehrplan";
+  await click(page);
+  const input = () => screen.getByLabelText<HTMLInputElement>(field);
+  await screen.findByLabelText(field);
+  fireEvent.change(input(), { target: { value: text } });
+  await click(other);
+  expect(tabNames()).toEqual([page, other]);
+  // Also when it is hidden while the next one opens.
+  await click("10c Mathe");
+  await click("Gedächtnis");
+  expect(tabNames()).toEqual([page, "Gedächtnis"]);
+  await click("8b Geografie");
+  await click(page);
+  expect(input().value).toBe(text);
+  fireEvent.change(input(), { target: { value: before } });
+  await click(other);
+  expect(tabNames()).toEqual([other]);
+});
+
+test.each(["nothing", "added", "refused"])(
+  "a curriculum that is loaded while nobody looks keeps its tab as long as it has to: %s",
+  async (end) => {
+    let finish = () => {};
+    // The same reason a second time is news as well.
+    answers.add_curriculum = () => Promise.reject({ kind: "tooMany" });
+    await start();
+    await click("Lehrplan");
+    fireEvent.click(await screen.findByRole("button", { name: "Datei auswählen" }));
+    await screen.findByRole("alert");
+    answers.add_curriculum = () =>
+      new Promise((done, refuse) =>
+        finish = () =>
+          end === "refused" ? refuse({ kind: "tooMany" }) : done(end === "added" ? 3 : null)
+      );
+    fireEvent.click(await screen.findByRole("button", { name: "Datei auswählen" }));
+    await screen.findByText(/^Die App liest den Lehrplan/);
+    const go = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+    go("Gedächtnis");
+    await vi.waitFor(() => expect(tabNames()).toEqual(["Lehrplan", "Gedächtnis"]));
+    const known = answers.read_curricula(undefined) as object;
+    const one = {
+      id: 3,
+      title: "Physik 8",
+      state: null,
+      school: "",
+      subject: "",
+      added: "2026-12-28",
+      hasText: true,
+      address: null,
+      classes: [7],
+    };
+    answers.read_curricula = () => ({ ...known, lower: 3, all: [one] });
+    await act(async () => {
+      finish();
+      // What is hidden is drawn later than everything else.
+      await new Promise((done) => setTimeout(done, 100));
+    });
+    go("Mein Schuljahr");
+    if (end === "nothing") return expect(tabNames()).toEqual(["Mein Schuljahr"]);
+    expect(tabNames()).toEqual(["Lehrplan", "Mein Schuljahr"]);
+    go("Lehrplan");
+    if (end === "added") await screen.findByDisplayValue("Physik 8");
+    else await screen.findByRole("alert");
+    // Whoever has read why it was refused does not need the page any more.
+    go("Gedächtnis");
+    const left = end === "added" ? ["Lehrplan", "Gedächtnis"] : ["Gedächtnis"];
+    expect(tabNames()).toEqual(left);
+  },
+);
 
 test("the school year of a class leads to a chat about a sequence", async () => {
   answers.read_year = schoolYear;

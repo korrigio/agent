@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Problem } from "./bindings.ts";
 import { ask, explain } from "./problems.ts";
+import { useUnfinished } from "./useUnfinished.ts";
 
 type Change = Promise<{ status: "ok"; data: null } | { status: "error"; error: Problem }>;
 
@@ -20,6 +21,11 @@ export function useLatest() {
 export function useAction() {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  /** How many actions have ended, and how many of them the teacher could see end. On a page that is hidden this effect waits. */
+  const [ended, setEnded] = useState(0);
+  const [seen, setSeen] = useState(0);
+  useEffect(() => setSeen(ended), [ended]);
+  useUnfinished(busy || (problem !== null && ended !== seen));
   const working = useRef(false);
 
   const run = useCallback(async (action: () => Promise<string | null>) => {
@@ -27,6 +33,7 @@ export function useAction() {
     working.current = true;
     setBusy(true);
     setProblem(await action());
+    setEnded((count) => count + 1);
     working.current = false;
     setBusy(false);
   }, []);

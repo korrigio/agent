@@ -2,6 +2,7 @@ import { Check, Trash2 } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import type { SequenceDetails } from "./bindings.ts";
 import { Dialog, Wrong } from "./Dialog.tsx";
+import { useUnfinished } from "./useUnfinished.ts";
 
 /** The app refuses more, see `src-tauri/src/calendar/year.rs`. */
 export const MAX_SEQUENCES = 40;
@@ -31,6 +32,7 @@ export function SequenceForm({ details, busy, problem, onSave, onDelete, onClose
   const [section, setSection] = useState(details?.section ?? "");
   const [note, setNote] = useState(details?.note ?? "");
   const [wrong, setWrong] = useState<string | null>(null);
+  useUnfinished(true);
   const save = (event: FormEvent) => {
     event.preventDefault();
     const count = lessonsFrom(lessons);

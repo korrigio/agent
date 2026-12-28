@@ -34,6 +34,7 @@ import { ReplaceQuestion } from "./ReplaceQuestion.tsx";
 import { lessonsFrom, MAX_SEQUENCES, SequenceForm } from "./SequenceForm.tsx";
 import { useAction, useChanges, useReading } from "./useAction.ts";
 import { useMinute } from "./useMinute.ts";
+import { useUnfinished } from "./useUnfinished.ts";
 import { YearBand } from "./YearBand.tsx";
 
 /** Lessons in two weeks, see `src-tauri/src/calendar/year.rs`. */
@@ -110,6 +111,7 @@ export function YearPage(
   const [taken, setTaken] = useState<{ path: string; version: string } | null>(null);
   /** The Word file that was just saved. */
   const [saved, setSaved] = useState<string | null>(null);
+  useUnfinished(taken !== null);
 
   if (!answer) return <Wrong message={readProblem} />;
   const { plan, years, others, next } = answer;
@@ -386,6 +388,8 @@ function Basis({ plan, busy, onRate, onSettings }: {
   const known = usual === null ? "" : perWeek(usual);
   const [text, setText] = useState(known);
   const [isWrong, setIsWrong] = useState(false);
+  const isWriting = text.trim() !== known;
+  useUnfinished(hasGap && isWriting);
   const save = (event: FormEvent) => {
     event.preventDefault();
     const rate = rateFrom(text);
@@ -414,7 +418,7 @@ function Basis({ plan, busy, onRate, onSettings }: {
               onChange={(event) => setText(event.target.value)}
             />
           </label>
-          {text.trim() !== known && (
+          {isWriting && (
             <button type="submit" className="primary" disabled={busy}>
               <Check />Speichern
             </button>
@@ -586,6 +590,7 @@ function Longer({ left, busy, onSave, onCancel }: {
 }) {
   const [text, setText] = useState(`${left + 1}`);
   const count = lessonsFrom(text);
+  useUnfinished(true);
   return (
     <form
       className="longer"

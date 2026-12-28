@@ -1,5 +1,6 @@
 import { Check } from "lucide-react";
 import type { FormEvent, ReactNode } from "react";
+import { useUnfinished } from "./useUnfinished.ts";
 
 /** One line that the teacher writes. */
 export function LineEditor(
@@ -17,6 +18,7 @@ export function LineEditor(
     onCancel: (() => void) | null;
   },
 ) {
+  useUnfinished(text.trim() !== "");
   const save = (event: FormEvent) => {
     event.preventDefault();
     onSave();

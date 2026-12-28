@@ -75,13 +75,17 @@ const insert = <T>(list: T[], index: number, item: T) => [
   ...list.slice(index),
 ];
 
-/** The same for two views that belong into one tab. */
+/** The same for two views that show the same thing. */
 export function identityOf(view: View): string {
   if (view.kind === "chat") {
     return view.chat === null ? view.place ?? newIn(view.classId) : `chat ${view.chat}`;
   }
   return "classId" in view ? `${view.kind} ${view.classId}` : view.kind;
 }
+
+/** The pages of a class. They share one tab, whatever the class, because the bar leads back to each of them. */
+export const isOfClass = ({ kind }: View) =>
+  kind === "notes" || kind === "curriculum" || kind === "year";
 
 const isSame = (one: View, other: View) => identityOf(one) === identityOf(other);
 
@@ -107,12 +111,13 @@ export const showTab = (tabs: Tabs, id: number): Tabs =>
 
 /**
  * Shows the tab of this view, or a new one at the end. `givesWay` says that the open one is an empty new chat, whose place
- * the other one takes.
+ * the other one takes. A page of a class takes the place of the one before, except where `isUnfinished`: that one keeps its
+ * tab until nothing would be lost with it.
  */
 export function openView(
   before: Tabs,
   view: View,
-  { filesOpen, shown = null, givesWay = false, isBehind = false }: {
+  { filesOpen, shown = null, givesWay = false, isBehind = false, isUnfinished = () => false }: {
     /** Whether the panel with the files is open in a new tab. */
     filesOpen: boolean;
     /** A document to be shown beside it. */
@@ -120,13 +125,20 @@ export function openView(
     givesWay?: boolean;
     /** The teacher stays where they are. */
     isBehind?: boolean;
+    /** Something of the page in this tab would be lost with it. */
+    isUnfinished?: (tab: Tab) => boolean;
   },
 ): Tabs {
   const tabs = { ...before, closed: closedWithout(before, [view]) };
   const file = shown && { shown, filesOpen: true };
-  const known = tabs.all.find((tab) => isSame(tab.view, view));
-  if (known?.id === tabs.open) return changeTab(tabs, known.id, () => ({ view, ...file }));
-  const isKept = (tab: Tab) => !(givesWay && tab.id === tabs.open && tab.id !== START);
+  const canReplace = (tab: Tab) => isOfClass(view) && isOfClass(tab.view) && !isUnfinished(tab);
+  // If there are several, the open one, because the teacher is looking there.
+  const known = tabs.all.find((tab) => isSame(tab.view, view)) ??
+    [openTab(tabs), ...tabs.all].find(canReplace);
+  // One that was unfinished can be finished by now, so there can be a second one that is not needed any more.
+  const isKept = (tab: Tab) =>
+    tab.id === known?.id ||
+    !(canReplace(tab) || (givesWay && tab.id === tabs.open && tab.id !== START));
   if (known) {
     const next = changeTab(showTab(tabs, known.id), known.id, () => ({ view, ...file }));
     return { ...next, all: next.all.filter(isKept) };
@@ -276,8 +288,15 @@ export function restoreTabs(
 ): Tabs {
   const [start, ...since] = tabs.all;
   const views = new Map(pages.map(viewOf).map((view) => [identityOf(view), view]));
-  const wanted = [...views.values()]
+  const known = [...views.values()]
     .filter((view) => isThere(view) && !since.some((tab) => isSame(tab.view, view)));
+  // An older version had a tab for each page of a class. The one that was open stays, or the last one, and
+  // none if the teacher has opened one since.
+  const ofClass = since.some(({ view }) => isOfClass(view))
+    ? undefined
+    : known.find((view) => isOfClass(view) && last && isSame(view, viewOf(last))) ??
+      known.findLast(isOfClass);
+  const wanted = known.filter((view) => !isOfClass(view) || view === ofClass);
   const before = wanted.map((view, index) => ({
     id: tabs.next + index,
     view,

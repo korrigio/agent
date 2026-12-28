@@ -49,7 +49,16 @@ import { ask, explain } from "./problems.ts";
 import type { ReadingPosition } from "./readingPosition.ts";
 import { type Point, SettingsPage } from "./SettingsPage.tsx";
 import { elementOf, PANEL, TabRow } from "./TabRow.tsx";
-import { newIn, openTab, type ShownFile, START, storedTabs, type Tab, type View } from "./tabs.ts";
+import {
+  isOfClass,
+  newIn,
+  openTab,
+  type ShownFile,
+  START,
+  storedTabs,
+  type Tab,
+  type View,
+} from "./tabs.ts";
 import { useAction, useLatest } from "./useAction.ts";
 import { useBackup } from "./useBackup.ts";
 import { useHandovers } from "./useHandovers.ts";
@@ -58,6 +67,7 @@ import { useSpeech } from "./useSpeech.ts";
 import { useTabKeys, useTabs } from "./useTabs.ts";
 import { Upcoming } from "./Upcoming.tsx";
 import { useTimetable } from "./useTimetable.ts";
+import { Unfinished } from "./useUnfinished.ts";
 import { useUnsent } from "./useUnsent.ts";
 import { useUpdate } from "./useUpdate.ts";
 import { Help, Welcome } from "./Welcome.tsx";
@@ -95,7 +105,7 @@ function Hint({ onRead, children }: { onRead: () => void; children: string }) {
 /** Pages with a place and half-written things of their own, which stay while another tab is open. A chat keeps its own outside. */
 const KEPT: View["kind"][] = ["settings", "calendar", "notes", "curriculum", "year"];
 
-/** A page that is hidden does nothing and is not even drawn again. Before it was shown once, there is nothing of it. */
+/** A page that is hidden has no effects and is only drawn again when something ends that was begun there. Before it was shown once, there is nothing of it. */
 const Kept = memo(function Kept({ isShown, children }: { isShown: boolean; children: ReactNode }) {
   const [wasShown, setWasShown] = useState(isShown);
   if (isShown && !wasShown) setWasShown(true);
@@ -171,7 +181,19 @@ export function App() {
       !unsent.problems.has(place) && speech.speaking?.place !== place &&
       !speech.problems.has(place);
   };
-  const row = useTabs({ isEmpty, filesOpen: files.open });
+  /** What is unfinished on the pages of classes, by tab. */
+  const [unfinished] = useState(() => new Map<number, Set<string>>());
+  const unfinishedIn = ({ id, view }: Tab) => {
+    if (!isOfClass(view)) return null;
+    const known = unfinished.get(id) ?? new Set();
+    unfinished.set(id, known);
+    return known;
+  };
+  const row = useTabs({
+    isEmpty,
+    isUnfinished: ({ id }) => (unfinished.get(id)?.size ?? 0) > 0,
+    filesOpen: files.open,
+  });
   const { tabs } = row;
   const tab = openTab(tabs);
   const { view } = tab;
@@ -835,7 +857,7 @@ export function App() {
               isShown={one === tab && notice === null &&
                 (classes !== null || one.view.kind === "settings")}
             >
-              {keptPage(one)}
+              <Unfinished value={unfinishedIn(one)}>{keptPage(one)}</Unfinished>
             </Kept>
           ))}
         </div>

@@ -193,8 +193,10 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
   `src/days.ts`.
 - What is open is in tabs. `src/tabs.ts` has the rules as pure functions, `src/useTabs.ts` the state and the keys, `src/TabRow.tsx` the row. Only the page of the open tab is mounted. So what a
   chat has to keep lies outside of it, by the place of its message (`drafts`, `attached`, `marks`, `choices`, `useUnsent.ts`) or by tab (the panel with the files, the place in a document). The pages in `KEPT` in
-  `src/App.tsx` stay hidden instead, without effects. What a page begins and finishes later names its tab (`row.begin`), because the teacher can be in another one. The settings store the
-  tabs only after those of the last time are back.
+  `src/App.tsx` stay hidden instead, without effects except insertion effects. What a page begins and finishes later names its tab (`row.begin`), because the teacher can be in another one. The settings store the
+  tabs only after those of the last time are back. The pages of all classes (memory, curriculum, school year) share one tab; one in which something would be lost
+  keeps its own. Every form there, and every action that is
+  not a `useAction`, says so itself with `useUnfinished`.
 - The row is also the title bar (`src-tauri/src/title_row.rs`): Tauri moves the window at `data-tauri-drag-region`, and `src-tauri/capabilities/main.json` allows only that. Everything else goes
   through the app's own commands, as always. On macOS the app has its own menu bar, because the usual one closes the window with Cmd+W.
 - The bar on the left is the same on every page (`src/Bar.tsx`); `src/App.tsx` decides which page stands beside it. A chat

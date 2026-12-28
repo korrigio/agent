@@ -20,24 +20,26 @@ import {
 } from "./tabs.ts";
 
 /**
- * The tabs of the window. `isEmpty` says of a new chat that nothing would be lost with it, and `filesOpen` whether the panel with
- * the files is open in the next tab.
+ * The tabs of the window. `isEmpty` says of a new chat that nothing would be lost with it, `isUnfinished` of the page of a class
+ * that something would be, and `filesOpen` whether the panel with the files is open in the next tab.
  */
-export function useTabs({ isEmpty, filesOpen }: {
+export function useTabs({ isEmpty, isUnfinished, filesOpen }: {
   isEmpty: (view: View) => boolean;
+  isUnfinished: (tab: Tab) => boolean;
   filesOpen: boolean;
 }) {
   const [tabs, setTabs] = useState<Tabs>(ONLY_START);
-  const latest = useRef({ isEmpty, filesOpen });
-  latest.current = { isEmpty, filesOpen };
+  const latest = useRef({ isEmpty, isUnfinished, filesOpen });
+  latest.current = { isEmpty, isUnfinished, filesOpen };
   /** How many new chats were begun whose class can be chosen. */
   const count = useRef(0);
 
   const open = useCallback((view: View, shown: ShownFile | null = null) => {
-    const { isEmpty, filesOpen } = latest.current;
-    setTabs((now) =>
-      openView(now, view, { filesOpen, shown, givesWay: isEmpty(openTab(now).view) })
-    );
+    const { isEmpty, isUnfinished, filesOpen } = latest.current;
+    setTabs((now) => {
+      const givesWay = isEmpty(openTab(now).view);
+      return openView(now, view, { filesOpen, shown, givesWay, isUnfinished });
+    });
   }, []);
   /** A new chat for this class, or for another one that the teacher then chooses. An empty one is there only once. */
   const openNew = useCallback((classId: number | null) => {
