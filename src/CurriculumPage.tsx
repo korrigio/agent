@@ -9,7 +9,15 @@ import {
   Trash2,
   Users,
 } from "lucide-react";
-import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
+import {
+  type FormEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import {
   type ClassCurricula_Serialize as ClassCurricula,
   commands,
@@ -39,14 +47,20 @@ const MAX_CURRICULA = 20;
 const MAX_SUBJECT = 60;
 /** The years of secondary schools. */
 const YEARS = [5, 6, 7, 8, 9, 10, 11, 12, 13];
-/** After it, the upper level is chosen first for a new curriculum. In some states it begins a year earlier. */
-const LAST_LOWER_YEAR = 10;
+/** In some states the upper level begins with this year, in the others after it. */
+const EITHER_YEAR = 10;
 
 const LEVELS: Record<Level, string> = {
   lower: "Sekundarstufe I",
   upper: "Oberstufe",
 };
 const ALL_LEVELS = Object.keys(LEVELS) as Level[];
+
+/** Nothing when the year does not say it. Only then the teacher is asked. */
+function levelOf(year: number | null): Level | null {
+  if (year === null || year === EITHER_YEAR) return null;
+  return year < EITHER_YEAR ? "lower" : "upper";
+}
 
 /** What the teacher reads when a file did not become a curriculum. */
 function explainRefusal(problem: CurriculumProblem): string {
@@ -170,7 +184,7 @@ export function CurriculumPage({ classId, classNames, state, onSettings }: {
   const [chosen, setChosen] = useState<Chosen | null>(null);
   /** Which curricula came from documents of the states since this page is open. */
   const [loaded, setLoaded] = useState<{ list: number; document: number; id: number }[]>([]);
-  /** For what the next curriculum shall count. Nothing until the teacher has chosen it. */
+  /** For what the next curriculum shall count, if the year does not say it. Nothing until the teacher has chosen it. */
   const [chosenLevel, setLevel] = useState<Level | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   /** The one that the teacher may want to delete. */
@@ -184,8 +198,8 @@ export function CurriculumPage({ classId, classNames, state, onSettings }: {
     setAdded(null);
   }, [known, added, draft]);
 
-  const level = chosenLevel ??
-    (known?.year && known.year > LAST_LOWER_YEAR ? "upper" : "lower");
+  const knownLevel = levelOf(known?.year ?? null);
+  const level = knownLevel ?? chosenLevel ?? "lower";
   const isFull = (known?.all.length ?? 0) >= MAX_CURRICULA;
   const canLoad = known !== null && !adding.busy && !isFull;
   /** The form of a file opens, so first the teacher finishes what they are writing about another one. */
@@ -236,16 +250,103 @@ export function CurriculumPage({ classId, classNames, state, onSettings }: {
       const result = await ask(commands.openLink(address), explainAi);
       return "message" in result ? result.message : null;
     });
-  /** In which other classes it stops counting when it is deleted. */
-  const alsoIn = ({ classes }: Curriculum) => {
-    const others = classes.filter((id) => id !== classId);
-    const names = others.map((id) => classNames.get(id) ?? "einer anderen Klasse");
-    return names.length > 0 && ` Er gilt dann auch nicht mehr in: ${names.join(", ")}.`;
-  };
+  /** The other classes in which it counts. */
+  const othersOf = ({ classes }: Curriculum) =>
+    classes.filter((id) => id !== classId)
+      .map((id) => classNames.get(id) ?? "einer anderen Klasse").join(", ");
   const assign = (of: Level, id: number | null) =>
     change(() => commands.useCurriculum(classId, of, id));
   const inUse = (of: Level) => known.all.find(({ id }) => id === known[of]);
   const replaced = inUse(level);
+  const whatItReplaces = replaced &&
+    `„${replaced.title}“ in dieser Klasse. Für andere Klassen ändert sich nichts.`;
+  /** One for the other level stays visible as long as it counts, because the agent uses it as well. */
+  const shown = ALL_LEVELS.filter((of) => knownLevel === null || of === level || inUse(of));
+  /** Otherwise the teacher does not have to know that there are two. */
+  const namesLevel = shown.length > 1;
+  /** Each one stands at one place only, so that the teacher sees at once which one counts here. */
+  const further = known.all.filter(({ id }) => ALL_LEVELS.every((of) => known[of] !== id));
+  const useName = namesLevel ? `Für die ${LEVELS[level]} verwenden` : "In dieser Klasse verwenden";
+  /** What stands in the row of a curriculum: what it is, or its form, or the question before it is deleted. */
+  const entry = (one: Curriculum, levelName: string | null, where: string, action: ReactNode) =>
+    draft?.id === one.id
+      ? (
+        <Form
+          draft={draft}
+          busy={busy}
+          onChange={setDraft}
+          onSave={() =>
+            void change(
+              () => commands.changeCurriculum(draft.id, draft.title, draft.subject),
+              () => setDraft(null),
+            )}
+          onCancel={() => setDraft(null)}
+        />
+      )
+      : deleting === one.id
+      ? (
+        <DeleteQuestion
+          name="Lehrplan löschen"
+          busy={busy}
+          onDelete={() =>
+            void change(
+              () => commands.deleteCurriculum(one.id),
+              () => setDeleting(null),
+            )}
+          onKeep={() => setDeleting(null)}
+        >
+          Die App löscht ihre Kopie. Deine eigene Datei bleibt.
+          {othersOf(one) && ` Er gilt dann auch nicht mehr in: ${othersOf(one)}.`}
+        </DeleteQuestion>
+      )
+      : (
+        <>
+          <span>
+            {levelName && <small>{levelName}</small>}
+            <strong>{one.title}</strong>
+            <small>{about(one)}</small>
+            {where && <small>{where}</small>}
+            {one.address && (
+              <button
+                type="button"
+                className="link"
+                onClick={() => void openSource(one.address!)}
+              >
+                Geladen von {new URL(one.address).hostname}
+              </button>
+            )}
+            {!one.hasText && (
+              <small>
+                Seine Seiten sind nur Bilder. Der Agent kann nicht darin suchen und sieht sich
+                einzelne Seiten an. Besser ist die Fassung von der Seite deines Bundeslandes.
+              </small>
+            )}
+          </span>
+          {action}
+          <IconButton
+            icon={Pencil}
+            name="Ändern"
+            label={`Ändern: ${one.title}`}
+            disabled={busy || draft !== null}
+            onClick={() => {
+              setDeleting(null);
+              setDraft({
+                id: one.id,
+                title: one.title,
+                subject: one.subject,
+                isNew: false,
+              });
+            }}
+          />
+          <IconButton
+            icon={Trash2}
+            name="Löschen"
+            label={`Löschen: ${one.title}`}
+            disabled={busy}
+            onClick={() => setDeleting(one.id)}
+          />
+        </>
+      );
   /** How far the adding is, or why it was refused. */
   const progress = adding.busy
     ? (
@@ -285,19 +386,39 @@ export function CurriculumPage({ classId, classNames, state, onSettings }: {
       <section aria-label="In dieser Klasse gilt">
         <h3>In dieser Klasse gilt</h3>
         <ul>
-          {ALL_LEVELS.map((of) => {
+          {shown.map((of) => {
             const one = inUse(of);
+            const takeOut = (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void assign(of, null)}
+              >
+                Herausnehmen
+              </button>
+            );
+            // Counts one for both levels, only its first row can change or delete it: there is one form for it.
+            const isRepeated = of === "upper" && one?.id === known.lower;
             return (
-              <li key={of} aria-label={LEVELS[of]}>
-                <span>
-                  <small>{LEVELS[of]}</small>
-                  {one ? <strong>{one.title}</strong> : <span className="hint">Kein Lehrplan</span>}
-                </span>
-                {one && (
-                  <button type="button" disabled={busy} onClick={() => void assign(of, null)}>
-                    Herausnehmen
-                  </button>
-                )}
+              <li key={of} aria-label={namesLevel ? LEVELS[of] : undefined}>
+                {one && !isRepeated
+                  ? entry(
+                    one,
+                    namesLevel ? LEVELS[of] : null,
+                    othersOf(one) && `Gilt auch in: ${othersOf(one)}`,
+                    takeOut,
+                  )
+                  : (
+                    <>
+                      <span>
+                        {namesLevel && <small>{LEVELS[of]}</small>}
+                        {one
+                          ? <strong>{one.title}</strong>
+                          : <span className="hint">Kein Lehrplan</span>}
+                      </span>
+                      {one && takeOut}
+                    </>
+                  )}
               </li>
             );
           })}
@@ -305,14 +426,14 @@ export function CurriculumPage({ classId, classNames, state, onSettings }: {
       </section>
       <section aria-label="Lehrplan hinzufügen">
         <h3>Lehrplan hinzufügen</h3>
-        <LevelChoice level={level} onChoose={setLevel} />
+        {knownLevel === null && <LevelChoice level={level} onChoose={setLevel} />}
         {canSearch && (
           <>
             <OfficialCurricula
               key={searchKey}
               classId={classId}
               level={level}
-              levelName={LEVELS[level]}
+              countsFor={namesLevel ? `für die ${LEVELS[level]}` : "in dieser Klasse"}
               search={search}
               of={STATES[state]}
               list={list}
@@ -369,103 +490,35 @@ export function CurriculumPage({ classId, classNames, state, onSettings }: {
           {isFull
             ? explainRefusal({ kind: "tooMany" })
             : replaced
-            ? `Er ersetzt „${replaced.title}“ in dieser Klasse. Für andere Klassen ändert sich nichts.`
+            ? `Er ersetzt ${whatItReplaces}`
             : "Die App behält eine Kopie. Manche Länder haben gerade einen alten und einen neuen " +
               "Lehrplan: Nimm den, der für diese Jahrgangsstufe gilt."}
         </p>
       </section>
-      {known.all.length > 0 && (
-        <section aria-label="Alle Lehrpläne in der App">
-          <h3>Alle Lehrpläne in der App</h3>
+      {further.length > 0 && (
+        <section aria-label="Weitere Lehrpläne in der App">
+          <h3>Weitere Lehrpläne in der App</h3>
+          {replaced && (
+            <p className="hint">
+              Mit „{useName}“ ersetzt du {whatItReplaces}
+            </p>
+          )}
           <ul>
-            {known.all.map((one) => (
+            {further.map((one) => (
               <li key={one.id} aria-label={one.title}>
-                {draft?.id === one.id
-                  ? (
-                    <Form
-                      draft={draft}
-                      busy={busy}
-                      onChange={setDraft}
-                      onSave={() =>
-                        void change(
-                          () => commands.changeCurriculum(draft.id, draft.title, draft.subject),
-                          () => setDraft(null),
-                        )}
-                      onCancel={() => setDraft(null)}
-                    />
-                  )
-                  : deleting === one.id
-                  ? (
-                    <DeleteQuestion
-                      name="Lehrplan löschen"
-                      busy={busy}
-                      onDelete={() =>
-                        void change(
-                          () => commands.deleteCurriculum(one.id),
-                          () => setDeleting(null),
-                        )}
-                      onKeep={() => setDeleting(null)}
-                    >
-                      Die App löscht ihre Kopie. Deine eigene Datei bleibt.
-                      {alsoIn(one)}
-                    </DeleteQuestion>
-                  )
-                  : (
-                    <>
-                      <span>
-                        <strong>{one.title}</strong>
-                        <small>{about(one)}</small>
-                        {one.address && (
-                          <button
-                            type="button"
-                            className="link"
-                            onClick={() => void openSource(one.address!)}
-                          >
-                            Geladen von {new URL(one.address).hostname}
-                          </button>
-                        )}
-                        {!one.hasText && (
-                          <small>
-                            Seine Seiten sind nur Bilder. Der Agent kann nicht darin suchen und
-                            sieht sich einzelne Seiten an. Besser ist die Fassung von der Seite
-                            deines Bundeslandes.
-                          </small>
-                        )}
-                      </span>
-                      {known[level] !== one.id && (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          aria-label={`Für die ${LEVELS[level]} nehmen: ${one.title}`}
-                          onClick={() => void assign(level, one.id)}
-                        >
-                          Für die {LEVELS[level]} nehmen
-                        </button>
-                      )}
-                      <IconButton
-                        icon={Pencil}
-                        name="Ändern"
-                        label={`Ändern: ${one.title}`}
-                        disabled={busy || draft !== null}
-                        onClick={() => {
-                          setDeleting(null);
-                          setDraft({
-                            id: one.id,
-                            title: one.title,
-                            subject: one.subject,
-                            isNew: false,
-                          });
-                        }}
-                      />
-                      <IconButton
-                        icon={Trash2}
-                        name="Löschen"
-                        label={`Löschen: ${one.title}`}
-                        disabled={busy}
-                        onClick={() => setDeleting(one.id)}
-                      />
-                    </>
-                  )}
+                {entry(
+                  one,
+                  null,
+                  othersOf(one) ? `Gilt in: ${othersOf(one)}` : "Gilt in keiner Klasse",
+                  <button
+                    type="button"
+                    disabled={busy}
+                    aria-label={`${useName}: ${one.title}`}
+                    onClick={() => void assign(level, one.id)}
+                  >
+                    {useName}
+                  </button>,
+                )}
               </li>
             ))}
           </ul>
@@ -601,7 +654,13 @@ function Form({ draft, busy, onChange, onSave, onCancel }: {
   // That of a new one can lie below the edge.
   const form = useRef<HTMLFormElement>(null);
   const news = useId();
-  useEffect(() => void form.current?.scrollIntoView({ block: "nearest" }), []);
+  const title = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    form.current?.scrollIntoView({ block: "nearest" });
+    // The beginning of a long title says what it is, and the browser would show its end.
+    title.current?.setSelectionRange(0, 0);
+    if (title.current) title.current.scrollLeft = 0;
+  }, []);
   return (
     <form className="line-editor" ref={form} onSubmit={save}>
       {draft.isNew && (
@@ -610,6 +669,7 @@ function Form({ draft, busy, onChange, onSave, onCancel }: {
       <label>
         Titel
         <input
+          ref={title}
           value={draft.title}
           maxLength={MAX_TITLE}
           autoFocus

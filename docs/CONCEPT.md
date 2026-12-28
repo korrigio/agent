@@ -93,7 +93,8 @@ official page of the state, on the page "Lehrplan" of the class.
   subject there, each only if the teacher wants.
 - **The app keeps a copy** with its title, state, school type, subject and the day. It belongs to no class: 8a and 8b use the same one. Up to 20 fit, each with
   up to 50 MB and 1,000 pages.
-- **Only the teacher says which one counts,** one for lower and one for upper secondary. Several states have an old and a new curriculum at the same time,
+- **Only the teacher says which one counts,** one for lower and one for upper secondary. Which of the two it is follows from the year of the class;
+  the app asks only when there is no year or it is year 10, which belongs to the upper level in some states. What counts for the class stands above and only the others are listed below. Each one says in which other classes it counts. Several states have an old and a new curriculum at the same time,
   by the year of the pupils, so the app never takes the newest by itself, and replacing one in a class changes no other class. From July on the class shows one line
   that asks whether year and curriculum are still right in the new school year, until the teacher answers it.
 - **The agent looks up what it needs** and never takes the whole document into the chat. It finds a section by the table of contents or by words, reads the

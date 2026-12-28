@@ -125,16 +125,14 @@ async function choose(menu: RegExp, option: string) {
 
 test("shows what counts for the class and everything that the app has", async () => {
   await show();
-  const [lower, upper] = part("In dieser Klasse gilt").getAllByRole("listitem");
-  expect(lower.textContent).toBe("Sekundarstufe IFachlehrplan PhysikHerausnehmen");
-  expect(upper.textContent).toBe("OberstufeKein Lehrplan");
-  const [first, second] = part("Alle Lehrpläne in der App").getAllByRole("listitem");
-  expect(first.textContent).toBe(
-    "Fachlehrplan PhysikBayern, Gymnasium, Physik, hinzugefügt am 26. Dezember 2026",
+  expect(part("In dieser Klasse gilt").getByRole("listitem").textContent).toBe(
+    "Fachlehrplan PhysikBayern, Gymnasium, Physik, hinzugefügt am 26. Dezember 2026" +
+      "Gilt auch in: 8bHerausnehmen",
   );
-  expect(second.textContent).toMatch(/^Alter Lehrplanhinzugefügt am .*Seiten sind nur Bilder/);
-  // It counts already.
-  expect(within(first).queryByRole("button", { name: /nehmen/ })).toBeNull();
+  // The one that counts does not stand among the others a second time.
+  expect(part("Weitere Lehrpläne in der App").getByRole("listitem").textContent).toMatch(
+    /^Alter Lehrplanhinzugefügt am .*Gilt in keiner Klasse.*Seiten sind nur Bilder.*verwenden$/,
+  );
   expect(screen.queryByRole("status")).toBeNull();
 });
 
@@ -211,7 +209,7 @@ test("adds a file for the chosen level and says what happens meanwhile", async (
   let end = (_: number) => {};
   added = new Promise((resolve) => end = resolve);
   await show();
-  expect(screen.queryByRole("region", { name: "Alle Lehrpläne in der App" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "Weitere Lehrpläne in der App" })).toBeNull();
   expect(screen.getByText(/einen alten und einen neuen/)).toBeTruthy();
   fireEvent.click(screen.getByRole("radio", { name: /^Oberstufe/ }));
   fireEvent.click(button("Datei auswählen"));
@@ -244,7 +242,8 @@ test("adds a file for the chosen level and says what happens meanwhile", async (
   await act(async () => {});
   expect(screen.queryByRole("textbox", { name: "Titel" })).toBeNull();
   fireEvent.click(button("Ändern: Fachlehrplan Physik"));
-  expect(field("Titel")).toBeTruthy();
+  // Of a long title the beginning is there to read, not the end.
+  expect(field("Titel").selectionEnd).toBe(0);
   expect(screen.queryByText(news)).toBeNull();
 });
 
@@ -257,6 +256,7 @@ test("one that the app has already keeps its title", async () => {
 });
 
 test("a file can be dropped on the page and replaces the one that counts", async () => {
+  known.year = 10;
   await show();
   expect(screen.getByText(/^Er ersetzt „Fachlehrplan Physik“ in dieser Klasse/)).toBeTruthy();
   act(() => drag("over"));
@@ -352,22 +352,112 @@ test("a page that cannot be read says why and takes no file", async () => {
   expect(screen.getByRole("heading", { name: "Lehrplan" })).toBeTruthy();
 });
 
-test("in the upper years the upper level is chosen first", async () => {
-  known.year = 10;
+test.each([
+  [9, "lower"],
+  [11, "upper"],
+])("in year %i nobody is asked for the level", async (year, level) => {
+  known = { ...known, year, lower: null };
   await show();
-  expect(screen.getByRole<HTMLInputElement>("radio", { name: /^Oberstufe/ }).checked).toBe(false);
-  cleanup();
+  expect(screen.queryByRole("radio")).toBeNull();
+  expect(document.body.innerHTML).not.toMatch(/Sekundarstufe|Oberstufe/);
+  expect(part("In dieser Klasse gilt").getByRole("listitem").textContent).toBe("Kein Lehrplan");
+  expect(screen.queryByText(/ersetzt/)).toBeNull();
+  fireEvent.click(button("In dieser Klasse verwenden: Fachlehrplan Physik"));
+  await settled(1);
+  expect(calls).toEqual([["use_curriculum", { class: 7, level, curriculum: 3 }]]);
+});
+
+test.each([10, null])("in year %s the teacher says the level", async (year) => {
+  known.year = year;
+  await show();
+  const counting = part("In dieser Klasse gilt").getAllByRole("listitem");
+  expect(counting.map((one) => one.textContent)).toEqual([
+    expect.stringMatching(/^Sekundarstufe IFachlehrplan Physik/),
+    "OberstufeKein Lehrplan",
+  ]);
+  const upper = screen.getByRole<HTMLInputElement>("radio", { name: /^Oberstufe/ });
+  expect(upper.checked).toBe(false);
+  expect(button("Für die Sekundarstufe I verwenden: Alter Lehrplan")).toBeTruthy();
+  expect(screen.getByText(/^Mit „Für die Sekundarstufe I verwenden“ ersetzt du/)).toBeTruthy();
+  fireEvent.click(upper);
+  expect(screen.queryByText(/ersetzt/)).toBeNull();
+  fireEvent.click(button("Für die Oberstufe verwenden: Alter Lehrplan"));
+  await settled(1);
+  expect(calls).toEqual([["use_curriculum", { class: 7, level: "upper", curriculum: 5 }]]);
+  // As soon as the year says it, what was chosen before does not count.
+  known.year = 8;
+  await choose(/^Jahrgangsstufe/, "8. Klasse");
+  await settled(2);
+  fireEvent.click(button("In dieser Klasse verwenden: Alter Lehrplan"));
+  await settled(3);
+  expect(calls.at(-1)).toEqual(["use_curriculum", { class: 7, level: "lower", curriculum: 5 }]);
+});
+
+test("one from the lower years stays visible in the upper ones until it is taken out", async () => {
   known.year = 11;
   await show();
-  expect(screen.getByRole<HTMLInputElement>("radio", { name: /^Oberstufe/ }).checked).toBe(true);
-  fireEvent.click(button("Für die Oberstufe nehmen: Fachlehrplan Physik"));
+  const counting = part("In dieser Klasse gilt").getAllByRole("listitem");
+  expect(counting.map((one) => one.textContent)).toEqual([
+    expect.stringMatching(/^Sekundarstufe IFachlehrplan Physik/),
+    "OberstufeKein Lehrplan",
+  ]);
+  expect(screen.queryByRole("radio")).toBeNull();
+  // Both levels are there, so the button says for which one it is.
+  expect(button("Für die Oberstufe verwenden: Alter Lehrplan")).toBeTruthy();
+  known.lower = null;
+  fireEvent.click(button("Herausnehmen"));
   await settled(1);
-  expect(calls).toEqual([["use_curriculum", { class: 7, level: "upper", curriculum: 3 }]]);
+  expect(calls).toEqual([["use_curriculum", { class: 7, level: "lower", curriculum: null }]]);
+  expect(part("In dieser Klasse gilt").getByRole("listitem").textContent).toBe("Kein Lehrplan");
+  expect(button("In dieser Klasse verwenden: Alter Lehrplan")).toBeTruthy();
+});
+
+test("says what is replaced, and in which classes each one counts", async () => {
+  known.all.push({ ...physics, id: 9, title: "Fachlehrplan Mathematik", classes: [8] });
+  await show();
+  const further = part("Weitere Lehrpläne in der App");
+  const hint =
+    "Mit „In dieser Klasse verwenden“ ersetzt du „Fachlehrplan Physik“ in dieser Klasse. " +
+    "Für andere Klassen ändert sich nichts.";
+  expect(further.getByText(hint)).toBeTruthy();
+  expect(further.getAllByText(/^Gilt in/).map((one) => one.textContent)).toEqual([
+    "Gilt in keiner Klasse",
+    "Gilt in: 8b",
+  ]);
+  cleanup();
+  // Without others there is no button that could replace it.
+  known.all = [{ ...physics, classes: [7, 99] }];
+  await show();
+  expect(screen.queryByRole("region", { name: "Weitere Lehrpläne in der App" })).toBeNull();
+  expect(screen.getByText("Gilt auch in: einer anderen Klasse")).toBeTruthy();
+});
+
+test("one that counts for both levels has one form, and can be taken out of each", async () => {
+  known = { ...known, year: 10, lower: 3, upper: 3, all: [{ ...physics, classes: [7] }, scan] };
+  await show();
+  const [lower, upper] = part("In dieser Klasse gilt").getAllByRole("listitem");
+  expect(lower.textContent).toMatch(/^Sekundarstufe IFachlehrplan Physik/);
+  expect(upper.textContent).toBe("OberstufeFachlehrplan PhysikHerausnehmen");
+  expect(screen.queryByText(/^Gilt auch in/)).toBeNull();
+  fireEvent.click(button("Löschen: Fachlehrplan Physik"));
+  fireEvent.click(button("Behalten"));
+  fireEvent.click(button("Ändern: Fachlehrplan Physik"));
+  expect(field("Titel").value).toBe("Fachlehrplan Physik");
+  fireEvent.click(within(upper).getByRole("button", { name: "Herausnehmen" }));
+  await settled(1);
+  expect(calls).toEqual([["use_curriculum", { class: 7, level: "upper", curriculum: null }]]);
+});
+
+test("one of the upper level does not stand among the others", async () => {
+  known = { ...known, year: 11, lower: 5, upper: 3 };
+  await show();
+  expect(part("In dieser Klasse gilt").getAllByRole("listitem")).toHaveLength(2);
+  expect(screen.queryByRole("region", { name: "Weitere Lehrpläne in der App" })).toBeNull();
 });
 
 test("one that is there already can be taken, and one that counts can be taken out", async () => {
   await show();
-  fireEvent.click(button("Für die Sekundarstufe I nehmen: Alter Lehrplan"));
+  fireEvent.click(button("In dieser Klasse verwenden: Alter Lehrplan"));
   await settled(1);
   fireEvent.click(button("Herausnehmen"));
   await settled(2);

@@ -131,7 +131,7 @@ test("shows what fits, and the teacher chooses between the old and the new one",
   known.all = [loaded];
   known.lower = 9;
   end(9);
-  expect(await row("(neu)").findByText("Gilt jetzt für die Sekundarstufe I")).toBeTruthy();
+  expect(await row("(neu)").findByText("Gilt jetzt in dieser Klasse")).toBeTruthy();
   expect(row("(neu)").queryByRole("button")).toBeNull();
   // It has a good title already, so nothing looks as if the teacher still had to save.
   expect(screen.queryByRole("textbox", { name: "Titel" })).toBeNull();
@@ -163,6 +163,7 @@ test("a refusal stands in the row, and goes when the next one is loaded", async 
 });
 
 test("a refusal that was seen does not appear somewhere else when its row goes", async () => {
+  known.year = 10;
   const page = await show();
   const refuse = async () => {
     find();
@@ -197,6 +198,7 @@ test("a refusal that was seen does not appear somewhere else when its row goes",
 });
 
 test("says what happens also when the row is not there any more", async () => {
+  known.year = 10;
   let refuse = (_: CurriculumProblem) => {};
   loading = new Promise((_, reject) => refuse = reject);
   await show();
@@ -226,6 +228,7 @@ test("says what happens also when the row is not there any more", async () => {
 });
 
 test("only the row of the one that counts says so, whatever is loaded after it", async () => {
+  known.year = 10;
   const counts = () => screen.queryAllByText(/^Gilt jetzt/).map((one) => one.textContent);
   const load = async (title: string, id: number) => {
     known.all = [...known.all, { ...loaded, id, title }];
@@ -244,7 +247,7 @@ test("only the row of the one that counts says so, whatever is loaded after it",
   expect(counts()).toHaveLength(1);
   // Another one is chosen below.
   known.upper = 9;
-  fireEvent.click(button("Für die Oberstufe nehmen: Kerncurriculum Physik (alt)"));
+  fireEvent.click(button("Für die Oberstufe verwenden: Kerncurriculum Physik (alt)"));
   await row("(alt)").findByText("Gilt jetzt für die Oberstufe");
   expect(counts()).toHaveLength(1);
   // At the same place of a new list can be another document.
@@ -258,6 +261,19 @@ test("only the row of the one that counts says so, whatever is loaded after it",
   fireEvent.click(button("Laden: Kerncurriculum Physik (neu)"));
   await row("(neu)").findByText("Lädt …");
   expect(row("(alt)").getByText("Gilt jetzt für die Oberstufe")).toBeTruthy();
+});
+
+test("says for which level a loaded one counts while one of the lower years still does", async () => {
+  known.year = 11;
+  known.lower = 3;
+  known.all = [{ ...loaded, id: 3, title: "Alter Lehrplan" }];
+  await show();
+  find();
+  await screen.findByText(/Die App wählt nicht für dich/);
+  known.all = [...known.all, loaded];
+  known.upper = 9;
+  fireEvent.click(button("Laden: Kerncurriculum Physik (neu)"));
+  expect(await row("(neu)").findByText("Gilt jetzt für die Oberstufe")).toBeTruthy();
 });
 
 test("can load while the teacher writes about another one", async () => {
@@ -302,6 +318,7 @@ test("everything in the list is one click away, also when nothing fits", async (
 });
 
 test("a late list is not shown for another level", async () => {
+  known.year = 10;
   let end = (_: OfficialList) => {};
   found = new Promise((resolve) => end = resolve);
   await show();
@@ -339,6 +356,7 @@ test("says why there is nothing, and the way by hand stays", async () => {
 });
 
 test("offers no search that cannot work", async () => {
+  known.year = 10;
   known.lowerSearch = "incomplete";
   known.upperSearch = "byHand";
   await show();

@@ -2881,6 +2881,11 @@ progress {
   flex: 1 1 14rem;
 }
 
+/* Titles are long, and all of it should be there to read. */
+.curriculum .line-editor > label:first-of-type {
+  flex-basis: 100%;
+}
+
 /* What the app says about an entry has a line of its own. */
 .curriculum :is(li, .line-editor) > p {
   flex: 1 1 100%;

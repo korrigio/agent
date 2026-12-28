@@ -43,7 +43,8 @@ export function explainOfficial(problem: OfficialProblem): string {
 type Props = {
   classId: number;
   level: Level;
-  levelName: string;
+  /** Goes on after "Gilt jetzt", for example "in dieser Klasse". */
+  countsFor: string;
   search: Exclude<Search, "byHand">;
   /** The name of the state. */
   of: string;
@@ -77,7 +78,7 @@ export function OfficialCurricula(
   {
     classId,
     level,
-    levelName,
+    countsFor,
     search,
     of,
     list,
@@ -152,7 +153,7 @@ export function OfficialCurricula(
                   {!loads && inUse.includes(number)
                     ? (
                       <span role="status" className="in-use">
-                        <Check />Gilt jetzt für die {levelName}
+                        <Check />Gilt jetzt {countsFor}
                       </span>
                     )
                     : (
