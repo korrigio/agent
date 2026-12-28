@@ -1860,3 +1860,18 @@ it and `drain-findings.sh` works through it.
 * **Rejected:** hashes in the description (the ZIP has checksums, and a colleague may pack it again); removing names by a list of file parts (a new part would be forgotten; every XML part is looked at instead).
 * **Proof:** tests for both directions between two separate copies of the app's data, forged files, names in documents and their nested ones, and the window. The cleaned documents were opened with LibreOffice; the dialogs were looked at in Chrome.
 <!-- ledger-meta {"command":"close","effect_lines":6,"effect_sha256":"95bd74a3bc27bfc327822cda1bfc027ae4beec64ab6092cc4d202bb55d1171c5","header_sha256":"b6dad8c299666a8b7605033d564d444c58822340fb3959d24b016508cbca23b1","header_status":"handled","input_sha256":"fb2fcaab8e8939f98bdc0dd65228c8e71f7f94b5134bfcf30cc787e9ee367a86","kind":"mutation-receipt","operation":"a17a0d2264dbc5013f85d68de4c02c6c11f535ab990cfffaaae7bf2ae5c3d559","options":{"section":null},"request_id_sha256":null,"results":["f-20261227-07"],"target":"f-20261227-07","v":1} -->
+
+---
+
+## 2026-12-28 — filed through the inbox spool
+
+### 2026-12-28 — ChatGPT's internal marks for sources stand in the answer
+
+* **ID:** f-20261228-01 · **Status:** open · **Area:** ai · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Defect:** after a web search ChatGPT can write its own mark for a source into the text: U+E200, `cite`, U+E202, `turn551167view0`, U+E201. The app knows only the `annotations` beside the text. So the teacher reads "▯cite▯turn551167view0▯" in the middle of the answer, and it stays there: it is in the stored step and in the text for the search.
+* **Where:** `src-tauri/src/ai/chatgpt.rs` (the text of an answer, while it runs and when it is finished); what shows, copies and searches answers that are already stored.
+* **Goal:** (1) No such mark reaches the window, a copied answer, the search, the summary for another class or a colleague, or a file, also not for a moment while the answer is still being written and a mark arrives in pieces. (2) The sources from `annotations` stay below the answer as before. (3) Answers that are already stored are shown without the marks. (4) The space before a mark goes as well, and other text stays byte for byte, also other characters from the private area that are not such a mark. (5) Look whether texts that the model gives to tools can have the same marks, for example the content of a worksheet or the plan of the year, and take them out there too if so.
+* **Failure scenario:** seen on 2026-12-28 with a real account (GPT-6.3 Astra, "Ausgewogen"): the first answer with web search in a chat for "Mein Schuljahr" had the mark after its first paragraph.
+* **Proof:** tests with a mark in one piece, cut at every place, with several sources in one mark and unfinished at the end; one test for an answer that is already stored. One request with web search with a real account.
+* **Found by:** the planning session, 2026-12-28, while trying the new version in the real app.
+* **Impact class:** behaviour
