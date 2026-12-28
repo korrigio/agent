@@ -390,7 +390,8 @@ async fn chatgpt_searches_calls_a_tool_and_reads_its_picture() {
             done(&search),
             added,
             delta("Laut "),
-            delta("Lehrplan."),
+            delta("Lehrplan \u{E200}ci"),
+            delta("te\u{E202}turn1view0\u{E201}."),
             done(&finished),
             done(&call),
             completed(),
@@ -657,6 +658,42 @@ async fn tools_and_search_also_work_alone() {
     assert_eq!(gemini[1]["tools"].as_array().unwrap().len(), 1);
     assert!(gemini[1]["tools"][0].get("functionDeclarations").is_some());
     assert!(gemini[1].get("toolConfig").is_none());
+}
+
+/// The service gets back what it wrote, everybody else a text without its marks.
+#[tokio::test]
+async fn the_marks_for_sources_stay_in_what_goes_back_to_chatgpt() {
+    let simulated = Simulated::connected().await;
+    let mark = "\u{E200}cite\u{E202}turn1view0\u{E201}";
+    let call = json!({
+        "type": "function_call", "call_id": "c", "name": "write",
+        "arguments": json!({ "text": format!("Laut Lehrplan {mark}.") }).to_string(),
+    });
+    let added = json!({ "type": "response.output_item.added", "item": {} });
+    simulated.plan(
+        RESPONSES,
+        stream(&[
+            delta("Ich suche  "),
+            added.clone(),
+            delta("Das gilt \u{E200}cite\u{E202}turn"),
+            added,
+            delta("Ende "),
+            done(&call),
+            completed(),
+        ]),
+    );
+    let (round, arrived) = simulated.ask(Service::ChatGpt, &question()).await;
+    let round = round.unwrap();
+    assert_eq!(round.text, "Ich suche  \n\nDas gilt\n\nEnde ");
+    assert_eq!(arrived, round.text);
+    let written = json!({ "text": "Laut Lehrplan." }).to_string();
+    assert_eq!(round.tool_calls[0].arguments, written);
+
+    simulated.plan(RESPONSES, whole(Service::ChatGpt, "Fertig."));
+    let messages = [question(), vec![Message::Model(round)]].concat();
+    simulated.ask(Service::ChatGpt, &messages).await.0.unwrap();
+    let sent = simulated.seen(RESPONSES)[1].json();
+    assert_eq!(sent["input"].as_array().unwrap().last(), Some(&call));
 }
 
 #[tokio::test]

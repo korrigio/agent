@@ -19,13 +19,13 @@ use super::{
     ChatOrigin, Item, MarkedPlace, SEARCH_OFF, SavedFile, SentFile, curricula, notes, search,
     templates, tidy,
 };
-use crate::ai::{Choice, Message, Service, ToolCall};
+use crate::ai::{Choice, Message, Service, ToolCall, without_marks};
 use crate::backup::{self, BackupProblem};
 use crate::files::{Class, Problem, Version, is_version, now, version_of, write_whole};
 use crate::one_line;
 
 /// What `Store::open` makes and converts to.
-pub(crate) const FORMAT: i32 = 11;
+pub(crate) const FORMAT: i32 = 12;
 
 /// Format 1. The current one is made from it step by step, also for a new database.
 const TABLES: &str = "
@@ -322,6 +322,9 @@ impl Store {
         if format < 11 {
             // Since then a chat can come from a colleague, and so from no class. An older app could not read it.
             database.pragma_update(None, "user_version", 11)?;
+        }
+        if format < 12 {
+            to_format_12(&mut database)?;
         }
         let mut store = Self {
             database,
@@ -833,6 +836,44 @@ fn to_format_6(database: &mut Connection) -> Result<(), Problem> {
         change.execute(query, params![choice, to_json(&service)])?;
     }
     change.execute_batch("ALTER TABLE chats DROP COLUMN service; PRAGMA user_version = 6;")?;
+    Ok(change.commit()?)
+}
+
+/// Until format 11 the marks of ChatGPT for its sources were stored with an answer.
+fn to_format_12(database: &mut Connection) -> Result<(), Problem> {
+    let change = database.transaction()?;
+    let marked: Vec<(i64, u32, Option<String>, Option<String>)> = {
+        let mut query = change.prepare(
+            "SELECT id, chat, message, item FROM steps
+             WHERE instr(message, char(0xE200)) OR instr(item, char(0xE200))",
+        )?;
+        let rows = query.query_map([], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })?;
+        rows.collect::<Result<_, _>>()?
+    };
+    for (step, chat, message, item) in marked {
+        if let Some(message) = message
+            && let Message::Model(mut round) = from_json(&message)?
+            && let Some(text) = without_marks(&round.text)
+        {
+            round.text = text;
+            let query = "UPDATE steps SET message = ? WHERE id = ?";
+            change.execute(query, params![to_json(&Message::Model(round)), step])?;
+        }
+        if let Some(item) = item
+            && let mut item = from_json(&item)?
+            && let Item::Agent { text, .. } = &mut item
+            && let Some(clean) = without_marks(text)
+        {
+            *text = clean;
+            let query = "UPDATE steps SET item = ? WHERE id = ?";
+            change.execute(query, params![to_json(&item), step])?;
+            change.execute("DELETE FROM said WHERE step = ?", [step])?;
+            search::add(&change, chat, step, &item)?;
+        }
+    }
+    change.execute_batch("PRAGMA user_version = 12;")?;
     Ok(change.commit()?)
 }
 

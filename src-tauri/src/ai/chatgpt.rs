@@ -341,7 +341,7 @@ impl ChatGpt {
                 Problem::Failed
             })?;
             if accept(&event, &mut round, &mut text, request.web_search, &token)? {
-                round.text = text.written;
+                round.text = text.finished();
                 return round.finished();
             }
         }

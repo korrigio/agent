@@ -6,6 +6,7 @@ mod chat;
 mod chatgpt;
 mod gemini;
 mod http;
+mod marks;
 mod sign_in;
 mod sse;
 #[cfg(test)]
@@ -24,6 +25,7 @@ pub use chat::{
 use chatgpt::ChatGpt;
 use gemini::Gemini;
 use http::{Http, Limits};
+pub(crate) use marks::without_marks;
 
 use crate::key_store::{self, KeyStore, Keys};
 

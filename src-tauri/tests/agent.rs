@@ -4256,6 +4256,40 @@ async fn a_talk_goes_on_after_the_app_ended() {
     assert_eq!(world.notes(class).await, before);
 }
 
+/// Until format 11 an answer was stored with ChatGPT's marks for its sources.
+#[tokio::test]
+async fn stored_answers_lose_the_marks_for_sources() {
+    let mut world = World::new(vec![say("Laut Lehrplan."), say("Gern.")]).await;
+    world.finish("Los.").await;
+    world.finish("Danke.").await;
+    world.restart();
+    let database = world.database();
+    let mark = "UPDATE steps SET
+        message = replace(message, 'Lehrplan.', 'Lehrplan ' || char(0xE200) || 'cite' || char(0xE202) || 'turn1view0' || char(0xE201) || '.'),
+        item = replace(item, 'Lehrplan.', 'Lehrplan ' || char(0xE200) || 'cite' || char(0xE202) || 'turn1view0' || char(0xE201) || '.')
+        WHERE item LIKE '%Laut Lehrplan.%'";
+    assert_eq!(database.execute(mark, []).unwrap(), 1);
+    let search = "UPDATE said SET text = 'laut lehrplan turn1view0.' WHERE text LIKE 'laut%'";
+    assert_eq!(database.execute(search, []).unwrap(), 1);
+    database.pragma_update(None, "user_version", 11).unwrap();
+    drop(database);
+
+    let shown = world.shown(1).await;
+    let is_clean =
+        |item: &Item| matches!(item, Item::Agent { text, .. } if text == "Laut Lehrplan.");
+    assert_eq!(shown.items.iter().filter(|item| is_clean(item)).count(), 1);
+    assert!(world.search("turn1view0").await.is_empty());
+    assert_eq!(world.search("laut lehrplan").await.len(), 1);
+    // What the service put out itself goes back to it as it was.
+    let kept = "SELECT message, item FROM steps WHERE instr(message, char(0xE200))";
+    let (message, item): (String, String) = (world.database())
+        .query_row(kept, [], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap();
+    assert_eq!(message.matches('\u{E200}').count(), 1, "{message}");
+    assert!(message.contains("\"text\":\"Laut Lehrplan.\""), "{message}");
+    assert!(!item.contains('\u{E200}'), "{item}");
+}
+
 /// Before there were notes, the chats had format 3.
 #[tokio::test]
 async fn chats_from_before_the_notes_go_on() {

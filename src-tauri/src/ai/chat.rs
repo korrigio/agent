@@ -11,6 +11,7 @@ use specta::Type;
 use uuid::Uuid;
 
 use super::http::log;
+use super::marks::{Marks, arguments_without_marks};
 use super::{Choice, Model, Problem};
 
 /// One request to a service: the whole chat so far, because no service keeps it.
@@ -289,7 +290,7 @@ impl Round {
         self.tool_calls.push(ToolCall {
             id,
             name,
-            arguments,
+            arguments: arguments_without_marks(arguments),
         });
         Ok(())
     }
@@ -338,9 +339,10 @@ pub type OnText<'a> = dyn FnMut(&str) + Send + 'a;
 
 /// Collects the text of a round and hands it on.
 pub(super) struct Text<'a, 'b> {
-    pub(super) written: String,
+    written: String,
     on_text: &'a mut OnText<'b>,
     paragraph: bool,
+    marks: Marks,
 }
 
 impl<'a, 'b> Text<'a, 'b> {
@@ -349,15 +351,30 @@ impl<'a, 'b> Text<'a, 'b> {
             written: String::new(),
             on_text,
             paragraph: false,
+            marks: Marks::default(),
         }
     }
 
     /// The model did something else in between, for example a search. What follows is a new paragraph.
     pub(super) fn interrupted(&mut self) {
+        let rest = self.marks.end();
+        self.write(&rest);
         self.paragraph = !self.written.is_empty();
     }
 
     pub(super) fn add(&mut self, text: &str) {
+        let text = self.marks.pass(text);
+        self.write(&text);
+    }
+
+    /// The whole text, when the answer is complete.
+    pub(super) fn finished(mut self) -> String {
+        let rest = self.marks.end();
+        self.write(&rest);
+        self.written
+    }
+
+    fn write(&mut self, text: &str) {
         if text.is_empty() {
             return;
         }

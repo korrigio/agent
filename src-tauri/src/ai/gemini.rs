@@ -174,7 +174,7 @@ impl Gemini {
             log("the answer of Gemini broke off", &[]);
             return Err(Problem::Unreachable);
         }
-        round.text = text.written;
+        round.text = text.finished();
         round.finished()
     }
 }
