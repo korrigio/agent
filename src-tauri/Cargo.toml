@@ -1,6 +1,6 @@
 [package]
 name = "korrigio-agent"
-version = "1.0.1"
+version = "1.1.0"
 description = "KI-Agent für die Unterrichtsvorbereitung"
 authors = ["Felix Beck"]
 license = "GPL-3.0-only"

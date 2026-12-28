@@ -2,6 +2,17 @@
 
 Was in jeder Version neu ist, für Lehrkräfte geschrieben. Der Abschnitt einer Version ist auch der Text ihrer Veröffentlichung auf GitHub.
 
+## 1.1.0
+
+- **Mein Schuljahr:** Der Agent schlägt dir vor, wann welches Thema drankommt und wie viele Stunden es bekommt. Dafür nutzt er deinen Stundenplan, die Ferien, deine Prüfungen und den Lehrplan. Auf einer Seite siehst du, wo die Klasse steht und ob die Stunden bis zum Schuljahresende reichen. Den Plan kannst du als Word-Datei speichern.
+- **An Kollegen weitergeben:** Speichere eine vorbereitete Stunde mit allen Materialien als eine ZIP-Datei. Mit Korrigio Agent kann deine Kollegin oder dein Kollege sie öffnen und an die eigene Klasse anpassen lassen. Ohne die App lassen sich die Dateien ganz normal öffnen.
+- **Weiterschreiben, während der Agent arbeitet:** Deine nächste Nachricht wartet unter der Antwort und geht los, sobald er fertig ist. Mit Enter im leeren Feld schickst du sie sofort ab.
+- Beim Auswählen eines Ordners sagt dir die App, welcher Ordner der richtige ist: einer nur mit Unterrichtsmaterial, ohne Klassenlisten, Noten oder Schülerarbeiten.
+- Beim Lehrplan siehst du klarer, was in der Klasse gilt, und die App zeigt dir, ob das Laden geklappt hat.
+- Gedächtnis, Lehrplan und Schuljahr deiner Klassen teilen sich einen Tab, damit die Leiste oben übersichtlich bleibt.
+- In den Einstellungen wählst du Modell und Gründlichkeit jetzt getrennt aus.
+- In Antworten mit Websuche stehen keine unverständlichen Zeichen wie „cite turn1view0“ mehr, auch nicht in älteren Chats.
+
 ## 1.0.1
 
 - Wenn die App deinen gespeicherten Zugang beim Start nicht lesen kann, hilft „Noch einmal versuchen“ jetzt auch ohne Neustart.
