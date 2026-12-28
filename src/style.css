@@ -2746,7 +2746,7 @@ progress {
   padding: 0.5rem 0;
 }
 
-.curriculum ul > li:not(:last-child) {
+.curriculum ul:not(.menu) > li:not(:last-child) {
   border-bottom: 1px solid var(--edge);
 }
 
