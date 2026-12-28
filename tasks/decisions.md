@@ -424,3 +424,14 @@ The contract is in `~/.claude/references/findings-ledger-contract.md`. Product d
 * **Reason:** Everything that can be calculated is calculated from the lessons that are there, so a cancelled lesson, new holidays or an exam change the page and never the plan. Reversal path: the rule is `Plan::follow` in `calendar/year.rs`; the tables `plans`, `sequences` and `plan_calls` belong only to this feature; a backup of format 2 needs a version that knows it.
 * **Decided by:** Claude Code (Opus 5.6), drain session 24633274-f649-4e03-98e9-ba0dfd82c809, full auto, 2026-12-28 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"a7ae9bf3b737ef25e1c5758409b77e69467fa01438ee1c208dd01514a6627c4e","input_sha256":"0cab5801dbb0ab289214be75e0faa5dde0f093fe0711f5981e974e1e31162f30","kind":"mutation-receipt","operation":"589e8d7f834665c63b55fe038b21db31073519c0e7da5677e1b25d67d5d00a2a","options":{"section":null},"request_id_sha256":null,"results":["d-20261228-01"],"target":"decisions-ledger","v":1} -->
+
+### d-20261228-02 — How are the names of authors taken out of what goes to a colleague, and what happens with files where that is not possible?
+
+* **Governs:** f-20261227-07, `workspace/office/nameless.py`, `src-tauri/src/agent/lesson.rs`
+* **Question:** Documents carry names in many places: properties, comments, tracked changes, lists of people, paths on the computer. Which ones does the app remove, and what about kinds of files that it cannot clean?
+* **Chosen:** Every XML part of a package is looked at for the attributes and elements that name a person, in the closed workspace and only in the copy. Comments and tracked changes stay, with "Autor" as Office itself does it. A kind of file that the app cannot clean is refused with the reason.
+* **Rejected:** taking such files along with a warning (the teacher would have to understand properties of files, and the promise "no name" would not hold); deleting comments and changes (they can be content); converting everything to PDF (the colleague could not adapt it).
+* **Reason:** the finding promises that no name of the teacher goes along. A refusal with "speichere sie als Word-Datei oder PDF" is something a teacher can solve.
+* **Reversal path:** another kind is added in `KINDS` and `WITH_NAMES` with a test.
+* **Decided by:** Claude Code (Opus 5.6), drain session 948483fe-76b0-49a0-8a42-ffb97ae42a46, full auto, 2026-12-28 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"76e357f9ca89b8d60cff9bbe6ad5a5e602de9fec926a3a64b0ca4e13f968d847","input_sha256":"80bc8fea11c58be390e4e0ddefc353272f8a8da05df3871f16e472a37808497f","kind":"mutation-receipt","operation":"2a8f77b4ee247261df897e0987046f54b5b9f633b093990e078bdf3add6bfc7f","options":{"section":null},"request_id_sha256":null,"results":["d-20261228-02"],"target":"decisions-ledger","v":1} -->
