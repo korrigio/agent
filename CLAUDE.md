@@ -246,5 +246,5 @@ microphone. The test for speech loads 670 MB the first time, and the one for the
 ## Workflow
 
 Complete changes through `.claude/skills/push/SKILL.md`: review of the staged diff before every commit,
-then checks and push. `tasks/findings.md` is the work queue. New checks are added only when a real
+then checks, push and installing it on Felix's computer with `scripts/install-local.sh`. A release only on his word. `tasks/findings.md` is the work queue. New checks are added only when a real
 mistake shows that they are needed.

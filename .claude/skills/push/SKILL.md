@@ -10,7 +10,7 @@ Read `CLAUDE.md`, `~/.claude/references/push-review-policy.md` and
 handling. This file adds only what is specific to this project.
 
 Order: review the staged diff and run the checks, commit, fetch and rebase, run the checks on the clean
-tree, push, wait for GitHub.
+tree, push, install on this computer, wait for GitHub.
 
 ## Destination
 
@@ -73,4 +73,12 @@ green and only macOS jobs were cancelled this way:
 
 A push that changes only `tasks/` does not wait for `Checks`.
 
-A release is a step of its own and needs Felix's word: `docs/RELEASE.md`.
+## Install on Felix's computer
+
+After every push that changes a file in the rows for `pnpm build` or `pnpm tauri build` above, or `deno.json`, but not `.github/**`, run
+`scripts/install-local.sh` from a clean checkout that is exactly `origin/main`, right after the push and
+without waiting for `Checks`, and tell Felix which commit is installed and that it is there at the next start of the app. When
+another session has pushed meanwhile, update the checkout first. A failed build is repaired like a red run.
+
+A release is a step of its own and needs Felix's word: `docs/RELEASE.md`. Felix, 2026-12-28: "you install the new version for me to
+test it every time you fix something and only release a new one when I tell you to".
