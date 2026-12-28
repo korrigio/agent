@@ -17,9 +17,9 @@ use korrigio_agent::agent::{
     self, Added, Agent, Background, ChatEntry, ChatOrigin, ChatState, Chosen, ChosenFile,
     ClassCurricula, Commons, Comparison, Content, Conversation, Curriculum, CurriculumProblem,
     Document, Drawing, FoundChat, HandedOver, Item, LessonProblem, Level, Limits, Live,
-    MarkedPlace, News, Pause, PdfOfDocument, Place, Progress, Readiness, Receiver, Refusal,
-    SavedYear, SchoolYear, Section, SuggestedNote, Taken, Template, TemplateKind, TemplateProblem,
-    Unshown, Waiting, Work,
+    MarkedPlace, News, NextMessage, Pause, PdfOfDocument, Place, Progress, Readiness, Receiver,
+    Refusal, SavedYear, SchoolYear, Section, SuggestedNote, Taken, Template, TemplateKind,
+    TemplateProblem, Unshown, Waiting, Work,
 };
 use korrigio_agent::ai::{Ai, Choice, Effort, Model, Problem as AiProblem, Service};
 use korrigio_agent::backup::{self, Amount, BackupProblem, Backups, RestoreEnd, Start};
@@ -1208,6 +1208,7 @@ async fn goes_on_after_a_limit_and_a_restart() {
         world.shown(world.chat()).await,
         Conversation {
             pause: Some(Pause::Interrupted),
+            next: None,
             ..chat
         }
     );
@@ -2340,12 +2341,6 @@ async fn several_chats_work_at_the_same_time() {
         world.list().await.iter().filter(|it| working(it)).count(),
         3
     );
-    let again = world
-        .agent
-        .send(one, world.choice, "Noch etwas.", vec![], &[])
-        .await;
-    assert_eq!(again.err(), Some(Problem::AgentWorks));
-
     world.agent.stop(two);
     second.await.unwrap();
     assert_eq!(world.shown(two).await.pause, Some(Pause::Stopped));
@@ -2376,6 +2371,250 @@ async fn several_chats_work_at_the_same_time() {
         assert_eq!(about.contains("`9c/`"), is_third);
         assert_eq!(about.contains("folders: `8b/`"), !is_third);
     }
+}
+
+/// Sends a message to a chat that works already.
+async fn waits(world: &World, chat: u32, text: &str, files: &[u32]) -> Result<(), Problem> {
+    let sent = world.agent.send(chat, world.choice, text, vec![], files);
+    sent.await?.await;
+    Ok(())
+}
+
+async fn next(world: &World, chat: u32) -> Option<NextMessage> {
+    world.shown(chat).await.next
+}
+
+/// What the teacher and the agent have said.
+fn said(chat: &Conversation) -> Vec<&str> {
+    let texts = chat.items.iter().filter_map(|item| match item {
+        Item::Teacher { text, .. } | Item::Agent { text, .. } => Some(text.as_str()),
+        _ => None,
+    });
+    texts.collect()
+}
+
+#[tokio::test]
+async fn a_message_waits_until_the_answer_is_finished() {
+    let gate = Arc::new(Notify::new());
+    let world = World::new(vec![after(&gate, say("Eins.")), say("Zwei.")]).await;
+    let (chat, work) = world.begin(Some(world.class), "Los.").await;
+    requested(&world, 1).await;
+    let file = Chosen::Copy {
+        name: "a.txt".into(),
+        bytes: b"a".to_vec(),
+    };
+    let added = world.agent.add_files(vec![file], &[]).await;
+    waits(&world, chat, "Noch etwas.", &ids(&added))
+        .await
+        .unwrap();
+    // A later one goes out together with it, and its choice counts.
+    let later = Choice {
+        effort: Effort::Thorough,
+        ..world.choice
+    };
+    let file = Chosen::Copy {
+        name: "b.txt".into(),
+        bytes: b"b".to_vec(),
+    };
+    let second = world.agent.add_files(vec![file], &[]).await;
+    let marked = |page| place("v", page, [0, 0, 100, 100]);
+    let numbers = ids(&second);
+    let sent = (world.agent).send(chat, later, "Und", vec![marked(1)], &numbers);
+    sent.await.unwrap().await;
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let watcher = {
+        let seen = seen.clone();
+        move |step| seen.lock().unwrap().push(step)
+    };
+    world.agent.open_chat(chat, watcher).await.unwrap();
+    let sent = (world.agent).send(chat, later, "das.", vec![marked(2)], &[]);
+    sent.await.unwrap().await;
+    let waiting = next(&world, chat).await.unwrap();
+    assert_eq!(waiting.text, "Noch etwas.\n\nUnd\n\ndas.");
+    assert_eq!(waiting.choice, later);
+    assert_eq!(waiting.files, [added.files, second.files].concat());
+    assert_eq!(waiting.places, [marked(1), marked(2)]);
+    let told = seen.lock().unwrap().last().cloned();
+    assert_eq!(told, Some(Progress::Next(Some(waiting))));
+    let many = vec![marked(3); 9];
+    let refused = world.agent.send(chat, later, "Zu viel.", many, &[]).await;
+    assert_eq!(refused.err(), Some(Problem::MessageFull));
+    assert_eq!(world.requests().len(), 1, "it disturbs nobody");
+
+    // Nobody looks at the chat.
+    let other = world.agent.open_chat(99, |_| {}).await;
+    assert!(other.is_err());
+    gate.notify_one();
+    work.await.unwrap();
+    let ended = world.shown(chat).await;
+    assert_eq!((ended.next.as_ref(), ended.pause.as_ref()), (None, None));
+    assert_eq!(ended.choice, later);
+    assert_eq!(
+        said(&ended),
+        ["Los.", "Eins.", "Noch etwas.\n\nUnd\n\ndas.", "Zwei."]
+    );
+    let sent = ended.items.iter().any(|item| {
+        matches!(item, Item::Teacher { files, places, .. } if files.len() == 2 && places.len() == 2)
+    });
+    assert!(sent, "its files and places have gone along");
+    assert_eq!(world.state(chat).await, ChatState::Finished);
+}
+
+#[tokio::test]
+async fn stopping_sends_the_waiting_message_at_once() {
+    let world = World::new(vec![Reply::Hang, Reply::Hang]).await;
+    let (chat, work) = world.begin(Some(world.class), "Los.").await;
+    requested(&world, 1).await;
+    waits(&world, chat, "Doch anders.", &[]).await.unwrap();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let watcher = {
+        let seen = seen.clone();
+        move |step| seen.lock().unwrap().push(step)
+    };
+    world.agent.open_chat(chat, watcher).await.unwrap();
+    assert!(world.agent.send_next_now(chat));
+    requested(&world, 2).await;
+    let is_told = |step: &Progress| matches!(step, Progress::Now(now) if now.next.is_none() && now.live.is_some());
+    until("the window learns that it has gone out", async || {
+        seen.lock().unwrap().iter().any(is_told)
+    })
+    .await;
+    until("the message has gone out", async || {
+        next(&world, chat).await.is_none()
+    })
+    .await;
+    // A second click comes too late to stop anything.
+    assert!(!world.agent.send_next_now(chat));
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(world.state(chat).await, ChatState::Working);
+    // The new work can be stopped as well, and then nothing goes on.
+    world.agent.stop(chat);
+    work.await.unwrap();
+    let ended = world.shown(chat).await;
+    assert_eq!(ended.pause, Some(Pause::Stopped));
+    assert_eq!(said(&ended), ["Los.", "Doch anders."]);
+    assert_eq!(world.requests().len(), 2);
+}
+
+#[tokio::test]
+async fn a_waiting_message_can_be_taken_back() {
+    let gate = Arc::new(Notify::new());
+    let world = World::new(vec![after(&gate, say("Eins."))]).await;
+    let (chat, work) = world.begin(Some(world.class), "Los.").await;
+    requested(&world, 1).await;
+    waits(&world, chat, "Noch etwas.", &[]).await.unwrap();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let watcher = {
+        let seen = seen.clone();
+        move |step| seen.lock().unwrap().push(step)
+    };
+    world.agent.open_chat(chat, watcher).await.unwrap();
+    let told = || seen.lock().unwrap().last().cloned();
+    let taken = world.agent.take_next(chat).unwrap();
+    assert_eq!((taken.text.as_str(), taken.problem), ("Noch etwas.", None));
+    assert_eq!(world.agent.take_next(chat), None);
+    assert_eq!(told(), Some(Progress::Next(None)));
+    gate.notify_one();
+    work.await.unwrap();
+    assert_eq!(said(&world.shown(chat).await), ["Los.", "Eins."]);
+}
+
+#[tokio::test]
+async fn a_place_does_not_wait_in_a_chat_without_a_class() {
+    let world = World::new(vec![Reply::Hang]).await;
+    let (chat, _work) = world.begin(None, "Los.").await;
+    requested(&world, 1).await;
+    let marked = vec![place("v", 1, [0, 0, 100, 100])];
+    let sent = world.agent.send(chat, world.choice, "Hier.", marked, &[]);
+    assert_eq!(sent.await.err(), Some(Problem::Unknown));
+    assert_eq!(next(&world, chat).await, None);
+}
+
+#[tokio::test]
+async fn a_message_comes_back_when_the_work_could_not_be_finished() {
+    let gate = Arc::new(Notify::new());
+    let world = World::new(vec![after(&gate, quota()), say("Eins.")]).await;
+    let (chat, work) = world.begin(Some(world.class), "Los.").await;
+    requested(&world, 1).await;
+    let file = Chosen::Copy {
+        name: "a.txt".into(),
+        bytes: b"a".to_vec(),
+    };
+    let added = ids(&world.agent.add_files(vec![file], &[]).await);
+    waits(&world, chat, "Noch etwas.", &added).await.unwrap();
+    gate.notify_one();
+    work.await.unwrap();
+    let ended = world.shown(chat).await;
+    assert!(matches!(ended.pause, Some(Pause::Ai(_))));
+    assert_eq!(said(&ended), ["Los."]);
+    let back = ended.next.unwrap();
+    assert_eq!(
+        (back.text.as_str(), back.is_returned),
+        ("Noch etwas.", true)
+    );
+
+    // Until the window takes it, it does not go out by itself any more.
+    let resumed = world.agent.resume(chat, world.choice).await.unwrap();
+    assert!(!world.agent.send_next_now(chat));
+    resumed.await;
+    let ended = world.shown(chat).await;
+    assert_eq!(said(&ended), ["Los.", "Eins."]);
+    assert_eq!(ended.next, Some(back));
+
+    // A chat that is deleted takes it along, also its file.
+    world.agent.delete(chat).unwrap();
+    assert_eq!(world.agent.take_next(chat), None);
+    let (other, _work) = world.begin(Some(world.class), "Neu.").await;
+    let gone = waits(&world, other, "Mit Datei.", &added).await;
+    assert_eq!(gone, Err(Problem::Unknown));
+}
+
+#[tokio::test]
+async fn a_waiting_message_that_cannot_be_stored_comes_back_with_the_reason() {
+    let gate = Arc::new(Notify::new());
+    let world = World::new(vec![after(&gate, say("Eins."))]).await;
+    let (chat, work) = world.begin(Some(world.class), "Los.").await;
+    requested(&world, 1).await;
+    let file = |name: &str| Chosen::Copy {
+        name: name.into(),
+        bytes: b"a".to_vec(),
+    };
+    let many = |from: u32| (from..from + 6).map(|it| file(&format!("{it}.txt")));
+    let first = ids(&world.agent.add_files(many(0).collect(), &[]).await);
+    let second = ids(&world.agent.add_files(many(6).collect(), &[]).await);
+    waits(&world, chat, "Eins.", &first).await.unwrap();
+    // Refused, and the one that waits stays as it is.
+    let refused = waits(&world, chat, "Zwei.", &second).await;
+    assert_eq!(refused, Err(Problem::MessageFull));
+    assert_eq!(next(&world, chat).await.unwrap().text, "Eins.");
+
+    world.agent.remove_files(&first);
+    gate.notify_one();
+    work.await.unwrap();
+    let ended = world.shown(chat).await;
+    assert_eq!((ended.pause, ended.live), (None, None));
+    let back = ended.next.unwrap();
+    assert_eq!((back.text.as_str(), back.is_returned), ("Eins.", true));
+    assert_eq!(back.problem, Some(Problem::Unknown));
+    assert_eq!(world.state(chat).await, ChatState::Finished);
+
+    // The same after "Jetzt senden": the chat is as it was after stopping.
+    world.then(vec![Reply::Hang]);
+    world.agent.take_next(chat);
+    let work = world.agent.send(chat, world.choice, "Weiter.", vec![], &[]);
+    let work = tokio::spawn(work.await.unwrap());
+    requested(&world, 2).await;
+    waits(&world, chat, "Zwei.", &second).await.unwrap();
+    world.agent.remove_files(&second);
+    news(&world).await;
+    world.agent.send_next_now(chat);
+    work.await.unwrap();
+    // The teacher expects that the agent works on it, and learns that it does not.
+    let told = news(&world).await;
+    assert_eq!(told.iter().map(|it| it.chat).collect::<Vec<_>>(), [chat]);
+    let ended = world.shown(chat).await;
+    assert_eq!(ended.pause, Some(Pause::Stopped));
+    assert_eq!(ended.next.unwrap().text, "Zwei.");
 }
 
 #[tokio::test]
@@ -2549,6 +2788,7 @@ async fn a_chat_that_is_opened_in_the_middle_shows_everything_once() {
             items: vec![said.clone(), Item::Calculated],
             live,
             pause,
+            next: None,
         })
     };
     assert_eq!(

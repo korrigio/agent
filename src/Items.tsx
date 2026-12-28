@@ -30,7 +30,14 @@ import ReactMarkdown, { type Components, type ExtraProps } from "react-markdown"
 import remarkGfm from "remark-gfm";
 import { NAMES } from "./Accounts.tsx";
 import { FilesOfMessage } from "./Attached.tsx";
-import { type ChatOrigin, commands, type Item_Serialize as Item, type Source } from "./bindings.ts";
+import {
+  type ChatOrigin,
+  commands,
+  type Item_Serialize as Item,
+  type MarkedPlace,
+  type SentFile_Serialize as SentFile,
+  type Source,
+} from "./bindings.ts";
 import { copied } from "./copyAnswer.ts";
 import { EventStep } from "./EventStep.tsx";
 import { FileIcon } from "./FileIcon.tsx";
@@ -110,15 +117,27 @@ export function Items({ items, onOpenFile, onOpenOutside = null, onOpenLink }: {
       return (
         <div className="teacher" data-item={place} key={index}>
           {said.origin && <Origin of={said.origin} />}
-          <p>{said.text}</p>
-          <FilesOfMessage files={said.files} />
-          <MarksOfMessage places={said.places} onOpen={onOpenFile} />
+          <Said {...said} onOpenFile={onOpenFile} />
         </div>
       );
     }
     return <Answer said={said} place={place} onOpenLink={onOpenLink} key={index} />;
   });
 }
+
+/** What the teacher wrote, added and marked in one message. */
+export const Said = ({ text, files, places, onOpenFile }: {
+  text: string;
+  files: SentFile[];
+  places: MarkedPlace[];
+  onOpenFile: OpenFile;
+}) => (
+  <>
+    <p>{text}</p>
+    <FilesOfMessage files={files} />
+    <MarksOfMessage places={places} onOpen={onOpenFile} />
+  </>
+);
 
 /** So long an answer says that it was copied. */
 const COPIED_MS = 2_000;

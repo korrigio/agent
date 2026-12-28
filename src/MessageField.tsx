@@ -1,8 +1,16 @@
-import { ExternalLink, Lightbulb, Paperclip, SendHorizontal } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { ExternalLink, Lightbulb, Paperclip, SendHorizontal, Square } from "lucide-react";
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  type Ref,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from "react";
 import { USAGE } from "./Accounts.tsx";
 import { type AllAttached, FilesToSend, hasFiles, useAttached } from "./Attached.tsx";
-import { type MarkedPlace, type Service } from "./bindings.ts";
+import type { MarkedPlace, NextMessage_Serialize as NextMessage, Service } from "./bindings.ts";
 import { IconButton } from "./IconButton.tsx";
 import { MarksToSend } from "./Marks.tsx";
 import type { Marked } from "./places.ts";
@@ -20,6 +28,22 @@ export type NewMessage = {
   files: number[];
 };
 
+/** The agent works in the chat. A message that is sent now waits until it has finished. */
+type Work = {
+  /** It was stopped already and finishes only its last step. */
+  isStopping: boolean;
+  onStop: () => void;
+  /** Only while a message waits: sends it at once, and takes it back into the field. */
+  onSendNow?: () => void;
+  onTakeBack?: () => void;
+};
+
+export type MessageFieldHandle = {
+  /** Puts a message that did not go out before what the teacher has written since. */
+  giveBack: (message: NextMessage) => void;
+  focus: () => void;
+};
+
 /** Where the teacher writes to the agent, in a chat and at the beginning of a new one. */
 export function MessageField(
   {
@@ -33,10 +57,11 @@ export function MessageField(
     suggestion,
     disabled = false,
     hidden = false,
-    instead,
+    work,
     below,
     children,
     onSend,
+    ref,
   }: {
     /** What the text is for. It waits there until it is sent. */
     place: string;
@@ -54,14 +79,14 @@ export function MessageField(
     disabled?: boolean;
     /** Something else stands in its place for a moment. */
     hidden?: boolean;
-    /** Takes the place of the button for sending. A text can be prepared meanwhile, but not sent. */
-    instead?: ReactNode;
+    work?: Work;
     /** Stands below the field, beside the button. */
     below?: ReactNode;
     /** Stands above the field. */
     children?: ReactNode;
     /** Says whether the message is on its way. Otherwise everything stays here. */
     onSend: (message: NewMessage) => Promise<boolean>;
+    ref?: Ref<MessageFieldHandle>;
   },
 ) {
   const [draft, setDraft] = useState(drafts.get(place) ?? "");
@@ -82,25 +107,50 @@ export function MessageField(
   const isBlocked = disabled || isSending || files.isReading || speaking !== null;
   const isEmpty = draft.trim() === "";
 
+  // Also when the teacher has gone to another tab meanwhile: everything is kept outside of the field.
+  useImperativeHandle(ref, () => ({
+    giveBack: ({ text, files, places }) => {
+      write([text, drafts.get(place) ?? ""].filter((one) => one.trim() !== "").join("\n\n"));
+      attached.change(place, [...files, ...(attached.get(place) ?? [])]);
+      marked?.onReturned(places);
+    },
+    focus: () => textarea.current?.focus(),
+  }));
+
   const send = async (text = draft.trim()) => {
-    if (isBlocked || text === "" || instead) return;
+    if (isBlocked || text === "") return;
+    // The button can be used up by the click, and the next key belongs to the field.
+    textarea.current?.focus();
     unsent.setSending(place, true);
     const places = marked?.places ?? [];
     const sent = files.files;
+    const written = draft;
     if (await onSend({ text, places, files: sent.map(({ id }) => id) })) {
-      write("");
+      // What came back or was written meanwhile stays.
+      const now = drafts.get(place) ?? "";
+      const at = now.lastIndexOf(written);
+      write(at < 0 ? now : (now.slice(0, at) + now.slice(at + written.length)).trim());
       marked?.onSent(places);
       files.onSent(sent);
     }
     unsent.setSending(place, false);
   };
 
-  const onEnter = (event: KeyboardEvent) => {
-    // While an accent or a sign is still being put together, Enter only confirms it.
-    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+  const hasNothing = isEmpty && files.files.length === 0 && !marked?.places.length;
+  const onKey = (event: KeyboardEvent) => {
+    // While an accent or a sign is still being put together, the keys belong to that.
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === "ArrowUp" && draft === "" && work?.onTakeBack) {
+      event.preventDefault();
+      work.onTakeBack();
+    }
+    if (event.key !== "Enter" || event.shiftKey) return;
     event.preventDefault();
     if (speaking?.phase === "recording") dictating.end();
-    else void send();
+    else if (hasNothing && !isBlocked && work?.onSendNow) {
+      // The key that sent the message can still be held down.
+      if (!event.repeat) work.onSendNow();
+    } else void send();
   };
 
   return (
@@ -123,7 +173,7 @@ export function MessageField(
         rows={3}
         value={draft}
         onChange={(event) => write(event.target.value)}
-        onKeyDown={onEnter}
+        onKeyDown={onKey}
         onPaste={(event) => {
           if (!hasFiles(event.clipboardData)) return;
           event.preventDefault();
@@ -142,7 +192,7 @@ export function MessageField(
           <SpeakButton {...dictating} disabled={disabled} />
         </span>
         {below}
-        {suggestion && isEmpty && !instead && (
+        {suggestion && isEmpty && !work && (
           <button
             type="button"
             disabled={isBlocked}
@@ -152,7 +202,18 @@ export function MessageField(
             {suggestion.label}
           </button>
         )}
-        {instead ?? (
+        <span className="send">
+          {work && (
+            <IconButton
+              icon={Square}
+              name="Anhalten"
+              disabled={work.isStopping}
+              onClick={() => {
+                work.onStop();
+                textarea.current?.focus();
+              }}
+            />
+          )}
           <button
             type="submit"
             className="primary"
@@ -160,7 +221,7 @@ export function MessageField(
           >
             <SendHorizontal />Senden
           </button>
-        )}
+        </span>
       </div>
     </form>
   );

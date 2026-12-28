@@ -15,6 +15,7 @@ mod lesson;
 mod lessons;
 mod name;
 mod news;
+mod next;
 mod notes;
 mod passages;
 mod pdfs;
@@ -58,6 +59,7 @@ pub use curricula::{
 pub use handover::{ChatOrigin, HandedOver, Receiver, Taken};
 pub use lesson::{ENDING as LESSON_ENDING, LessonProblem, file_name as lesson_name};
 pub use news::News;
+pub use next::NextMessage;
 pub(crate) use notes::words;
 pub use notes::{Note, Place, Section, SuggestedNote};
 pub(crate) use passages::is_divided;
@@ -268,6 +270,9 @@ pub enum Progress {
     Item(Item),
     /// What the agent waits for from now on. Nothing if it goes on.
     Waiting(Option<Waiting>),
+    /// The message that waits for the end of the work from now on. Nothing if the window took it. When it goes out, the whole chat
+    /// is told.
+    Next(Option<NextMessage>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Type)]
@@ -318,6 +323,8 @@ pub struct Conversation {
     pub live: Option<Live>,
     /// Nothing if the agent has finished or is working.
     pub pause: Option<Pause>,
+    /// Goes out when the agent has finished, or belongs into the message field again.
+    pub next: Option<NextMessage>,
 }
 
 /// What is not stored yet of a chat in which the agent works.
@@ -465,7 +472,8 @@ impl Agent {
         Ok((chat.id, Box::pin(self.clone().work(chat, working))))
     }
 
-    /// Adds a message of the teacher to a chat. From then on the agent works with this choice.
+    /// Adds a message of the teacher to a chat. From then on the agent works with this choice. While it still works on something
+    /// else, the message waits, and there is nothing more to do here.
     pub async fn send(
         self: &Arc<Self>,
         chat: u32,
@@ -475,22 +483,31 @@ impl Agent {
         files: &[u32],
     ) -> Result<Work, Problem> {
         self.enter().await?;
-        let working = self.start(chat)?;
-        self.go_on(working, |agent| {
-            agent.store_message(chat, choice, text, places, files)
-        })
+        let message = NextMessage {
+            text: text.into(),
+            choice,
+            places,
+            files: self.describe_waiting(files)?,
+            is_returned: false,
+            problem: None,
+        };
+        message.check_size()?;
+        match self.start_or_wait(chat, &message)? {
+            Some(working) => self.go_on(working, |agent| agent.store_message(chat, message)),
+            None => Ok(Box::pin(async {})),
+        }
     }
 
-    fn store_message(
-        &self,
-        chat: u32,
-        choice: Choice,
-        text: &str,
-        places: Vec<MarkedPlace>,
-        files: &[u32],
-    ) -> Result<Chat, Problem> {
+    fn store_message(&self, chat: u32, message: NextMessage) -> Result<Chat, Problem> {
+        let files = message.file_ids();
+        let NextMessage {
+            text,
+            choice,
+            places,
+            ..
+        } = message;
         let mut chat = self.store(|store| store.chat(chat))?;
-        let mut step = self.teacher_message(&chat, text, places, files, None)?;
+        let mut step = self.teacher_message(&chat, &text, places, &files, None)?;
         // The services refuse a chat with an open call.
         for call in chat.open_calls() {
             let message = Message::ToolResult(ToolResult {
@@ -503,7 +520,7 @@ impl Agent {
         }
         step.choice = Some(choice).filter(|choice| *choice != chat.choice);
         self.record(&mut chat, step)?;
-        self.remove_files(files);
+        self.remove_files(&files);
         Ok(chat)
     }
 
@@ -681,18 +698,35 @@ impl Agent {
         Ok(())
     }
 
-    async fn work(self: Arc<Self>, mut chat: Chat, working: Working) {
+    /// Works on the message of the teacher, and then on what they have written meanwhile.
+    async fn work(self: Arc<Self>, mut chat: Chat, mut working: Working) {
+        loop {
+            let ended = self.work_once(&mut chat, &working).await;
+            let Some((going_on, next)) = working.end_or_go_on(ended.err()) else {
+                return;
+            };
+            working = going_on;
+            match self.store_message(chat.id, next.clone()) {
+                Ok(now) => {
+                    chat = now;
+                    working.goes_on();
+                }
+                Err(problem) => return working.gives_back(next, problem),
+            }
+        }
+    }
+
+    async fn work_once(&self, chat: &mut Chat, working: &Working) -> Result<(), Pause> {
         // The name comes beside the work, and nobody waits for it.
         let (id, model) = (chat.id, chat.choice.model);
         let naming = async {
             self.give_name(id, model, &working.stop).await;
             std::future::pending().await
         };
-        let ended = tokio::select! {
-            ended = self.rounds(&mut chat, &working.stop) => ended,
+        tokio::select! {
+            ended = self.rounds(chat, &working.stop) => ended,
             ended = naming => ended,
-        };
-        working.end(ended.err());
+        }
     }
 
     /// Works until the model has said its last word.

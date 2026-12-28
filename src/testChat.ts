@@ -22,6 +22,7 @@ export const talk = (items: Item[], pause: Pause | null = null): Talk => ({
   items,
   live: null,
   pause,
+  next: null,
 });
 
 /** Keeps which messages are on their way and why others could not be sent, as the app does. */

@@ -93,6 +93,10 @@ export function explain(problem: Problem): string {
     case "chatFull":
       return "Dieser Chat hat keinen Platz mehr dafür. Nimm Dateien aus der Nachricht oder beginne " +
         "einen neuen Chat.";
+    // See `MAX_FILES` in `src-tauri/src/agent/added.rs` and `MAX_PLACES` in `src/places.ts`.
+    case "messageFull":
+      return "Eine Nachricht kann höchstens 10 Dateien und 10 markierte Stellen haben. Nimm einige " +
+        "heraus und schick sie danach.";
     case "calendarUnavailable":
       return "Der Kalender lässt sich gerade nicht öffnen. Starte die App noch einmal. Alles andere " +
         "funktioniert ohne ihn.";

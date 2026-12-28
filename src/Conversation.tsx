@@ -1,19 +1,27 @@
 import { Channel } from "@tauri-apps/api/core";
-import { ArrowLeftRight, LoaderCircle, Play, Plug, Square } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { ArrowLeftRight, LoaderCircle, Pencil, Play, Plug, SendHorizontal, X } from "lucide-react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { NAMES } from "./Accounts.tsx";
-import type { AllAttached } from "./Attached.tsx";
+import { type AllAttached, forget } from "./Attached.tsx";
 import {
   type Choice,
   commands,
   type Conversation_Serialize as Talk,
   type Item_Serialize as Item,
+  type NextMessage_Serialize as NextMessage,
   type Progress_Serialize as Progress,
   type Service,
   type Waiting,
 } from "./bindings.ts";
-import { Items, Markdown, type OpenFile } from "./Items.tsx";
-import { MessageField, type NewMessage, PlanInUse, UsageLink } from "./MessageField.tsx";
+import { IconButton } from "./IconButton.tsx";
+import { Items, Markdown, type OpenFile, Said } from "./Items.tsx";
+import {
+  MessageField,
+  type MessageFieldHandle,
+  type NewMessage,
+  PlanInUse,
+  UsageLink,
+} from "./MessageField.tsx";
 import { ModelMenu, useChosen } from "./ModelMenu.tsx";
 import {
   type Access,
@@ -42,6 +50,8 @@ function after(talk: Talk | null, step: Progress): Talk | null {
       return { ...talk, live: { text: live.text + step.value, waiting: null } };
     case "textLost":
       return { ...talk, live: { text: "", waiting: null } };
+    case "next":
+      return { ...talk, next: step.value };
     case "waiting":
       return { ...talk, live: { ...live, waiting: step.value } };
     case "item":
@@ -87,6 +97,35 @@ function nameOfWay(way: Choice, now: Choice): string {
   return way.model === now.model ? `„${EFFORTS[way.effort].full}“` : MODELS[way.model].name;
 }
 
+/** The message that waits until the agent has finished, below everything that was said. */
+function WaitingMessage({ message, onOpenFile, onSendNow, onEdit, onRemove }: {
+  message: NextMessage;
+  onOpenFile: OpenFile;
+  /** Not while the agent already stops for it. */
+  onSendNow?: () => void;
+  onEdit: () => void;
+  onRemove: () => void;
+}) {
+  const files = message.files.map(({ name, preview }) => ({ path: name, preview }));
+  return (
+    <div className="waiting" role="group" aria-label="Wartende Nachricht">
+      <div className="teacher">
+        <Said {...message} files={files} onOpenFile={onOpenFile} />
+      </div>
+      <div className="until-sent">
+        <small>
+          Wird gesendet, wenn der Agent fertig ist{onSendNow && " · Enter: jetzt senden"}
+        </small>
+        {onSendNow && (
+          <IconButton icon={SendHorizontal} name="Jetzt senden (Enter)" onClick={onSendNow} />
+        )}
+        <IconButton icon={Pencil} name="Bearbeiten (↑)" onClick={onEdit} />
+        <IconButton icon={X} name="Entfernen" onClick={onRemove} />
+      </div>
+    </div>
+  );
+}
+
 /** One chat. The agent works on when the teacher leaves it. */
 export function Conversation(
   {
@@ -122,6 +161,9 @@ export function Conversation(
   const [ownProblem, setProblem] = useState<string | null>(null);
   const problem = ownProblem ?? unsent.problems.get(`${chat}`);
   const transcript = useRef<TranscriptHandle>(null);
+  const field = useRef<MessageFieldHandle>(null);
+  /** The teacher has stopped the agent, and it has not ended yet. */
+  const [isStopping, setStopping] = useState(false);
 
   useEffect(() => {
     let isShown = true;
@@ -133,7 +175,10 @@ export function Conversation(
       if (!isShown) return;
       setTalk((talk) => after(talk, step));
       // Then it is not new in the list, and the computer shows no message about it.
-      if (step.kind === "now") see();
+      if (step.kind === "now") {
+        see();
+        setStopping(false);
+      }
     });
     void ask(commands.openChat(chat, progress), explain).then((result) => {
       if (isShown && "message" in result) setProblem(result.message);
@@ -161,10 +206,12 @@ export function Conversation(
   const [chosen, choose] = useChosen(`${chat}`, choices);
   const { mayGoTo, notice } = useNotice(noticed, access.freeGemini);
   const isConnected = (choice: Choice) => access.connected.includes(serviceOf(choice));
-  /** What the next message goes to. */
-  const next = chosen && isConnected(chosen) ? chosen : talk?.choice;
-  const service = next && serviceOf(next);
-  const lost = next !== undefined && !isConnected(next);
+  /** The message that waits until the agent has finished. */
+  const waiting = talk?.next && !talk.next.isReturned ? talk.next : null;
+  /** What the nextChoice message goes to. */
+  const nextChoice = chosen && isConnected(chosen) ? chosen : talk?.next?.choice ?? talk?.choice;
+  const service = nextChoice && serviceOf(nextChoice);
+  const lost = nextChoice !== undefined && !isConnected(nextChoice);
   const live = talk?.live;
 
   /** Does something from which on the agent works with this choice. Says whether it was done. */
@@ -182,14 +229,72 @@ export function Conversation(
     return true;
   };
   const send = async ({ text, places, files }: NewMessage) =>
-    next !== undefined &&
-    await goOn(next, () => commands.sendMessage(chat, next, text, places, files));
+    nextChoice !== undefined &&
+    await goOn(nextChoice, () => commands.sendMessage(chat, nextChoice, text, places, files));
   const resume = (choice: Choice) => goOn(choice, () => commands.continueChat(chat, choice));
 
+  /** Whatever waits goes out as soon as the agent has stopped, so this is also "Jetzt senden". */
   const stop = async () => {
-    const result = await ask(commands.stopChat(chat), explain);
+    if (isStopping) return;
+    setStopping(true);
+    const result = waiting
+      ? await ask(commands.sendNextNow(chat), explain)
+      : await ask(commands.stopChat(chat), explain);
     setProblem("message" in result ? result.message : null);
+    // It was taken back in the same moment, so the agent works on.
+    if ("message" in result || result.data === false) setStopping(false);
   };
+  const stopByKey = useEffectEvent((event: KeyboardEvent) => {
+    if (event.key !== "Escape" || event.repeat || event.isComposing || event.defaultPrevented) {
+      return;
+    }
+    // Everywhere else and in a dialog the key has another meaning, and nobody loses what they are just saying.
+    const { target } = event;
+    const isHere = target === document.body ||
+      target instanceof Element && target.closest(".conversation, .composer") !== null;
+    if (!isHere || document.querySelector("dialog[open]") || speech.speaking) return;
+    event.preventDefault();
+    void stop();
+  });
+  const isWorking = Boolean(live);
+  useEffect(() => {
+    if (!isWorking) return;
+    const onKey = (event: KeyboardEvent) => stopByKey(event);
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [isWorking]);
+
+  /** The message that waits, unless it has gone out just now. */
+  const takeNext = async () => {
+    const result = await ask(commands.takeNext(chat), explain);
+    setProblem("message" in result ? result.message : null);
+    return "message" in result ? null : result.data;
+  };
+  const takeBack = async (isUnwanted = (_: NextMessage) => false) => {
+    // Kept for the case that the teacher goes to another tab before the message is here.
+    const { current } = field;
+    const message = await takeNext();
+    if (!message) return;
+    if (isUnwanted(message)) return forget(message.files);
+    current?.giveBack(message);
+    if (!choices.has(`${chat}`)) choose(message.choice);
+    if (message.problem) unsent.tell(`${chat}`, explain(message.problem));
+  };
+  const edit = async () => {
+    await takeBack();
+    field.current?.focus();
+  };
+  const remove = async () => {
+    field.current?.focus();
+    // One that was sent in the same moment has become a part of it, and the teacher did not mean that one.
+    await takeBack((message) => message.text === waiting?.text);
+  };
+  // The agent has ended without it, for example because of a limit.
+  const returned = talk?.next?.isReturned ? talk.next : null;
+  const takeReturned = useEffectEvent(takeBack);
+  useEffect(() => {
+    if (returned) void takeReturned();
+  }, [returned]);
 
   const openOutside = classId === null ? null : async (path: string) => {
     setProblem(null);
@@ -231,6 +336,15 @@ export function Conversation(
             {live.waiting ? WAITING[live.waiting] : "Der Agent arbeitet …"}
           </p>
         )}
+        {waiting && (
+          <WaitingMessage
+            message={waiting}
+            onOpenFile={onOpenFile}
+            onSendNow={isStopping ? undefined : stop}
+            onEdit={edit}
+            onRemove={remove}
+          />
+        )}
         {talk?.pause && (
           <div role="alert" className="pause">
             <p>
@@ -244,7 +358,7 @@ export function Conversation(
                 type="button"
                 className="primary"
                 disabled={lost || notice !== null}
-                onClick={() => next && resume(next)}
+                onClick={() => nextChoice && resume(nextChoice)}
               >
                 <Play />Weiter
               </button>
@@ -266,6 +380,7 @@ export function Conversation(
       </Transcript>
       {notice}
       <MessageField
+        ref={field}
         hidden={notice !== null}
         place={`${chat}`}
         drafts={drafts}
@@ -275,19 +390,18 @@ export function Conversation(
         marked={marked}
         placeholder="Antworte dem Agenten"
         disabled={!talk || lost}
-        instead={live && (
-          <button
-            type="button"
-            className="primary"
-            onClick={stop}
-          >
-            <Square />Anhalten
-          </button>
-        )}
-        below={next && service && (
+        work={live
+          ? {
+            isStopping,
+            onStop: stop,
+            onSendNow: waiting && !isStopping ? stop : undefined,
+            onTakeBack: waiting ? edit : undefined,
+          }
+          : undefined}
+        below={nextChoice && service && (
           <>
             <ModelMenu
-              choice={next}
+              choice={nextChoice}
               access={access}
               onChoose={choose}
               note="Eine Änderung gilt ab deiner nächsten Nachricht."
@@ -296,7 +410,7 @@ export function Conversation(
               <PlanInUse
                 service={service}
                 freeGemini={access.freeGemini}
-                isNext={talk !== null && !isSame(next, talk.choice)}
+                isNext={talk !== null && !isSame(nextChoice, talk.choice)}
                 onProblem={setProblem}
               />
             )}
@@ -305,23 +419,24 @@ export function Conversation(
         onSend={send}
       >
         {problem && <p role="alert">{problem}</p>}
-        {next && lost && (
+        {nextChoice && lost && (
           <div role="alert">
             <p>
-              Dieser Chat läuft mit {NAMES[serviceOf(next)]}, und das ist nicht mehr verbunden.
+              Dieser Chat läuft mit{" "}
+              {NAMES[serviceOf(nextChoice)]}, und das ist nicht mehr verbunden.
             </p>
             <div className="actions">
-              {otherService(next, access).map((way) => (
+              {otherService(nextChoice, access).map((way) => (
                 <button
                   type="button"
                   key={way.model}
                   onClick={() => choose(way)}
                 >
                   <ArrowLeftRight />
-                  Mit {nameOfWay(way, next)} weitermachen
+                  Mit {nameOfWay(way, nextChoice)} weitermachen
                 </button>
               ))}
-              {connect(serviceOf(next))}
+              {connect(serviceOf(nextChoice))}
             </div>
           </div>
         )}

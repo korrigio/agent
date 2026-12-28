@@ -165,7 +165,7 @@ export function FilesToSend(
 /** The files that belong to a message of the teacher. */
 export const FilesOfMessage = ({ files }: { files: SentFile[] }) => (
   <FileChips
-    files={files.map(({ path, preview }) => ({ key: path, name: nameOf(path), preview }))}
+    files={files.map(({ path, preview }, index) => ({ key: index, name: nameOf(path), preview }))}
   />
 );
 

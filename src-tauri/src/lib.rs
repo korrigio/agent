@@ -203,6 +203,8 @@ fn commands() -> Builder<tauri::Wry> {
             window::send_message,
             window::continue_chat,
             window::stop_chat,
+            window::send_next_now,
+            window::take_next,
             window::see_chat,
             window::copy_answer,
             window::rename_chat,

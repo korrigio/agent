@@ -16,7 +16,7 @@ use crate::files::Version;
 use crate::pages::{Area, PagePicture, PagesError};
 
 /// Places in one message. The window knows it too, see `MAX_PLACES` in `src/places.ts`.
-const MAX_PLACES: usize = 10;
+pub(super) const MAX_PLACES: usize = 10;
 
 /// Why there is no picture of a page.
 const NO_VERSION: &str = "the app does not have this version of the file any more";

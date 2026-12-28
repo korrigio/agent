@@ -60,7 +60,7 @@ beforeEach(() => {
       case "open_chat": {
         const choice = { model: "astra", effort: "balanced" };
         const items = [{ kind: "teacher", origin: null, text: "Hallo.", places: [], files: [] }];
-        const value = { choice, items, live: null, pause: null };
+        const value = { choice, items, live: null, pause: null, next: null };
         return (given.progress as Channel<unknown>).onmessage({ kind: "now", value });
       }
       case "speech_model":

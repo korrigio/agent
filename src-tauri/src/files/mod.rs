@@ -123,6 +123,8 @@ pub enum Problem {
     NotesFull,
     /// The working folder of this chat has no room for what the teacher adds.
     ChatFull,
+    /// More files or marked places than one message can have.
+    MessageFull,
     /// The dates cannot be read or stored. The chats work without them.
     CalendarUnavailable,
     /// This date was changed or deleted since the window has read it.

@@ -72,6 +72,9 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
 - The workspace is ended by closing the input of its guard (`src-tauri/src/child.rs`), never by killing the guard.
 - What chats share is in `src-tauri/src/agent/shared.rs`, behind one lock that is only held for a moment, never while
   something is awaited. The window begins work and then only watches: a step is stored and told under the same lock.
+- A message that the teacher sends while the agent works in the chat waits in `src-tauri/src/agent/next.rs`, not in the window, so that it goes out in every tab. `Working::end_or_go_on`
+  decides under the shared lock whether the work ends or goes on with it: after an answer and after stopping it goes on, so stopping is also "Jetzt senden". After every other end, and when it
+  cannot be stored, the message is marked as returned: it never goes out by itself any more, and the window takes it into the field with `take_next`.
 - What the agent remembers between chats is in `src-tauri/src/agent/notes.rs`. A chat reads and changes only the notes above
   it. The agent never changes a note of the teacher, never brings back one that they deleted, and needs words of the teacher
   for each one. The notes go into every request, so their number and length stay limited. After a talk to get to know the

@@ -13,9 +13,9 @@ use tauri_plugin_dialog::{DialogExt, FileDialogBuilder, FilePath};
 use crate::agent::{
     Added, Agent, Background, CURRICULUM_ENDINGS, ChatEntry, ClassCurricula, Comparison,
     CurriculumProblem, Document, Drawing, FoundChat, HandedOver, LESSON_ENDING, LessonProblem,
-    Level, MarkedDates, MarkedPlace, MarkedWeek, PdfOfDocument, Place, Preparation, Progress,
-    Receiver, SavedYear, SchoolYear, Section, Situation, TEMPLATE_ENDINGS, Taken, Template,
-    TemplateProblem, Unshown, Upcoming, lesson_name,
+    Level, MarkedDates, MarkedPlace, MarkedWeek, NextMessage, PdfOfDocument, Place, Preparation,
+    Progress, Receiver, SavedYear, SchoolYear, Section, Situation, TEMPLATE_ENDINGS, Taken,
+    Template, TemplateProblem, Unshown, Upcoming, lesson_name,
 };
 use crate::ai::{self, Account, Accounts, Ai, Choice};
 use crate::backup::{
@@ -619,7 +619,8 @@ pub async fn begin_chat(
     Ok(chat)
 }
 
-/// Returns as soon as the message is stored. From then on the chat works with this choice.
+/// Returns as soon as the message is stored or waits for the end of the work in the chat. From then on the chat works with this
+/// choice.
 #[tauri::command]
 pub async fn send_message(
     agent: TheAgent<'_>,
@@ -645,6 +646,19 @@ pub async fn continue_chat(agent: TheAgent<'_>, chat: u32, choice: Choice) -> Re
 pub async fn stop_chat(agent: TheAgent<'_>, chat: u32) -> Result<(), Problem> {
     agent.stop(chat);
     Ok(())
+}
+
+/// Lets the message that waits for the end of the work go out at once, for which the agent stops. Says whether one still
+/// waited.
+#[tauri::command]
+pub async fn send_next_now(agent: TheAgent<'_>, chat: u32) -> Result<bool, Problem> {
+    Ok(agent.send_next_now(chat))
+}
+
+/// Takes back the message that waits for the end of the work, unless it has just gone out. The window keeps or forgets its files.
+#[tauri::command]
+pub async fn take_next(agent: TheAgent<'_>, chat: u32) -> Result<Option<NextMessage>, Problem> {
+    Ok(agent.take_next(chat))
 }
 
 /// The teacher has seen how the work in the open chat ended.

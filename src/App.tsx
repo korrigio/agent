@@ -481,6 +481,7 @@ export function App() {
     onRemove: (place: MarkedPlace) => changePlaces((all) => all.filter((one) => one !== place)),
     onSent: (sent: MarkedPlace[]) =>
       changePlaces((all) => all.filter((one) => !sent.includes(one))),
+    onReturned: (returned: MarkedPlace[]) => changePlaces((all) => [...returned, ...all]),
   };
 
   /** A new chat waits in this class with what was taken along or comes from a colleague. */

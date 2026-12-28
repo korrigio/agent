@@ -2116,6 +2116,25 @@ button.more {
   border-radius: 0.75rem;
 }
 
+/* It is not said yet. */
+.waiting {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.waiting .teacher {
+  background: none;
+  border: 1px dashed var(--ink-soft);
+}
+
+.waiting .until-sent {
+  display: flex;
+  gap: 0.25rem;
+  align-items: center;
+  justify-content: end;
+}
+
 .markdown {
   display: flex;
   flex-direction: column;
@@ -2662,8 +2681,15 @@ progress {
   flex: 1 1 12rem;
 }
 
-.below .primary {
+.below .send {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
   margin-left: auto;
+}
+
+.send .icon .lucide {
+  fill: currentColor;
 }
 
 /* The memory in place of the chat: one line below the other, like on a sheet of paper. */

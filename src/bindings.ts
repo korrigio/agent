@@ -110,11 +110,21 @@ export const commands = {
 	watchMessages: (chat: Channel<number | null>, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("watch_messages", { chat }, options)),
 	/** Begins a chat, with or without a class, and returns its number. The agent works on its own from then on. */
 	beginChat: (_class: number | null, choice: Choice, text: string, places: MarkedPlace[], files: number[], background: Background_Deserialize, options?: InvokeOptions) => typedError<number, Problem>(__TAURI_INVOKE("begin_chat", { class: _class, choice, text, places, files, background }, options)),
-	/** Returns as soon as the message is stored. From then on the chat works with this choice. */
+	/**
+	 * Returns as soon as the message is stored or waits for the end of the work in the chat. From then on the chat works with this
+	 * choice.
+	 */
 	sendMessage: (chat: number, choice: Choice, text: string, places: MarkedPlace[], files: number[], options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("send_message", { chat, choice, text, places, files }, options)),
 	/** Goes on after a pause, from then on with this choice. */
 	continueChat: (chat: number, choice: Choice, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("continue_chat", { chat, choice }, options)),
 	stopChat: (chat: number, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("stop_chat", { chat }, options)),
+	/**
+	 * Lets the message that waits for the end of the work go out at once, for which the agent stops. Says whether one still
+	 * waited.
+	 */
+	sendNextNow: (chat: number, options?: InvokeOptions) => typedError<boolean, Problem>(__TAURI_INVOKE("send_next_now", { chat }, options)),
+	/** Takes back the message that waits for the end of the work, unless it has just gone out. The window keeps or forgets its files. */
+	takeNext: (chat: number, options?: InvokeOptions) => typedError<NextMessage_Serialize | null, Problem>(__TAURI_INVOKE("take_next", { chat }, options)),
 	/** The teacher has seen how the work in the open chat ended. */
 	seeChat: (chat: number, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("see_chat", { chat }, options)),
 	/** Copies an answer for other programs, as HTML and as plain text. */
@@ -682,6 +692,8 @@ export type Conversation_Deserialize = {
 	live?: Live_Deserialize | null,
 	/**  Nothing if the agent has finished or is working. */
 	pause?: Pause | null,
+	/**  Goes out when the agent has finished, or belongs into the message field again. */
+	next?: NextMessage_Deserialize | null,
 };
 
 /**  A chat as the window shows it. */
@@ -693,6 +705,8 @@ export type Conversation_Serialize = {
 	live: Live_Serialize | null,
 	/**  Nothing if the agent has finished or is working. */
 	pause: Pause | null,
+	/**  Goes out when the agent has finished, or belongs into the message field again. */
+	next: NextMessage_Serialize | null,
 };
 
 /**  A curriculum as the window shows it. */
@@ -1568,6 +1582,32 @@ export type NextExam_Serialize = {
 	isMinimum: boolean,
 };
 
+export type NextMessage = NextMessage_Serialize | NextMessage_Deserialize;
+
+export type NextMessage_Deserialize = {
+	text: string,
+	/**  What the agent works with from this message on. */
+	choice: Choice,
+	places: MarkedPlace[],
+	files: WaitingFile_Deserialize[],
+	/**  The work ended without it. From then on it never goes out by itself, only from the message field. */
+	isReturned: boolean,
+	/**  Why it could not go out when its time had come. */
+	problem?: Problem | null,
+};
+
+export type NextMessage_Serialize = {
+	text: string,
+	/**  What the agent works with from this message on. */
+	choice: Choice,
+	places: MarkedPlace[],
+	files: WaitingFile_Serialize[],
+	/**  The work ended without it. From then on it never goes out by itself, only from the message field. */
+	isReturned: boolean,
+	/**  Why it could not go out when its time had come. */
+	problem: Problem | null,
+};
+
 export type Note = {
 	/**  Every change gives a new one, so an old number never means another text. */
 	id: number,
@@ -1853,6 +1893,8 @@ export type Problem =
 { kind: "notesFull" } |
 /**  The working folder of this chat has no room for what the teacher adds. */
 { kind: "chatFull" } |
+/**  More files or marked places than one message can have. */
+{ kind: "messageFull" } |
 /**  The dates cannot be read or stored. The chats work without them. */
 { kind: "calendarUnavailable" } |
 /**  This date was changed or deleted since the window has read it. */
@@ -1882,7 +1924,12 @@ export type Progress_Deserialize =
 /**  The text so far does not count: the round failed or was stopped. */
 { kind: "textLost" } | { kind: "item"; value: Item_Deserialize } |
 /**  What the agent waits for from now on. Nothing if it goes on. */
-{ kind: "waiting"; value?: Waiting | null };
+{ kind: "waiting"; value?: Waiting | null } |
+/**
+ *  The message that waits for the end of the work from now on. Nothing if the window took it. When it goes out, the whole chat
+ *  is told.
+ */
+{ kind: "next"; value?: NextMessage_Deserialize | null };
 
 /**  What the window learns about the chat that is open. */
 export type Progress_Serialize =
@@ -1893,7 +1940,12 @@ export type Progress_Serialize =
 /**  The text so far does not count: the round failed or was stopped. */
 { kind: "textLost" } | { kind: "item"; value: Item_Serialize } |
 /**  What the agent waits for from now on. Nothing if it goes on. */
-{ kind: "waiting"; value: Waiting | null };
+{ kind: "waiting"; value: Waiting | null } |
+/**
+ *  The message that waits for the end of the work from now on. Nothing if the window took it. When it goes out, the whole chat
+ *  is told.
+ */
+{ kind: "next"; value: NextMessage_Serialize | null };
 
 /**  How far a lesson or an exam is prepared. */
 export type Readiness =

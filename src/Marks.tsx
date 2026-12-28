@@ -6,7 +6,7 @@ import type { OpenFile } from "./Items.tsx";
 import { describePlace, type Marked } from "./places.ts";
 
 /** The marked places above the message field. Their numbers stand on the pages too. */
-export const MarksToSend = ({ places, onRemove }: Omit<Marked, "onSent">) => (
+export const MarksToSend = ({ places, onRemove }: Pick<Marked, "places" | "onRemove">) => (
   <Marks places={places}>
     {(place, number) => (
       <>

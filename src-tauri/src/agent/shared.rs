@@ -14,8 +14,8 @@ use super::added::WaitingFiles;
 use super::show::Viewed;
 use super::store::{Chat, Ending, Step, Store, short_name};
 use super::{
-    Agent, ChatEntry, ChatState, Conversation, Item, Live, News, Pause, Progress, Waiting,
-    unless_stopped,
+    Agent, ChatEntry, ChatState, Conversation, Item, Live, News, NextMessage, Pause, Progress,
+    Waiting, unless_stopped,
 };
 use crate::ai::Message;
 use crate::backup::BackupProblem;
@@ -60,11 +60,13 @@ impl Default for State {
 }
 
 #[derive(Default)]
-struct Shared {
+pub(super) struct Shared {
     store: Option<Store>,
     running: HashMap<u32, Running>,
     /// Why chats stopped since the app was started.
     pauses: HashMap<u32, Pause>,
+    /// What the teacher has written while the agent worked, by chat.
+    pub(super) next: HashMap<u32, NextMessage>,
     /// Chats that the teacher did not stop themselves and of which the computer has not told them yet.
     ended: Vec<u32>,
     /// The chat that the window shows.
@@ -91,7 +93,7 @@ impl Shared {
         }
     }
 
-    fn tell(&mut self, chat: u32, step: Progress) {
+    pub(super) fn tell(&mut self, chat: u32, step: Progress) {
         if let Some(Running { live, .. }) = self.running.get_mut(&chat) {
             match &step {
                 Progress::Text(text) => {
@@ -100,13 +102,20 @@ impl Shared {
                 }
                 Progress::TextLost | Progress::Item(_) => *live = Live::default(),
                 Progress::Waiting(waiting) => live.waiting = *waiting,
-                Progress::Now(_) => {}
+                Progress::Now(_) | Progress::Next(_) => {}
             }
         }
         if let Some((open, watcher)) = &self.open
             && *open == chat
         {
             watcher(step);
+        }
+    }
+
+    /// A file that is just being saved is still finished.
+    pub(super) fn stop(&self, chat: u32) {
+        if let Some(running) = self.running.get(&chat) {
+            running.stop.cancel();
         }
     }
 
@@ -124,10 +133,11 @@ impl Shared {
             items,
             live,
             pause,
+            next: self.next.get(&chat).cloned(),
         })
     }
 
-    /// The agent has begun or ended to work in a chat.
+    /// The agent has begun or ended to work in a chat, or goes on with the next message.
     fn turned(&mut self, chat: u32) {
         if self.open.as_ref().is_some_and(|(open, _)| *open == chat) {
             match self.conversation(chat) {
@@ -180,6 +190,8 @@ pub struct Working {
     earlier: Option<Pause>,
     /// The teacher learns from the computer how it ended.
     is_news: bool,
+    /// The chat is not among the working ones any more.
+    has_left: bool,
 }
 
 impl Working {
@@ -191,10 +203,55 @@ impl Working {
         }
     }
 
-    /// The work has ended by itself or was stopped.
-    pub fn end(mut self, pause: Option<Pause>) {
-        self.is_news = pause != Some(Pause::Stopped);
-        let mut shared = self.agent.shared();
+    /// The work has ended by itself or was stopped. If a message waits for that, the chat goes on working with it. Both are
+    /// decided under one lock, so that no message comes too late to be seen here and too early to begin a work of its own.
+    pub fn end_or_go_on(mut self, pause: Option<Pause>) -> Option<(Self, NextMessage)> {
+        let agent = self.agent.clone();
+        let mut shared = agent.shared();
+        let waits = |next: &NextMessage| !next.is_returned;
+        if matches!(pause, None | Some(Pause::Stopped))
+            && shared.next.get(&self.chat).is_some_and(waits)
+            && let Some(next) = shared.next.remove(&self.chat)
+        {
+            self.earlier = pause;
+            // The old one can be used up.
+            self.stop = CancellationToken::new();
+            if let Some(running) = shared.running.get_mut(&self.chat) {
+                running.stop = self.stop.clone();
+            }
+            return Some((self, next));
+        }
+        let is_news = pause != Some(Pause::Stopped);
+        self.finish(&mut shared, pause, is_news);
+        None
+    }
+
+    /// The next message is stored, and the agent works on it.
+    pub fn goes_on(&self) {
+        self.agent.shared().turned(self.chat);
+    }
+
+    /// The next message could not be stored, so the work ends after all and the window gets the message back.
+    pub fn gives_back(mut self, next: NextMessage, problem: Problem) {
+        eprintln!(
+            "the next message of chat {} could not be stored: {problem:?}",
+            self.chat
+        );
+        let agent = self.agent.clone();
+        let mut shared = agent.shared();
+        let next = match shared.next.remove(&self.chat) {
+            Some(later) => next.followed_by(later),
+            None => next,
+        };
+        let problem = Some(problem);
+        (shared.next).insert(self.chat, NextMessage { problem, ..next });
+        let pause = self.earlier.take();
+        // Also after stopping: the teacher expects that the agent works on it.
+        self.finish(&mut shared, pause, true);
+    }
+
+    fn finish(&mut self, shared: &mut Shared, pause: Option<Pause>, is_news: bool) {
+        self.is_news = is_news;
         if let Some(pause) = pause {
             shared.pauses.insert(self.chat, pause);
         }
@@ -202,15 +259,15 @@ impl Working {
         if let Err(problem) = marked {
             eprintln!("chat {} could not be marked as new: {problem:?}", self.chat);
         }
-        // `self` is dropped after it, and needs the lock.
-        drop(shared);
+        self.leave(shared);
     }
-}
 
-impl Drop for Working {
-    fn drop(&mut self) {
-        let mut shared = self.agent.shared();
+    fn leave(&mut self, shared: &mut Shared) {
+        self.has_left = true;
         shared.running.remove(&self.chat);
+        if let Some(next) = shared.next.get_mut(&self.chat) {
+            next.is_returned = true;
+        }
         // Under the same lock, so that a chat among those that have ended never works.
         if self.is_news {
             shared.ended.push(self.chat);
@@ -220,8 +277,17 @@ impl Drop for Working {
     }
 }
 
+impl Drop for Working {
+    fn drop(&mut self) {
+        if !self.has_left {
+            let agent = self.agent.clone();
+            self.leave(&mut agent.shared());
+        }
+    }
+}
+
 impl Agent {
-    fn shared(&self) -> MutexGuard<'_, Shared> {
+    pub(super) fn shared(&self) -> MutexGuard<'_, Shared> {
         let shared = self.state.shared.lock();
         shared.unwrap_or_else(PoisonError::into_inner)
     }
@@ -330,7 +396,34 @@ impl Agent {
 
     /// Notes that the agent works in the chat. Only one work at a time in each of them.
     pub(super) fn start(self: &Arc<Self>, chat: u32) -> Result<Working, Problem> {
+        self.start_in(&mut self.shared(), chat)
+    }
+
+    /// The same for this message of the teacher. If the agent works there already, the message waits, after one that waits
+    /// already.
+    pub(super) fn start_or_wait(
+        self: &Arc<Self>,
+        chat: u32,
+        message: &NextMessage,
+    ) -> Result<Option<Working>, Problem> {
         let mut shared = self.shared();
+        let Some(Running { class, .. }) = shared.running.get(&chat) else {
+            return self.start_in(&mut shared, chat).map(Some);
+        };
+        if class.is_none() && !message.places.is_empty() {
+            return Err(Problem::Unknown);
+        }
+        let next = match shared.next.get(&chat) {
+            Some(earlier) => earlier.clone().followed_by(message.clone()),
+            None => message.clone(),
+        };
+        next.check_size()?;
+        shared.next.insert(chat, next.clone());
+        shared.tell(chat, Progress::Next(Some(next)));
+        Ok(None)
+    }
+
+    fn start_in(self: &Arc<Self>, shared: &mut Shared, chat: u32) -> Result<Working, Problem> {
         let class = shared.idle_store(chat)?.head(chat)?.class;
         let stop = CancellationToken::new();
         let running = Running {
@@ -349,14 +442,13 @@ impl Agent {
             stop,
             earlier,
             is_news: false,
+            has_left: false,
         })
     }
 
-    /// Stops the agent in one chat. A file that is just being saved is still finished.
+    /// Stops the agent in one chat.
     pub fn stop(&self, chat: u32) {
-        if let Some(running) = self.shared().running.get(&chat) {
-            running.stop.cancel();
-        }
+        self.shared().stop(chat);
     }
 
     /// Refuses if the agent works in a chat of this class.
@@ -449,8 +541,12 @@ impl Agent {
         let key = store.head(chat)?.key.to_string();
         store.delete(chat)?;
         shared.pauses.remove(&chat);
+        let next = shared.next.remove(&chat);
         shared.tell_list();
         drop(shared);
+        if let Some(next) = next {
+            self.remove_files(&next.file_ids());
+        }
         if let Err(problem) = self.calendar.forget_chat(&key) {
             // Nobody can reach what stays there.
             eprintln!("the changes of chat {chat} in the calendar stay: {problem:?}");

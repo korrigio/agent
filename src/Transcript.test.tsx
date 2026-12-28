@@ -344,6 +344,24 @@ test("leads to the question of the answer that is shown", async () => {
   expect(at("Frage 1")).toBe(0);
 });
 
+test("a message that still waits is not the question of an answer", async () => {
+  const next = {
+    text: "Noch etwas.",
+    choice: { model: "astra" as const, effort: "balanced" as const },
+    places: [],
+    files: [],
+    isReturned: false,
+    problem: null,
+  };
+  await open({
+    ...writing(long(10), [question("Frage 1"), agent("Ja."), question("Frage 2")]),
+    next,
+  });
+  screen.getByText("Noch etwas.");
+  fireEvent.click(button("Meine Frage")!);
+  expect(at("Frage 2")).toBe(0);
+});
+
 test("a short chat needs no buttons", async () => {
   await open(talk([question("Frage"), agent("Antwort")]));
   expect(button("Meine Frage")).toBeNull();

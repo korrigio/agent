@@ -15,6 +15,7 @@ import type {
   LastChange,
   ListedFile_Serialize as ListedFile,
   Listing_Serialize as Listing,
+  NextMessage_Serialize as NextMessage,
   PdfOfDocument,
   Problem,
   Progress_Serialize as Progress,
@@ -74,6 +75,8 @@ let lastChange: LastChange | null;
 let compared: Comparison | Problem | null;
 /** Why a command does not work. */
 let refusals: Record<string, Problem>;
+/** A message that comes back into the field. */
+let taken: NextMessage | null;
 /** What `save_pdf` and `open_to_print` return, one after the other. */
 let pdfs: (PdfOfDocument | Unshown | null)[];
 
@@ -131,6 +134,7 @@ beforeEach(() => {
   draw = drawn;
   lastChange = null;
   compared = null;
+  taken = null;
   refusals = {};
   pdfs = [];
   Element.prototype.scrollIntoView = () => Promise.resolve();
@@ -186,7 +190,7 @@ beforeEach(() => {
       case "open_chat": {
         tell = (step) => (given.progress as Channel<Progress>).onmessage(step);
         const choice = { model: "astra", effort: "balanced" } as const;
-        return tell({ kind: "now", value: { choice, items, live: null, pause: null } });
+        return tell({ kind: "now", value: { choice, items, live: null, pause: null, next: null } });
       }
       case "list_files": {
         const known = given.class === 7 ? geography : maths;
@@ -198,6 +202,8 @@ beforeEach(() => {
           last_change: lastChange,
         } satisfies Listing;
       }
+      case "take_next":
+        return taken;
       case "open_file":
         return opening;
       case "show_history":
@@ -916,6 +922,20 @@ test("a frame on a page goes with the next message, whatever size the page has",
     text: "1 größer, 2 weg.",
     places: [markOf(5, [200, 100, 300, 300]), markOf(6, [900, 900, 100, 100])],
   });
+
+  // It waited for the agent and could not go out.
+  taken = {
+    text: "1 größer.",
+    choice: { model: "astra", effort: "balanced" },
+    places: [markOf(5, [200, 100, 300, 300])],
+    files: [],
+    isReturned: true,
+    problem: null,
+  };
+  tell({ kind: "next", value: taken });
+  await vi.waitFor(() =>
+    expect(frames().map(([page, number]) => [page, number])).toEqual([["5", "1"]])
+  );
 });
 
 test("a click marks a small part of the page and the keyboard the whole one", async () => {

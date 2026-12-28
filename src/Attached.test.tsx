@@ -83,7 +83,7 @@ beforeEach(() => {
       }
       case "open_chat": {
         const choice = { model, effort: "balanced" };
-        const value = { choice, items, live: null, pause: null };
+        const value = { choice, items, live: null, pause: null, next: null };
         return (given.progress as Channel<unknown>).onmessage({ kind: "now", value });
       }
       case "watch_drops":

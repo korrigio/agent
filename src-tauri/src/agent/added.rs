@@ -22,7 +22,7 @@ use crate::pages::{PagesError, ending_of};
 use crate::photo::{self, Photo, Unusable};
 use crate::workspace::File;
 
-/// Files in one message. The window names these three limits too, see `REFUSALS` in `src/problems.ts`.
+/// Files in one message. The window names these three limits too, see `REFUSALS` and `messageFull` in `src/problems.ts`.
 pub(super) const MAX_FILES: usize = 10;
 pub(super) const MAX_FILE_BYTES: u64 = 50 * 1024 * 1024;
 /// All added files of a chat together, so that half of the working folder stays for the agent.
@@ -222,6 +222,17 @@ impl Agent {
         let waiting = self.waiting();
         let files = files.iter().map(|id| waiting.files.get(id).cloned());
         files.collect::<Option<_>>().ok_or(Problem::Unknown)
+    }
+
+    /// How the window shows the files with these numbers.
+    pub(super) fn describe_waiting(&self, files: &[u32]) -> Result<Vec<WaitingFile>, Problem> {
+        let prepared = self.waiting_files(files)?.into_iter().zip(files);
+        let describe = |(file, id): (Arc<Prepared>, &u32)| WaitingFile {
+            id: *id,
+            name: file.name.clone(),
+            preview: file.preview.clone(),
+        };
+        Ok(prepared.map(describe).collect())
     }
 
     /// Puts something else in the place of a waiting file, unless nobody wants it any more.

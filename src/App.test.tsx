@@ -318,6 +318,7 @@ beforeEach(() => {
         items,
         live,
         pause: null,
+        next: null,
       };
       return progress.onmessage({ kind: "now", value });
     }

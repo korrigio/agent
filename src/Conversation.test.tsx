@@ -8,6 +8,8 @@ import type {
   Choice,
   Conversation_Serialize as Talk,
   Item_Serialize as Item,
+  MarkedPlace,
+  NextMessage_Serialize as NextMessage,
   Pause,
   Progress_Serialize as Progress,
   Service,
@@ -15,6 +17,7 @@ import type {
 import { Conversation } from "./Conversation.tsx";
 import { NewChat } from "./NewChat.tsx";
 import { agent, SILENT, talk, WithUnsent } from "./testChat.ts";
+import type { Speech } from "./useSpeech.ts";
 
 const QUESTION: Item = {
   kind: "teacher",
@@ -46,6 +49,18 @@ const now = (value: Talk) => tell({ kind: "now", value });
 /** Why commands do not work. */
 let refusals: Record<string, unknown>;
 let drafts: Map<string, string>;
+/** What the app gives back when the teacher takes back a message. */
+let taken: NextMessage | null;
+/** Whether a message still waits when it shall go out at once. */
+let isWaiting: boolean;
+let attached: AllAttached;
+let speech: Speech;
+const marked = {
+  places: [] as MarkedPlace[],
+  onRemove: vi.fn(),
+  onSent: vi.fn(),
+  onReturned: vi.fn(),
+};
 let choices: Map<string, Choice>;
 /** The services whose notice the teacher has read. */
 let noticed: Service[];
@@ -62,12 +77,19 @@ beforeEach(() => {
   stored = null;
   refusals = {};
   drafts = new Map();
+  taken = null;
+  isWaiting = true;
+  attached = new AllAttached();
+  speech = SILENT;
+  marked.places = [];
   choices = new Map();
   noticed = [...BOTH];
   mockIPC((command, input) => {
     calls.push([command, input as Record<string, unknown>]);
     if (refusals[command]) return Promise.reject(refusals[command]);
     if (command === "begin_chat") return 4;
+    if (command === "take_next") return taken;
+    if (command === "send_next_now") return isWaiting;
     if (command !== "open_chat") return null;
     const { progress } = input as { progress: Channel<Progress> };
     tell = (step) => progress.onmessage(step);
@@ -94,8 +116,8 @@ const alert = () => screen.queryByRole("alert")?.textContent;
 const talking = (connected: Service[], freeGemini: boolean) => ({
   access: { connected, freeGemini },
   drafts,
-  attached: new AllAttached(),
-  speech: SILENT,
+  attached,
+  speech,
   choices,
   noticed: { services: noticed, onRead: events.onRead },
   onConnect: events.onConnect,
@@ -131,6 +153,7 @@ async function show(
           chat={4}
           {...props}
           positions={new Map()}
+          marked={marked}
           onItems={events.onItems}
           classId={7}
           onOpenFile={events.onOpenFile}
@@ -263,9 +286,8 @@ test("shows the steps while the agent works and then the answer", async () => {
   );
   tell({ kind: "item", value: saved });
   await screen.findByText(/Blatt erstellt. Gespeichert:/);
-  // A new message can be prepared, but Enter does not send it yet.
-  write("Und");
-  expect(called("send_message").length).toBe(1);
+  // What the teacher is just writing stays.
+  fireEvent.change(input(), { target: { value: "Und" } });
   const seen = called("see_chat").length;
 
   now(talk([QUESTION, saved, agent("Fertig.")]));
@@ -299,6 +321,178 @@ test("a chat that is opened in the middle of an answer goes on with it", async (
   tell({ kind: "text", value: "inne" });
   await screen.findByText("Ich beginne");
   expect(button("Anhalten")).not.toBeNull();
+});
+
+const PLACE: MarkedPlace = {
+  path: "Globus/a.pdf",
+  version: "a",
+  page: 1,
+  area: { left: 0, top: 0, width: 9, height: 9 },
+};
+const NEXT: NextMessage = {
+  text: "Noch etwas.",
+  choice: ASTRA,
+  places: [],
+  files: [{ id: 5, name: "a.pdf", preview: null }],
+  isReturned: false,
+  problem: null,
+};
+const waiting = () => screen.queryByRole("group", { name: "Wartende Nachricht" });
+
+test("a message can be sent while the agent works, and Enter sends it at once", async () => {
+  stored = working([QUESTION], "Ich beginne");
+  await show();
+  // Nothing waits yet.
+  fireEvent.keyDown(input(), { key: "Enter" });
+  write("Noch etwas.");
+  await vi.waitFor(() => expect(input().value).toBe(""));
+  expect(called("send_message")[0][1]).toMatchObject({ chat: 4, text: "Noch etwas." });
+  tell({ kind: "next", value: NEXT });
+  await vi.waitFor(() => expect(waiting()?.textContent).toMatch(/Noch etwas.*a\.pdf.*Enter/));
+
+  // The key is still held down from sending, and a text in the field is sent as usual.
+  fireEvent.keyDown(input(), { key: "Enter", repeat: true });
+  write("Und das.");
+  await vi.waitFor(() => expect(called("send_message").length).toBe(2));
+  await vi.waitFor(() => expect(input().value).toBe(""));
+  expect(called("stop_chat")).toEqual([]);
+  // Files without a text are not sent, and nothing else happens instead.
+  act(() => attached.change("4", [{ id: 6, name: "b.pdf", preview: null }]));
+  fireEvent.keyDown(input(), { key: "Enter" });
+  expect(called("send_next_now")).toEqual([]);
+  act(() => attached.change("4", []));
+  marked.places = [PLACE];
+  fireEvent.change(input(), { target: { value: " " } });
+  fireEvent.keyDown(input(), { key: "Enter" });
+  expect(called("send_next_now")).toEqual([]);
+  marked.places = [];
+  fireEvent.change(input(), { target: { value: "" } });
+  fireEvent.keyDown(input(), { key: "Enter" });
+  fireEvent.keyDown(input(), { key: "Enter" });
+  await vi.waitFor(() => expect(called("send_next_now")).toEqual([["send_next_now", { chat: 4 }]]));
+  expect(called("stop_chat")).toEqual([]);
+  expect(button("Anhalten").disabled).toBe(true);
+  expect(waiting()?.textContent).not.toMatch(/Enter/);
+
+  now(working([QUESTION, { ...QUESTION, text: "Noch etwas." }]));
+  await vi.waitFor(() => expect(waiting()).toBeNull());
+  expect(button("Anhalten").disabled).toBe(false);
+});
+
+test("Escape stops the agent, but not from a dialog or another place", async () => {
+  stored = working([QUESTION]);
+  await show();
+  const elsewhere = document.body.appendChild(document.createElement("input"));
+  fireEvent.keyDown(elsewhere, { key: "Escape" });
+  elsewhere.remove();
+  const dialog = document.body.appendChild(document.createElement("dialog"));
+  dialog.setAttribute("open", "");
+  fireEvent.keyDown(document.body, { key: "Escape" });
+  dialog.remove();
+  // An open menu only closes.
+  fireEvent.click(menu());
+  fireEvent.keyDown(menu(), { key: "Escape" });
+  expect(called("stop_chat")).toEqual([]);
+  fireEvent.keyDown(input(), { key: "Escape" });
+  await vi.waitFor(() => expect(called("stop_chat").length).toBe(1));
+  now(talk([QUESTION], { kind: "stopped" }));
+  await screen.findByRole("button", { name: "Weiter" });
+  fireEvent.keyDown(input(), { key: "Escape" });
+  expect(called("stop_chat").length).toBe(1);
+});
+
+test("Escape does not stop the agent while the teacher speaks", async () => {
+  stored = working([QUESTION]);
+  speech = { ...SILENT, speaking: { place: "4", phase: "recording" } as Speech["speaking"] };
+  await show();
+  fireEvent.keyDown(document.body, { key: "Escape" });
+  expect(called("stop_chat")).toEqual([]);
+});
+
+test("a message that is just being sent does not take one along that came back", async () => {
+  stored = { ...working([QUESTION]), next: NEXT };
+  taken = NEXT;
+  noticed = ["chatGpt"];
+  choices.set("4", HELIUM);
+  await show(BOTH);
+  write("Zwei.");
+  // The teacher reads the notice of the other service first.
+  await vi.waitFor(() => expect(input().closest("form")!.hidden).toBe(true));
+  fireEvent.click(button("Bearbeiten (↑)"));
+  await vi.waitFor(() => expect(input().value).toBe("Noch etwas.\n\nZwei."));
+  // Chosen later than the one of the message.
+  expect(choices.get("4")).toEqual(HELIUM);
+  fireEvent.click(button("Verstanden"));
+  await vi.waitFor(() => expect(called("send_message")[0][1]).toMatchObject({ text: "Zwei." }));
+  await vi.waitFor(() => expect(input().value).toBe("Noch etwas."));
+  expect(attached.get("4")).toEqual(NEXT.files);
+});
+
+test("a waiting message can be changed or removed", async () => {
+  stored = { ...working([QUESTION]), next: { ...NEXT, choice: HELIUM, places: [PLACE] } };
+  attached.set("4", [{ id: 6, name: "b.pdf", preview: null }]);
+  taken = stored.next;
+  await show(BOTH);
+  // The next one goes to the same model.
+  expect(menu().textContent).toMatch(/Gemini/);
+  // It is no message yet to which the teacher could go back.
+  expect(document.querySelectorAll(".teacher[data-item]").length).toBe(1);
+  fireEvent.change(input(), { target: { value: "Neu." } });
+  fireEvent.keyDown(input(), { key: "ArrowUp" });
+  expect(called("take_next")).toEqual([]);
+  fireEvent.click(button("Bearbeiten (↑)"));
+  await vi.waitFor(() => expect(input().value).toBe("Noch etwas.\n\nNeu."));
+  tell({ kind: "next", value: null });
+  await vi.waitFor(() => expect(waiting()).toBeNull());
+  screen.getByText("a.pdf");
+  // It goes to the same model as before.
+  expect(choices.get("4")).toEqual(HELIUM);
+  expect(attached.get("4")?.map(({ id }) => id)).toEqual([5, 6]);
+  expect(marked.onReturned).toHaveBeenCalledWith([PLACE]);
+  expect(document.activeElement).toBe(input());
+  expect(called("remove_files")).toEqual([]);
+
+  fireEvent.change(input(), { target: { value: "" } });
+  tell({ kind: "next", value: NEXT });
+  await vi.waitFor(() => expect(waiting()).not.toBeNull());
+  // Only just gone out.
+  taken = null;
+  fireEvent.keyDown(input(), { key: "ArrowUp" });
+  await vi.waitFor(() => expect(called("take_next").length).toBe(2));
+  expect(input().value).toBe("");
+  taken = NEXT;
+  fireEvent.click(within(waiting()!).getByRole("button", { name: "Entfernen" }));
+  await vi.waitFor(() => expect(called("remove_files")[0][1]).toEqual({ files: [5] }));
+  expect(input().value).toBe("");
+  // Another message has joined it in the same moment, so nothing is thrown away.
+  taken = { ...NEXT, text: "Noch etwas.\n\nZwei." };
+  fireEvent.click(within(waiting()!).getByRole("button", { name: "Entfernen" }));
+  await vi.waitFor(() => expect(input().value).toBe("Noch etwas.\n\nZwei."));
+  expect(called("remove_files").length).toBe(1);
+});
+
+test("the agent can still be stopped when nothing waited any more", async () => {
+  stored = { ...working([QUESTION]), next: NEXT };
+  await show();
+  isWaiting = false;
+  fireEvent.click(button("Jetzt senden (Enter)"));
+  await vi.waitFor(() => expect(called("send_next_now").length).toBe(1));
+  await vi.waitFor(() => expect(button("Anhalten").disabled).toBe(false));
+  tell({ kind: "next", value: null });
+  await vi.waitFor(() => expect(waiting()).toBeNull());
+  fireEvent.click(button("Anhalten"));
+  await vi.waitFor(() => expect(called("stop_chat").length).toBe(1));
+});
+
+test("a message that did not go out is in the field again", async () => {
+  stored = { ...working([QUESTION]), next: NEXT };
+  taken = { ...NEXT, isReturned: true, problem: { kind: "chatFull" } };
+  await show();
+  now({ ...talk([QUESTION], { kind: "tooManySteps" }), next: taken });
+  await vi.waitFor(() => expect(input().value).toBe("Noch etwas."));
+  expect(called("take_next").length).toBe(1);
+  await screen.findByText(/^Dieser Chat hat keinen Platz mehr dafür/);
+  screen.getByText("a.pdf");
 });
 
 test("stops, says why the agent paused, and goes on", async () => {

@@ -13,6 +13,8 @@ export type Marked = {
   onRemove: (place: MarkedPlace) => void;
   /** These are on their way to the agent. */
   onSent: (places: MarkedPlace[]) => void;
+  /** Their message did not go out and is in the message field again. */
+  onReturned: (places: MarkedPlace[]) => void;
 };
 
 export const describePlace = ({ page, path }: MarkedPlace) => `Seite ${page} in „${nameOf(path)}“`;

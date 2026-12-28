@@ -179,6 +179,8 @@ keyboard reaches it.
   speak instead of typing, up to 15 minutes in one go: the text appears in the message field, where it can be corrected, and is
   never sent by itself. Speech is recognised on the computer, and the recording is not kept. What is needed for that is loaded once,
   about 670 MB, when the teacher first wants to speak, and can be deleted in the settings.
+  While the agent works, the teacher can already send the next message. It waits below the answer and goes out when the agent has finished. Enter in the empty field,
+  Escape or "Anhalten" stops the agent and sends it at once. Until then it can be changed or removed. When the agent could not finish, it is in the message field again.
 - **Right: files and documents.** A panel that opens, closes and changes its width. It shows the folders of the class with a
   search, and the files of this chat first. A click shows the document there, so that one screen is enough. It
   renews itself when the file changes. Editing happens in Word or PowerPoint, one click away. The teacher

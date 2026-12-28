@@ -107,7 +107,7 @@ export function shiftTo(box: HTMLElement, { item, line, offset }: Anchor): numbe
  */
 export function questionAbove(box: HTMLElement, away: boolean): Element | null {
   const edge = box.getBoundingClientRect().top + ROUNDING;
-  const questions = [...box.querySelectorAll(".teacher")];
+  const questions = [...box.querySelectorAll(".teacher[data-item]")];
   const question = away
     ? questions.findLast((one) => one.getBoundingClientRect().top <= edge)
     : questions.at(-1);
