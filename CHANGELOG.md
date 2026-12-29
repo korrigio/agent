@@ -2,6 +2,14 @@
 
 Was in jeder Version neu ist, für Lehrkräfte geschrieben. Der Abschnitt einer Version ist auch der Text ihrer Veröffentlichung auf GitHub, auf korrigio.de/agent und in der App vor der Installation.
 
+## 1.3.0
+
+- **Material nach Inhalt finden:** Der Agent durchsucht jetzt auch die Texte in den Dateien deiner Klasse, zum Beispiel in Word, PowerPoint und PDF. So findet er ein Arbeitsblatt auch dann, wenn der Dateiname nichts verrät. Gescannte Seiten und Bilder kann er so nicht durchsuchen.
+- **Gemeinsamer Ordner für Parallelklassen:** Klicke bei „Klasse bearbeiten“ auf „Mit Parallelklasse teilen“, und beide Klassen benutzen dasselbe Material. Der Agent schlägt dir auf Wunsch vor, welche Dateien dorthin gehören.
+- **Probleme mit einem Klick melden:** Wenn in der App etwas nicht klappt, schlägt dir der Agent eine Meldung an Felix vor. Du kannst sie vorher lesen und ändern. Gesendet wird sie erst, wenn du klickst, ohne deinen Chat und deine Dateien.
+- In der Lösung eines Arbeitsblatts landet keine Antwort mehr unter der falschen Aufgabe.
+- Für alle, die sich damit auskennen: In den Einstellungen kannst du ein eigenes KI-Modell verbinden, zum Beispiel mit Ollama oder LM Studio. Das ist experimentell.
+
 ## 1.2.0
 
 - **Antworten vorlesen:** Klicke unter einer Antwort auf den Lautsprecher, und dein Computer liest sie dir vor, auch Formeln und Tabellen. Du kannst anhalten, zum nächsten Absatz springen und das Tempo wählen. Beim ersten Mal bietet dir die App an, eine Stimme zu laden. Danach verschickt sie zum Vorlesen nichts. In den Einstellungen kannst du festlegen, dass sie jede neue Antwort im offenen Chat von selbst vorliest.
