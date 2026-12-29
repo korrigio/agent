@@ -86,6 +86,8 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
 - Every program that needs much memory waits for its share with `Agent::memory`: all chats together use at most 2 GB.
 - Every operation on files names its class. Paths begin with the name of a folder of that class, also when it
   has only one (`src-tauri/src/files/classes.rs`).
+- Two classes can have the same folder, or one a folder inside a folder of the other. With whom a folder is shared (`LinkedFolder::shared`) is calculated from the paths of all classes and never stored. What only one class
+  needs goes to `Class::own_place`. Of another class the agent gets only the name, and only when they share something. `History::last_change` offers no change that is older than one of the other class to the same file.
 - Only `src-tauri/src/files/` touches the teacher's folders. Nothing there overwrites or deletes a content that is not
   in the history, except what the systems make again by themselves in an emptied folder (`disk::remove_left`). A file that
   only moves is not stored, so an entry in the history does not mean that its content is there (`Entry::restorable`). Every change of a file passes `disk::point()`, where the tests end the app and let the teacher

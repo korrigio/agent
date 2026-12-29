@@ -523,6 +523,8 @@ export function App() {
       <OpenClass
         key={known.id}
         known={known}
+        others={(classes ?? NO_CLASSES).filter(({ id }) => id !== known.id)}
+        talk={talkIn(tab, known.id)}
         isNew={view.kind === "chat" && (view.isNew ?? false)}
         page={view.kind === "notes" || view.kind === "curriculum" || view.kind === "year"
           ? view.kind

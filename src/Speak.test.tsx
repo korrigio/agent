@@ -12,7 +12,7 @@ const CLASS = {
   id: 7,
   name: "8b",
   colour: "blue",
-  folders: [{ name: "8b", location: "/home/ada/8b" }],
+  folders: [{ name: "8b", location: "/home/ada/8b", shared: [] }],
 };
 
 let calls: [string, Record<string, unknown>][];

@@ -13,6 +13,7 @@ import {
   DOCUMENT_ENDINGS,
   type Entry_Serialize as Entry,
   type LastChange,
+  type LinkedFolder_Serialize as LinkedFolder,
   type ListedFile_Serialize as ListedFile,
   type Listing_Serialize as Listing,
 } from "./bindings.ts";
@@ -124,6 +125,9 @@ export function FileList({ listing, ofChat, onShow, onFindFolder, ...rest }:
       folders.filter(({ name }) => !missing.includes(name)).map(({ name }) => tree(name, files)),
     [folders, files, missing],
   );
+  /** With which classes the folders are shared, by their names. */
+  const shared = new Map(folders.map((folder) => [folder.name, sharing(folder)]));
+  const ofOnly = only !== null && shared.get(only);
   const search = useMemo(() => searchIn(files), [files]);
   const found = words.trim() === "" ? null : search(words);
   const used = ofChat.flatMap((path) => files.find((file) => pathOf(file) === path) ?? []);
@@ -180,6 +184,7 @@ export function FileList({ listing, ofChat, onShow, onFindFolder, ...rest }:
             )}
             <section aria-label="Ordner der Klasse">
               {used.length > 0 && <h3>Ordner</h3>}
+              {ofOnly && <p className="shared">{ofOnly}</p>}
               {only === null
                 ? (
                   <ul>
@@ -187,6 +192,7 @@ export function FileList({ listing, ofChat, onShow, onFindFolder, ...rest }:
                       <FolderRow
                         key={root.path}
                         folder={root}
+                        shared={shared.get(root.path)}
                         {...{ open, onToggle }}
                         {...actions}
                       />
@@ -311,7 +317,13 @@ function Contents({ folder, open, onToggle, ...actions }: { folder: Folder } & F
 }
 
 /** What is in a folder is only made when it is open, so that a class can have hundreds of files. */
-function FolderRow({ folder, ...rest }: { folder: Folder } & FolderActions) {
+function FolderRow({ folder, shared, ...rest }:
+  & {
+    folder: Folder;
+    /** With which classes it is shared, in words. */
+    shared?: string | null;
+  }
+  & FolderActions) {
   const isOpen = rest.open.has(folder.path);
   const Icon = isOpen ? FolderOpen : FolderClosed;
   return (
@@ -324,7 +336,10 @@ function FolderRow({ folder, ...rest }: { folder: Folder } & FolderActions) {
       >
         <ChevronRight />
         <Icon />
-        <span>{folder.name}</span>
+        <span>
+          {folder.name}
+          {shared && <small className="shared">{shared}</small>}
+        </span>
         <small>{folder.count}</small>
       </button>
       {isOpen && <Contents folder={folder} {...rest} />}
@@ -432,6 +447,26 @@ function Versions({ entries, busy, onRestore }: {
 
 // "1.10" comes after "1.9", and "10c" after "8b", as teachers number.
 export const { compare } = new Intl.Collator("de", { numeric: true });
+
+const list = new Intl.ListFormat("de");
+export const inWords = (names: string[]) => list.format([...names].sort(compare));
+
+/** With which classes a folder is shared, as the teacher reads it. Nothing if only this class uses it. */
+export function sharing({ shared }: LinkedFolder): string | null {
+  const parts = new Map<string | null, string[]>();
+  for (const { name, part } of shared) parts.set(part, [...parts.get(part) ?? [], name]);
+  const lines = [...parts].sort(([a], [b]) => compare(a ?? "", b ?? "")).map(([part, names]) => {
+    const classes = inWords(names);
+    return part === null
+      ? `Geteilt mit ${classes}`
+      : `Unterordner „${part}“ geteilt mit ${classes}`;
+  });
+  return lines.length === 0 ? null : lines.join(". ");
+}
+
+/** Whether another class uses the whole folder too. */
+export const isWhollyShared = ({ shared }: LinkedFolder) =>
+  shared.some(({ part }) => part === null);
 
 export const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 

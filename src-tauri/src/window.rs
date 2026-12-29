@@ -136,6 +136,31 @@ pub async fn link_folder(
         .await
 }
 
+/// Lets another class use a folder of this one as well.
+#[tauri::command]
+pub async fn share_folder(
+    files: Service<'_>,
+    class: u32,
+    name: String,
+    with: u32,
+) -> Result<(), Problem> {
+    files
+        .with(move |files| files.share_folder(class, &name, with))
+        .await
+}
+
+/// Makes a new folder for both classes and returns its path in the first one.
+#[tauri::command]
+pub async fn make_shared_folder(
+    files: Service<'_>,
+    class: u32,
+    with: u32,
+) -> Result<String, Problem> {
+    files
+        .with(move |files| files.make_shared_folder(class, with))
+        .await
+}
+
 /// The folders of all classes that are not where they were.
 #[tauri::command]
 pub async fn missing_folders(files: Service<'_>) -> Result<Vec<MissingFolder>, Problem> {

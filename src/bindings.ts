@@ -19,6 +19,10 @@ export const commands = {
 	removeClass: (_class: number, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("remove_class", { class: _class }, options)),
 	/** Adds a folder that the teacher chooses to the class. Nothing happens when they cancel. */
 	linkFolder: (_class: number, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("link_folder", { class: _class }, options)),
+	/** Lets another class use a folder of this one as well. */
+	shareFolder: (_class: number, name: string, _with: number, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("share_folder", { class: _class, name, with: _with }, options)),
+	/** Makes a new folder for both classes and returns its path in the first one. */
+	makeSharedFolder: (_class: number, _with: number, options?: InvokeOptions) => typedError<string, Problem>(__TAURI_INVOKE("make_shared_folder", { class: _class, with: _with }, options)),
 	/** The folders of all classes that are not where they were. */
 	missingFolders: (options?: InvokeOptions) => typedError<MissingFolder[], Problem>(__TAURI_INVOKE("missing_folders", undefined, options)),
 	/** The teacher chooses where this folder is now, and the histories of its files go on. Nothing happens when they cancel. */
@@ -1485,6 +1489,8 @@ export type LinkedFolder_Deserialize = {
 	name: string,
 	/**  Where it is, with all links resolved. The teacher sees it, the agent does not. */
 	location: string,
+	/**  The other classes that use it too, for example a parallel one. It follows from the folders of all classes and is never stored. */
+	shared: SharedWith_Deserialize[],
 };
 
 export type LinkedFolder_Serialize = {
@@ -1492,6 +1498,8 @@ export type LinkedFolder_Serialize = {
 	name: string,
 	/**  Where it is, with all links resolved. The teacher sees it, the agent does not. */
 	location: string,
+	/**  The other classes that use it too, for example a parallel one. It follows from the folders of all classes and is never stored. */
+	shared: SharedWith_Serialize[],
 };
 
 export type ListedFile = ListedFile_Serialize | ListedFile_Deserialize;
@@ -1975,6 +1983,8 @@ export type Problem =
 { kind: "folderOverlaps"; files: string[] } |
 /**  None of the files that the app knows from these folders is in the chosen one. */
 { kind: "otherFolder"; files: string[] } |
+/**  The system does not allow a new folder beside these. */
+{ kind: "noFolderBeside"; files: string[] } |
 /**  The agent works in this chat, or in one of this class. */
 { kind: "agentWorks" } |
 /**  The agent can remember no more lines here. */
@@ -2288,6 +2298,27 @@ export type Settings_Serialize = {
 	openTab: TabPage_Serialize | null,
 	/**  The teacher has read what closing a tab does. */
 	tabsExplained: boolean,
+};
+
+/**  Another class that has the same folder, or one around it or inside it. */
+export type SharedWith = SharedWith_Serialize | SharedWith_Deserialize;
+
+/**  Another class that has the same folder, or one around it or inside it. */
+export type SharedWith_Deserialize = {
+	class: number,
+	/**  The name of this class. */
+	name: string,
+	/**  Only this folder below the linked one is shared, with "/" between the parts. Nothing if all of it is. */
+	part?: string | null,
+};
+
+/**  Another class that has the same folder, or one around it or inside it. */
+export type SharedWith_Serialize = {
+	class: number,
+	/**  The name of this class. */
+	name: string,
+	/**  Only this folder below the linked one is shared, with "/" between the parts. Nothing if all of it is. */
+	part: string | null,
 };
 
 /**  One version of a page. */

@@ -140,8 +140,8 @@ export function FilesPanel(
     if (reason) action.setProblem(reason);
   };
 
-  // A folder was added to the class, taken out of it or found in another place.
-  const folders = known.folders.map(({ name, location }) => `${name}/${location}`).join("//");
+  // A folder was added to the class, taken out of it, found in another place or shared with another class.
+  const folders = JSON.stringify(known.folders);
   const listedFolders = useRef(folders);
   useEffect(() => {
     if (listedFolders.current !== folders) void renew();

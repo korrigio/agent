@@ -14,7 +14,7 @@ use unicode_normalization::UnicodeNormalization;
 
 use super::proposal::{Proposal, Stage};
 use super::store::{Chat, Store, Work, WorkFile};
-use super::tools::{Done, EARLIER, explain};
+use super::tools::{Done, EARLIER, describe_shared_files, explain};
 use super::{Agent, Item, Pause};
 use crate::files::{Change, Files, MAX_FILE_BYTES, Problem, Tidied, Version};
 
@@ -127,8 +127,9 @@ fn last_plan(items: Vec<Item>) -> Option<Proposal<Plan>> {
 }
 
 /// Not too many paths of a long list.
-fn some_of(paths: &[String]) -> String {
-    let named = paths.iter().take(MAX_NAMED).cloned().collect::<Vec<_>>();
+pub fn some_of(paths: &[impl AsRef<str>]) -> String {
+    let named = paths.iter().take(MAX_NAMED).map(AsRef::as_ref);
+    let named = named.collect::<Vec<&str>>();
     match paths.len() - named.len() {
         0 => named.join(", "),
         more => format!("{} and {more} more", named.join(", ")),
@@ -432,9 +433,11 @@ impl Agent {
                     given_up => given_up?,
                 }
             }
-            Ok(Some((answer, changes)))
+            let affected = changes.iter().map(|one| one.from.as_str());
+            let shared = describe_shared_files(&files.class(class)?, affected);
+            Ok(Some((answer, changes, shared)))
         };
-        let (answer, changes) = match self.files.with(prepare).await {
+        let (answer, changes, shared) = match self.files.with(prepare).await {
             Ok(Some(prepared)) => prepared,
             Ok(None) => return nothing("Everything is already where you want it.".into()),
             Err(Problem::NameTaken(paths)) => {
@@ -452,10 +455,14 @@ impl Agent {
         let text = format!(
             "The teacher sees the whole plan in the chat now: {} files get another place or name, {} copies are removed, {} \
              new folders. Do not repeat it. Say in a few sentences what the new order is, and ask whether you shall do it. \
-             Nothing has changed yet.",
+             Nothing has changed yet.{}",
             plan.moves.len(),
             plan.copies.len(),
-            plan.new_folders.len()
+            plan.new_folders.len(),
+            match shared.is_empty() {
+                true => String::new(),
+                false => format!("\n{shared}Say as well that the other class is affected."),
+            }
         );
         Ok(Done {
             item: Some(Item::Planned(plan)),

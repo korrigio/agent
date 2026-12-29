@@ -817,19 +817,29 @@ impl Agent {
         }
     }
 
-    /// What is the same in every chat, and then what the agent has to know about this one. Nothing from another class.
+    /// What is the same in every chat, and then what the agent has to know about this one. Nothing from another class, except the name of
+    /// one that shares a folder with this one.
     async fn instructions(&self, chat: &Chat) -> Result<String, Pause> {
         let about = match chat.class {
             Some(id) => {
                 let class = self.files.with(move |files| files.class(id)).await?;
                 let folders = class.folders.iter();
-                let folders: Vec<_> = folders.map(|one| format!("`{}/`", one.name)).collect();
+                let folders =
+                    folders.map(|one| format!("`{}/`{}", one.name, tools::describe_sharing(one)));
+                let folders: Vec<_> = folders.collect();
+                let own = match class.folders.iter().all(|one| one.shared.is_empty()) {
+                    true => String::new(),
+                    false => format!(
+                        ". What is only for this class goes into `{}/`",
+                        class.own_place()?
+                    ),
+                };
                 let offered = match self.store(|store| store.offered_by(id))? {
                     Some(_) => tidy::OFFERED,
                     None => "",
                 };
                 format!(
-                    "It belongs to the class \"{}\" with these folders: {}{offered}",
+                    "It belongs to the class \"{}\" with these folders: {}{own}{offered}",
                     class.name,
                     folders.join(", ")
                 )

@@ -1927,15 +1927,254 @@ fn links_no_folder_inside_another_one() {
     let wide = school.save(class, wide).unwrap();
     assert_eq!(
         (school.last(class), school.last(part)),
-        (Some(wide), Some(answer))
+        (Some(wide), None),
+        "taking the older one back would lose the newer one of the other class"
     );
     assert_eq!(school.files.undo(part, wide), Err(Problem::Unknown));
     school.files.undo(class, wide).unwrap();
+    assert_eq!(school.last(part), Some(answer));
     school.files.undo(class, answer).unwrap();
     assert_eq!(
         (school.read("8b/Globus/a"), school.last(part)),
         ("1".into(), None)
     );
+}
+
+/// With which classes each folder is shared, and which part of it.
+fn shared(school: &School, class: u32) -> Vec<Vec<(u32, Option<String>)>> {
+    let folders = school.files.class(class).unwrap().folders.into_iter();
+    let shared = folders.map(|folder| {
+        let shared = folder.shared.into_iter();
+        shared.map(|with| (with.class, with.part)).collect()
+    });
+    shared.collect()
+}
+
+#[test]
+fn knows_which_folders_other_classes_use_too() {
+    let mut school = School::new(&[
+        ("8a/a", "1"),
+        ("8b/Globus/Karten/a", "1"),
+        ("8bc/a", "1"),
+        ("Beide/Blatt", "1"),
+    ]);
+    let first = school.class(&["8a", "Beide"]);
+    assert_eq!(shared(&school, first), [vec![], vec![]]);
+    let second = school.class(&["8b", "Beide"]);
+    let third = school.class(&["8b/Globus/Karten", "8bc", "Beide"]);
+    let part = Some("Globus/Karten".to_owned());
+    assert_eq!(
+        shared(&school, first),
+        [vec![], vec![(second, None), (third, None)]]
+    );
+    assert_eq!(
+        shared(&school, second),
+        [vec![(third, part)], vec![(first, None), (third, None)]]
+    );
+    assert_eq!(
+        shared(&school, third)[..2],
+        [vec![(second, None)], vec![]],
+        "8bc only begins like 8b"
+    );
+    let known = school.files.class(second).unwrap();
+    let with = |path: &str| {
+        let with = known.shared_with(path).into_iter();
+        with.map(|with| with.class).collect::<Vec<_>>()
+    };
+    assert_eq!(with("Beide/Neu/Blatt"), [first, third]);
+    assert_eq!(with("8b/Globus/Karten/a"), [third]);
+    for own in ["8b/Globus/a", "8b/Globus/Karten 2/a", "8b/a", "fremd/a"] {
+        assert!(with(own).is_empty(), "{own}");
+    }
+
+    school.files.rename_class(third, "8c").unwrap();
+    let name = |school: &School| {
+        let folders = school.files.class(first).unwrap().folders;
+        folders[1].shared.last().map(|with| with.name.clone())
+    };
+    assert_eq!(name(&school), Some("8c".into()));
+    // It ends by itself.
+    school.files.unlink_folder(second, "Beide").unwrap();
+    school.files.remove_class(third).unwrap();
+    assert_eq!(shared(&school, first), [vec![], vec![]]);
+    assert_eq!(shared(&school, second), [vec![]]);
+}
+
+#[test]
+fn knows_where_things_for_one_class_go() {
+    let mut school = School::new(&[("8a/a", "1"), ("8b/a", "1"), ("Beide/a", "1")]);
+    let first = school.class(&["Beide", "8a"]);
+    let place = |school: &School, class| school.files.class(class).unwrap().own_place().unwrap();
+    assert_eq!(place(&school, first), "Beide");
+    let second = school.class(&["Beide"]);
+    assert_eq!(place(&school, first), "8a");
+    // A name that no folder can have.
+    school.files.rename_class(second, "8b/c: Mathe?").unwrap();
+    assert_eq!(place(&school, second), "Beide/Nur 8b-c- Mathe-");
+    let own = format!("{}/Test", place(&school, second));
+    school.save(second, vec![create(&own, "neu")]).unwrap();
+    assert_eq!(school.read("Beide/Nur 8b-c- Mathe-/Test"), "neu");
+    // Only a part of it is shared.
+    let around = school.class(&["8b"]);
+    fs::create_dir(school.path("8b/Teil")).unwrap();
+    school.class(&["8b/Teil"]);
+    assert_eq!(place(&school, around), "8b");
+}
+
+#[test]
+fn makes_a_folder_for_two_classes() {
+    let mut school = School::new(&[("8a/a", "1"), ("8b/a", "1"), ("8a und 8b gemeinsam/x", "1")]);
+    let (second, first) = (school.class(&["8b"]), school.class(&["8a"]));
+    assert_eq!(
+        school.files.make_shared_folder(first, first),
+        Err(Problem::Unknown)
+    );
+    let made = school.files.make_shared_folder(second, first).unwrap();
+    assert_eq!(
+        made, "8a und 8b gemeinsam (2)",
+        "the other one stays as it is"
+    );
+    assert_eq!(school.folders(first), ["8a", &made]);
+    assert_eq!(school.folders(second), ["8b", &made]);
+    assert_eq!(shared(&school, first), [vec![], vec![(second, None)]]);
+    school
+        .save(first, vec![create(&format!("{made}/Blatt"), "neu")])
+        .unwrap();
+    assert_eq!(
+        school.listed(second),
+        [format!("{made}/Blatt"), "8b/a".into()]
+    );
+
+    // Names that no folder can have.
+    school.files.rename_class(first, "8a/c").unwrap();
+    school.files.rename_class(second, "8b: Mathe?").unwrap();
+    let made = school.files.make_shared_folder(first, second).unwrap();
+    assert_eq!(made, "8a-c und 8b- Mathe- gemeinsam");
+
+    // One class has the place around it already.
+    let around = school.class(&[""]);
+    let made = school.files.make_shared_folder(first, around).unwrap();
+    assert_eq!(school.folders(around).len(), 1);
+    assert!(school.folders(first).contains(&made));
+    let part = (first, Some(made));
+    assert!(shared(&school, around)[0].contains(&part));
+}
+
+#[test]
+fn shares_a_folder_that_is_there() {
+    let mut school = School::new(&[("8a/a", "1"), ("8b/a", "1")]);
+    let (first, second) = (school.class(&["8a"]), school.class(&["8b"]));
+    school.files.share_folder(first, "8a", second).unwrap();
+    assert_eq!(school.folders(second), ["8b", "8a"]);
+    assert_eq!(school.listed(second), ["8a/a", "8b/a"]);
+    assert_eq!(
+        school.files.share_folder(first, "8a", second),
+        Err(Problem::FolderOverlaps(named(&["8a"])))
+    );
+    assert_eq!(
+        school.files.share_folder(first, "fehlt", second),
+        Err(Problem::Unknown)
+    );
+    fs::rename(school.path("8b"), school.path("weg")).unwrap();
+    assert_eq!(
+        school.files.share_folder(second, "8b", first),
+        Err(unreadable(&["8b"]))
+    );
+    assert_eq!(
+        school.files.make_shared_folder(second, first),
+        Err(unreadable(&["8b"]))
+    );
+    assert_eq!(school.folders(first), ["8a"]);
+}
+
+/// Either both classes have the new folder, or none of them and there is no folder.
+#[test]
+fn leaves_no_folder_when_it_cannot_be_shared() {
+    let mut school = School::new(&[("8a/a", "1"), ("8b/a", "1")]);
+    let (first, second) = (school.class(&["8a"]), school.class(&["8b"]));
+    let refuse = "CREATE TRIGGER refuse BEFORE INSERT ON folders WHEN NEW.class = 2
+                  BEGIN SELECT RAISE(ABORT, 'no'); END";
+    school.files.history.database.execute_batch(refuse).unwrap();
+    assert_eq!(second, 2);
+    let refused = school.files.make_shared_folder(first, second);
+    assert_eq!(refused, Err(Problem::HistoryUnavailable));
+    assert_eq!(school.folders(first), ["8a"]);
+    assert!(!school.path("8a und 8b gemeinsam").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn says_where_no_folder_can_be_made() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut school = School::new(&[("Laufwerk/8a/a", "1"), ("8b/a", "1")]);
+    let (first, second) = (school.class(&["Laufwerk/8a"]), school.class(&["8b"]));
+    let drive = school.path("Laufwerk");
+    let allow = |mode| {
+        let mode = fs::Permissions::from_mode(mode);
+        fs::set_permissions(&drive, mode).unwrap();
+    };
+    allow(0o555);
+    let refused = school.files.make_shared_folder(first, second);
+    allow(0o755);
+    assert_eq!(refused, Err(Problem::NoFolderBeside(named(&["8a"]))));
+    assert_eq!(school.folders(second), ["8b"]);
+}
+
+/// Two chats of two classes change the same file one after the other.
+#[test]
+fn each_class_can_undo_what_is_in_the_shared_folder() {
+    let mut school = School::new(&[("8a/Test", "1"), ("8b/Test", "1"), ("Beide/a", "1")]);
+    let first = school.class(&["8a", "Beide"]);
+    let second = school.class(&["8b", "Beide"]);
+    let one = school.save(first, vec![edit("Beide/a", "1", "2")]).unwrap();
+    // The other chat still has the old version.
+    let late = school.save(second, vec![edit("Beide/a", "1", "x")]);
+    assert_eq!(late, Err(Problem::Changed(named(&["Beide/a"]))));
+    let two = school
+        .save(second, vec![edit("Beide/a", "2", "3")])
+        .unwrap();
+    assert_eq!([school.last(first), school.last(second)], [Some(two); 2]);
+    school.files.undo(first, two).unwrap();
+    assert_eq!(school.read("Beide/a"), "2");
+    assert_eq!([school.last(first), school.last(second)], [Some(one); 2]);
+    school.files.undo(second, one).unwrap();
+    assert_eq!(school.read("Beide/a"), "1");
+
+    // A sheet for both and a test for one class in one answer: the other class has to see that there is nothing to take back.
+    let older = school
+        .save(second, vec![edit("Beide/a", "1", "2")])
+        .unwrap();
+    let own = school
+        .save(second, vec![edit("8b/Test", "1", "2")])
+        .unwrap();
+    let mixed = vec![edit("Beide/a", "2", "3"), edit("8a/Test", "1", "2")];
+    let mixed = school.save(first, mixed).unwrap();
+    assert_eq!(school.last(first), Some(mixed));
+    assert_eq!(school.last(second), Some(own), "it has no file in common");
+    school.files.undo(second, own).unwrap();
+    assert_eq!(school.last(second), None);
+    school.files.undo(first, mixed).unwrap();
+    assert_eq!(school.last(second), Some(older));
+
+    // An answer that is held back holds back older ones to its other files.
+    let own = school
+        .save(second, vec![edit("8b/Test", "1", "2")])
+        .unwrap();
+    assert_eq!(school.last(second), Some(own));
+    let both = vec![edit("Beide/a", "2", "4"), edit("8b/Test", "2", "4")];
+    let both = school.save(second, both).unwrap();
+    let mixed = vec![edit("Beide/a", "4", "5"), edit("8a/Test", "1", "5")];
+    school.save(first, mixed).unwrap();
+    assert_eq!(
+        school.last(second),
+        None,
+        "{both} changed 8b/Test after {own}"
+    );
+
+    // When the folder is no longer shared, its file and its changes are gone from this class.
+    school.files.unlink_folder(second, "Beide").unwrap();
+    assert_eq!(school.listed(second), ["8b/Test"]);
+    assert_eq!(school.read("Beide/a"), "5");
 }
 
 #[test]

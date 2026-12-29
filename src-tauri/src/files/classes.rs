@@ -3,6 +3,7 @@
 //! that is going on, and two files are never called the same.
 
 use std::fs;
+use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OptionalExtension, params};
@@ -11,7 +12,7 @@ use specta::Type;
 use unicode_normalization::UnicodeNormalization;
 
 use super::history::{History, Transition, path, stored_as_text, text};
-use super::{Files, Problem, names};
+use super::{Files, Problem, disk, names};
 use crate::one_line;
 
 /// Longer is no name for a class.
@@ -81,6 +82,18 @@ pub struct LinkedFolder {
     #[serde(rename = "location", serialize_with = "as_the_teacher_knows_it")]
     #[specta(type = String)]
     pub path: PathBuf,
+    /// The other classes that use it too, for example a parallel one. It follows from the folders of all classes and is never stored.
+    pub shared: Vec<SharedWith>,
+}
+
+/// Another class that has the same folder, or one around it or inside it.
+#[derive(Clone, Debug, PartialEq, Serialize, Type)]
+pub struct SharedWith {
+    pub class: u32,
+    /// The name of this class.
+    pub name: String,
+    /// Only this folder below the linked one is shared, with "/" between the parts. Nothing if all of it is.
+    pub part: Option<String>,
 }
 
 fn as_the_teacher_knows_it<S: Serializer>(path: &Path, to: S) -> Result<S::Ok, S::Error> {
@@ -103,6 +116,11 @@ pub fn is_there(folder: &Path) -> bool {
 }
 
 impl LinkedFolder {
+    /// Whether another class uses all of it. A folder in which only a part is shared still belongs to this class.
+    fn is_wholly_shared(&self) -> bool {
+        self.shared.iter().any(|with| with.part.is_none())
+    }
+
     /// Where it is, as the teacher knows it.
     pub fn location(&self) -> String {
         shown(&self.path)
@@ -142,6 +160,37 @@ impl Class {
         (!parts.is_empty()).then_some((folder, parts))
     }
 
+    /// The other classes for which a file with this path counts as well.
+    pub fn shared_with(&self, path: &str) -> Vec<&SharedWith> {
+        let Some((folder, parts)) = self.split(path) else {
+            return Vec::new();
+        };
+        let is_in = |part: &String| {
+            let part: Vec<&str> = part.split('/').collect();
+            parts.starts_with(&part)
+        };
+        let shared = folder.shared.iter();
+        let shared = shared.filter(|with| with.part.as_ref().is_none_or(is_in));
+        shared.collect()
+    }
+
+    /// The first folder that no other class has as a whole, if there is one.
+    fn own_folder(&self) -> Option<&LinkedFolder> {
+        self.folders
+            .iter()
+            .find(|folder| !folder.is_wholly_shared())
+    }
+
+    /// The folder for what only this class needs. When all are shared, it is a subfolder with its name.
+    pub fn own_place(&self) -> Result<String, Problem> {
+        if let Some(own) = self.own_folder() {
+            return Ok(own.name.clone());
+        }
+        let first = self.folders.first().ok_or(Problem::Unknown)?;
+        let own = names::portable(&format!("Nur {}", self.name));
+        Ok(format!("{}/{own}", first.name))
+    }
+
     /// Whether everything that a plan touches is in the folders of this class.
     pub fn contains(&self, plan: &[Transition]) -> bool {
         paths(plan).all(|path| self.folder_of(path).is_some())
@@ -170,6 +219,12 @@ pub fn paths(plan: &[Transition]) -> impl Iterator<Item = &Path> {
     places.flatten().map(|place| place.path.as_path())
 }
 
+/// This name of a folder, and then the same one with a number. Unlike in `names::numbered`, a dot in it does not begin an ending.
+fn with_numbers(name: &str) -> impl Iterator<Item = String> {
+    let numbered = (2..).map(move |number| format!("{name} ({number})"));
+    std::iter::once(name.to_owned()).chain(numbered)
+}
+
 /// The name for a folder in a class that has these already.
 fn free_name(folder: &Path, linked: &[LinkedFolder]) -> String {
     let folder = dunce::simplified(folder);
@@ -190,9 +245,33 @@ fn free_name(folder: &Path, linked: &[LinkedFolder]) -> String {
         let is_other = |known: &str| names::comparable(known) != names::comparable(name);
         is_other(names::ADDED) && taken.all(is_other)
     };
-    let numbered = (2..).map(|number| format!("{name} ({number})"));
-    let mut names = std::iter::once(name.to_owned()).chain(numbered);
-    names.find(is_free).expect("there is always a next number")
+    with_numbers(name)
+        .find(is_free)
+        .expect("there is always a next number")
+}
+
+/// The name of a folder for these two classes.
+fn name_for(classes: &[Class; 2]) -> String {
+    let mut names = [&classes[0].name, &classes[1].name];
+    names.sort_by_key(|name| names::comparable(name));
+    names::portable(&format!("{} und {} gemeinsam", names[0], names[1]))
+}
+
+/// Makes a folder beside this one, with a number if there is something with the name already.
+fn make_folder(beside: &Path, name: &str) -> io::Result<PathBuf> {
+    let parent = beside.parent().ok_or(ErrorKind::NotFound)?;
+    for name in with_numbers(name) {
+        let folder = parent.join(name);
+        disk::point();
+        match fs::create_dir(&folder) {
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+            made => {
+                made?;
+                return fs::canonicalize(folder);
+            }
+        }
+    }
+    unreachable!("there is always a next number")
 }
 
 /// The folder with all links resolved, if it can be read.
@@ -270,6 +349,53 @@ impl Files {
         add_folder(&self.history.database, class.id, &name, &folder)
     }
 
+    /// Lets another class use a folder of this one as well.
+    pub fn share_folder(&mut self, class: u32, name: &str, with: u32) -> Result<(), Problem> {
+        let folders = self.class(class)?.folders;
+        let folder = folders.into_iter().find(|folder| folder.name == name);
+        let folder = folder.ok_or(Problem::Unknown)?;
+        folder.check()?;
+        self.link_folder(with, &folder.path)
+    }
+
+    /// Makes an empty folder for both classes beside a folder of the first one, and returns its path in that class.
+    pub fn make_shared_folder(&mut self, class: u32, with: u32) -> Result<String, Problem> {
+        if class == with {
+            return Err(Problem::Unknown);
+        }
+        let classes = [self.class(class)?, self.class(with)?];
+        let beside = classes[0].own_folder().or(classes[0].folders.first());
+        let beside = beside.ok_or(Problem::Unknown)?;
+        beside.check()?;
+        let folder = make_folder(&beside.path, &name_for(&classes)).map_err(|cause| {
+            eprintln!("no folder can be made beside a class: {cause}");
+            match Problem::from(cause) {
+                Problem::NoSpace => Problem::NoSpace,
+                _ => Problem::NoFolderBeside(vec![beside.name.clone()]),
+            }
+        })?;
+        let linked = self.link_to_all(&classes, &folder);
+        if linked.is_err() {
+            // Only an empty folder can be removed like this.
+            let _ = fs::remove_dir(&folder);
+        }
+        linked?;
+        self.class(class)?.relative(&folder).ok_or(Problem::Failed)
+    }
+
+    /// A class that has a folder around this one reaches it already.
+    fn link_to_all(&mut self, classes: &[Class], folder: &Path) -> Result<(), Problem> {
+        disk::point();
+        let change = self.history.database.transaction()?;
+        for class in classes {
+            if class.folder_of(folder).is_none() {
+                let name = free_name(folder, &class.folders);
+                add_folder(&change, class.id, &name, folder)?;
+            }
+        }
+        Ok(change.commit()?)
+    }
+
     /// The window does not offer this for the last folder of a class.
     pub fn unlink_folder(&mut self, class: u32, name: &str) -> Result<(), Problem> {
         if self.class(class)?.folders.len() < 2 {
@@ -297,6 +423,7 @@ impl History {
                 Ok(LinkedFolder {
                     name: row.get(0)?,
                     path: path(row, 1)?,
+                    shared: Vec::new(),
                 })
             })?;
             found.push(Class {
@@ -306,8 +433,38 @@ impl History {
                 folders: folders.collect::<Result<_, _>>()?,
             });
         }
+        let all = found.clone();
+        for class in &mut found {
+            for folder in &mut class.folders {
+                folder.shared = sharing_of(class.id, &folder.path, &all);
+            }
+        }
         Ok(found)
     }
+}
+
+/// Which of the other classes reach something in this folder.
+fn sharing_of(own: u32, folder: &Path, all: &[Class]) -> Vec<SharedWith> {
+    let others = all.iter().filter(|class| class.id != own);
+    let shared = others.flat_map(|class| {
+        class.folders.iter().filter_map(|other| {
+            let part = match other.path.strip_prefix(folder) {
+                Ok(below) if below.as_os_str().is_empty() => None,
+                Ok(below) => {
+                    let parts = below.iter().map(|part| part.to_string_lossy());
+                    Some(parts.collect::<Vec<_>>().join("/"))
+                }
+                Err(_) if folder.starts_with(&other.path) => None,
+                Err(_) => return None,
+            };
+            Some(SharedWith {
+                class: class.id,
+                name: class.name.clone(),
+                part,
+            })
+        })
+    });
+    shared.collect()
 }
 
 /// Adds a class that has the name of its folder.

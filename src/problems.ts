@@ -85,6 +85,9 @@ export function explain(problem: Problem): string {
     case "otherFolder":
       return `In diesem Ordner liegt keine der Dateien, die der Agent in ${names(problem.files)} ` +
         "schon bearbeitet hat. Wähle den Ordner, in dem sie jetzt liegen.";
+    case "noFolderBeside":
+      return `Neben ${names(problem.files)} kann die App keinen Ordner anlegen. Wähle hier einen ` +
+        "Ordner, den eine der Klassen schon hat.";
     case "alreadyRunning":
       return "Korrigio Agent ist schon geöffnet. Benutze das andere Fenster.";
     case "agentWorks":

@@ -1,15 +1,16 @@
-import { Check, Folder, FolderPlus, Trash2 } from "lucide-react";
+import { Check, Folder, FolderPlus, FolderSymlink, Trash2 } from "lucide-react";
 import { useId, useState } from "react";
 import type { Colour, LinkedFolder_Serialize as LinkedFolder } from "./bindings.ts";
 import { COLOURS, Dot } from "./ClassDot.tsx";
 import { DeleteQuestion } from "./DeleteQuestion.tsx";
 import { FolderAdvice } from "./FolderAdvice.tsx";
+import { isWhollyShared, sharing } from "./Files.tsx";
 
 /** The app cuts off a longer name, see `MAX_NAME` in `src-tauri/src/files/classes.rs`. */
 const MAX_NAME = 100;
 
 /** The name, the colour and the folders of a class. A new class is only asked for its name. */
-export function EditClass({ name, colour, folders, naming, busy, ...actions }: {
+export function EditClass({ name, colour, folders, naming, busy, onShare, ...actions }: {
   name: string;
   colour: Colour;
   folders: LinkedFolder[];
@@ -18,6 +19,8 @@ export function EditClass({ name, colour, folders, naming, busy, ...actions }: {
   onRename: (name: string) => void;
   onColour: (colour: Colour) => void;
   onLink: () => void;
+  /** Nothing while there is no other class. */
+  onShare: (() => void) | null;
   onUnlink: (folder: string) => void;
   onRemove: () => void;
 }) {
@@ -75,6 +78,7 @@ export function EditClass({ name, colour, folders, naming, busy, ...actions }: {
                   <div>
                     {folder.name}
                     <small>{folder.location}</small>
+                    <Shared folder={folder} />
                   </div>
                   {folders.length > 1 && (
                     <button
@@ -90,10 +94,27 @@ export function EditClass({ name, colour, folders, naming, busy, ...actions }: {
                 </li>
               ))}
             </ul>
+            {folders.every(isWhollyShared) && (
+              <p>
+                Diese Klasse hat keinen Ordner für sich allein. Was nur für sie ist, zum Beispiel
+                eine Prüfung, legt der Agent in einen Unterordner mit ihrem Namen. Du kannst ihr
+                auch einen eigenen Ordner hinzufügen.
+              </p>
+            )}
             <FolderAdvice />
             <button type="button" onClick={onLink} disabled={busy}>
               <FolderPlus />Ordner hinzufügen
             </button>
+            <h2>Parallelklasse</h2>
+            <p>
+              Zwei Klassen können dasselbe Material benutzen.
+              {!onShare && " Lege dafür zuerst die andere Klasse an."}
+            </p>
+            {onShare && (
+              <button type="button" onClick={onShare} disabled={busy}>
+                <FolderSymlink />Mit Parallelklasse teilen
+              </button>
+            )}
           </section>
           {removing
             ? (
@@ -119,4 +140,9 @@ export function EditClass({ name, colour, folders, naming, busy, ...actions }: {
       )}
     </div>
   );
+}
+
+function Shared({ folder }: { folder: LinkedFolder }) {
+  const shared = sharing(folder);
+  return shared && <small className="shared">{shared}</small>;
 }

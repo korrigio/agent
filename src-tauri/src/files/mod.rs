@@ -28,7 +28,7 @@ use specta::Type;
 
 use crate::workspace;
 use classes::paths;
-pub use classes::{Class, Colour, LinkedFolder};
+pub use classes::{Class, Colour, LinkedFolder, SharedWith};
 pub(crate) use copied::{check, convert, is_version, settle};
 pub(crate) use disk::{Unread, read_chosen, write_whole};
 pub(crate) use history::FORMAT as HISTORY_FORMAT;
@@ -117,6 +117,8 @@ pub enum Problem {
     FolderOverlaps(Vec<String>),
     /// None of the files that the app knows from these folders is in the chosen one.
     OtherFolder(Vec<String>),
+    /// The system does not allow a new folder beside these.
+    NoFolderBeside(Vec<String>),
     /// The agent works in this chat, or in one of this class.
     AgentWorks,
     /// The agent can remember no more lines here.

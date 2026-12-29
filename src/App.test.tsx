@@ -33,15 +33,15 @@ const geography: Class = {
   id: 7,
   name: "8b Geografie",
   colour: "blue",
-  folders: [{ name: "Unterricht 8b", location: "/home/ada/Schule/Unterricht 8b" }],
+  folders: [{ name: "Unterricht 8b", location: "/home/ada/Schule/Unterricht 8b", shared: [] }],
 };
 const maths: Class = {
   id: 2,
   name: "10c Mathe",
   colour: "orange",
   folders: [
-    { name: "Mathe", location: "/home/ada/Mathe" },
-    { name: "Prüfungen", location: "/media/stick/Prüfungen" },
+    { name: "Mathe", location: "/home/ada/Mathe", shared: [] },
+    { name: "Prüfungen", location: "/media/stick/Prüfungen", shared: [] },
   ],
 };
 
@@ -104,6 +104,8 @@ type Command =
   | "remove_class"
   | "link_folder"
   | "unlink_folder"
+  | "share_folder"
+  | "make_shared_folder"
   | "missing_folders"
   | "find_folder"
   | "backup_size"
@@ -219,6 +221,8 @@ beforeEach(() => {
     remove_class: () => null,
     link_folder: () => null,
     unlink_folder: () => null,
+    share_folder: () => null,
+    make_shared_folder: () => null,
     missing_folders: () => [],
     find_folder: () => null,
     backup_size: () => ({ whole: 240, withoutVersions: 12 }),
@@ -1193,6 +1197,216 @@ test("a new class can keep the name of its folder and be changed later", async (
   await screen.findByLabelText("Name der Klasse");
   expectAdvice("Ordner hinzufügen");
   screen.getByRole("button", { name: "Klasse entfernen …" });
+});
+
+/** 8b with a parallel class, which has two folders. */
+const parallel: Class = {
+  id: 3,
+  name: "8a Geografie",
+  colour: "green",
+  folders: [
+    { name: "8a", location: "/home/ada/Schule/8a", shared: [] },
+    { name: "Karten", location: "/home/ada/Schule/Karten", shared: [] },
+  ],
+};
+const BOTH = "8a Geografie und 8b Geografie gemeinsam";
+const sharedWith = ({ id, name }: Class, part: string | null = null) => ({ class: id, name, part });
+const withFolder = (one: Class, other: Class): Class => ({
+  ...one,
+  folders: [...one.folders, {
+    name: BOTH,
+    location: `/home/ada/Schule/${BOTH}`,
+    shared: [sharedWith(other)],
+  }],
+});
+
+/** Opens the dialog for the parallel class of the open one. */
+async function openSharing() {
+  await click("Klasse bearbeiten");
+  await click("Mit Parallelklasse teilen");
+  return within(await screen.findByRole("dialog", { name: "Mit Parallelklasse teilen" }));
+}
+const options = () =>
+  screen.getAllByRole<HTMLInputElement>("radio", { name: /gemeinsamen Ordner|Ordner von/ })
+    .map((
+      one,
+    ) => [one.closest("label")!.querySelector("span")!.firstChild!.textContent, one.checked]);
+const shareWith = async (name: string) => {
+  fireEvent.click(screen.getByRole("combobox", { name: /^Teilen mit:/ }));
+  fireEvent.click(await screen.findByRole("option", { name }));
+};
+
+test("two parallel classes get a new folder, and the agent can suggest what belongs there", async () => {
+  answers.list_classes = () => [geography, parallel, maths];
+  answers.make_shared_folder = () => {
+    answers.list_classes = () => [
+      withFolder(geography, parallel),
+      withFolder(parallel, geography),
+      maths,
+    ];
+    return BOTH;
+  };
+  answers.begin_chat = () => 9;
+  await start();
+  const dialog = await openSharing();
+  const share = () => dialog.getByRole<HTMLButtonElement>("button", { name: "Ordner teilen" });
+  expect(share().disabled).toBe(true);
+  expect(dialog.queryAllByRole("radio")).toEqual([]);
+  await shareWith("8a Geografie");
+  expect(options()).toEqual([
+    ["Einen neuen gemeinsamen Ordner", true],
+    ["Unterricht 8b", false],
+    ["8a", false],
+    ["Karten", false],
+  ]);
+  fireEvent.click(share());
+  await dialog.findByText(/^8a Geografie und 8b Geografie haben jetzt den gemeinsamen Ordner/);
+  expect(called("make_shared_folder")).toEqual([
+    ["make_shared_folder", { class: 7, with: 3 }],
+  ]);
+  chats = [chat(9, { state: "working" })];
+  fireEvent.click(dialog.getByRole("button", { name: "Material vorschlagen lassen" }));
+  await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  const [, begun] = called("begin_chat")[0] as [string, { class: number; text: string }];
+  expect(begun.class).toBe(7);
+  expect(begun.text).toContain(`den Ordner „${BOTH}“ mit 8a Geografie.`);
+  act(() => tellChats());
+  await screen.findByRole("tab", { selected: true, name: /Chat 9/ });
+});
+
+test("a folder that is there already can be shared from both sides", async () => {
+  answers.list_classes = () => [geography, parallel];
+  await start();
+  for (
+    const [name, input] of [
+      ["Unterricht 8b", { class: 7, name: "Unterricht 8b", with: 3 }],
+      ["Karten", { class: 3, name: "Karten", with: 7 }],
+    ] as const
+  ) {
+    // With only one other class it is chosen already.
+    const dialog = await openSharing();
+    fireEvent.click(dialog.getByRole("radio", { name: new RegExp(`^${name}`) }));
+    fireEvent.click(dialog.getByRole("button", { name: "Ordner teilen" }));
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(called("share_folder").at(-1)).toEqual(["share_folder", input]);
+    await isReady();
+    await click("Klasse bearbeiten");
+  }
+  expect(called("make_shared_folder")).toEqual([]);
+
+  // The panel with the files says it at once, also when the window was never left.
+  expect(document.querySelector(".files-list .shared")).toBeNull();
+  const [folder] = geography.folders;
+  const both = { ...geography, folders: [{ ...folder, shared: [sharedWith(parallel)] }] };
+  answers.share_folder = () => {
+    answers.list_classes = () => [both, parallel];
+    answers.list_files = () => ({ ...listing, ...both });
+    return null;
+  };
+  const dialog = await openSharing();
+  fireEvent.click(dialog.getByRole("radio", { name: /^Unterricht 8b/ }));
+  fireEvent.click(dialog.getByRole("button", { name: "Ordner teilen" }));
+  await vi.waitFor(() =>
+    expect(document.querySelector(".files-list .shared")?.textContent)
+      .toBe("Geteilt mit 8a Geografie")
+  );
+});
+
+test("without a connected service nothing is offered for a new folder", async () => {
+  accounts = { chatGpt: NONE, gemini: NONE, own: NONE, ownModel: null };
+  answers.list_classes = () => [geography, parallel];
+  answers.make_shared_folder = () => BOTH;
+  await start();
+  const dialog = await openSharing();
+  fireEvent.click(dialog.getByRole("button", { name: "Ordner teilen" }));
+  fireEvent.click(await dialog.findByRole("button", { name: "Fertig" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("a third class is offered the folder that the others share", async () => {
+  const third: Class = { ...geography, id: 4, name: "8c Geografie" };
+  answers.list_classes = () => [
+    withFolder(geography, parallel),
+    withFolder(parallel, geography),
+    third,
+  ];
+  await start("8c Geografie");
+  await openSharing();
+  await shareWith("8a Geografie");
+  expect(options().find(([, isChosen]) => isChosen)).toEqual([BOTH, true]);
+  fireEvent.click(screen.getByRole("button", { name: "Abbrechen" }));
+  // The two that share it already are not asked for it again.
+  await click("8b Geografie");
+  await openSharing();
+  await shareWith("8a Geografie");
+  expect(options().map(([name]) => name)).not.toContain(BOTH);
+  expect(options()[0]).toEqual(["Einen neuen gemeinsamen Ordner", true]);
+});
+
+test("says where no folder can be made and lets the teacher choose another one", async () => {
+  answers.list_classes = () => [geography, parallel];
+  const problem: Problem = { kind: "noFolderBeside", files: ["Unterricht 8b"] };
+  answers.make_shared_folder = fail(problem);
+  await start();
+  const dialog = await openSharing();
+  fireEvent.click(dialog.getByRole("button", { name: "Ordner teilen" }));
+  expect((await dialog.findByRole("alert")).textContent).toBe(explain(problem));
+  expect(explain(problem)).toContain("„Unterricht 8b“");
+  fireEvent.click(dialog.getByRole("radio", { name: /^Karten/ }));
+  const gone: Problem = { kind: "folderUnreadable", files: ["Karten"] };
+  answers.share_folder = fail(gone);
+  fireEvent.click(dialog.getByRole("button", { name: "Ordner teilen" }));
+  await dialog.findByText(explain(gone));
+  answers.share_folder = () => null;
+  fireEvent.click(dialog.getByRole("button", { name: "Ordner teilen" }));
+  await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+test("a class says what it shares and when it has nothing for itself", async () => {
+  const third: Class = { ...parallel, id: 4, name: "10a Geografie" };
+  const only = (shared: Class["folders"][0]["shared"]) => () => [
+    { ...geography, folders: [{ ...geography.folders[0], shared }] },
+    parallel,
+  ];
+  const nothingOwn = /^Diese Klasse hat keinen Ordner für sich allein/;
+  answers.list_classes = only([sharedWith(third), sharedWith(parallel, "Globus")]);
+  await start();
+  await click("Klasse bearbeiten");
+  screen.getByText("Geteilt mit 10a Geografie. Unterordner „Globus“ geteilt mit 8a Geografie");
+  screen.getByText(nothingOwn);
+  answers.list_classes = only([sharedWith(parallel, "Globus")]);
+  fireEvent.focus(globalThis.window);
+  await screen.findByText("Unterordner „Globus“ geteilt mit 8a Geografie");
+  expect(screen.queryByText(nothingOwn)).toBeNull();
+});
+
+test("the panel with the files says which folder is shared", async () => {
+  await start();
+  await vi.waitFor(() => expect(listed()).toEqual(closedFiles));
+  expect(document.querySelector(".files-list .shared")).toBeNull();
+  // The list is read again as soon as the class shares something, and one folder has no row for it.
+  const [folder] = geography.folders;
+  const alone = { ...geography, folders: [{ ...folder, shared: [sharedWith(parallel)] }] };
+  answers.list_classes = () => [alone, parallel];
+  answers.list_files = () => ({ ...listing, ...alone });
+  fireEvent.focus(globalThis.window);
+  await screen.findByText("Geteilt mit 8a Geografie");
+  expect(listed()).toEqual(closedFiles);
+  const two = withFolder(geography, parallel);
+  answers.list_classes = () => [two, parallel];
+  answers.list_files = () => ({ ...listing, ...two });
+  fireEvent.focus(globalThis.window);
+  await vi.waitFor(() =>
+    expect(listed()).toEqual(["Unterricht 8b3", `${BOTH}Geteilt mit 8a Geografie0`])
+  );
+});
+
+test("a single class says how it can share its folder", async () => {
+  answers.list_classes = () => [geography];
+  await start();
+  await click("Klasse bearbeiten");
+  screen.getByText(/Lege dafür zuerst die andere Klasse an/);
+  expect(screen.queryByRole("button", { name: "Mit Parallelklasse teilen" })).toBeNull();
 });
 
 /** When the teacher comes back twice, the first question gets its answer only after the second one. */
@@ -2998,7 +3212,7 @@ test("a folder that has moved is chosen again beside the chat", async () => {
   answers.list_files = () => ({ ...listing, files: [], missing: ["Unterricht 8b"] });
   await start();
   answers.find_folder = () => {
-    const folders = [{ name: "Unterricht 8b", location: "/home/ada/neu" }];
+    const folders = [{ name: "Unterricht 8b", location: "/home/ada/neu", shared: [] }];
     answers.list_classes = () => [{ ...geography, folders }, maths];
     answers.list_files = () => listing;
     return null;

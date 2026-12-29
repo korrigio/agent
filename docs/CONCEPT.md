@@ -389,6 +389,20 @@ from the history. Files that are only similar are named and never removed. Folde
 come back with the undo. A file that only moves is not stored in the history: its content is in the folder the whole time. If
 the teacher edits it afterwards, taking the change back keeps their work.
 
+## Two parallel classes
+
+Many teachers have the same subject in 8a and 8b and want the same material in both, with small differences and other tests. Then a folder belongs to both classes.
+
+- **From one folder each to a shared one:** "Mit Parallelklasse teilen" in "Klasse bearbeiten" makes a new folder beside those of the class and links it to both. Each class keeps its own folders, and no
+  file moves by this. If the teacher likes, the agent then suggests which material belongs there; it goes there only after they agreed to the plan. Whoever has everything in one folder already shares that one instead.
+- **What is shared is always said:** at the folders of the class and in the panel with the files, with the name of the other class. The agent gets the same, and nothing else of the other class.
+- **What goes where:** material for both goes into the shared folder. Tests and versions for one class go into a folder that only this class has, or into a subfolder with its name when it has none.
+- **A change to a shared file counts for both.** When it is not clear for whom the teacher wants it, the agent asks. A version for one class is a file of its own, and the shared one stays as it is.
+- **Undoing belongs to the file.** Each class can take back a change that lies completely in its folders. The app does not offer an older change when the other class has changed the same file since then.
+- Chats, memory, dates, lessons, the curriculum and the plan of the school year stay separate, because one class can be ahead of the other.
+
+This is for two classes at the same time. For a lesson that is used again now and then there is "The same lesson in another class".
+
 ## Backup and a new computer
 
 Everything that the app has learned is on one computer. The settings therefore have the point "Sicherung": one click saves the

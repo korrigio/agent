@@ -169,6 +169,8 @@ fn commands() -> Builder<tauri::Wry> {
             window::colour_class,
             window::remove_class,
             window::link_folder,
+            window::share_folder,
+            window::make_shared_folder,
             window::missing_folders,
             window::find_folder,
             window::unlink_folder,

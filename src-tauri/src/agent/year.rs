@@ -308,7 +308,7 @@ impl Agent {
             .change_year(class, day, state, &now, seen, change)
     }
 
-    /// Saves the plan as a Word file in the first folder of the class. `replaces` is the version of a file with this name that the
+    /// Saves the plan as a Word file where things for only this class go, see `Class::own_place`. `replaces` is the version of a file with this name that the
     /// teacher wants to have replaced.
     pub async fn save_year(
         &self,
@@ -319,13 +319,12 @@ impl Agent {
         self.enter().await?;
         let plan = self.year(class, Some(year)).await?.plan;
         let known = self.files.with(move |files| files.class(class)).await?;
-        let folder = known.folders.first().ok_or(Problem::Unknown)?;
+        let folder = known.own_place()?;
         let subject = self.store(|store| store.subject(Some(class)))?;
         let today = self.calendar.today()?;
         let name = name_of(&plan.year);
         let path = format!(
-            "{}/Stoffverteilungsplan {}.docx",
-            folder.name,
+            "{folder}/Stoffverteilungsplan {}.docx",
             name.replace('/', "-")
         );
 

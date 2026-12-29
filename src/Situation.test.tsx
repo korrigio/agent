@@ -132,7 +132,7 @@ beforeEach(() => {
   };
   situation = nothing;
   files = {
-    folders: [{ name: "8b", location: "/8b" }],
+    folders: [{ name: "8b", location: "/8b", shared: [] }],
     files: ["Folien.pptx", "Karte.pdf"].map((name) => ({
       folder: "8b/Globus",
       name,

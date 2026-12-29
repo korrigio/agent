@@ -2211,6 +2211,137 @@ async fn a_chat_does_not_reach_the_folder_of_another_class() {
     assert_eq!(now.items[..first.items.len()], first.items);
 }
 
+/// What the model gets before the conversation.
+fn instructions(request: &Value) -> &str {
+    let text = request["systemInstruction"]["parts"][0]["text"].as_str();
+    text.expect("every request has instructions")
+}
+
+/// Two parallel classes with a folder of their own and one for both. The agent learns what is shared and with whom, and nothing else of
+/// the other class.
+#[tokio::test]
+async fn knows_what_a_parallel_class_uses_too() {
+    let world = World::new(vec![]).await;
+    let second = world.class;
+    let first = new_class(&world.agent, world.root.path().join("8a")).await;
+    world.put_files(&[("Test.txt", "Test der 8b"), ("Kopie.txt", "Blatt")]);
+    std::fs::write(world.root.path().join("8a/geheim.txt"), "Test der 8a").unwrap();
+
+    // Until they share something, a class does not even know that there is another one.
+    world.then(vec![call("list_files", json!({})), say("Gut.")]);
+    world.finish("Was ist da?").await;
+    assert!(!world.results()[0].contains("hared with"));
+    for request in world.requests() {
+        let chat = instructions(&request).split("# This chat").nth(1).unwrap();
+        assert!(!chat.contains("8a") && !chat.contains("only for this class goes"));
+    }
+
+    let make = move |files: &mut Files| files.make_shared_folder(second, first);
+    let both = world.agent.files.with(make).await.unwrap();
+    assert_eq!(both, "8a und 8b gemeinsam");
+    let sheet = format!("{both}/Blatt.txt");
+    std::fs::write(world.root.path().join(&sheet), "Blatt").unwrap();
+
+    // The first class has a note and an exam.
+    world.then(vec![
+        remember("class", "Mag Stationen", "Stationen", json!({})),
+        enter("Globustest", &in_days(5), "Stationen", json!({})),
+        call("open_files", json!({ "paths": [&sheet, "8a/geheim.txt"] })),
+        call(
+            "run_python",
+            json!({ "code": format!("open({sheet:?}, 'a').write(' eins')") }),
+        ),
+        save(&[&sheet]),
+        say("Fertig."),
+    ]);
+    let (chat, work) = world.begin(Some(first), "Stationen, bitte.").await;
+    work.await.unwrap();
+    assert_eq!(world.shown(chat).await.pause, None);
+    let results = world.results();
+    let shared = |class: &str, paths: &str| {
+        format!("Shared with the class \"{class}\", so a change counts there too: {paths}.")
+    };
+    assert!(results[2].contains(&shared("8b", &sheet)), "{results:#?}");
+    assert!(results[4].starts_with("Saved"), "{results:#?}");
+    let read = || std::fs::read_to_string(world.root.path().join(&sheet)).unwrap();
+    assert_eq!(read(), "Blatt eins");
+
+    // The second one sees the sheet, but neither of these.
+    let before = world.requests().len();
+    world.then(vec![
+        call("list_files", json!({})),
+        call("read_calendar", json!({})),
+        call("open_files", json!({ "paths": [&sheet, "8b/Test.txt"] })),
+        call("open_files", json!({ "paths": ["8a/geheim.txt"] })),
+        call(
+            "run_python",
+            json!({ "code": format!("open({sheet:?}, 'a').write(' zwei')") }),
+        ),
+        save(&[&sheet]),
+        say("Fertig."),
+    ]);
+    world.finish("Mach das Blatt leichter.").await;
+    let results = world.results();
+    let results = &results[results.len() - 6..];
+    let sharing = format!("{both}/ (shared with the class \"8a\")\n");
+    assert!(
+        results[0].contains(&format!("8b/\n{sharing}")),
+        "{results:#?}"
+    );
+    assert!(results[2].contains(&shared("8a", &sheet)), "{results:#?}");
+    assert!(results[3].contains("is not allowed"));
+    assert!(results[5].starts_with("Saved"), "{results:#?}");
+    assert_eq!(read(), "Blatt eins zwei");
+    for request in &world.requests()[before..] {
+        let told = instructions(request);
+        let folders = format!(
+            "`8b/`, `{both}/` (shared with the class \"8a\"). What is only for this class goes into `8b/`"
+        );
+        assert!(told.contains(&folders), "{told}");
+        for foreign in ["Mag Stationen", "Globustest", "Test der 8a"] {
+            assert!(!request.to_string().contains(foreign), "{foreign}");
+        }
+    }
+
+    // One takes its change back, and then the other one.
+    for (class, left) in [(second, "Blatt eins"), (first, "Blatt")] {
+        let undo = move |files: &mut Files| {
+            let listed = serde_json::to_value(files.list(class)?).unwrap();
+            let last = listed["last_change"]["answer"].as_u64().unwrap();
+            files.undo(class, last as u32)
+        };
+        world.agent.files.with(undo).await.unwrap();
+        assert_eq!(read(), left);
+    }
+
+    // What the plan would change for the other class as well.
+    world.then(vec![
+        plan(
+            &[goes_into(&both, &[("8b/Test.txt", "")])],
+            &["8b/Kopie.txt"],
+        ),
+        plan(&[goes_into("8b", &[(&sheet, "Neu.txt")])], &[]),
+        say("Soll ich?"),
+    ]);
+    world.finish("Räum auf.").await;
+    let results = world.results();
+    let [own, foreign] = &results[results.len() - 2..] else {
+        unreachable!("there are two")
+    };
+    assert!(own.contains("1 copies are removed"), "{own}");
+    assert!(!own.contains("Shared with"), "{own}");
+    let told = format!("{}\nSay as well", shared("8a", &sheet));
+    assert!(foreign.contains(&told), "{foreign}");
+
+    // It ends as soon as the folder is taken out of the other class.
+    let unlink = world.agent.unlink_folder(first, both.clone()).await;
+    unlink.unwrap();
+    world.then(vec![call("list_files", json!({})), say("Gut.")]);
+    world.finish("Und jetzt?").await;
+    let listed = world.results().pop().unwrap();
+    assert!(listed.contains(&both) && !listed.contains("hared with"));
+}
+
 /// The drive with one of two folders is not connected. The chat works on with the other one and forgets nothing.
 #[tokio::test]
 async fn goes_on_while_one_folder_cannot_be_reached() {
@@ -8380,7 +8511,15 @@ async fn saves_the_plan_of_a_school_year_as_a_word_file() {
     let undo = move |files: &mut Files| files.undo(class, answer);
     world.agent.files.with(undo).await.unwrap();
     assert_eq!(std::fs::read(world.path(&name)).unwrap(), own);
-    assert_eq!(world.files(), [name]);
+    assert_eq!(world.files(), std::slice::from_ref(&name));
+
+    // The plan of one class never takes the place of the plan of another one with the same folder.
+    let other = new_class(&world.agent, world.root.path().join("9c")).await;
+    let share = move |files: &mut Files| files.share_folder(class, "8b", other);
+    world.agent.files.with(share).await.unwrap();
+    let saved = save(None).await.unwrap();
+    let path = format!("8b/Nur 8b/{name}");
+    assert_eq!(saved, SavedYear::Saved { path });
 }
 
 #[tokio::test]

@@ -6,11 +6,13 @@ import {
   commands,
 } from "./bindings.ts";
 import { BarLink } from "./Bar.tsx";
+import type { TalkProps } from "./BeginTalk.tsx";
 import { ChatList, latestOf } from "./ChatList.tsx";
 import { ClassDot } from "./ClassDot.tsx";
 import { EditClass } from "./EditClass.tsx";
 import { IconButton } from "./IconButton.tsx";
 import { NewChatButton } from "./NewChatButton.tsx";
+import { ShareFolder } from "./ShareFolder.tsx";
 import { ask, explain } from "./problems.ts";
 import type { View } from "./tabs.ts";
 import { changeAnd, useAction } from "./useAction.ts";
@@ -30,9 +32,13 @@ export type OpenProps = {
 };
 
 /** The open class with its chats. Its files are in the panel on the other side, see `FilesPanel`. */
-export function OpenClass({ known, isNew, page, onChanged, onRemoved, ...props }: {
+export function OpenClass({ known, others, talk, isNew, page, onChanged, onRemoved, ...props }: {
   /** The class as the list of all classes knows it. */
   known: Class;
+  /** All other classes. */
+  others: Class[];
+  /** What a chat needs that begins here. Nothing without a connected service. */
+  talk: TalkProps | null;
   /** It was just made and has only the name of its folder. */
   isNew: boolean;
   /** The page of the class that is open, if it is not one of its chats. */
@@ -45,6 +51,7 @@ export function OpenClass({ known, isNew, page, onChanged, onRemoved, ...props }
   const { chats, chat, inTabs, onGo, onOpenChat, onDeleted } = props;
   const [editing, setEditing] = useState(isNew);
   const [naming, setNaming] = useState(isNew);
+  const [sharing, setSharing] = useState(false);
   const { busy, problem, run } = useAction();
   const change = changeAnd(run, onChanged);
   const title = useRef<HTMLDivElement>(null);
@@ -69,80 +76,99 @@ export function OpenClass({ known, isNew, page, onChanged, onRemoved, ...props }
   const own = chats.filter((one) => one.class === id);
   const agentWorks = own.some((one) => one.state === "working");
   return (
-    <div className="open-class" aria-busy={busy}>
-      <div className="title" ref={title}>
-        <ClassDot classId={id} />
-        <h1>{name}</h1>
-        {!editing && (
-          <NewChatButton classId={id} isHere={chat === null && page === null} onGo={onGo} />
-        )}
-        <IconButton
-          icon={SquarePen}
-          name="Klasse bearbeiten"
-          aria-expanded={editing}
-          onClick={() => {
-            setEditing(!editing);
-            setNaming(false);
-          }}
-          disabled={busy}
-          unavailable={agentWorks ? "Das geht wieder, sobald der Agent fertig ist." : undefined}
-        />
-      </div>
-      {problem && <p role="alert">{problem}</p>}
-      {editing
-        ? (
-          <EditClass
-            name={name}
-            colour={colour}
-            folders={folders}
-            naming={naming}
-            busy={busy || agentWorks}
-            onRename={(name) =>
-              change(() => commands.renameClass(id, name), () => {
-                setEditing(false);
-                setNaming(false);
-              })}
-            onColour={(colour) => change(() => commands.colourClass(id, colour))}
-            onLink={() => change(() => commands.linkFolder(id))}
-            onUnlink={(folder) => change(() => commands.unlinkFolder(id, folder))}
-            onRemove={remove}
+    <>
+      <div className="open-class" aria-busy={busy}>
+        <div className="title" ref={title}>
+          <ClassDot classId={id} />
+          <h1>{name}</h1>
+          {!editing && (
+            <NewChatButton classId={id} isHere={chat === null && page === null} onGo={onGo} />
+          )}
+          <IconButton
+            icon={SquarePen}
+            name="Klasse bearbeiten"
+            aria-expanded={editing}
+            onClick={() => {
+              setEditing(!editing);
+              setNaming(false);
+            }}
+            disabled={busy}
+            unavailable={agentWorks ? "Das geht wieder, sobald der Agent fertig ist." : undefined}
           />
-        )
-        : (
-          <>
-            {own.length > 0 && (
-              <section aria-label="Chats">
-                <ChatList
-                  chats={own}
-                  open={chat}
-                  inTabs={inTabs}
-                  onOpen={onOpenChat}
-                  onDeleted={onDeleted}
+        </div>
+        {problem && <p role="alert">{problem}</p>}
+        {editing
+          ? (
+            <EditClass
+              name={name}
+              colour={colour}
+              folders={folders}
+              naming={naming}
+              busy={busy || agentWorks}
+              onRename={(name) =>
+                change(() => commands.renameClass(id, name), () => {
+                  setEditing(false);
+                  setNaming(false);
+                })}
+              onColour={(colour) => change(() => commands.colourClass(id, colour))}
+              onLink={() => change(() => commands.linkFolder(id))}
+              onShare={others.length > 0 ? () => setSharing(true) : null}
+              onUnlink={(folder) => change(() => commands.unlinkFolder(id, folder))}
+              onRemove={remove}
+            />
+          )
+          : (
+            <>
+              {own.length > 0 && (
+                <section aria-label="Chats">
+                  <ChatList
+                    chats={own}
+                    open={chat}
+                    inTabs={inTabs}
+                    onOpen={onOpenChat}
+                    onDeleted={onDeleted}
+                  />
+                </section>
+              )}
+              <div className="bar-links">
+                <BarLink
+                  icon={<Brain />}
+                  name="Gedächtnis"
+                  isHere={page === "notes"}
+                  onClick={() => onGo({ kind: "notes", classId: id })}
                 />
-              </section>
-            )}
-            <div className="bar-links">
-              <BarLink
-                icon={<Brain />}
-                name="Gedächtnis"
-                isHere={page === "notes"}
-                onClick={() => onGo({ kind: "notes", classId: id })}
-              />
-              <BarLink
-                icon={<GraduationCap />}
-                name="Lehrplan"
-                isHere={page === "curriculum"}
-                onClick={() => onGo({ kind: "curriculum", classId: id })}
-              />
-              <BarLink
-                icon={<CalendarRange />}
-                name="Mein Schuljahr"
-                isHere={page === "year"}
-                onClick={() => onGo({ kind: "year", classId: id })}
-              />
-            </div>
-          </>
-        )}
-    </div>
+                <BarLink
+                  icon={<GraduationCap />}
+                  name="Lehrplan"
+                  isHere={page === "curriculum"}
+                  onClick={() => onGo({ kind: "curriculum", classId: id })}
+                />
+                <BarLink
+                  icon={<CalendarRange />}
+                  name="Mein Schuljahr"
+                  isHere={page === "year"}
+                  onClick={() => onGo({ kind: "year", classId: id })}
+                />
+              </div>
+            </>
+          )}
+      </div>
+      {sharing && (
+        <ShareFolder
+          known={known}
+          others={others}
+          talk={talk && {
+            ...talk,
+            onBegun: (chat) => {
+              setSharing(false);
+              setEditing(false);
+              talk.onBegun(chat);
+            },
+          }}
+          onChanged={onChanged}
+          onClose={() => setSharing(false)}
+        />
+      )}
+    </>
   );
 }

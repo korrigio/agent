@@ -1093,6 +1093,17 @@ button.more {
   border-left: 1px solid var(--edge);
 }
 
+/* Which other class uses a folder too. */
+.shared {
+  display: block;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+
+.files-list .shared {
+  font-size: 0.8125rem;
+}
+
 .files-list li + li {
   margin-top: 0.125rem;
 }
@@ -1513,6 +1524,19 @@ button.more {
 :is(.edit, .found-backup, .missing-folders) li > div {
   flex: 1;
   min-width: 0;
+}
+
+/* In the bar the button stands below the text, which would have no room beside it. */
+.edit li {
+  flex-wrap: wrap;
+}
+
+.edit li > div {
+  flex-basis: calc(100% - 2rem);
+}
+
+.edit li > button {
+  margin-left: 1.5rem;
 }
 
 :is(.edit, .found-backup, .missing-folders) li > .lucide {
@@ -4300,6 +4324,14 @@ progress {
 .dialog textarea {
   margin-top: 0.25rem;
   resize: vertical;
+}
+
+.share-folder small {
+  display: block;
+}
+
+.share-folder .option {
+  overflow-wrap: anywhere;
 }
 
 /* What is new in a version. The buttons below it stay in sight. */

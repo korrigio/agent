@@ -625,7 +625,9 @@ impl History {
         Ok(possible.optional()?.unwrap_or(false))
     }
 
-    /// An answer that also touches other folders is not one of this class.
+    /// The newest answer that the class can undo. One that also touches folders which the class does not have is held back, and so is
+    /// every older one that has a file in common with one that is held back: whoever takes that back would lose the newer change
+    /// without having seen it.
     pub fn last_change(&self, class: &Class) -> Result<Option<LastChange>, Problem> {
         let query = "SELECT answers.id, description, max(entries.at), plan FROM answers
                      JOIN entries ON entries.answer = answers.id
@@ -637,8 +639,13 @@ impl History {
             AnswerKind::Pdf,
             AnswerState::Expired
         ])?;
+        let mut held_back: HashSet<PathBuf> = HashSet::new();
         while let Some(row) = answers.next()? {
-            if class.contains(&from_json::<Vec<Transition>>(row, 3)?) {
+            let plan = from_json::<Vec<Transition>>(row, 3)?;
+            let mut paths = classes::paths(&plan);
+            if !class.contains(&plan) || paths.any(|path| held_back.contains(path)) {
+                held_back.extend(classes::paths(&plan).map(Path::to_owned));
+            } else {
                 return Ok(Some(LastChange {
                     answer: row.get(0)?,
                     description: row.get(1)?,

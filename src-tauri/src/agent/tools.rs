@@ -1,7 +1,7 @@
 //! The tools of the agent. What the model writes is not trusted: wrong arguments and refusals are results that it can
 //! correct. Only what the teacher has to solve pauses the chat.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 use std::ops::RangeInclusive;
 
@@ -12,9 +12,10 @@ use tokio_util::sync::CancellationToken;
 
 use super::shared::{PAGES, PYTHON};
 use super::store::{Chat, Work, WorkFile};
+use super::tidy::some_of;
 use super::{Agent, Item, Pause, report, shorten, unless_stopped};
 use crate::ai::{Picture, PictureFormat, Tool, ToolCall};
-use crate::files::{Files, Problem, version_of};
+use crate::files::{Class, Files, LinkedFolder, Problem, SharedWith, version_of};
 use crate::frames::is_plain_path;
 use crate::pages::{PAGES_AT_ONCE, PagesError, Seen};
 use crate::workspace::{self, File, Outcome, WorkspaceError};
@@ -514,6 +515,59 @@ fn read<T: DeserializeOwned>(call: &ToolCall) -> Result<T, String> {
         .map_err(|error| format!("The arguments are wrong: {error}. Nothing was done."))
 }
 
+/// The classes with which something is shared, for the model. Of them it only ever learns the names.
+fn classes_of(shared: &[&SharedWith]) -> String {
+    let names: Vec<_> = shared
+        .iter()
+        .map(|with| format!("{:?}", with.name))
+        .collect();
+    match names.len() {
+        1 => format!("the class {}", names[0]),
+        _ => format!("the classes {}", names.join(", ")),
+    }
+}
+
+/// Stands behind the name of a folder. Nothing if only this class uses it.
+pub fn describe_sharing(folder: &LinkedFolder) -> String {
+    let mut by_part: BTreeMap<Option<&str>, Vec<&SharedWith>> = BTreeMap::new();
+    for with in &folder.shared {
+        by_part.entry(with.part.as_deref()).or_default().push(with);
+    }
+    let described = by_part.into_iter().map(|(part, shared)| match part {
+        None => format!("shared with {}", classes_of(&shared)),
+        Some(part) => format!(
+            "`{}/{part}/` in it is shared with {}",
+            folder.name,
+            classes_of(&shared)
+        ),
+    });
+    match described.collect::<Vec<_>>().join("; ") {
+        sharing if sharing.is_empty() => sharing,
+        sharing => format!(" ({sharing})"),
+    }
+}
+
+/// Which of these files other classes use too, one line for each group of classes. Nothing if there is none.
+pub fn describe_shared_files<'a>(class: &Class, paths: impl Iterator<Item = &'a str>) -> String {
+    let mut by_classes: BTreeMap<String, Vec<&str>> = BTreeMap::new();
+    for path in paths {
+        let shared = class.shared_with(path);
+        if !shared.is_empty() {
+            by_classes
+                .entry(classes_of(&shared))
+                .or_default()
+                .push(path);
+        }
+    }
+    let lines = by_classes.into_iter().map(|(classes, paths)| {
+        format!(
+            "Shared with {classes}, so a change counts there too: {}.\n",
+            some_of(&paths)
+        )
+    });
+    lines.collect()
+}
+
 /// What the model can solve itself, as it reads it. Everything else the teacher has to know.
 pub fn explain(problem: Problem) -> Result<String, Pause> {
     let list = |files: Vec<String>| files.join(", ");
@@ -623,7 +677,8 @@ impl Agent {
                 true => " (cannot be reached now, for example because its drive is not connected)",
                 false => "",
             };
-            let _ = writeln!(text, "{}/{state}", folder.name);
+            let sharing = describe_sharing(folder);
+            let _ = writeln!(text, "{}/{sharing}{state}", folder.name);
         }
         let _ = writeln!(text, "\n{} files:", paths.len());
         for path in paths.iter().take(MAX_LISTED) {
@@ -739,7 +794,11 @@ impl Agent {
             return Ok(Done::only(text));
         }
         let files = opened.iter().map(|file| file.name.clone());
-        let files = files.filter(|name| !added.contains(name)).collect();
+        let files: Vec<String> = files.filter(|name| !added.contains(name)).collect();
+        if let Some(id) = chat.class {
+            let class = self.files.with(move |files| files.class(id)).await?;
+            text += &describe_shared_files(&class, files.iter().map(String::as_str));
+        }
         text += &self.texts(&opened, stop).await?;
         Ok(Done {
             item: Some(Item::Opened { files, added }),
@@ -1135,6 +1194,32 @@ pub fn cut(text: &str, (beginning, end): (usize, usize)) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn says_what_is_shared_with_whom() {
+        let with = |name: &str, part: Option<&str>| SharedWith {
+            class: 1,
+            name: name.into(),
+            part: part.map(Into::into),
+        };
+        let described = |shared: Vec<SharedWith>| {
+            describe_sharing(&LinkedFolder {
+                name: "Mathe".into(),
+                path: "/Mathe".into(),
+                shared,
+            })
+        };
+        assert_eq!(described(vec![]), "");
+        let several = vec![
+            with("8a", None),
+            with("9a", Some("Alt/9")),
+            with("8c", None),
+        ];
+        assert_eq!(
+            described(several),
+            r#" (shared with the classes "8a", "8c"; `Mathe/Alt/9/` in it is shared with the class "9a")"#
+        );
+    }
 
     #[test]
     fn keeps_the_beginning_and_the_end_of_a_long_text() {
