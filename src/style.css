@@ -4455,6 +4455,28 @@ progress {
   width: 100%;
 }
 
+.account details {
+  width: 100%;
+}
+
+.account summary {
+  width: fit-content;
+  color: var(--teal);
+  cursor: pointer;
+}
+
+.account details > form {
+  margin-top: 0.75rem;
+}
+
+.own-model {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  align-items: start;
+  max-width: 100%;
+}
+
 .connected {
   display: flex;
   gap: 0.5rem;

@@ -187,16 +187,19 @@ const names = (files: string[]) =>
 const AI_PROBLEMS: Record<AiProblem, string> = {
   keyStore: "Der Passwortspeicher deines Computers lässt sich nicht öffnen. Dort bewahrt " +
     "Korrigio Agent deinen Zugang auf. Entsperre ihn und versuche es noch einmal.",
-  unreachable: "Der KI-Dienst ist nicht erreichbar. Prüfe deine Internetverbindung und versuche " +
-    "es noch einmal.",
+  unreachable:
+    "Die KI ist nicht erreichbar. Prüfe deine Internetverbindung und bei einem eigenen " +
+    "Modell, ob der Server läuft. Versuche es dann noch einmal.",
   overloaded: "Der KI-Dienst ist gerade gestört oder überlastet. Versuche es in ein paar Minuten " +
     "noch einmal.",
   rateLimited: "Das waren zu viele Anfragen in kurzer Zeit. Versuche es in ein paar Minuten noch " +
     "einmal.",
   limitReached: "Das Limit deines KI-Zugangs ist erreicht.",
-  creditsUsedUp: "Dein Guthaben bei Google ist aufgebraucht. Lade es auf und versuche es dann " +
+  creditsUsedUp:
+    "Dein Guthaben beim KI-Dienst ist aufgebraucht. Lade es auf und versuche es dann " +
     "noch einmal.",
-  keyRejected: "Google nimmt diesen Schlüssel nicht an. Kopiere ihn noch einmal oder erstelle " +
+  keyRejected:
+    "Der KI-Dienst nimmt diesen Schlüssel nicht an. Kopiere ihn noch einmal oder erstelle " +
     "einen neuen.",
   billingNeeded:
     "Google verlangt für diesen Schlüssel eine Abrechnung. Richte sie bei Google ein " +
@@ -216,6 +219,14 @@ const AI_PROBLEMS: Record<AiProblem, string> = {
     "Dein KI-Zugang erlaubt diese Gründlichkeit mit diesem Modell nicht. Wähle eine andere.",
   searchUnavailable: "Die Suche im Internet ist mit deinem KI-Zugang nicht verfügbar.",
   searchNotInPlan: "Der kostenlose Zugang von Google kann nicht im Internet suchen.",
+  addressInvalid:
+    "Unter dieser Adresse antwortet kein passender Server. Prüfe sie. Oft endet sie auf „/v1“.",
+  noToolCalls:
+    "Dieses Modell kann keine Werkzeuge benutzen. Ohne sie kann der Agent keine Dateien lesen " +
+    "oder erstellen. Nimm ein Modell mit „Tool Calling“ und schalte es auf deinem Server ein, falls nötig.",
+  contextTooSmall:
+    "Das Modell liest zu wenig auf einmal. Stelle auf deinem Server eine Kontextlänge von " +
+    "mindestens 32.000 Token ein und versuche es noch einmal.",
   cutOff: "Die Antwort ist zu lang geworden und bricht ab.",
   tooLong: "Dieser Chat ist für die KI zu lang geworden. Beginne einen neuen Chat.",
   blocked: "Der KI-Dienst lehnt diese Anfrage wegen ihres Inhalts ab.",

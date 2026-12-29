@@ -2,7 +2,12 @@ import type { Channel } from "@tauri-apps/api/core";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { Account_Serialize as Account, AiProblem } from "./bindings.ts";
+import type {
+  Account_Serialize as Account,
+  Accounts_Serialize as Accounts,
+  AiProblem,
+  Service,
+} from "./bindings.ts";
 import { App } from "./App.tsx";
 import { explainAi } from "./problems.ts";
 
@@ -11,17 +16,26 @@ const CHATGPT: Account = { state: "connected", email: "lehrkraft@example.org", f
 const GEMINI: Account = { state: "connected", email: null, free: false };
 const FREE: Account = { ...GEMINI, free: true };
 
-type Command = "ai_accounts" | "sign_in_chatgpt" | "connect_gemini" | "disconnect_ai" | "open_page";
+type Command =
+  | "ai_accounts"
+  | "own_models"
+  | "connect_own"
+  | "sign_in_chatgpt"
+  | "connect_gemini"
+  | "disconnect_ai"
+  | "open_page";
 
-let accounts: { chatGpt: Account; gemini: Account };
+let accounts: Accounts;
 let calls: [string, unknown][];
 let answers: Partial<Record<Command, () => unknown>>;
+let noticed: Service[];
 const fail = (problem: AiProblem) => () => Promise.reject(problem);
 
 beforeEach(() => {
-  accounts = { chatGpt: NONE, gemini: NONE };
+  accounts = { chatGpt: NONE, gemini: NONE, own: NONE, ownModel: null };
   calls = [];
   answers = {};
+  noticed = [];
   mockIPC((command, input) => {
     calls.push([command, input]);
     if (command in answers) return answers[command as Command]?.();
@@ -36,7 +50,7 @@ beforeEach(() => {
         return {
           introduced: true,
           newChats: null,
-          noticed: [],
+          noticed,
           wording: "short",
           tabs: [],
           openTab: null,
@@ -176,7 +190,7 @@ test("waits for the browser, shows the address and can be cancelled", async () =
   expect(field.value).toBe("https://auth.openai.com/x");
 
   click("Abbrechen");
-  expect(called("cancel_sign_in")).toHaveLength(1);
+  expect(called("cancel_connecting")).toHaveLength(1);
   finish("cancelled");
   await screen.findByRole("button", { name: "Weiter mit ChatGPT" });
   expect(screen.queryByRole("alert")).toBeNull();
@@ -205,7 +219,7 @@ test("offers a new sign-in when the old one has expired, without the notice", as
 });
 
 test("disconnects and says when OpenAI did not confirm it", async () => {
-  accounts = { chatGpt: CHATGPT, gemini: GEMINI };
+  accounts = { chatGpt: CHATGPT, gemini: GEMINI, own: NONE, ownModel: null };
   await showSettings();
   for (const name of ["ChatGPT", "Google Gemini"]) {
     fireEvent.click(card(name).getByRole("button", { name: "Verbrauch ansehen" }));
@@ -236,7 +250,7 @@ test("disconnects and says when OpenAI did not confirm it", async () => {
 });
 
 test("never shows an unreadable key store as no account", async () => {
-  accounts = { chatGpt: { state: "unreadable" }, gemini: NONE };
+  accounts = { chatGpt: { state: "unreadable" }, gemini: NONE, own: NONE, ownModel: null };
   show();
   await heading("Verbinde eine KI");
   expect(card("ChatGPT").getByText(/lässt sich nicht lesen/)).toBeDefined();
@@ -339,4 +353,126 @@ test("shows where the content goes even when the teacher has left the page of th
   await heading("ChatGPT ist verbunden");
   click("Verstanden");
   await heading("So funktioniert's");
+});
+
+const OWN = {
+  address: "http://localhost:11434/v1",
+  model: "ministral-3:14b",
+  context: 32_000,
+  pictures: true,
+};
+
+/** Enters the address, searches the models and chooses one. */
+async function chooseOwnModel(address: string) {
+  fireEvent.click(await screen.findByText("Eigenes Modell einrichten"));
+  fireEvent.change(screen.getByLabelText("Adresse des Servers"), { target: { value: address } });
+  click("Modelle suchen");
+  fireEvent.click(await screen.findByRole("combobox", { name: /Modell wählen$/ }));
+  fireEvent.click(screen.getByRole("option", { name: OWN.model }));
+}
+
+test("connects an own model and says where the content goes", async () => {
+  answers.own_models = () => [OWN.model, "qwen"];
+  show();
+  await heading("Verbinde eine KI");
+  await chooseOwnModel("localhost:11434");
+  const connect = () =>
+    screen.getByRole<HTMLButtonElement>("button", { name: "Ausprobieren und verbinden" });
+  const context = screen.getByLabelText("Kontextlänge in Token");
+  fireEvent.change(context, { target: { value: "8000" } });
+  expect(connect().disabled).toBe(true);
+  fireEvent.change(context, { target: { value: "32000" } });
+
+  answers.connect_own = fail("contextTooSmall");
+  fireEvent.click(connect());
+  expect(await message()).toBe(explainAi("contextTooSmall"));
+  // What the teacher has entered is still there for the next try.
+  answers.connect_own = () => {
+    Object.assign(accounts, { own: GEMINI, ownModel: OWN });
+    return null;
+  };
+  fireEvent.click(connect());
+  await heading("Eigenes Modell ist verbunden");
+  expect(called("connect_own")[1][1]).toEqual({
+    server: { address: "localhost:11434", key: "" },
+    model: OWN.model,
+    context: 32_000,
+  });
+  const notice = screen.getByRole("region", { name: "Hinweis" }).textContent;
+  expect(notice).toContain(`geht an ${OWN.address}: deine Nachrichten`);
+  expect(notice).toContain("Diese Adresse gehört zu deinem Computer");
+  expect(notice).not.toContain("Suchanfragen");
+
+  click("Verstanden");
+  await heading("Was möchtest du vorbereiten?");
+  expect(screen.getByText(/^Dieser Chat nutzt dein eigenes Modell/)).toBeDefined();
+  expect(screen.queryByRole("button", { name: "Verbrauch ansehen" })).toBeNull();
+  click("Modell und Gründlichkeit: Eigenes Modell");
+  expect(screen.getByText(OWN.model)).toBeDefined();
+  // Its thoroughness is not set here.
+  expect(screen.queryByRole("group", { name: "Gründlichkeit" })).toBeNull();
+});
+
+test("says about an own server what the teacher has to know, each time that one is connected", async () => {
+  const address = "http://ki.schule.example/v1";
+  Object.assign(accounts, {
+    own: GEMINI,
+    ownModel: { ...OWN, address, pictures: false },
+  });
+  noticed = ["own"];
+  await showSettings();
+  const own = card("Eigenes Modell");
+  expect(own.getByText(/^Wer diesen Server betreibt/).textContent).toContain("nicht verschlüsselt");
+  expect(own.getByText(/^Im Internet suchen/).textContent).toContain("sieht auch keine Bilder");
+
+  answers.disconnect_ai = () => {
+    Object.assign(accounts, { own: NONE, ownModel: null });
+    return true;
+  };
+  fireEvent.click(own.getByRole("button", { name: "Trennen" }));
+  answers.own_models = () => [OWN.model, "qwen"];
+  await chooseOwnModel("https://anbieter.example");
+  answers.connect_own = () => {
+    Object.assign(accounts, { own: GEMINI, ownModel: OWN });
+    return null;
+  };
+  click("Ausprobieren und verbinden");
+  await heading("Eigenes Modell ist verbunden");
+  // They have read about another server. Until they have read about this one, nothing goes there.
+  toStart();
+  fireEvent.change(await screen.findByLabelText("Nachricht"), { target: { value: "Idee" } });
+  click("Senden");
+  await heading("Bevor es mit deinem eigenen Modell losgeht");
+  expect(screen.getByRole("region", { name: "Hinweis" }).textContent).toContain(OWN.address);
+  expect(called("begin_chat")).toEqual([]);
+  click("Verstanden");
+  await vi.waitFor(() => expect(called("begin_chat")).toHaveLength(1));
+});
+
+test("an own server without a list of models, or without an answer", async () => {
+  show();
+  await heading("Verbinde eine KI");
+  fireEvent.click(await screen.findByText("Eigenes Modell einrichten"));
+  const address = screen.getByLabelText("Adresse des Servers");
+  fireEvent.change(address, { target: { value: "localhost:1" } });
+  answers.own_models = fail("addressInvalid");
+  click("Modelle suchen");
+  expect(await message()).toBe(explainAi("addressInvalid"));
+  answers.own_models = () => [];
+  click("Modelle suchen");
+  const name = await screen.findByLabelText(/^Der Server nennt keine Modelle/);
+  expect(screen.queryByRole("alert")).toBeNull();
+  fireEvent.change(name, { target: { value: "mein-modell" } });
+  let stop = (_problem: AiProblem) => {};
+  answers.connect_own = () => new Promise((_, reject) => stop = reject);
+  click("Ausprobieren und verbinden");
+  expect(called("connect_own")[0][1]).toMatchObject({ model: "mein-modell" });
+  click("Abbrechen");
+  expect(called("cancel_connecting")).toHaveLength(1);
+  act(() => stop("cancelled"));
+  // Stopping needs no explanation, and another address needs another search.
+  await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Abbrechen" })).toBeNull());
+  expect(screen.queryByRole("alert")).toBeNull();
+  fireEvent.change(address, { target: { value: "localhost:2" } });
+  expect(screen.getByRole("button", { name: "Modelle suchen" })).toBeDefined();
 });

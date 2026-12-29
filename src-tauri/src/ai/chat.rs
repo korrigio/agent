@@ -1,4 +1,4 @@
-//! What a chat sends to an AI service and what comes back, the same for both services.
+//! What a chat sends to an AI service and what comes back, the same for all services.
 //!
 //! Based on `src-tauri/src/coach/backend.rs` of ChessRiddle Studio, Copyright (C) 2026 Felix Beck, GPL-3.0.
 //! Changed on 2026-12-23: without chess, one kind of answer for both services, pictures, sources and web search.
@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 use super::http::log;
 use super::marks::{Marks, arguments_without_marks};
+use super::own::WRITER;
 use super::{Choice, Model, Problem};
 
 /// One request to a service: the whole chat so far, because no service keeps it.
@@ -137,7 +138,7 @@ pub struct Picture {
     pub(super) base64: String,
 }
 
-/// The formats that both services read.
+/// The formats that every service reads.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum PictureFormat {
     Png,
@@ -224,14 +225,16 @@ pub struct Round {
     /// HTML from Google with further searches. Its terms ask to show it unchanged with the text.
     pub search_suggestions: Option<String>,
     pub usage: Usage,
-    /// What the service put out. It goes back unchanged with the next request to the same model.
+    /// What the service put out. It goes back unchanged with the next request to the same model. For an own model these are only its
+    /// thoughts.
     pub(super) items: Vec<Value>,
 }
 
 impl Round {
-    pub(super) fn new(model: Model) -> Self {
+    /// `model`: the service's name of it.
+    pub(super) fn new(model: &str) -> Self {
         Self {
-            model: model.id().into(),
+            model: model.into(),
             ..Self::only_text("")
         }
     }
@@ -251,11 +254,14 @@ impl Round {
 
     /// Roughly the characters of everything that goes back to the service.
     pub fn sent_chars(&self) -> usize {
-        if self.items.is_empty() {
-            let calls = self.tool_calls.iter().map(|call| call.arguments.len());
-            return self.text.len() + calls.sum::<usize>();
+        let items = self.items.iter().map(|item| item.to_string().len());
+        let items = items.sum::<usize>();
+        // The items of an own model are only its thoughts.
+        if !self.items.is_empty() && !self.model.starts_with(WRITER) {
+            return items;
         }
-        self.items.iter().map(|item| item.to_string().len()).sum()
+        let calls = self.tool_calls.iter().map(|call| call.arguments.len());
+        self.text.len() + calls.sum::<usize>() + items
     }
 
     /// What this model wrote itself, as it came. Another one can read neither the thoughts nor the searches in it, also when

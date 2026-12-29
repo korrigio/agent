@@ -1,7 +1,7 @@
 import { Channel } from "@tauri-apps/api/core";
 import { ArrowLeftRight, LoaderCircle, Pencil, Play, Plug, SendHorizontal, X } from "lucide-react";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
-import { NAMES } from "./Accounts.tsx";
+import { NAMES, WITH } from "./Accounts.tsx";
 import { type AllAttached, forget } from "./Attached.tsx";
 import {
   type Choice,
@@ -97,7 +97,7 @@ export type Talking = {
 
 /** What a chat would go on with, as part of a sentence. */
 function nameOfWay(way: Choice, now: Choice): string {
-  if (serviceOf(way) !== serviceOf(now)) return NAMES[serviceOf(way)];
+  if (serviceOf(way) !== serviceOf(now)) return WITH[serviceOf(way)];
   return way.model === now.model ? `„${EFFORTS[way.effort].full}“` : MODELS[way.model].name;
 }
 
@@ -212,7 +212,7 @@ export function Conversation(
   }, [chat, items, onItems]);
 
   const [chosen, choose] = useChosen(`${chat}`, choices);
-  const { mayGoTo, notice } = useNotice(noticed, access.freeGemini);
+  const { mayGoTo, notice } = useNotice(noticed, access);
   const isConnected = (choice: Choice) => access.connected.includes(serviceOf(choice));
   /** The message that waits until the agent has finished. */
   const waiting = talk?.next && !talk.next.isReturned ? talk.next : null;
@@ -477,8 +477,7 @@ export function Conversation(
         {nextChoice && lost && (
           <div role="alert">
             <p>
-              Dieser Chat läuft mit{" "}
-              {NAMES[serviceOf(nextChoice)]}, und das ist nicht mehr verbunden.
+              Dieser Chat läuft mit {WITH[serviceOf(nextChoice)]}, und das ist nicht mehr verbunden.
             </p>
             <div className="actions">
               {otherService(nextChoice, access).map((way) => (

@@ -19,7 +19,7 @@ export function useBegin(
     onBegun: (chat: number) => void;
   } & Pick<Talking, "access" | "noticed" | "unsent">,
 ) {
-  const { mayGoTo, notice } = useNotice(noticed, access.freeGemini);
+  const { mayGoTo, notice } = useNotice(noticed, access);
 
   /** Says whether the message is on its way. */
   const begin = async ({ text, places, files }: NewMessage) => {

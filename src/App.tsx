@@ -79,7 +79,7 @@ const NO_CHATS: ChatEntry[] = [];
 const NO_CLASSES: Class[] = [];
 const NO_ITEMS: Item[] = [];
 const NO_PLACES: MarkedPlace[] = [];
-const SERVICES: Service[] = ["chatGpt", "gemini"];
+const SERVICES: Service[] = ["chatGpt", "gemini", "own"];
 /** The panel with the files as long as there are no settings, see `FilesPanel` in `src-tauri/src/settings.rs`. */
 const CLOSED: FilesSettings = { open: false, width: 440 };
 
@@ -547,17 +547,30 @@ export function App() {
   };
   const hasOpen = view.kind === "chat" || Boolean(known);
 
+  /** The teacher has to read again where their content goes. */
+  const forgetRead = (service: Service) => {
+    const without = (services: Service[]) => services.filter((one) => one !== service);
+    setReadNow(without);
+    void change(({ noticed }) => ({ noticed: without(noticed) }))
+      .then((message) => message && setSettingsProblem(message));
+  };
+
   const accountsProps = accounts && {
     accounts,
     problem: accountsProblem,
     onChange: renewAccounts,
-    onConnected: (service: Service, free: boolean) => setNotice({ service, free }),
+    onConnected: (service: Service, free: boolean) => {
+      setNotice({ service, free });
+      // It can be another server than the one of which they have read.
+      if (service === "own") forgetRead(service);
+    },
   };
 
   const gemini = accounts?.gemini;
   const access: Access = {
     connected,
     freeGemini: gemini?.state === "connected" && gemini.free,
+    own: accounts?.ownModel ?? null,
   };
   const onRead = (service: Service) => {
     setReadNow((known) => [...known, service]);
@@ -605,6 +618,7 @@ export function App() {
   const noticeOfService = notice && (
     <Notice
       {...notice}
+      own={access.own}
       onRead={() => {
         onRead(notice.service);
         setNotice(null);

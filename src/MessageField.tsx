@@ -231,6 +231,7 @@ export function MessageField(
 const PLANS: Record<Service | "free", string> = {
   chatGpt: "dein ChatGPT-Abo",
   gemini: "dein Google-Konto mit Abrechnung",
+  own: "dein eigenes Modell",
   free: "deinen kostenlosen Zugang bei Google",
 };
 
@@ -253,9 +254,11 @@ export function PlanInUse({ service, freeGemini, isNext = false, onProblem }: {
   );
 }
 
-/** Opens the page on which the service shows how much is left. */
+/** Opens the page on which the service shows how much is left, if it has one. */
 export function UsageLink({ service, onProblem }: { service: Service; onProblem: OnProblem }) {
-  const open = async () => onProblem(await openPage(USAGE[service]));
+  const page = USAGE[service];
+  if (!page) return null;
+  const open = async () => onProblem(await openPage(page));
   return (
     <button type="button" className="link" onClick={open}>
       <ExternalLink />Verbrauch ansehen

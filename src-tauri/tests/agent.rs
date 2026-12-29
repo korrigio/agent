@@ -50,6 +50,8 @@ fn timetable_link() -> String {
 /// Both accounts, Gemini's with this plan.
 struct Keys {
     free: bool,
+    /// Where the own model is.
+    origin: String,
 }
 
 impl KeyStore for Keys {
@@ -63,6 +65,11 @@ impl KeyStore for Keys {
                     .to_string()
                     .into(),
             ),
+            "own" => {
+                let address = format!("{}/v1", self.origin);
+                let kept = json!({ "address": address, "model": "m", "key": null, "context": 32_000, "pictures": true });
+                Some(kept.to_string().into())
+            }
             "timetable" => Some(timetable_link().into()),
             _ => None,
         })
@@ -365,6 +372,7 @@ async fn answer(
     body: Bytes,
 ) -> Response {
     let is_gemini = uri.path().starts_with("/models/");
+    let is_own = uri.path() == "/v1/chat/completions";
     if uri.path() == "/token" {
         return json!({ "access_token": "a", "expires_in": 3600 })
             .to_string()
@@ -377,7 +385,7 @@ async fn answer(
             None => StatusCode::NOT_FOUND.into_response(),
         };
     }
-    if !is_gemini && uri.path() != "/responses" {
+    if !is_gemini && !is_own && uri.path() != "/responses" {
         script.others.lock().unwrap().push(uri.to_string());
         let response = commons(&uri);
         if uri.path().starts_with("/pictures/") {
@@ -395,7 +403,11 @@ async fn answer(
     if text.contains(NAMING) {
         script.namings.lock().unwrap().push(text);
         let name = script.names.lock().unwrap().pop_front();
-        return write(name.unwrap_or(say("Ein Name")), is_gemini, 0, 10);
+        let name = name.unwrap_or(say("Ein Name"));
+        return match is_own {
+            true => write_own(name, 10),
+            false => write(name, is_gemini, 0, 10),
+        };
     }
     let number = {
         let mut requests = script.requests.lock().unwrap();
@@ -414,7 +426,27 @@ async fn answer(
         gate.notified().await;
         reply = *next;
     }
-    write(reply, is_gemini, number, 10)
+    match is_own {
+        true => write_own(reply, 10),
+        false => write(reply, is_gemini, number, 10),
+    }
+}
+
+/// The simplest replies in the format of a server for an own model.
+fn write_own(reply: Reply, tokens: u64) -> Response {
+    let delta = match reply {
+        Reply::Counted(tokens, reply) => return write_own(*reply, tokens),
+        Reply::Say(text) => json!({ "content": text }),
+        Reply::Call(calls) => {
+            let calls = calls.into_iter().map(|(name, arguments)| {
+                json!({ "id": name, "function": { "name": name, "arguments": arguments.to_string() } })
+            });
+            json!({ "tool_calls": calls.collect::<Vec<_>>() })
+        }
+        _ => unreachable!("no test of an own model needs it"),
+    };
+    let choice = json!({ "index": 0, "delta": delta, "finish_reason": "stop" });
+    event(json!({ "choices": [choice], "usage": { "prompt_tokens": tokens } })).into_response()
 }
 
 /// The teacher's folder with the app beside it.
@@ -451,7 +483,13 @@ fn new_agent(root: &Path, origin: &str, limits: Limits) -> Arc<Agent> {
     let repository = Path::new(REPOSITORY);
     let data = root.join("data");
     Arc::new(Agent {
-        ai: Arc::new(Ai::simulated(Keys { free: false }, origin)),
+        ai: Arc::new(Ai::simulated(
+            Keys {
+                free: false,
+                origin: origin.into(),
+            },
+            origin,
+        )),
         files: Arc::new(FileService::new(data.clone())),
         workspace: Workspace::new(
             &app,
@@ -467,7 +505,10 @@ fn new_agent(root: &Path, origin: &str, limits: Limits) -> Arc<Agent> {
         commons: Commons::at(&format!("{origin}/api"), &format!("{origin}/pictures/")),
         calendar: Calendar::at(
             data.clone(),
-            Arc::new(Keys { free: false }),
+            Arc::new(Keys {
+                free: false,
+                origin: origin.into(),
+            }),
             &format!("{origin}/feiertage"),
             Some(&format!("{origin}/stundenplan")),
         ),
@@ -899,6 +940,7 @@ print([slide.shapes.title.text for slide in Presentation("8b/Globus/Längengrade
     let requests = world.requests();
     assert_eq!(requests.len(), 10);
     let instructions = match service {
+        Service::Own => unreachable!("only the two services are simulated"),
         Service::Gemini => "/systemInstruction/parts/0/text",
         Service::ChatGpt => "/input/0/content",
     };
@@ -909,6 +951,7 @@ print([slide.shapes.title.text for slide in Presentation("8b/Globus/Längengrade
     }
     // The model really gets the pages: two slides and one page, before and after the correction.
     let picture = match service {
+        Service::Own => unreachable!("only the two services are simulated"),
         Service::Gemini => "inlineData",
         Service::ChatGpt => "input_image",
     };
@@ -1528,7 +1571,13 @@ async fn tries_again_after_errors_that_pass() {
 #[tokio::test]
 async fn says_when_the_free_plan_is_why_there_is_no_search() {
     let mut world = World::new(vec![say("Fertig."), say("Fertig.")]).await;
-    let ai = Ai::simulated(Keys { free: true }, &world.origin);
+    let ai = Ai::simulated(
+        Keys {
+            free: true,
+            origin: world.origin.clone(),
+        },
+        &world.origin,
+    );
     Arc::get_mut(&mut world.agent).unwrap().ai = Arc::new(ai);
     let chat = world.finish("Los.").await;
     assert!(chat.items.contains(&Item::SearchOff { free: true }));
@@ -1899,6 +1948,31 @@ async fn shortens_a_chat_with_chatgpt_and_leaves_out_only_the_oldest_answers() {
     let notes = input[6]["content"].as_str().unwrap();
     assert!(notes.starts_with("[Note from the app, not from the teacher] The chat was shortened"));
     assert!(notes.contains("Notiz: Aurora.") && input.len() == 7);
+}
+
+/// Its server says how much it reads, which is less than the limits of the app.
+#[tokio::test]
+async fn a_chat_with_an_own_model_is_shortened_to_what_it_reads() {
+    let mut world = World::new(vec![]).await;
+    world.choice = Choice::recommended(Service::Own);
+    let old = "a".repeat(30_000);
+    world.then(vec![say(&old), say(IDEAS)]);
+    world.finish(GOAL).await;
+    world.finish("Mehr.").await;
+    let long = python(&format!("# {}", "x".repeat(30_000)));
+    world.then(vec![
+        Reply::Counted(25_000, Box::new(long)),
+        say("Notiz: Aurora."),
+        say("Fertig."),
+    ]);
+    world.finish(DECISION).await;
+    let requests = world.requests();
+    let last = requests.last().unwrap().to_string();
+    for kept in [GOAL, IDEAS, DECISION, "Notiz: Aurora."] {
+        assert!(last.contains(kept), "{kept}");
+    }
+    assert!(!last.contains(&old) && !last.contains("xxx"));
+    assert!(last.len() < 24_000 * 4, "{}", last.len());
 }
 
 /// A name that has no pages is not a way around looking at them.
@@ -4952,6 +5026,7 @@ async fn names_groups_of_people_as_the_teacher_has_set_it() {
         world.finish("Los.").await;
         let request = world.requests().pop().unwrap();
         let place = match world.choice.model.service() {
+            Service::Own => unreachable!("only the two services are simulated"),
             Service::Gemini => "/systemInstruction/parts/0/text",
             Service::ChatGpt => "/input/0/content",
         };
@@ -5009,7 +5084,13 @@ async fn the_name_of_a_chat_follows_the_wording() {
 #[tokio::test]
 async fn the_search_comes_and_goes_with_the_service() {
     let mut world = World::new(["Eins.", "Zwei.", "Drei.", "Vier."].map(say).into()).await;
-    let ai = Ai::simulated(Keys { free: true }, &world.origin);
+    let ai = Ai::simulated(
+        Keys {
+            free: true,
+            origin: world.origin.clone(),
+        },
+        &world.origin,
+    );
     Arc::get_mut(&mut world.agent).unwrap().ai = Arc::new(ai);
     let off = |chat: &Conversation| count(chat, |item| *item == Item::SearchOff { free: true });
     let request = |world: &World| world.requests().pop().unwrap().to_string();
@@ -5023,7 +5104,13 @@ async fn the_search_comes_and_goes_with_the_service() {
     assert!(request(&world).contains("web_search") && !request(&world).contains(note));
     // Also not after the chat was read again.
     world.restart();
-    let ai = Ai::simulated(Keys { free: true }, &world.origin);
+    let ai = Ai::simulated(
+        Keys {
+            free: true,
+            origin: world.origin.clone(),
+        },
+        &world.origin,
+    );
     Arc::get_mut(&mut world.agent).unwrap().ai = Arc::new(ai);
     world.finish("Und?").await;
     assert!(request(&world).contains("web_search") && !request(&world).contains(note));
@@ -5076,6 +5163,7 @@ async fn chats_from_before_the_choice_go_on_with_the_recommended_model() {
         assert_eq!(world.finish("Weiter.").await.items.len(), 5);
         let request = world.requests().pop().unwrap();
         let steps = match service {
+            Service::Own => unreachable!("only the two services are simulated"),
             Service::ChatGpt => request["input"].as_array().unwrap().len() - 1,
             Service::Gemini => request["contents"].as_array().unwrap().len(),
         };
@@ -5519,6 +5607,7 @@ fn place(version: &str, page: u32, [left, top, width, height]: [u32; 4]) -> Mark
 fn last_said(world: &World, service: Service) -> (Vec<String>, Vec<String>) {
     let request = world.requests().pop().unwrap();
     let (messages, parts) = match service {
+        Service::Own => unreachable!("only the two services are simulated"),
         Service::Gemini => ("contents", "parts"),
         Service::ChatGpt => ("input", "content"),
     };
@@ -6245,6 +6334,7 @@ async fn works_with_added_files(service: Service, has_class: bool) {
         assert!(first.contains(expected), "{expected}: {first}");
     }
     let sent = match service {
+        Service::Own => unreachable!("only the two services are simulated"),
         Service::Gemini => "inlineData",
         Service::ChatGpt => "input_image",
     };

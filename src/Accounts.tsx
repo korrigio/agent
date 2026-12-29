@@ -6,15 +6,29 @@ import {
   type Accounts_Serialize as AccountsOfTeacher,
   type AiProblem,
   commands,
+  type OwnModel,
+  type OwnServer,
   type Page,
   type Service,
 } from "./bindings.ts";
+import { AboutOwnModel, OwnModelForm, OwnModelInUse } from "./OwnModel.tsx";
 import { ask, explainAi, openPage } from "./problems.ts";
 
-export const NAMES: Record<Service, string> = { chatGpt: "ChatGPT", gemini: "Google Gemini" };
+export const NAMES: Record<Service, string> = {
+  chatGpt: "ChatGPT",
+  gemini: "Google Gemini",
+  own: "Eigenes Modell",
+};
+
+/** The same after "mit". */
+export const WITH: Record<Service, string> = { ...NAMES, own: "deinem eigenen Modell" };
 
 /** Where the service shows how much is left, because it does not tell the app. ChatGPT has the settings for apps there too. */
-export const USAGE: Record<Service, Page> = { chatGpt: "chatGptUsage", gemini: "geminiUsage" };
+export const USAGE: Record<Service, Page | null> = {
+  chatGpt: "chatGptUsage",
+  gemini: "geminiUsage",
+  own: null,
+};
 
 /** What the teacher reads below one service. */
 type Message = { service: Service; text: string; settings?: boolean };
@@ -94,19 +108,25 @@ export function Accounts({ accounts, problem, onChange, onConnected }: AccountsP
     setBusy(false);
   }
 
-  const connect = (
+  const connect = async (
     service: Service,
-    command: () => ReturnType<typeof commands.connectGemini | typeof commands.signInChatgpt>,
-  ) =>
-    run(service, async () => {
+    command: () => ReturnType<
+      typeof commands.connectGemini | typeof commands.signInChatgpt | typeof commands.connectOwn
+    >,
+  ) => {
+    let isNew = false;
+    let free = false;
+    await run(service, async () => {
       const result = await ask<Account | null, AiProblem>(command(), explainAi);
       if ("message" in result) return result.message ? { text: result.message } : null;
       if (service === "gemini") setKey("");
-      if (accounts[service].state === "notConnected") {
-        onConnected(service, result.data?.state === "connected" && result.data.free);
-      }
+      isNew = accounts[service].state === "notConnected";
+      free = result.data?.state === "connected" && result.data.free;
       return null;
     });
+    // Only now the accounts say which own model it is.
+    if (isNew) onConnected(service, free);
+  };
 
   const signInWithChatGpt = async () => {
     setSignIn({ address: null });
@@ -119,6 +139,9 @@ export function Accounts({ accounts, problem, onChange, onConnected }: AccountsP
     event.preventDefault();
     void connect("gemini", () => commands.connectGemini(key));
   };
+
+  const connectOwn = (server: OwnServer, model: string, context: number) =>
+    connect("own", () => commands.connectOwn(server, model, context));
 
   const disconnect = (service: Service) =>
     run(service, async () => {
@@ -135,18 +158,24 @@ export function Accounts({ accounts, problem, onChange, onConnected }: AccountsP
     if (text) setMessage({ service, text });
   };
 
-  const card = (service: Service, whenNotConnected: ReactNode) => (
+  const usage = (service: Service) => {
+    const page = USAGE[service];
+    return page ? () => open(service, page) : undefined;
+  };
+
+  const card = (service: Service, whenNotConnected: ReactNode, details?: ReactNode) => (
     <section className="account" aria-label={NAMES[service]}>
       <h3>{NAMES[service]}</h3>
       <State
         account={accounts[service]}
         busy={busy}
         whenNotConnected={whenNotConnected}
-        onShowUsage={() =>
-          open(service, USAGE[service])}
+        details={details}
+        onShowUsage={usage(service)}
         onDisconnect={() =>
           disconnect(service)}
-        onRetry={() => run(service, () => Promise.resolve(null))}
+        onRetry={() =>
+          run(service, () => Promise.resolve(null))}
       />
       {message?.service === service && (
         <div role="alert">
@@ -154,7 +183,7 @@ export function Accounts({ accounts, problem, onChange, onConnected }: AccountsP
           {message.settings && (
             <button
               type="button"
-              onClick={() => open("chatGpt", USAGE.chatGpt)}
+              onClick={usage("chatGpt")}
             >
               <ExternalLink />Einstellungen öffnen
             </button>
@@ -167,7 +196,10 @@ export function Accounts({ accounts, problem, onChange, onConnected }: AccountsP
   return (
     <>
       {problem && <p role="alert">{problem}</p>}
-      <p>Korrigio Agent arbeitet mit ChatGPT oder mit Google Gemini. Ein Zugang reicht.</p>
+      <p>
+        Korrigio Agent arbeitet mit ChatGPT oder mit Google Gemini. Ein Zugang reicht. Du kannst
+        auch ein eigenes Modell verbinden.
+      </p>
       {card(
         "chatGpt",
         signIn
@@ -187,7 +219,7 @@ export function Accounts({ accounts, problem, onChange, onConnected }: AccountsP
                   />
                 </label>
               )}
-              <button type="button" onClick={() => commands.cancelSignIn()}>Abbrechen</button>
+              <button type="button" onClick={() => commands.cancelConnecting()}>Abbrechen</button>
             </>
           )
           : (
@@ -237,16 +269,27 @@ export function Accounts({ accounts, problem, onChange, onConnected }: AccountsP
           </div>
         </form>,
       )}
+      {card(
+        "own",
+        <details>
+          <summary>Eigenes Modell einrichten</summary>
+          <OwnModelForm busy={busy} onConnect={connectOwn} />
+        </details>,
+        accounts.ownModel && <OwnModelInUse own={accounts.ownModel} />,
+      )}
     </>
   );
 }
 
 /** Tells how it is with one account and offers what can be done. */
-function State({ account, busy, whenNotConnected, onShowUsage, onDisconnect, onRetry }: {
+function State({ account, busy, whenNotConnected, details, onShowUsage, onDisconnect, onRetry }: {
   account: Account;
   busy: boolean;
   whenNotConnected: ReactNode;
-  onShowUsage: () => void;
+  /** What there is to know about it when it is connected. */
+  details?: ReactNode;
+  /** Not for a service that does not show it. */
+  onShowUsage?: () => void;
   onDisconnect: () => void;
   onRetry: () => void;
 }) {
@@ -273,10 +316,13 @@ function State({ account, busy, whenNotConnected, onShowUsage, onDisconnect, onR
               noch einmal.
             </p>
           )}
+          {details}
           <div className="actions">
-            <button type="button" onClick={onShowUsage}>
-              <ExternalLink />Verbrauch ansehen
-            </button>
+            {onShowUsage && (
+              <button type="button" onClick={onShowUsage}>
+                <ExternalLink />Verbrauch ansehen
+              </button>
+            )}
             {disconnect("Trennen")}
           </div>
         </>
@@ -311,27 +357,28 @@ function State({ account, busy, whenNotConnected, onShowUsage, onDisconnect, onR
   }
 }
 
-const COMPANIES: Record<Service, string> = { chatGpt: "OpenAI", gemini: "Google" };
-
 /** Says once where the teacher's content goes. */
-export function Notice({ service, free, onRead, onCancel }: {
+export function Notice({ service, free, own, onRead, onCancel }: {
   service: Service;
   /** Google's free plan. */
   free: boolean;
+  own: OwnModel | null;
   onRead: () => void;
   /** Something waits for the answer. Otherwise the service was just connected. */
   onCancel?: () => void;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
+  const receiver = { chatGpt: "OpenAI", gemini: "Google", own: own?.address ?? "deinen Server" };
   // It comes in place of what the teacher just used, and is read from its beginning.
   useEffect(() => heading.current?.focus(), []);
   return (
     <section className="page notice" aria-label="Hinweis">
       <h2 ref={heading} tabIndex={-1}>
-        {onCancel ? `Bevor es mit ${NAMES[service]} losgeht` : `${NAMES[service]} ist verbunden`}
+        {onCancel ? `Bevor es mit ${WITH[service]} losgeht` : `${NAMES[service]} ist verbunden`}
       </h2>
       <p>
-        Was der Agent für eine Aufgabe braucht, geht an {COMPANIES[service]}: {free
+        Was der Agent für eine Aufgabe braucht, geht an {receiver[service]}:{" "}
+        {free || service === "own"
           ? "deine Nachrichten, die Inhalte der Dateien, die er dafür öffnet, was er sich über dich und die Klasse gemerkt hat, die Termine und Stunden der Klasse aus deinem Kalender mit dem, was du über sie schreibst, und dein Plan für ihr Schuljahr."
           : "deine Nachrichten, die Inhalte der Dateien, die er dafür öffnet, was er sich über dich und die Klasse gemerkt hat, die Termine und Stunden der Klasse aus deinem Kalender mit dem, was du über sie schreibst, dein Plan für ihr Schuljahr und seine Suchanfragen im Internet."}
       </p>
@@ -348,6 +395,8 @@ export function Notice({ service, free, onRead, onCancel }: {
             </p>
           </>
         )
+        : service === "own"
+        ? own && <AboutOwnModel own={own} />
         : (
           <p>
             {service === "chatGpt"

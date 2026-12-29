@@ -7,6 +7,7 @@ import type { Channel } from "@tauri-apps/api/core";
 import { WHICH_FOLDER } from "./FolderAdvice.tsx";
 import type {
   Account_Serialize as Account,
+  Accounts_Serialize as Accounts,
   Amount,
   BackupProblem_Serialize as BackupProblem,
   ChatEntry_Serialize as ChatEntry,
@@ -162,7 +163,7 @@ let calls: [string, unknown][];
 /** The settings as they are stored now, without the tabs. Storing only those is not among the calls. */
 let others: string;
 let answers: Record<Command, (input?: unknown) => unknown>;
-let accounts: { chatGpt: Account; gemini: Account };
+let accounts: Accounts;
 let chats: ChatEntry[];
 /** Tells the window the chats as they are now. */
 let tellChats: () => void;
@@ -207,7 +208,7 @@ beforeEach(() => {
   chats = [];
   watching = null;
   more = [];
-  accounts = { chatGpt: CONNECTED, gemini: NONE };
+  accounts = { chatGpt: CONNECTED, gemini: NONE, own: NONE, ownModel: null };
   // jsdom has no layout to scroll in. Newer browsers return a promise here.
   Element.prototype.scrollIntoView = () => Promise.resolve();
   answers = {
@@ -475,7 +476,7 @@ const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>("b
 const WELCOME = { name: "Willkommen bei Korrigio Agent" };
 
 test("the first start explains the app and leads to the first class", async () => {
-  accounts = { chatGpt: NONE, gemini: NONE };
+  accounts = { chatGpt: NONE, gemini: NONE, own: NONE, ownModel: null };
   answers.read_settings = () => FIRST_START;
   answers.list_classes = () => [];
   answers.list_files = () => ({ ...listing, name: "Unterricht 8b" });
@@ -671,7 +672,7 @@ test("a talk about a class begins on the page of its memory", async () => {
 });
 
 test("the first start with a class only asks for an AI", async () => {
-  accounts = { chatGpt: NONE, gemini: NONE };
+  accounts = { chatGpt: NONE, gemini: NONE, own: NONE, ownModel: null };
   answers.read_settings = () => FIRST_START;
   render(<App />);
   await screen.findByRole("heading", WELCOME);
@@ -682,7 +683,7 @@ test("the first start with a class only asks for an AI", async () => {
 
 test("somebody who used the app before is not introduced to it", async () => {
   chats = [chat(1, { class: null })];
-  accounts = { chatGpt: NONE, gemini: NONE };
+  accounts = { chatGpt: NONE, gemini: NONE, own: NONE, ownModel: null };
   answers.read_settings = () => FIRST_START;
   answers.list_classes = () => [];
   render(<App />);
@@ -797,7 +798,7 @@ test("a menu divides the settings, and only the open point is shown", async () =
 });
 
 test("the calendar stands in the bar and needs no AI", async () => {
-  accounts = { chatGpt: NONE, gemini: NONE };
+  accounts = { chatGpt: NONE, gemini: NONE, own: NONE, ownModel: null };
   render(<App />);
   await click("Kalender");
   await screen.findByRole("heading", { name: "Kalender", level: 1 });
@@ -834,7 +835,7 @@ test("the holidays of the chosen state are renewed at the start and with every c
 });
 
 test("without an AI, the settings say that the model comes after it", async () => {
-  accounts = { chatGpt: NONE, gemini: NONE };
+  accounts = { chatGpt: NONE, gemini: NONE, own: NONE, ownModel: null };
   render(<App />);
   await openSettings("Modell und Gründlichkeit");
   screen.getByText(/^Verbinde zuerst eine KI/);
@@ -865,7 +866,7 @@ test("the settings say when they cannot be read", async () => {
 });
 
 test("what has begun in a point of the settings goes on beside another one", async () => {
-  accounts = { chatGpt: NONE, gemini: NONE };
+  accounts = { chatGpt: NONE, gemini: NONE, own: NONE, ownModel: null };
   let finish = () => {};
   answers.sign_in_chatgpt = () => new Promise((_, refuse) => finish = () => refuse("unreachable"));
   render(<App />);
@@ -894,7 +895,7 @@ test("what has begun in a point of the settings goes on beside another one", asy
   answers.sign_in_chatgpt = () => new Promise((done) => finish = () => done(CONNECTED));
   await click("Weiter mit ChatGPT");
   await click("Gedächtnis");
-  accounts = { chatGpt: CONNECTED, gemini: NONE };
+  accounts = { chatGpt: CONNECTED, gemini: NONE, own: NONE, ownModel: null };
   finish();
   await screen.findByRole("heading", { name: "ChatGPT ist verbunden" });
   expect(screen.queryByRole("heading", { name: "Einstellungen" })).toBeNull();
@@ -1034,7 +1035,7 @@ test("the settings hold the model and thoroughness for new chats", async () => {
 
 test("the settings hold how the agent names groups of people", async () => {
   // Also before an AI is connected.
-  accounts = { chatGpt: NONE, gemini: NONE };
+  accounts = { chatGpt: NONE, gemini: NONE, own: NONE, ownModel: null };
   render(<App />);
   await openSettings("Schreibweise");
   expect(radio(/^die Schüler$/).checked).toBe(true);
@@ -1081,7 +1082,7 @@ test("a click on a message of the computer opens the chat, or the list of severa
 });
 
 test("two changes of the settings are stored one after the other", async () => {
-  accounts = { chatGpt: NONE, gemini: NONE };
+  accounts = { chatGpt: NONE, gemini: NONE, own: NONE, ownModel: null };
   answers.read_settings = () => FIRST_START;
   answers.sign_in_chatgpt = () => {
     accounts.chatGpt = CONNECTED;
@@ -1135,7 +1136,7 @@ test("a chosen model waits for its chat, and a missing service is connected in t
   cleanup();
 
   calls = [];
-  accounts = { chatGpt: NONE, gemini: accounts.gemini };
+  accounts = { ...accounts, chatGpt: NONE };
   await start();
   await openSettings("Über die App");
   await click("8b Geografie");
@@ -2004,7 +2005,7 @@ test("the page about the app names its version and leads to every page it speaks
     /^Der Agent braucht keine\. .* mit allen Unterordnern/.test(text) && text.endsWith(WHICH_FOLDER)
   );
   screen.getByText(
-    /^Namen von Schülern gehören auch nicht in den Chat und nicht in Fotos und Dateien.* an OpenAI oder Google\. Die App sucht nicht nach Namen und warnt dich nicht\. Darauf achtest du selbst\.$/,
+    /^Namen von Schülern gehören auch nicht in den Chat und nicht in Fotos und Dateien.* an die KI\. Die App sucht nicht nach Namen und warnt dich nicht\. Darauf achtest du selbst\.$/,
   );
   const pages = {
     "korrigio.de öffnen": "korrigio",

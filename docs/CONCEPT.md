@@ -433,6 +433,9 @@ There are no automatic backups, no cloud and no synchronising of two computers.
   Gemini's free plan is offered for trying the app out: a key without billing has no web search,
   a daily limit and no choice of the model. When it is connected, the app says so, names the daily limit, says that it may not be
   enough for a whole lesson, and that ChatGPT or Gemini with billing gives more.
+- For those who know about it, a model of their own: on their computer, at school or from a provider, through the interface that Ollama, LM Studio and
+  many others have. The teacher enters the address, chooses one of the models there and says how much it can read. The app tries whether it reads enough and can use tools, and whether it sees
+  pictures, and does not store one with which the agent cannot work. It has no web search and is marked as experimental; ChatGPT and Gemini stay the recommended way.
 - When a limit or an error interrupts a task, the files and the progress stay and the chat can
   continue later, or at once with the other AI service
 - One menu at the message field for the model and the thoroughness. A recommended model is already chosen:

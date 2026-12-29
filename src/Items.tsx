@@ -30,7 +30,7 @@ import {
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import ReactMarkdown, { type Components, type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { NAMES } from "./Accounts.tsx";
+import { NAMES, WITH } from "./Accounts.tsx";
 import { FilesOfMessage } from "./Attached.tsx";
 import {
   type ChatOrigin,
@@ -384,7 +384,9 @@ function StepText({ step, onOpenFile, onOpenOutside }: {
       return "Der Chat ist lang geworden. Der Agent hat sich Notizen gemacht und arbeitet damit " +
         "weiter.";
     case "changed":
-      return `Weiter mit ${NAMES[serviceOf(step)]}: ${describe(step)}`;
+      return serviceOf(step) !== "own"
+        ? `Weiter mit ${NAMES[serviceOf(step)]}: ${describe(step)}`
+        : `Weiter mit ${WITH[serviceOf(step)]}`;
     case "saved":
       return (
         <>

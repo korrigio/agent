@@ -67,8 +67,12 @@ export const commands = {
 	 * on Linux nobody learns whether a browser has opened.
 	 */
 	signInChatgpt: (address: Channel<string>, options?: InvokeOptions) => typedError<null, AiProblem>(__TAURI_INVOKE("sign_in_chatgpt", { address }, options)),
-	cancelSignIn: (options?: InvokeOptions) => typedError<null, AiProblem>(__TAURI_INVOKE("cancel_sign_in", undefined, options)),
+	cancelConnecting: (options?: InvokeOptions) => typedError<null, AiProblem>(__TAURI_INVOKE("cancel_connecting", undefined, options)),
 	connectGemini: (key: string, options?: InvokeOptions) => typedError<Account_Serialize, AiProblem>(__TAURI_INVOKE("connect_gemini", { key }, options)),
+	/** The names of the models on a server of the teacher. */
+	ownModels: (server: OwnServer, options?: InvokeOptions) => typedError<string[], AiProblem>(__TAURI_INVOKE("own_models", { server }, options)),
+	/** Can take minutes, until the server has loaded the model. `cancel_connecting` ends it. */
+	connectOwn: (server: OwnServer, model: string, context: number, options?: InvokeOptions) => typedError<null, AiProblem>(__TAURI_INVOKE("connect_own", { server, model, context }, options)),
 	/** Returns false if the sign-in could not be ended at the service as well. */
 	disconnectAi: (service: Service, options?: InvokeOptions) => typedError<boolean, AiProblem>(__TAURI_INVOKE("disconnect_ai", { service }, options)),
 	openPage: (page: Page, options?: InvokeOptions) => typedError<null, AiProblem>(__TAURI_INVOKE("open_page", { page }, options)),
@@ -358,11 +362,17 @@ export type Accounts = Accounts_Serialize | Accounts_Deserialize;
 export type Accounts_Deserialize = {
 	chatGpt: Account_Deserialize,
 	gemini: Account_Deserialize,
+	own: Account_Deserialize,
+	/**  Which model that is, when it is connected. */
+	ownModel?: OwnModel | null,
 };
 
 export type Accounts_Serialize = {
 	chatGpt: Account_Serialize,
 	gemini: Account_Serialize,
+	own: Account_Serialize,
+	/**  Which model that is, when it is connected. */
+	ownModel: OwnModel | null,
 };
 
 /**  What has become of the files that the teacher wanted to add. */
@@ -407,6 +417,12 @@ export type AiProblem =
 "searchUnavailable" |
 /**  The same, because Google's free plan has no search. */
 "searchNotInPlan" |
+/**  There is no such server as the teacher has entered, or it has another interface. */
+"addressInvalid" |
+/**  The own model cannot use the tools of the app. */
+"noToolCalls" |
+/**  The own model reads less than the agent needs. */
+"contextTooSmall" |
 /**  The answer was longer than the model can write at once. */
 "cutOff" |
 /**  The chat is longer than the model can read. */
@@ -1598,7 +1614,9 @@ export type MissingFolder = {
 /**  The models that the teacher can choose. `src/models.ts` has their names and says what speaks for each of them. */
 export type Model = "astra" | "sol" | "helium" |
 /**  Only with billing. */
-"neon";
+"neon" |
+/**  Which one it is says the connection. */
+"own";
 
 /**  What the teacher learns about it before they install it. */
 export type NewVersion = NewVersion_Serialize | NewVersion_Deserialize;
@@ -1788,6 +1806,23 @@ export type Overview_Serialize = {
 	events: CalendarEvent_Serialize[],
 	/**  Nothing as long as none were loaded for the state of the teacher. */
 	holidays: Holidays_Serialize | null,
+};
+
+/**  What the window shows of it. */
+export type OwnModel = {
+	address: string,
+	model: string,
+	/**  How many tokens it can read. */
+	context: number,
+	/**  It can see pictures. */
+	pictures: boolean,
+};
+
+/**  What the teacher enters. */
+export type OwnServer = {
+	address: string,
+	/**  Many servers on the own computer need none. */
+	key: string,
 };
 
 /**  The web pages that the window can open. ChatGPT shows on its page about the usage also which apps may use the plan. */
@@ -2198,7 +2233,9 @@ export type SequenceState =
 /**  Its lessons are over, and the teacher has said nothing. */
 "past" | "current" | "coming";
 
-export type Service = "chatGpt" | "gemini";
+export type Service = "chatGpt" | "gemini" |
+/**  The one model that the teacher has connected with its address. */
+"own";
 
 /**  Every field needs a default, so that the file of an older version still counts. */
 export type Settings = Settings_Serialize | Settings_Deserialize;

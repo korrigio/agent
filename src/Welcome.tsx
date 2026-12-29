@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { ABOUT_AGENTS, AboutAgents } from "./AboutAgents.tsx";
-import { Accounts, type AccountsProps, NAMES } from "./Accounts.tsx";
+import { Accounts, type AccountsProps, WITH } from "./Accounts.tsx";
 import { RestoreBackup } from "./Backup.tsx";
 import { BeginTalk, type TalkProps } from "./BeginTalk.tsx";
 import type { Class_Serialize as Class, Service } from "./bindings.ts";
@@ -18,7 +18,8 @@ import type { Backup } from "./useBackup.ts";
 
 /** Two sentences that say who gets what the teacher writes and has. */
 export const WHERE_CONTENT_GOES =
-  "Die KI läuft bei OpenAI (ChatGPT) oder bei Google (Gemini) und bekommt alles, was der Agent für seine Arbeit braucht. " +
+  "Die KI läuft bei OpenAI (ChatGPT), bei Google (Gemini) oder auf dem Server, den du für ein eigenes Modell einträgst. " +
+  "Sie bekommt alles, was der Agent für seine Arbeit braucht. " +
   "Dazu gehören deine Nachrichten, die Dateien und Fotos, die er ansieht, was er sich über dich und die Klasse gemerkt hat, " +
   "die Termine und Stunden der Klasse mit dem, was du über sie schreibst, dein Plan für ihr Schuljahr und seine Suchanfragen im Internet.";
 
@@ -43,7 +44,7 @@ const FACTS: Fact[] = [
   },
   {
     icon: Send,
-    title: "Deine Inhalte gehen an OpenAI oder Google",
+    title: "Deine Inhalte gehen an die KI, die du verbindest",
     text: WHERE_CONTENT_GOES,
   },
 ];
@@ -146,7 +147,7 @@ export function Welcome({ accounts, connected, classes, busy, talk, backup, ...a
       <ol className="first-steps">
         <FirstStep
           title="KI verbinden"
-          done={hasAi && `Verbunden mit ${list.format(connected.map((one) => NAMES[one]))}`}
+          done={hasAi && `Verbunden mit ${list.format(connected.map((one) => WITH[one]))}`}
         >
           <Accounts {...accounts} />
         </FirstStep>

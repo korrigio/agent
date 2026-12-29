@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Notice } from "./Accounts.tsx";
 import type { Service } from "./bindings.ts";
+import type { Access } from "./models.ts";
 
 /** The services of which the teacher has read where their content goes. */
 export type Noticed = { services: Service[]; onRead: (service: Service) => void };
@@ -9,7 +10,7 @@ export type Noticed = { services: Service[]; onRead: (service: Service) => void 
  * Everything that sends content to a service asks here before. If the teacher has not read yet where it goes, the notice
  * takes the place of the message field until they agree or cancel.
  */
-export function useNotice({ services, onRead }: Noticed, freeGemini: boolean): {
+export function useNotice({ services, onRead }: Noticed, access: Access): {
   mayGoTo: (service: Service) => Promise<boolean>;
   notice: ReactNode;
 } {
@@ -43,7 +44,8 @@ export function useNotice({ services, onRead }: Noticed, freeGemini: boolean): {
     notice: asked && (
       <Notice
         service={asked.service}
-        free={asked.service === "gemini" && freeGemini}
+        free={asked.service === "gemini" && access.freeGemini}
+        own={access.own}
         onRead={() => close(true)}
         onCancel={() => close(false)}
       />

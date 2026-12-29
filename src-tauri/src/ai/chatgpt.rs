@@ -333,7 +333,7 @@ impl ChatGpt {
         let body = body(request);
         let (response, token) = self.ask(&body, request, cancellation).await?;
         let mut events = Events::new(response, self.0.http.limits);
-        let mut round = Round::new(request.choice.model);
+        let mut round = Round::new(request.choice.model.id());
         let mut text = Text::new(on_text);
         while let Some(event) = events.next(cancellation).await? {
             let event: Value = serde_json::from_str(&event).map_err(|_| {

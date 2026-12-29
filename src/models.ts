@@ -1,4 +1,4 @@
-import type { AiProblem, Choice, Effort, Model, Service } from "./bindings.ts";
+import type { AiProblem, Choice, Effort, Model, OwnModel, Service } from "./bindings.ts";
 
 /** Every model with its service, its name and what speaks for it. */
 export const MODELS: Record<Model, { service: Service; name: string; about: string }> = {
@@ -10,6 +10,7 @@ export const MODELS: Record<Model, { service: Service; name: string; about: stri
   },
   helium: { service: "gemini", name: "Gemini Helium", about: "Empfohlen" },
   neon: { service: "gemini", name: "Gemini 4 Neon", about: "Stärker, kostet aber mehr" },
+  own: { service: "own", name: "Eigenes Modell", about: "Experimentell" },
 };
 
 /**
@@ -28,12 +29,19 @@ export type Access = {
   connected: Service[];
   /** Gemini is used with Google's free plan, which has only one model. */
   freeGemini: boolean;
+  /** The teacher's own model, if one is connected. */
+  own: OwnModel | null;
 };
 
 export const serviceOf = ({ model }: Choice): Service => MODELS[model].service;
 
-export const describe = ({ model, effort }: Choice) =>
-  `${MODELS[model].name} · ${EFFORTS[effort].full}`;
+/** How thoroughly an own model thinks is set on its server, if at all. */
+export const hasEffort = (choice: Choice) => serviceOf(choice) !== "own";
+
+export const describe = (choice: Choice) => {
+  const { name } = MODELS[choice.model];
+  return hasEffort(choice) ? `${name} · ${EFFORTS[choice.effort].full}` : name;
+};
 
 export const isSame = (a: Choice, b: Choice) => a.model === b.model && a.effort === b.effort;
 
@@ -46,10 +54,10 @@ export function offered({ connected, freeGemini }: Access): Model[] {
 }
 
 /** What speaks for a model, or what it lacks. */
-export const aboutModel = (model: Model, { freeGemini }: Access) =>
-  model === "helium" && freeGemini
-    ? "Kostenloser Zugang, ohne Suche im Internet"
-    : MODELS[model].about;
+export function aboutModel(model: Model, { freeGemini, own }: Access): string {
+  if (model === "helium" && freeGemini) return "Kostenloser Zugang, ohne Suche im Internet";
+  return model === "own" && own ? own.model : MODELS[model].about;
+}
 
 /** What a new chat works with: what the teacher wants, or with the same thoroughness what is recommended. */
 export function startingChoice(wanted: Choice | null | undefined, access: Access): Choice {
@@ -58,7 +66,7 @@ export function startingChoice(wanted: Choice | null | undefined, access: Access
   return { model: models[0], effort: wanted?.effort ?? "balanced" };
 }
 
-/** Problems with one service that the other one does not have. */
+/** Problems with one service that another one does not have. */
 const OTHER_HELPS: AiProblem[] = [
   "limitReached",
   "creditsUsedUp",
@@ -70,10 +78,12 @@ const OTHER_HELPS: AiProblem[] = [
   "notConnected",
   "modelUnavailable",
   "billingNeeded",
+  "noToolCalls",
+  "contextTooSmall",
 ];
 const SAME_SERVICE_HELPS: AiProblem[] = ["modelUnavailable", "billingNeeded"];
 
-/** The recommended model of the other service, if it is connected. */
+/** The recommended model of another service, if one is connected. */
 export function otherService(choice: Choice, access: Access): Choice[] {
   const others = offered(access).filter((model) => MODELS[model].service !== serviceOf(choice));
   return others.slice(0, 1).map((model) => ({ ...choice, model }));
@@ -91,13 +101,15 @@ export function waysOut(
       : [choice.effort === "balanced" ? "fast" : "balanced"];
     return { choices: lower.map((effort) => ({ ...choice, effort })), connect: null };
   }
-  if (!OTHER_HELPS.includes(problem)) return { choices: [], connect: null };
+  // The server of an own model can be switched off. Without the internet the others do not help either.
+  const isOff = problem === "unreachable" && serviceOf(choice) === "own";
+  if (!isOff && !OTHER_HELPS.includes(problem)) return { choices: [], connect: null };
   const same = SAME_SERVICE_HELPS.includes(problem)
     ? offered(access).filter((model) =>
       model !== choice.model && MODELS[model].service === serviceOf(choice)
     )
     : [];
-  const other: Service = serviceOf(choice) === "gemini" ? "chatGpt" : "gemini";
+  const other: Service = serviceOf(choice) === "chatGpt" ? "gemini" : "chatGpt";
   // A disturbance passes sooner than an account is set up.
   const canConnect = problem !== "overloaded" && !access.connected.includes(other);
   return {

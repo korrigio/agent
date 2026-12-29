@@ -138,8 +138,8 @@ export function AboutApp({ onFeedback }: { onFeedback: () => void }) {
       <h3>Was ist Korrigio Agent?</h3>
       <p>
         Mit dieser App bereitest du deinen Unterricht mit einem KI-Agenten vor. Die App selbst
-        kostet nichts, dein Zugang zu ChatGPT oder Google Gemini kann aber etwas kosten. Felix Beck
-        entwickelt sie und auch Korrigio, das Lehrkräften beim Korrigieren hilft.
+        kostet nichts, dein Zugang zur KI kann aber etwas kosten. Felix Beck entwickelt sie und auch
+        Korrigio, das Lehrkräften beim Korrigieren hilft.
       </p>
       {about && <p>Du benutzt Version {about.version}.</p>}
       <Actions
@@ -161,7 +161,7 @@ export function AboutApp({ onFeedback }: { onFeedback: () => void }) {
         Deine Dateien liegen in deinen Ordnern und deine Chats auf diesem Computer.{" "}
         {WHERE_CONTENT_GOES}
       </p>
-      <p>Was die beiden Firmen damit machen, steht auf ihren eigenen Seiten.</p>
+      <p>Was OpenAI und Google damit machen, steht auf ihren eigenen Seiten.</p>
       <Actions
         actions={[
           page(ExternalLink, "Datenschutz bei OpenAI", "openAiPrivacy"),
@@ -177,8 +177,8 @@ export function AboutApp({ onFeedback }: { onFeedback: () => void }) {
       </p>
       <p>
         Namen von Schülern gehören auch nicht in den Chat und nicht in Fotos und Dateien, die du
-        hinzufügst. Denn auch das geht an OpenAI oder Google. Die App sucht nicht nach Namen und
-        warnt dich nicht. Darauf achtest du selbst.
+        hinzufügst. Denn auch das geht an die KI. Die App sucht nicht nach Namen und warnt dich
+        nicht. Darauf achtest du selbst.
       </p>
 
       <h3>Was sieht der Entwickler davon?</h3>

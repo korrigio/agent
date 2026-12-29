@@ -63,6 +63,11 @@ impl Http {
         let client = self.client.as_ref().ok_or(Problem::Unreachable)?;
         Ok(client.post(address))
     }
+
+    pub(super) fn get(&self, address: &str) -> Result<RequestBuilder, Problem> {
+        let client = self.client.as_ref().ok_or(Problem::Unreachable)?;
+        Ok(client.get(address))
+    }
 }
 
 /// Does the work unless it is cancelled before or during it.

@@ -147,7 +147,7 @@ impl Gemini {
             return Err(classify(&refusal, kept.free, request.web_search));
         }
         let mut events = Events::new(response, self.http.limits);
-        let mut round = Round::new(model);
+        let mut round = Round::new(model.id());
         let mut text = Text::new(on_text);
         let mut complete = false;
         loop {

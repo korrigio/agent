@@ -1,4 +1,4 @@
-//! The connections to the AI services: the teacher's accounts, and one round of a chat with either service.
+//! The connections to the AI services: the teacher's accounts, and one round of a chat with any of them.
 //!
 //! Secrets are only in the key store of the system. They are never shown in the window and never logged.
 
@@ -7,6 +7,7 @@ mod chatgpt;
 mod gemini;
 mod http;
 mod marks;
+mod own;
 mod sign_in;
 mod sse;
 #[cfg(test)]
@@ -26,6 +27,8 @@ use chatgpt::ChatGpt;
 use gemini::Gemini;
 use http::{Http, Limits};
 pub(crate) use marks::without_marks;
+use own::Own;
+pub use own::{OwnModel, OwnServer};
 
 use crate::key_store::{self, KeyStore, Keys};
 
@@ -34,6 +37,8 @@ use crate::key_store::{self, KeyStore, Keys};
 pub enum Service {
     ChatGpt,
     Gemini,
+    /// The one model that the teacher has connected with its address.
+    Own,
 }
 
 /// The models that the teacher can choose. `src/models.ts` has their names and says what speaks for each of them.
@@ -45,6 +50,8 @@ pub enum Model {
     Helium,
     /// Only with billing.
     Neon,
+    /// Which one it is says the connection.
+    Own,
 }
 
 impl Model {
@@ -52,16 +59,18 @@ impl Model {
         match self {
             Self::Astra | Self::Sol => Service::ChatGpt,
             Self::Helium | Self::Neon => Service::Gemini,
+            Self::Own => Service::Own,
         }
     }
 
-    /// The name that the service knows.
+    /// The name that the service knows. That of an own model is stored with its connection.
     fn id(self) -> &'static str {
         match self {
             Self::Astra => "gpt-6.3-astra",
             Self::Sol => "gpt-6.2-sol",
             Self::Helium => "gemini-helium",
             Self::Neon => "gemini-4-neon",
+            Self::Own => "own",
         }
     }
 }
@@ -76,7 +85,7 @@ pub enum Effort {
 }
 
 impl Effort {
-    /// The same words for both services.
+    /// The same words for ChatGPT and Gemini. An own model is not told.
     fn level(self) -> &'static str {
         match self {
             Self::Fast => "low",
@@ -105,6 +114,7 @@ impl Choice {
             model: match service {
                 Service::ChatGpt => Model::Astra,
                 Service::Gemini => Model::Helium,
+                Service::Own => Model::Own,
             },
             effort: Effort::Balanced,
         }
@@ -151,6 +161,12 @@ pub enum Problem {
     SearchUnavailable,
     /// The same, because Google's free plan has no search.
     SearchNotInPlan,
+    /// There is no such server as the teacher has entered, or it has another interface.
+    AddressInvalid,
+    /// The own model cannot use the tools of the app.
+    NoToolCalls,
+    /// The own model reads less than the agent needs.
+    ContextTooSmall,
     /// The answer was longer than the model can write at once.
     CutOff,
     /// The chat is longer than the model can read.
@@ -183,12 +199,16 @@ pub enum Account {
 pub struct Accounts {
     chat_gpt: Account,
     gemini: Account,
+    own: Account,
+    /// Which model that is, when it is connected.
+    own_model: Option<OwnModel>,
 }
 
 pub struct Ai {
     chatgpt: ChatGpt,
     gemini: Gemini,
-    /// Ends the sign-in that is waiting for the browser.
+    own: Own,
+    /// Ends the sign-in that is waiting for the browser, or the trial of an own model.
     signing_in: Mutex<CancellationToken>,
 }
 
@@ -230,12 +250,21 @@ impl Ai {
 
     fn with(keys: Arc<dyn KeyStore>, endpoints: Endpoints, limits: Limits) -> Self {
         let http = Arc::new(Http::new(limits));
+        // The teacher's own computer can need long to read a chat before it says the first word.
+        let patient = Limits {
+            silence: limits.silence * 3,
+            ..limits
+        };
         let keys = Keys(keys);
         Self {
             chatgpt: ChatGpt::new(http.clone(), endpoints.chatgpt, keys.clone()),
             gemini: Gemini {
                 http,
                 api: endpoints.gemini,
+                keys: keys.clone(),
+            },
+            own: Own {
+                http: Http::new(patient),
                 keys,
             },
             signing_in: Mutex::default(),
@@ -243,9 +272,12 @@ impl Ai {
     }
 
     pub async fn accounts(&self) -> Accounts {
+        let (own, own_model) = self.own.account().await;
         Accounts {
             chat_gpt: self.chatgpt.account().await,
             gemini: self.gemini.account().await,
+            own,
+            own_model,
         }
     }
 
@@ -256,7 +288,7 @@ impl Ai {
         self.chatgpt.sign_in(show, &cancellation).await
     }
 
-    pub fn cancel_sign_in(&self) {
+    pub fn cancel_connecting(&self) {
         self.replace_sign_in(CancellationToken::new());
     }
 
@@ -273,11 +305,39 @@ impl Ai {
         self.gemini.connect(key).await
     }
 
+    /// The names of the models on a server of the teacher.
+    pub async fn own_models(&self, server: &OwnServer) -> Result<Vec<String>, Problem> {
+        self.own.models(server).await
+    }
+
+    /// Stores an own model after it has worked once. `cancel_connecting` ends this as well.
+    pub async fn connect_own(
+        &self,
+        server: &OwnServer,
+        model: &str,
+        context: u32,
+    ) -> Result<(), Problem> {
+        let cancellation = CancellationToken::new();
+        self.replace_sign_in(cancellation.clone());
+        self.own
+            .connect(server, model, context, &cancellation)
+            .await
+    }
+
+    /// How many tokens this model can read, if the app does not know it by itself.
+    pub async fn context(&self, model: Model) -> Result<Option<u32>, Problem> {
+        match model.service() {
+            Service::ChatGpt | Service::Gemini => Ok(None),
+            Service::Own => self.own.context().await.map(Some),
+        }
+    }
+
     /// Forgets an account. Returns false if the sign-in could not be ended at the service as well.
     pub async fn disconnect(&self, service: Service) -> Result<bool, Problem> {
         match service {
             Service::ChatGpt => self.chatgpt.disconnect().await,
             Service::Gemini => self.gemini.disconnect().await.map(|()| true),
+            Service::Own => self.own.disconnect().await.map(|()| true),
         }
     }
 
@@ -292,6 +352,7 @@ impl Ai {
         match request.choice.model.service() {
             Service::ChatGpt => self.chatgpt.round(request, on_text, cancellation).await,
             Service::Gemini => self.gemini.round(request, on_text, cancellation).await,
+            Service::Own => self.own.round(request, on_text, cancellation).await,
         }
     }
 }

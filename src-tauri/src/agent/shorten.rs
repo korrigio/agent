@@ -23,9 +23,6 @@ const FILES: &str = "\n\nYour working folder now:\n";
 const CHARS_PER_TOKEN: usize = 3;
 const TOKENS_PER_PICTURE: u64 = 1_500;
 
-/// The agent's own answers stay up to this length, the newest first. Older ones are only left in the notes.
-const MAX_ANSWERS: usize = 100_000;
-
 /// What stands where pictures were.
 const PICTURES_GONE: &str =
     "\n(The pictures were removed to keep the chat short. Look again if you need them.)";
@@ -85,9 +82,9 @@ fn is_conversation(message: &Message) -> bool {
     }
 }
 
-/// The messages after shortening. Without new notes the last ones stay.
-pub fn shortened(chat: &Chat, notes: Option<&str>) -> Vec<Message> {
-    let mut room = MAX_ANSWERS;
+/// The messages after shortening. Without new notes the last ones stay. Of the agent's own
+/// answers at most `room` characters stay.
+pub fn shortened(chat: &Chat, notes: Option<&str>, mut room: usize) -> Vec<Message> {
     let mut kept: Vec<Message> = Vec::new();
     let seen = seen(&chat.messages);
     for (position, message) in chat.messages.iter().enumerate().rev() {

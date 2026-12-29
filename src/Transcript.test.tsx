@@ -133,7 +133,7 @@ const shownChat = (chat: number, place?: { item: number }) => (
     chat={chat}
     place={place}
     positions={positions}
-    access={{ connected: ["chatGpt"], freeGemini: false }}
+    access={{ connected: ["chatGpt"], freeGemini: false, own: null }}
     drafts={new Map()}
     unsent={{ problems: new Map(), tell: vi.fn(), sending: new Set(), setSending: vi.fn() }}
     attached={new AllAttached()}

@@ -92,6 +92,9 @@ const INSTRUCTIONS: &str = concat!(
 /// A longer text of the teacher becomes a file in the working folder, so that it never has to be shortened.
 const MAX_MESSAGE_CHARS: usize = 20_000;
 
+/// The agent's own answers stay up to this length after shortening, the newest first. Older ones are only left in the notes.
+const MAX_ANSWERS: usize = 100_000;
+
 /// How often in a row the model may write more than fits into one answer.
 const MAX_CUT_OFF: u32 = 2;
 
@@ -128,6 +131,36 @@ pub struct Limits {
     pub before_news: Duration,
     /// Between two messages of the computer.
     pub after_news: Duration,
+}
+
+/// How long a chat may get with its model, in tokens.
+#[derive(Clone, Copy)]
+struct Room {
+    tokens: u64,
+    /// The agent's own answers that stay, in characters.
+    answers: usize,
+    /// Shortening has to remove at least so much.
+    worth_removing: u64,
+}
+
+impl Limits {
+    /// The limits of the app, or less if the model reads less. A quarter stays free for its answer.
+    fn room(&self, context: Option<u32>) -> Room {
+        let fits = context.map_or(u64::MAX, |context| u64::from(context) / 4 * 3);
+        let tokens = self.tokens.min(fits);
+        Room {
+            tokens,
+            // As many characters as tokens: about a third of the room.
+            answers: usize::try_from(fits).map_or(MAX_ANSWERS, |fits| fits.min(MAX_ANSWERS)),
+            worth_removing: self.worth_removing.min(tokens / 4),
+        }
+    }
+}
+
+impl Room {
+    fn can_be_shortened(self, chat: &Chat) -> bool {
+        shorten::removable(&chat.messages) >= self.worth_removing
+    }
 }
 
 impl Default for Limits {
@@ -737,6 +770,7 @@ impl Agent {
     /// Works until the model has said its last word.
     async fn rounds(&self, chat: &mut Chat, stop: &CancellationToken) -> Result<(), Pause> {
         let instructions = self.instructions(chat).await?;
+        let room = self.room(chat).await?;
         let mut is_current = false;
         let mut cut_off = 0;
         for _ in 0..self.limits.rounds {
@@ -753,8 +787,8 @@ impl Agent {
             if !changed.is_empty() {
                 self.store(|store| store.rewrite(chat, &changed))?;
             }
-            if shorten::tokens(&chat.messages) > self.limits.tokens && self.can_be_shortened(chat) {
-                self.shorten(chat, &instructions, stop).await?;
+            if shorten::tokens(&chat.messages) > room.tokens && room.can_be_shortened(chat) {
+                self.shorten(chat, &instructions, room, stop).await?;
             }
             match self.ask(chat, &instructions, None, stop).await {
                 Ok(round) => {
@@ -766,8 +800,8 @@ impl Agent {
                     });
                     self.add(chat, Message::Model(round), item)?;
                 }
-                Err(Pause::Ai(ai::Problem::TooLong)) if self.can_be_shortened(chat) => {
-                    self.shorten(chat, &instructions, stop).await?;
+                Err(Pause::Ai(ai::Problem::TooLong)) if room.can_be_shortened(chat) => {
+                    self.shorten(chat, &instructions, room, stop).await?;
                 }
                 Err(Pause::Ai(ai::Problem::CutOff)) if cut_off < MAX_CUT_OFF => {
                     cut_off += 1;
@@ -944,14 +978,16 @@ impl Agent {
         }
     }
 
-    fn can_be_shortened(&self, chat: &Chat) -> bool {
-        shorten::removable(&chat.messages) >= self.limits.worth_removing
+    async fn room(&self, chat: &Chat) -> Result<Room, Pause> {
+        let context = self.ai.context(chat.choice.model).await?;
+        Ok(self.limits.room(context))
     }
 
     async fn shorten(
         &self,
         chat: &mut Chat,
         instructions: &str,
+        room: Room,
         stop: &CancellationToken,
     ) -> Result<(), Pause> {
         let notes = self.ask(chat, instructions, Some(shorten::NOTES_REQUEST), stop);
@@ -961,7 +997,7 @@ impl Agent {
             Err(Pause::Ai(ai::Problem::TooLong | ai::Problem::CutOff)) => None,
             Err(pause) => return Err(pause),
         };
-        let messages = shorten::shortened(chat, notes.as_deref());
+        let messages = shorten::shortened(chat, notes.as_deref(), room.answers);
         Ok(self.replace_context(chat, messages)?)
     }
 
@@ -1102,5 +1138,21 @@ mod tests {
         for problem in [Problem::HistoryUnavailable, Problem::Unfinished] {
             assert_eq!(Found::of(Err(problem.clone())).unwrap_err(), problem);
         }
+    }
+
+    #[test]
+    fn a_model_that_reads_little_gets_a_shorter_chat() {
+        let rooms = [None, Some(1_000_000), Some(32_000)].map(|context| {
+            let room = Limits::default().room(context);
+            (room.tokens, room.answers, room.worth_removing)
+        });
+        assert_eq!(
+            rooms,
+            [
+                (200_000, 100_000, 50_000),
+                (200_000, 100_000, 50_000),
+                (24_000, 24_000, 6_000)
+            ]
+        );
     }
 }

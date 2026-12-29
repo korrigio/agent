@@ -279,6 +279,7 @@ const BOTH: [Service; 2] = [Service::ChatGpt, Service::Gemini];
 
 fn path_of(service: Service) -> &'static str {
     match service {
+        Service::Own => unreachable!("it has tests of its own"),
         Service::ChatGpt => RESPONSES,
         Service::Gemini => GEMINI,
     }
@@ -341,6 +342,7 @@ fn stopped(parts: &Value, reason: &str) -> Value {
 /// The beginning of an answer, and a whole one.
 fn begin(service: Service, text: &str) -> Value {
     match service {
+        Service::Own => unreachable!("it has tests of its own"),
         Service::ChatGpt => delta(text),
         Service::Gemini => candidate(&json!([{ "text": text }])),
     }
@@ -348,6 +350,7 @@ fn begin(service: Service, text: &str) -> Value {
 
 fn whole(service: Service, text: &str) -> Answer {
     match service {
+        Service::Own => unreachable!("it has tests of its own"),
         Service::ChatGpt => stream(&[delta(text), completed()]),
         Service::Gemini => stream(&[stopped(&json!([{ "text": text }]), "STOP")]),
     }
@@ -843,6 +846,7 @@ async fn each_model_is_asked_with_the_chosen_level() {
             assert_eq!(round.unwrap().model, name);
             let sent = simulated.seen(path).pop().unwrap().json();
             let place = match model.service() {
+                Service::Own => unreachable!("it has tests of its own"),
                 Service::ChatGpt => {
                     assert_eq!(sent["model"], name);
                     "/reasoning/effort"
@@ -867,6 +871,7 @@ const SECRETS: [&str; 4] = [
 fn busy(service: Service) -> Answer {
     let [thought, search, id, html] = SECRETS;
     match service {
+        Service::Own => unreachable!("it has tests of its own"),
         Service::ChatGpt => {
             let call = |number: u32, arguments: &str| {
                 done(&json!({
@@ -942,11 +947,13 @@ async fn another_model_gets_the_steps_in_its_own_form() {
             simulated.plan(path_of_model(to), whole(to.service(), "Fertig."));
             let (_, sent) = ask(to, &messages).await;
             let steps = match to.service() {
+                Service::Own => unreachable!("it has tests of its own"),
                 Service::ChatGpt => &sent["input"].as_array().unwrap()[2..],
                 Service::Gemini => &sent["contents"].as_array().unwrap()[1..],
             };
             if from == to {
                 match to.service() {
+                    Service::Own => unreachable!("it has tests of its own"),
                     Service::ChatGpt => assert_eq!(steps[..own.len()], own),
                     Service::Gemini => assert_eq!(steps[0]["parts"], json!(own)),
                 }
@@ -958,6 +965,7 @@ async fn another_model_gets_the_steps_in_its_own_form() {
             }
             let is_broken = from.service() == Service::ChatGpt;
             let expected = match to.service() {
+                Service::Own => unreachable!("it has tests of its own"),
                 Service::ChatGpt => {
                     let second = if is_broken {
                         "{ half"
@@ -1052,6 +1060,7 @@ async fn rounds_from_before_the_choice_can_be_read_by_every_model() {
         let sent = simulated.seen(path_of_model(model)).pop().unwrap().json();
         assert!(!sent.to_string().contains(thought));
         let (steps, expected) = match model.service() {
+            Service::Own => unreachable!("it has tests of its own"),
             Service::ChatGpt => (
                 &sent["input"].as_array().unwrap()[2..],
                 json!({ "role": "assistant", "content": "Ja." }),
@@ -1576,6 +1585,8 @@ async fn the_first_sign_in_registers_the_app_and_keeps_only_what_is_needed() {
         Accounts {
             chat_gpt: Account::NotConnected,
             gemini: Account::NotConnected,
+            own: Account::NotConnected,
+            own_model: None,
         }
     );
     for service in BOTH {
@@ -1749,7 +1760,7 @@ async fn a_waiting_sign_in_ends_when_it_is_cancelled_or_started_again() {
                 .0
                 .unwrap();
         } else {
-            simulated.ai.cancel_sign_in();
+            simulated.ai.cancel_connecting();
         }
         assert_eq!(waiting.await.unwrap(), Err(Problem::Cancelled));
     }
@@ -1907,6 +1918,8 @@ async fn a_key_store_that_cannot_be_read_never_looks_like_no_account() {
     let unreadable = Accounts {
         chat_gpt: Account::Unreadable,
         gemini: Account::Unreadable,
+        own: Account::Unreadable,
+        own_model: None,
     };
     assert_eq!(simulated.ai.accounts().await, unreadable);
     for service in BOTH {
@@ -1929,9 +1942,12 @@ async fn a_key_store_that_cannot_be_read_never_looks_like_no_account() {
         .lock()
         .unwrap()
         .insert("gemini".into(), vec![0xff]);
+    simulated.keys.put("own", "{}");
     assert_eq!(simulated.ai.accounts().await, unreadable);
     assert_eq!(simulated.ai.disconnect(Service::ChatGpt).await, Ok(false));
     assert_eq!(simulated.ai.disconnect(Service::Gemini).await, Ok(true));
+    assert_eq!(simulated.ai.disconnect(Service::Own).await, Ok(true));
+    assert_eq!(simulated.ai.accounts().await.own, Account::NotConnected);
     assert_eq!(
         simulated.ai.accounts().await.chat_gpt,
         Account::NotConnected
@@ -2009,6 +2025,22 @@ async fn no_secret_reaches_the_log() {
             Err(Problem::Failed)
         );
     }
+    simulated.put_own(true);
+    let kept = simulated.keys.get("own").unwrap();
+    simulated
+        .keys
+        .put("own", &kept.replace("own-key", "SECRET-own"));
+    simulated.plan(COMPLETIONS, echo(400, "SECRET-own"));
+    let error = json!({ "error": { "code": "echo", "message": "SECRET-own" } });
+    simulated.plan(COMPLETIONS, stream(&[error]));
+    for _ in 0..2 {
+        let asked = simulated.ask_own(&question()).await.0;
+        assert_eq!(asked, Err(Problem::Failed));
+    }
+    simulated.plan("/v1/models", echo(400, "SECRET-own"));
+    let mut server = simulated.own_server();
+    server.key = "SECRET-own".into();
+    let _ = simulated.ai.own_models(&server).await;
     let _ = simulated.ai.connect_gemini("SECRET-new").await;
     let _ = simulated.ai.disconnect(Service::ChatGpt).await;
     let code = Browser {
@@ -2026,7 +2058,7 @@ async fn no_secret_reaches_the_log() {
         .filter(|line| line.contains("code echo"))
         .collect();
     // Every refusal above was logged with its request, on one line of limited length.
-    assert_eq!(echoed.len(), 8);
+    assert_eq!(echoed.len(), 11);
     for line in echoed {
         assert!(
             line.contains("[secret]") && line.chars().count() <= http::MAX_LOGGED_CHARS,
@@ -2063,6 +2095,7 @@ async fn both_services_get_pictures_with_a_message_of_the_teacher() {
         simulated.ask(service, &messages).await.0.unwrap();
         let sent = simulated.seen(path_of(service))[0].json();
         match service {
+            Service::Own => unreachable!("it has tests of its own"),
             Service::ChatGpt => {
                 assert_eq!(sent["input"][1]["content"], "Hallo.");
                 let content = json!([
@@ -2088,4 +2121,471 @@ async fn both_services_get_pictures_with_a_message_of_the_teacher() {
             }
         }
     }
+}
+
+const COMPLETIONS: &str = "/v1/chat/completions";
+const WORDS: u64 = 18_000;
+
+impl Simulated {
+    /// The address of the simulated server, as the teacher enters it.
+    fn own_server(&self) -> OwnServer {
+        OwnServer {
+            address: self.ai.gemini.api.clone(),
+            key: "own-key".into(),
+        }
+    }
+
+    async fn connect_own(&self) -> Result<(), Problem> {
+        let server = self.own_server();
+        self.ai.connect_own(&server, "ministral", 40_000).await
+    }
+
+    /// With an own model.
+    fn put_own(&self, pictures: bool) {
+        let address = format!("{}/v1", self.ai.gemini.api);
+        let kept = json!({
+            "address": address, "model": "ministral", "key": "own-key", "context": 40_000, "pictures": pictures,
+        });
+        self.keys.put("own", &kept.to_string());
+    }
+
+    /// One round of the own model without web search.
+    async fn ask_own(&self, messages: &[Message]) -> (Result<Round, Problem>, String) {
+        let tools = [run_python()];
+        let request = Request {
+            chat: CHAT,
+            choice: Choice::recommended(Service::Own),
+            instructions: "Du planst Unterricht.",
+            messages,
+            tools: &tools,
+            web_search: false,
+        };
+        let mut arrived = String::new();
+        let mut on_text = |text: &str| arrived.push_str(text);
+        let cancellation = CancellationToken::new();
+        let round = self.ai.round(&request, &mut on_text, &cancellation).await;
+        (round, arrived)
+    }
+}
+
+fn piece(delta: &Value) -> Value {
+    json!({ "choices": [{ "index": 0, "delta": delta, "finish_reason": null }] })
+}
+
+fn end(reason: &str) -> Value {
+    json!({ "choices": [{ "index": 0, "delta": {}, "finish_reason": reason }] })
+}
+
+fn counted(input: u64) -> Value {
+    json!({ "choices": [], "usage": { "prompt_tokens": input, "completion_tokens": 5 } })
+}
+
+fn begins(input: u64) -> Answer {
+    let call = json!({ "index": 0, "id": "a", "function": { "name": "begin", "arguments": "{}" } });
+    stream(&[
+        piece(&json!({ "tool_calls": [call] })),
+        end("tool_calls"),
+        counted(input),
+    ])
+}
+
+fn says(text: &str) -> Answer {
+    stream(&[piece(&json!({ "content": text })), end("stop")])
+}
+
+#[tokio::test]
+async fn an_own_model_is_stored_after_it_has_read_enough_and_called_a_tool() {
+    let simulated = Simulated::start().await;
+    let refusal = json!({ "error": { "message": "Unsupported parameter: 'max_tokens'" } });
+    simulated.plan(COMPLETIONS, Answer::Json(400, refusal));
+    simulated.plan(COMPLETIONS, says("Gern!"));
+    simulated.plan(COMPLETIONS, begins(WORDS + 100));
+    simulated.plan(COMPLETIONS, says("Red."));
+    assert_eq!(simulated.connect_own().await, Ok(()));
+    let accounts = serde_json::to_value(simulated.ai.accounts().await).unwrap();
+    let address = format!("{}/v1", simulated.ai.gemini.api);
+    assert_eq!(
+        accounts["ownModel"],
+        json!({ "address": address, "model": "ministral", "context": 40_000, "pictures": true })
+    );
+    assert_eq!(simulated.ai.context(Model::Own).await, Ok(Some(40_000)));
+    assert_eq!(simulated.ai.context(Model::Astra).await, Ok(None));
+    let seen = simulated.seen(COMPLETIONS);
+    assert_eq!(seen[0].bearer(), "Bearer own-key");
+    let sent = seen[0].json();
+    let instructions = sent["messages"][0]["content"].as_str().unwrap();
+    assert!(instructions.split_whitespace().count() as u64 > WORDS);
+    assert_eq!(sent["max_tokens"], 1_500);
+    assert!(seen[1].json().get("max_tokens").is_none());
+    let picture = &seen[3].json()["messages"][1]["content"][1]["image_url"]["url"];
+    assert!(
+        picture
+            .as_str()
+            .unwrap()
+            .starts_with("data:image/png;base64,")
+    );
+}
+
+#[tokio::test]
+async fn an_own_model_that_the_agent_cannot_work_with_is_not_stored() {
+    let too_long =
+        json!({ "error": { "message": "the request exceeds the available context size" } });
+    let no_tools = json!({ "error": { "message": "registry/ministral does not support tools" } });
+    let unknown = json!({ "error": { "message": "model \"ministral\" not found" } });
+    for (answers, problem) in [
+        // Ollama leaves out what does not fit, and only the count shows it.
+        (vec![begins(4_096)], Problem::ContextTooSmall),
+        (vec![begins(16_384)], Problem::ContextTooSmall),
+        (vec![Answer::Json(400, too_long)], Problem::ContextTooSmall),
+        // It has forgotten what it should do, and goes on without an end.
+        (
+            vec![stream(&[
+                piece(&json!({ "content": "one two" })),
+                end("length"),
+            ])],
+            Problem::ContextTooSmall,
+        ),
+        (vec![says("Ja."), says("Ja.")], Problem::NoToolCalls),
+        (vec![Answer::Json(400, no_tools)], Problem::NoToolCalls),
+        (vec![Answer::Json(404, unknown)], Problem::ModelUnavailable),
+        (vec![Answer::Json(401, json!({}))], Problem::KeyRejected),
+    ] {
+        let simulated = Simulated::start().await;
+        for answer in answers {
+            simulated.plan(COMPLETIONS, answer);
+        }
+        assert_eq!(simulated.connect_own().await, Err(problem));
+        assert_eq!(simulated.keys.get("own"), None);
+    }
+}
+
+#[tokio::test]
+async fn an_own_model_that_does_not_see_the_picture_gets_none() {
+    let refused = json!({ "error": { "message": "missing data required for image input" } });
+    for answer in [Answer::Json(500, refused), says("It is blue.")] {
+        let simulated = Simulated::start().await;
+        // Not every server counts.
+        let call = json!({ "id": "a", "function": { "name": "begin", "arguments": "" } });
+        let begins = stream(&[piece(&json!({ "tool_calls": [call] })), end("stop")]);
+        simulated.plan(COMPLETIONS, begins);
+        simulated.plan(COMPLETIONS, answer);
+        assert_eq!(simulated.connect_own().await, Ok(()));
+        let kept: Value = serde_json::from_str(&simulated.keys.get("own").unwrap()).unwrap();
+        assert_eq!(kept["pictures"], false);
+    }
+}
+
+#[tokio::test]
+async fn the_models_of_an_own_server_are_listed() {
+    let simulated = Simulated::start().await;
+    let list = json!({ "data": [{ "id": "qwen" }, { "id": "Ministral" }, { "id": "qwen" }] });
+    simulated.plan("/v1/models", Answer::Json(200, list));
+    simulated.plan("/v1/models", Answer::Json(404, json!("404 page not found")));
+    let mut server = simulated.own_server();
+    let models = simulated.ai.own_models(&server).await;
+    assert_eq!(models, Ok(vec!["Ministral".into(), "qwen".into()]));
+    let nothing = simulated.ai.own_models(&server).await;
+    assert_eq!(nothing, Err(Problem::AddressInvalid));
+    server.address = "ftp://ki.example".into();
+    let wrong = simulated.ai.own_models(&server).await;
+    assert_eq!(wrong, Err(Problem::AddressInvalid));
+}
+
+#[tokio::test]
+async fn an_own_model_calls_tools_however_its_server_sends_them() {
+    let whole = |index: Option<u32>, id: Option<&str>, code: &str| {
+        let arguments = json!({ "code": code }).to_string();
+        let mut call = json!({ "function": { "name": "run_python", "arguments": arguments } });
+        call["index"] = json!(index);
+        call["id"] = json!(id);
+        json!({ "tool_calls": [call] })
+    };
+    let part = |id: Option<&str>, name: Option<&str>, arguments: &str| {
+        let function = json!({ "name": name, "arguments": arguments });
+        json!({ "tool_calls": [{ "index": 0, "id": id, "function": function }] })
+    };
+    let second = |mut delta: Value| {
+        delta["tool_calls"][0]["index"] = 1.into();
+        delta
+    };
+    let name = Some("run_python");
+    for deltas in [
+        // In pieces, as OpenAI does it.
+        vec![
+            part(Some("a"), name, ""),
+            part(None, None, "{\"code\":"),
+            part(None, None, "\"1\"}"),
+            second(part(Some("b"), name, "{\"code\":")),
+            second(part(None, None, "\"2\"}")),
+        ],
+        // The id and the name with every piece.
+        vec![
+            part(Some("a"), name, "{\"code\":"),
+            part(Some("a"), name, "\"1\"}"),
+            second(part(Some("b"), name, "{\"code\":\"2\"}")),
+        ],
+        // Whole, but all counted as the first one, or without a number or an id.
+        vec![
+            whole(Some(0), Some("a"), "1"),
+            whole(Some(0), Some("b"), "2"),
+        ],
+        vec![whole(None, Some("a"), "1"), whole(None, Some("b"), "2")],
+        vec![whole(None, None, "1"), whole(None, None, "2")],
+        vec![whole(Some(0), None, "1"), whole(Some(1), None, "2")],
+    ] {
+        let simulated = Simulated::start().await;
+        simulated.put_own(true);
+        let mut events: Vec<Value> = deltas.iter().map(piece).collect();
+        events.extend([end("tool_calls"), counted(7)]);
+        simulated.plan(COMPLETIONS, stream(&events));
+        let round = simulated.ask_own(&question()).await.0.unwrap();
+        let arguments = |call: &ToolCall| serde_json::from_str::<Value>(&call.arguments).unwrap();
+        let codes: Vec<Value> = round.tool_calls.iter().map(arguments).collect();
+        assert_eq!(
+            codes,
+            [json!({ "code": "1" }), json!({ "code": "2" })],
+            "{deltas:?}"
+        );
+        assert_ne!(round.tool_calls[0].id, round.tool_calls[1].id);
+        assert_eq!(round.usage.input, Some(7));
+    }
+}
+
+#[tokio::test]
+async fn an_own_model_gets_the_chat_in_the_form_of_its_server() {
+    let simulated = Simulated::start().await;
+    simulated.put_own(true);
+    let call =
+        json!({ "index": 0, "id": "a", "function": { "name": "run_python", "arguments": "{}" } });
+    simulated.plan(
+        COMPLETIONS,
+        stream(&[
+            piece(&json!({ "reasoning_content": "Erst " })),
+            piece(&json!({ "reasoning_content": "rechnen." })),
+            piece(&json!({ "content": "Ich rechne." })),
+            piece(&json!({ "tool_calls": [call] })),
+            end("tool_calls"),
+        ]),
+    );
+    let (round, arrived) = simulated.ask_own(&question()).await;
+    let round = round.unwrap();
+    assert_eq!(arrived, "Ich rechne.");
+    assert!(round.sent_chars() > "Ich rechne.Erst rechnen.".len());
+    let result = Message::ToolResult(ToolResult {
+        call: round.tool_calls[0].id.clone(),
+        tool: "run_python".into(),
+        text: "42".into(),
+        pictures: vec![Picture::new(PictureFormat::Png, b"png")],
+    });
+    // Another model has written this call, and not as an object.
+    let mut foreign = Round::new("gpt-6.3-astra");
+    foreign.items = vec![json!({ "type": "secret thoughts" })];
+    foreign.tool_calls = vec![ToolCall {
+        id: "call_far_too_long_for_mistral".into(),
+        name: "run_python".into(),
+        arguments: "[1".into(),
+    }];
+    let refused = Message::ToolResult(ToolResult {
+        call: "call_far_too_long_for_mistral".into(),
+        tool: "run_python".into(),
+        text: "no object".into(),
+        pictures: Vec::new(),
+    });
+    let mut messages = question();
+    messages.extend([
+        Message::Model(foreign),
+        refused,
+        Message::Model(round),
+        result,
+    ]);
+
+    simulated.plan(COMPLETIONS, says("Fertig."));
+    simulated.ask_own(&messages).await.0.unwrap();
+    let sent = simulated.seen(COMPLETIONS)[1].json();
+    let sent = sent["messages"].as_array().unwrap();
+    let roles: Vec<_> = sent.iter().map(|it| it["role"].as_str().unwrap()).collect();
+    assert_eq!(
+        roles,
+        [
+            "system",
+            "user",
+            "assistant",
+            "tool",
+            "assistant",
+            "tool",
+            "user"
+        ]
+    );
+    assert_eq!(sent[2]["tool_calls"][0]["function"]["arguments"], "{}");
+    assert!(!sent[2].to_string().contains("secret thoughts"));
+    assert_eq!(sent[4]["reasoning_content"], "Erst rechnen.");
+    for (call, result) in [(2, 3), (4, 5)] {
+        let id = &sent[call]["tool_calls"][0]["id"];
+        assert_eq!(id, &sent[result]["tool_call_id"]);
+        let id = id.as_str().unwrap();
+        assert!(id.len() == 9 && id.bytes().all(|byte| byte.is_ascii_alphanumeric()));
+    }
+    assert_eq!(
+        sent[6]["content"][1]["image_url"]["url"],
+        "data:image/png;base64,cG5n"
+    );
+
+    // Another model neither gets these thoughts nor, if it is blind, the picture.
+    simulated.put_own(false);
+    let kept = simulated.keys.get("own").unwrap();
+    simulated
+        .keys
+        .put("own", &kept.replace("ministral", "other"));
+    simulated.plan(COMPLETIONS, says("Fertig."));
+    simulated.ask_own(&messages).await.0.unwrap();
+    let sent = simulated.seen(COMPLETIONS)[2].json().to_string();
+    assert!(!sent.contains("Erst rechnen.") && !sent.contains("image_url"));
+    assert!(sent.contains("cannot see any"));
+}
+
+#[tokio::test]
+async fn an_own_server_can_refuse_to_count_and_leave_out_the_end() {
+    let simulated = Simulated::start().await;
+    simulated.put_own(true);
+    let refusal = json!({ "detail": "Extra inputs are not permitted: stream_options" });
+    simulated.plan(COMPLETIONS, Answer::Json(422, refusal));
+    let text = event(&piece(&json!({ "content": "<think>Hm.</think>Ganz." })));
+    let done = "data: [DONE]\n\n".to_owned();
+    simulated.plan(
+        COMPLETIONS,
+        Answer::Stream(vec![text.clone(), done], End::Complete),
+    );
+    let (round, arrived) = simulated.ask_own(&question()).await;
+    assert_eq!(
+        (round.unwrap().text, arrived),
+        ("Ganz.".into(), "Ganz.".into())
+    );
+    let seen = simulated.seen(COMPLETIONS);
+    assert!(seen[0].json().get("stream_options").is_some());
+    assert!(seen[1].json().get("stream_options").is_none());
+
+    for (answer, problem) in [
+        (
+            Answer::Stream(vec![text], End::Complete),
+            Problem::Unreachable,
+        ),
+        (
+            stream(&[piece(&json!({ "content": "Halb" })), end("length")]),
+            Problem::CutOff,
+        ),
+        (
+            stream(&[json!({ "error": { "message": "maximum context length exceeded" } })]),
+            Problem::TooLong,
+        ),
+    ] {
+        simulated.plan(COMPLETIONS, answer);
+        assert_eq!(simulated.ask_own(&question()).await.0, Err(problem));
+    }
+    // The chat goes on without the search.
+    let (round, _) = simulated.ask(Service::Own, &question()).await;
+    assert_eq!(round, Err(Problem::SearchUnavailable));
+}
+
+/// A trial that did not come to its end says nothing about the model.
+#[tokio::test]
+async fn an_own_model_is_not_stored_when_its_trial_is_stopped_or_disturbed() {
+    let simulated = Simulated::start().await;
+    simulated.plan(COMPLETIONS, begins(WORDS));
+    simulated.plan(COMPLETIONS, Answer::Json(429, json!({})));
+    assert_eq!(simulated.connect_own().await, Err(Problem::RateLimited));
+
+    simulated.plan(COMPLETIONS, begins(WORDS));
+    let half = event(&piece(&json!({ "content": "Re" })));
+    simulated.plan(COMPLETIONS, Answer::Stream(vec![half], End::Silent));
+    let stop = async {
+        while simulated.seen(COMPLETIONS).len() < 4 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        simulated.ai.cancel_connecting();
+    };
+    let (connected, ()) = tokio::join!(simulated.connect_own(), stop);
+    assert_eq!(connected, Err(Problem::Cancelled));
+    assert_eq!(simulated.keys.get("own"), None);
+}
+
+#[tokio::test]
+async fn what_cannot_be_an_own_model_is_not_even_tried() {
+    let simulated = Simulated::start().await;
+    let server = simulated.own_server();
+    let with_key = |key: &str| OwnServer {
+        key: key.into(),
+        ..server.clone()
+    };
+    for (server, model, context, problem) in [
+        (server.clone(), " ", 40_000, Problem::ModelUnavailable),
+        (server.clone(), "a", 31_999, Problem::ContextTooSmall),
+        (with_key("zwei Wörter"), "a", 40_000, Problem::KeyRejected),
+        (
+            with_key(&"x".repeat(1_001)),
+            "a",
+            40_000,
+            Problem::KeyRejected,
+        ),
+    ] {
+        let connected = simulated.ai.connect_own(&server, model, context).await;
+        assert_eq!(connected, Err(problem));
+    }
+    assert!(simulated.script.seen.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn an_error_within_an_answer_of_an_own_model_keeps_its_status() {
+    let simulated = Simulated::start().await;
+    simulated.put_own(true);
+    for (code, problem) in [
+        (429, Problem::RateLimited),
+        (503, Problem::Overloaded),
+        (402, Problem::CreditsUsedUp),
+        // A number of the server's own.
+        (1001, Problem::Failed),
+    ] {
+        let error = json!({ "error": { "code": code, "message": "no" } });
+        simulated.plan(COMPLETIONS, stream(&[error]));
+        assert_eq!(simulated.ask_own(&question()).await.0, Err(problem));
+    }
+}
+
+/// Against a real server, by hand: `OWN_SERVER=localhost:11434 OWN_MODEL=ministral-3 OWN_CONTEXT=32000 cargo test --lib
+/// real_own_server -- --ignored --nocapture`
+#[tokio::test]
+#[ignore = "needs a server with a model"]
+async fn real_own_server() {
+    let simulated = Simulated::start().await;
+    let set = |name: &str| std::env::var(name).unwrap_or_default();
+    let server = OwnServer {
+        address: set("OWN_SERVER"),
+        key: set("OWN_KEY"),
+    };
+    println!("{:?}", simulated.ai.own_models(&server).await);
+    let context = set("OWN_CONTEXT").parse().unwrap();
+    let connected = simulated
+        .ai
+        .connect_own(&server, &set("OWN_MODEL"), context)
+        .await;
+    assert_eq!(connected, Ok(()));
+    println!("{:?}", simulated.ai.accounts().await.own_model);
+    let mut messages = vec![Message::Teacher(
+        "Rechne 1234 * 5678 mit run_python und sage mir das Ergebnis.".into(),
+    )];
+    let round = simulated.ask_own(&messages).await.0.unwrap();
+    println!("{round:?}");
+    let call = round.tool_calls[0].clone();
+    messages.push(Message::Model(round));
+    messages.push(Message::ToolResult(ToolResult {
+        call: call.id,
+        tool: call.name,
+        text: "7006652".into(),
+        pictures: vec![Picture::new(
+            PictureFormat::Png,
+            include_bytes!("../../icons/128x128.png"),
+        )],
+    }));
+    let round = simulated.ask_own(&messages).await.0.unwrap();
+    println!("{round:?}");
+    assert!(round.text.contains("652"));
 }

@@ -2,7 +2,15 @@ import { ChevronDown } from "lucide-react";
 import { useId, useState } from "react";
 import { NAMES } from "./Accounts.tsx";
 import type { Choice, Effort } from "./bindings.ts";
-import { aboutModel, type Access, describe, EFFORTS, MODELS, offered } from "./models.ts";
+import {
+  aboutModel,
+  type Access,
+  describe,
+  EFFORTS,
+  hasEffort,
+  MODELS,
+  offered,
+} from "./models.ts";
 import { useMenu } from "./useMenu.ts";
 
 type Props = { choice: Choice; access: Access; onChoose: (choice: Choice) => void };
@@ -74,17 +82,19 @@ export function ModelChoice({ choice, access, onChoose }: Props) {
           ))}
         </div>
       </fieldset>
-      <fieldset>
-        <legend>Gründlichkeit</legend>
-        <div className="box">
-          {(Object.keys(EFFORTS) as Effort[]).map((effort) =>
-            option("effort", effort, EFFORTS[effort].name, EFFORTS[effort].about, {
-              ...choice,
-              effort,
-            })
-          )}
-        </div>
-      </fieldset>
+      {hasEffort(choice) && (
+        <fieldset>
+          <legend>Gründlichkeit</legend>
+          <div className="box">
+            {(Object.keys(EFFORTS) as Effort[]).map((effort) =>
+              option("effort", effort, EFFORTS[effort].name, EFFORTS[effort].about, {
+                ...choice,
+                effort,
+              })
+            )}
+          </div>
+        </fieldset>
+      )}
     </div>
   );
 }

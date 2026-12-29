@@ -149,7 +149,7 @@ const page = (hasAi: boolean, news: unknown = null, chats: ChatEntry[] | null = 
     news={news}
     talk={hasAi
       ? {
-        access: { connected: ["chatGpt"], freeGemini: false },
+        access: { connected: ["chatGpt"], freeGemini: false, own: null },
         wanted: null,
         noticed: { services: ["chatGpt"], onRead: () => {} },
         unsent: { problems: new Map(), tell: () => {}, sending: new Set(), setSending: () => {} },

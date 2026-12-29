@@ -379,14 +379,34 @@ pub async fn sign_in_chatgpt(
 }
 
 #[tauri::command]
-pub async fn cancel_sign_in(ai: State<'_, Arc<Ai>>) -> Result<(), ai::Problem> {
-    ai.cancel_sign_in();
+pub async fn cancel_connecting(ai: State<'_, Arc<Ai>>) -> Result<(), ai::Problem> {
+    ai.cancel_connecting();
     Ok(())
 }
 
 #[tauri::command]
 pub async fn connect_gemini(ai: State<'_, Arc<Ai>>, key: String) -> Result<Account, ai::Problem> {
     ai.connect_gemini(&key).await
+}
+
+/// The names of the models on a server of the teacher.
+#[tauri::command]
+pub async fn own_models(
+    ai: State<'_, Arc<Ai>>,
+    server: ai::OwnServer,
+) -> Result<Vec<String>, ai::Problem> {
+    ai.own_models(&server).await
+}
+
+/// Can take minutes, until the server has loaded the model. `cancel_connecting` ends it.
+#[tauri::command]
+pub async fn connect_own(
+    ai: State<'_, Arc<Ai>>,
+    server: ai::OwnServer,
+    model: String,
+    context: u32,
+) -> Result<(), ai::Problem> {
+    ai.connect_own(&server, &model, context).await
 }
 
 /// Returns false if the sign-in could not be ended at the service as well.

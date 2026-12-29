@@ -1,4 +1,4 @@
-//! Server-sent events, as both services stream them.
+//! Server-sent events, as all services stream them.
 //!
 //! Based on `src-tauri/src/coach/sse.rs` of ChessRiddle Studio, Copyright (C) 2026 Felix Beck, GPL-3.0.
 //! Changed on 2026-12-23: limits for long programs from the model, also for the whole stream.

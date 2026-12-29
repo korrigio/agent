@@ -116,7 +116,7 @@ const log = () => screen.getByRole("log").textContent;
 const alert = () => screen.queryByRole("alert")?.textContent;
 
 const talking = (connected: Service[], freeGemini: boolean) => ({
-  access: { connected, freeGemini },
+  access: { connected, freeGemini, own: null },
   drafts,
   attached,
   speech,
@@ -805,6 +805,15 @@ test("offers what works after a problem and does nothing by itself", async () =>
     .toEqual(["Weiter", "Mit GPT-6.2 Sol weitermachen", other]);
   expect(await offers("billingNeeded", NEON, ["gemini"], true))
     .toEqual(["Weiter", "Mit Gemini Helium weitermachen", "ChatGPT verbinden"]);
+  // An own server can be switched off. Without the internet the others are not there either.
+  const own: Choice = { model: "own", effort: "balanced" };
+  for (const problem of ["unreachable", "noToolCalls", "contextTooSmall"] as const) {
+    expect(await offers(problem, own, ["own", "gemini"]))
+      .toEqual(["Weiter", other, "ChatGPT verbinden"]);
+  }
+  expect(await offers("unreachable", ASTRA, BOTH)).toEqual(["Weiter"]);
+  expect(await offers("limitReached", ASTRA, ["chatGpt", "own"]))
+    .toEqual(["Weiter", "Mit deinem eigenen Modell weitermachen", "Google Gemini verbinden"]);
   const fast = "Mit „Schnell, weniger gründlich“ weitermachen";
   const level = (effort: Choice["effort"]) =>
     offers("effortUnavailable", { ...ASTRA, effort }, BOTH);

@@ -184,6 +184,8 @@ beforeEach(() => {
         return {
           chatGpt: { state: "connected", email: null, free: false },
           gemini: { state: "notConnected" },
+          own: { state: "notConnected" },
+          ownModel: null,
         };
       case "read_settings":
         return orFail(settings);
