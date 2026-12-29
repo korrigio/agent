@@ -456,3 +456,16 @@ The contract is in `~/.claude/references/findings-ledger-contract.md`. Product d
 * **Reason:** Chats work on their own while the window only watches, and what the teacher has sent has to go out in the same way. Reversal path: `Agent::send` refuses again with `AgentWorks`; `next.rs`, `Progress::Next` and `Conversation::next` go, nothing stored changes.
 * **Decided by:** Claude Code (Opus 5.6), full auto, 2026-12-28 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":8,"effect_sha256":"b085dd0626ac81bd97ef5773d023fca854c730705c2d78cc7be7af12be1bea66","input_sha256":"1aa651a34b6c2ded1ec1aa6f4718e5f669b24836fb72a53cbb0a85cbc3244776","kind":"mutation-receipt","operation":"10af79de1eeb2afbbf23135911140b67a468d01d0948e7b5aa5a354765efa4be","options":{"section":null},"request_id_sha256":null,"results":["d-20261228-03"],"target":"decisions-ledger","v":1} -->
+
+## 2026-12-29 — recorded through the decisions lock
+
+### d-20261229-01 — How does the bar on the left get calmer, and what tells the classes apart?
+
+* **Question:** Felix, 2026-12-29, about the bar on the left: it feels crowded and unstructured, and would colours help to tell the classes apart? What makes it full, and where do colours belong?
+* **Governs:** src/Bar.tsx, src/ChatList.tsx, src/OpenClass.tsx, src/ClassDot.tsx, src/style.css, src-tauri/src/files/classes.rs
+* **Chosen:** Four latest chats instead of eight, and with them every one that works, waits or has something new. A name has one line; what is cut off, the state and the date appear with the mouse or the keyboard. Below its class a chat is only its name. The open class has first its chats, with "+" for a new one, and below a line memory, curriculum and school year. Each class has one of eight colours, stored with it, as a dot beside its name in the bar, the search, on the start page and in the calendar. The app gives the one that the fewest classes have, and the teacher can change it.
+* **Rejected:** Leaving the chats of the open class out of the latest ones (a row would disappear as soon as it is clicked). Coloured rows or names (teal already means open or to be done, and the kinds of files have colours too). Red and teal among the colours. The colours in the settings of the window (they would stay behind when a class is removed).
+* **Reason:** The same chats stood twice in the bar with up to three lines each, and pages, actions and chats looked alike. Felix agreed to this recommendation on 2026-12-29 ("Do everything as you recommend"). Measured contrast of the dots: at least 3.1:1 on every surface, light and dark.
+* **Reversal path:** `LATEST` in `src/ChatList.tsx`; without `ClassDot` the colours are not shown, and the column in the store does no harm.
+* **Decided by:** Felix, on the recommendation of Claude Code (Opus 5.6), 2026-12-29 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"fb22a38dbf0b316227f93e0755ced72e353d9245e3c7e9cbf83798a307667611","input_sha256":"516c2e44da46a2eb0cdce0c5ca301f54c68c0bea0423f591718757cd826cfff6","kind":"mutation-receipt","operation":"3829851dd5d8f4b50b44b77fc099bc1d1f7a8578e46ea7ccbf760bc162aee0b9","options":{"section":null},"request_id_sha256":null,"results":["d-20261229-01"],"target":"decisions-ledger","v":1} -->
