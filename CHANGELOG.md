@@ -2,6 +2,14 @@
 
 Was in jeder Version neu ist, für Lehrkräfte geschrieben. Der Abschnitt einer Version ist auch der Text ihrer Veröffentlichung auf GitHub, auf korrigio.de/agent und in der App vor der Installation.
 
+## 1.2.0
+
+- **Antworten vorlesen:** Klicke unter einer Antwort auf den Lautsprecher, und dein Computer liest sie dir vor, auch Formeln und Tabellen. Du kannst anhalten, zum nächsten Absatz springen und das Tempo wählen. Beim ersten Mal bietet dir die App an, eine Stimme zu laden. Danach verschickt sie zum Vorlesen nichts. In den Einstellungen kannst du festlegen, dass sie jede neue Antwort im offenen Chat von selbst vorliest.
+- **Eine Farbe für jede Klasse:** Ein farbiger Punkt zeigt dir in der Leiste links, auf der Startseite, im Kalender und in den Tabs, was zu welcher Klasse gehört. Die Farbe kannst du selbst wählen.
+- **Lehrplan in zwei Schritten:** Die Seite zeigt dir auf einen Blick, welcher Lehrplan in der Klasse gilt. Wenn noch keiner gilt, führt sie dich in zwei Schritten zum richtigen.
+- Die Leiste links ist ruhiger: Sie zeigt weniger Chats auf einmal, und die Chats der offenen Klasse stehen direkt unter ihrem Namen.
+- Bevor du eine neue Version installierst, zeigt dir die App, was darin neu ist.
+
 ## 1.1.0
 
 - **Mein Schuljahr:** Der Agent schlägt dir vor, wann welches Thema drankommt und wie viele Stunden es bekommt. Dafür nutzt er deinen Stundenplan, die Ferien, deine Prüfungen und den Lehrplan. Auf einer Seite siehst du, wo die Klasse steht und ob die Stunden bis zum Schuljahresende reichen. Den Plan kannst du als Word-Datei speichern.
