@@ -1,11 +1,14 @@
 import type { LucideIcon } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useEffect, useRef } from "react";
+import { ClassDot } from "./ClassDot.tsx";
 import { useMenu } from "./useMenu.ts";
 
 /** One line of the menu. */
 export type Entry = {
   key: string | number;
   icon: LucideIcon;
+  /** The class it belongs to, whose name is part of `name`. */
+  classId?: number | null;
   name: string;
   /** The keys that do the same, as they are written on the keyboard. */
   keys?: string;
@@ -81,7 +84,7 @@ export function ActionMenu({ label, className, edge, entries, children }: {
           style={place}
           onKeyDown={onKeyDown}
         >
-          {entries.map(({ key, icon: Icon, name, keys, className, ...entry }) => (
+          {entries.map(({ key, icon: Icon, classId = null, name, keys, className, ...entry }) => (
             <button
               type="button"
               role="menuitem"
@@ -98,6 +101,7 @@ export function ActionMenu({ label, className, edge, entries, children }: {
               }}
             >
               <Icon />
+              <ClassDot classId={classId} />
               <span>{name}</span>
               {keys && <kbd>{keys}</kbd>}
             </button>

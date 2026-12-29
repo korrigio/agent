@@ -171,7 +171,7 @@ keyboard reaches it.
   classes stand at the top, those that wait for the teacher first, so that one click changes between classes. Older chats stay below them
   while they work, wait for the teacher or have something new. Then come the classes. The open one has all its chats, a "+" for a new one, and
   below a line its memory, curriculum and school year. The name of a chat has one line, and the rest of it and the date appear with the mouse. A chat is renamed
-  and deleted right there. Each class has a colour, a dot beside its name in the bar, on the start page and in the calendar. The app
+  and deleted right there. Each class has a colour, a dot beside its name in the bar, on the start page and in the calendar, and in each of its tabs. The app
   chooses one that no other class has, mostly from the colours of Korrigio's website, and the teacher can change it. A search finds words in all chats.
 - **Middle: the chat.** Formulas look like formulas. An answer can be copied with one click and keeps its headings, lists,
   tables and formulas in Word and in an e-mail. Photos and files can be dragged in, pasted or chosen, also before the first message

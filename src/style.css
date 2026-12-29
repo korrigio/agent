@@ -389,7 +389,7 @@ small {
   padding: 0.375rem 0.625rem;
 }
 
-.actions-menu > button > span {
+.actions-menu > button > span:not(.class-dot) {
   flex: 1;
   max-width: 20rem;
   overflow-wrap: anywhere;
@@ -436,6 +436,11 @@ small {
   min-width: 7.5rem;
   max-width: 14rem;
   border-radius: 0.5rem 0.5rem 0 0;
+}
+
+/* The dot of the class takes no room from the name: 1rem more, for the dot itself and the gap beside it. */
+.tab:has(.class-dot) {
+  min-width: 8.5rem;
 }
 
 .tab:first-child {
@@ -605,6 +610,11 @@ small {
 
 .bar-link > .lucide {
   color: var(--ink-soft);
+}
+
+/* Between an icon and a name, where the gap of the button already keeps them apart. */
+:is(.tab, .actions-menu) .class-dot {
+  margin: 0 -0.125rem 0 0;
 }
 
 /* In the place of an icon. */

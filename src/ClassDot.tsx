@@ -20,7 +20,7 @@ export const COLOURS: Record<Colour, string> = {
   grey: "Grau",
 };
 
-/** The colour of a class. It only helps the eye, so what stands beside it always names the class too, in the calendar to screen readers and with the mouse. */
+/** The colour of a class. It only helps the eye, so what stands beside it always names the class too, in the calendar and in a tab to screen readers and with the mouse. */
 export function ClassDot({ classId }: {
   /** Without a class there is nothing. */
   classId: number | null;

@@ -37,6 +37,7 @@ import {
   type WindowShape,
 } from "./bindings.ts";
 import { STATES } from "./ChatList.tsx";
+import { ClassDot } from "./ClassDot.tsx";
 import { IconButton } from "./IconButton.tsx";
 import { ask, explain } from "./problems.ts";
 import { ROUNDING } from "./readingPosition.ts";
@@ -57,6 +58,8 @@ type Face = {
   icon: LucideIcon;
   name: string;
   /** Its class, if it has one. */
+  classId?: number | null;
+  /** The name of the class. */
   about?: string;
   /** What the chat in it is doing. */
   state?: string;
@@ -64,9 +67,9 @@ type Face = {
 };
 
 function faceOf(view: View, chats: ChatEntry[], classNames: Map<number, string>): Face {
-  const about = "classId" in view && view.classId !== null
-    ? classNames.get(view.classId)
-    : undefined;
+  const chat = view.kind === "chat" ? chats.find(({ id }) => id === view.chat) : undefined;
+  const classId = chat ? chat.class : "classId" in view ? view.classId : null;
+  const of = { classId, about: classId === null ? undefined : classNames.get(classId) };
   switch (view.kind) {
     case "start":
       return { icon: House, name: "Startseite" };
@@ -77,22 +80,21 @@ function faceOf(view: View, chats: ChatEntry[], classNames: Map<number, string>)
     case "help":
       return { icon: CircleQuestionMark, name: "So funktioniert's" };
     case "notes":
-      return { icon: Brain, name: "Gedächtnis", about };
+      return { icon: Brain, name: "Gedächtnis", ...of };
     case "curriculum":
-      return { icon: GraduationCap, name: "Lehrplan", about };
+      return { icon: GraduationCap, name: "Lehrplan", ...of };
     case "year":
-      return { icon: CalendarRange, name: "Mein Schuljahr", about };
+      return { icon: CalendarRange, name: "Mein Schuljahr", ...of };
   }
-  if (view.chat === null) return { icon: MessageSquarePlus, name: "Neuer Chat", about };
-  const chat = chats.find(({ id }) => id === view.chat);
+  if (view.chat === null) return { icon: MessageSquarePlus, name: "Neuer Chat", ...of };
   // A chat that was just begun comes into the list a moment later.
-  if (!chat) return { icon: MessageSquare, name: "Chat", about };
+  if (!chat) return { icon: MessageSquare, name: "Chat", ...of };
   const { icon, word } = STATES[chat.state];
   const isQuiet = chat.state === "finished" && !chat.isNew;
   return {
     icon: isQuiet ? MessageSquare : icon,
     name: chat.name,
-    about: chat.class === null ? undefined : classNames.get(chat.class),
+    ...of,
     state: isQuiet ? undefined : chat.isNew ? `Neu: ${word}` : word,
     className: chat.isNew ? `${chat.state} new` : chat.state,
   };
@@ -143,8 +145,8 @@ export function TabRow({ tabs, open, chats, classNames, canReopen, ...actions }:
   const wasDragged = useRef(false);
   const faces = tabs.map(({ id, view }) => ({ id, ...faceOf(view, chats, classNames) }));
 
-  /** With another name a tab can need more room. */
-  const names = faces.map(({ name }) => name).join();
+  /** With another name, or with the dot of a class, a tab can need more room. */
+  const contents = faces.map(({ name, about }) => [name, about]).join();
 
   const change = async (to: WindowChange) => {
     const result = await ask(commands.changeWindow(to), explain);
@@ -165,7 +167,7 @@ export function TabRow({ tabs, open, chats, classNames, canReopen, ...actions }:
     const observer = new ResizeObserver(look);
     observer.observe(row);
     return () => observer.disconnect();
-  }, [open, names]);
+  }, [open, contents]);
 
   // With a page that goes away, the keyboard loses its place. Not at the start, when it has not had one yet.
   const hadFocus = useRef(false);
@@ -319,9 +321,10 @@ export function TabRow({ tabs, open, chats, classNames, canReopen, ...actions }:
           label="Alle Tabs"
           className="all-tabs"
           edge="right"
-          entries={faces.map(({ id, icon, name, about, className }) => ({
+          entries={faces.map(({ id, icon, name, classId, about, className }) => ({
             key: id,
             icon,
+            classId,
             name: about ? `${name} · ${about}` : name,
             className,
             isHere: id === open,
@@ -361,16 +364,18 @@ export function TabRow({ tabs, open, chats, classNames, canReopen, ...actions }:
 }
 
 /** The tab itself. Its button for closing stands beside it. */
-function TabButton({ id, icon: Icon, name, about, state, className, isOpen, onClose, ...on }:
-  & Face
-  & {
-    id: number;
-    isOpen: boolean;
-    onClick: () => void;
-    onClose: () => void;
-    onKeyDown: (event: KeyboardEvent) => void;
-    onPointerDown: (event: ReactPointerEvent) => void;
-  }) {
+function TabButton(
+  { id, icon: Icon, name, classId = null, about, state, className, isOpen, onClose, ...on }:
+    & Face
+    & {
+      id: number;
+      isOpen: boolean;
+      onClick: () => void;
+      onClose: () => void;
+      onKeyDown: (event: KeyboardEvent) => void;
+      onPointerDown: (event: ReactPointerEvent) => void;
+    },
+) {
   const facts = [name, about, state].filter(Boolean);
   const { tip, hide, reached } = useTip(facts.join(" · "));
   return (
@@ -395,6 +400,7 @@ function TabButton({ id, icon: Icon, name, about, state, className, isOpen, onCl
       onMouseDown={(event) => event.button === 1 && event.preventDefault()}
     >
       <Icon />
+      <ClassDot classId={classId} />
       <span>{name}</span>
       {tip}
     </button>

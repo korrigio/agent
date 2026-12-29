@@ -221,6 +221,73 @@ test("a tab shows what its chat is doing", async () => {
     .toBe("Vulkane · 8b Geografie · Wartet auf dich");
 });
 
+test("a tab and its line in the list of all have the colour of the class", async () => {
+  chats = [chat(1), chat(2, { class: 2 }), chat(3, { class: null })];
+  settings = {
+    ...SETTINGS,
+    tabs: [
+      { kind: "chat", chat: 1 },
+      { kind: "chat", chat: 2 },
+      { kind: "chat", chat: 3 },
+      { kind: "calendar" },
+      { kind: "newChat", class: null },
+      { kind: "newChat", class: 7 },
+      { kind: "year", class: 2 },
+    ],
+  };
+  vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(3000);
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(600);
+  await show();
+  /** What stands in each one from left to right, a dot by its colour. */
+  const parts = (all: HTMLElement[]) =>
+    all.map((one) =>
+      [...one.children].map((part) =>
+        part.matches(".class-dot") ? part.classList[1] : part.textContent || part.tagName
+      )
+    );
+  expect(parts(within(list()).getAllByRole("tab"))).toEqual([
+    ["svg", "Startseite"],
+    ["svg", "blue", "Chat 1"],
+    ["svg", "orange", "Chat 2"],
+    ["svg", "Chat 3"],
+    ["svg", "Kalender"],
+    ["svg", "Neuer Chat"],
+    ["svg", "blue", "Neuer Chat"],
+    ["svg", "orange", "Mein Schuljahr"],
+  ]);
+  // The colour is never alone.
+  expect(tabs().at(-1)).toBe("Mein Schuljahr, 10c Mathe");
+  fireEvent.click(button("Alle Tabs"));
+  expect(parts(screen.getAllByRole("menuitem"))).toEqual([
+    ["svg", "Startseite"],
+    ["svg", "blue", "Chat 1 · 8b Geografie"],
+    ["svg", "orange", "Chat 2 · 10c Mathe"],
+    ["svg", "Chat 3"],
+    ["svg", "Kalender"],
+    ["svg", "Neuer Chat"],
+    ["svg", "blue", "Neuer Chat · 8b Geografie"],
+    ["svg", "orange", "Mein Schuljahr · 10c Mathe"],
+  ]);
+});
+
+test("the list of all appears when a tab gets the dot of its class and the row is full with it", async () => {
+  chats = [chat(1, { class: null })];
+  settings = { ...SETTINGS, tabs: [{ kind: "chat", chat: 1 }] };
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(600);
+  vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(
+    function (this: HTMLElement) {
+      return 600 + 16 * this.querySelectorAll(".class-dot").length;
+    },
+  );
+  await show();
+  expect(tabs()).toEqual(["Startseite", "Chat 1"]);
+  expect(screen.queryByRole("button", { name: "Alle Tabs" })).toBeNull();
+  chats = [chat(1)];
+  act(() => tellChats());
+  expect(tabs()).toEqual(["Startseite", "Chat 1, 8b Geografie"]);
+  button("Alle Tabs");
+});
+
 test("closing a tab stops nothing and keeps what was written", async () => {
   chats = [chat(1, { state: "working" }), chat(2)];
   settings = { ...SETTINGS, tabsExplained: false };
