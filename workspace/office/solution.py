@@ -17,6 +17,7 @@ import importlib.util
 import math
 import os
 import re
+import unicodedata
 
 from docx import Document
 from docx.oxml import OxmlElement, parse_xml
@@ -38,6 +39,8 @@ LINE_COLOUR = "7F7F7F"
 # The description of a table with lines, which stays when the teacher saves the sheet in Word.
 LINES = "Linien für die Antwort"
 GAP = re.compile(r"_{3,}|\.{5,}|…{2,}")
+# What can stand before a gap that is only room for the answer. With any other words the gap can belong to a task of its own.
+LABEL = re.compile(r"(Antwort(satz)?|Lösung|Ergebnis|Rechnung|Begründung|Erklärung|Answer|Réponse)\s*:?", re.IGNORECASE)
 # The converter takes "☒" from another font than "☐", which makes the line higher.
 BOXES, TICKED = "☐□", "☑"
 # Answers are measured in Helvetica. Of the usual fonts only these are wider.
@@ -84,45 +87,47 @@ class Solution:
     def __init__(self, path, title):
         self.path = path
         self.document = Document(path)
-        self._done = set()
+        # The rooms with an answer, and the words that stood there before it.
+        self._done = {}
         self._mark(title)
 
     def lines(self, task, *pieces):
-        """Writes one answer on the lines after this task: those of `add_lines`, or rows of underscores or dots. "\\n" begins a new one."""
-        p = self._find(task)
-        blocks = list(self.document.element.body.iter(W + "p", W + "tbl"))
-        room = next((block for block in blocks[blocks.index(p):] if _is_lines(block) or GAP.search(_text(block))), None)
-        if room is None:
-            raise ValueError(f"after „{task}“ there are no lines")
-        if room in self._done:
-            raise ValueError(f"the lines after „{task}“ have an answer already")
+        """Writes one answer on the lines directly after these words: those of `add_lines`, or rows of underscores or dots. "\\n" begins a
+        new one."""
+        _check_visible(pieces)
+        room = self._room_after(task)
         if _is_lines(room):
             rows = [p for p in room.iter(W + "p") if not read_text.text_of(p).strip()]
             width = room.tblGrid.gridCol_lst[0].w
             self._check_height(rows[0], pieces, room.tr_lst[0].trHeight_val)
             for p, line in zip(rows, _spread(pieces, [self._room(p, width) for p in rows])):
                 p.extend(_runs(line))
-            self._done.add(room)
+            self._done[room] = ""
             return
-        # The first row can begin with a word such as "Antwort:".
         rows = [room]
-        while (after := rows[-1].getnext()) is not None and after.tag == W + "p" and GAP.fullmatch(_text(after).strip()):
+        while (after := rows[-1].getnext()) is not None and GAP.search(_text(after)) and not _words(after):
             rows.append(after)
         self._fill(self._plan([(p, gap) for p in rows for gap in GAP.finditer(_text(p))], pieces))
         # Also those that the answer did not need.
-        self._done.update(rows)
+        for p in rows:
+            self._done.setdefault(p, "")
 
     def gaps(self, target, *answers):
         """Writes one answer into each gap of a paragraph or a cell. An answer of several pieces is a list."""
+        answers = [answer if isinstance(answer, list) else [answer] for answer in answers]
+        for answer in answers:
+            _check_visible(answer)
         p = self._find(target)
+        if p in self._done:
+            raise ValueError(f"„{' '.join(_text(p).split())}“ has an answer already")
         gaps = list(GAP.finditer(_text(p)))
         if len(gaps) != len(answers):
             raise ValueError(f"there are {len(gaps)} gaps and {len(answers)} answers")
-        answers = [answer if isinstance(answer, list) else [answer] for answer in answers]
         self._fill([place for gap, answer in zip(gaps, answers) for place in self._plan([(p, gap)], answer)])
 
     def write(self, cell, *pieces):
         """Writes an answer into a cell, below or after what stands there. Its row does not get higher."""
+        _check_visible(pieces)
         given = cell._tc.findall(W + "p")
         empty = [p for p in given if not read_text.text_of(p).strip()]
         p = empty[0] if empty else given[-1]
@@ -219,6 +224,39 @@ class Solution:
             raise ValueError(f"„{target}“ stands {len(found)} times on the sheet and has to be there once: take more words of it")
         return found[0]
 
+    def _room_after(self, task):
+        """The lines or the first row directly after these words. With other text between them they could belong to another task."""
+        p = self._find(task)
+        if not isinstance(task, str):
+            # A cell or a paragraph, which the errors name by what stands there.
+            task = _text(p).strip()
+        blocks = list(self.document.element.body.iter(W + "p", W + "tbl"))
+        blocks = blocks[blocks.index(p) + 1:]
+        if p in self._done or GAP.search(_text(p)):
+            # A text with a gap can have lines of its own below it: "Kairo liegt bei ____. Begründe."
+            after = p.getnext()
+            blocks = [after if after is not None and _is_lines(after) else p]
+        boxes = list(p.iterancestors(W + "txbxContent"))
+        for block in blocks:
+            box = next(block.iterancestors(W + "txbxContent"), None)
+            if box is not None and box not in boxes and any(map(_words, box.iter(W + "p"))):
+                # The words in a drawing, for example, which stand beside the text and not in it.
+                continue
+            is_answered = block in self._done
+            words = self._done[block] if is_answered else _words(block)
+            has_room = is_answered or _is_lines(block) or GAP.search(_text(block))
+            if has_room and (block is p or not words or LABEL.fullmatch(words)):
+                if is_answered:
+                    raise ValueError(f"the lines after „{task}“ have an answer already")
+                if _is_diagonal(p, block):
+                    raise ValueError(f"the next lines after „{task}“ are in another row and column of the table: "
+                                     "give the cell with the lines instead of words")
+                return block
+            if words:
+                raise ValueError(f"between „{task}“ and the next lines stands „{words}“: name the words directly before the lines, "
+                                 "or give that paragraph. If this task has no lines, make them on the sheet")
+        raise ValueError(f"after „{task}“ there are no lines")
+
     def _plan(self, places, pieces):
         """What of one answer goes into which of these gaps. Refuses it before anything is written."""
         if any(_has_fraction(piece) for piece in pieces):
@@ -226,6 +264,8 @@ class Solution:
         return list(zip(places, _spread(pieces, [_ems(gap[0]) for _, gap in places])))
 
     def _fill(self, plan):
+        for (p, _), _ in plan:
+            self._done.setdefault(p, _words(p))
         # From the end, so that the places of the others stay right.
         for (p, gap), line in reversed(plan):
             runs = _cut(p, *gap.span())
@@ -241,7 +281,6 @@ class Solution:
             runs[0].find(W + "t").text = sign * int((_ems(gap[0]) - sum(map(_ems, line))) / _ems(sign))
             for run in runs[1:]:
                 run.getparent().remove(run)
-            self._done.add(p)
 
     def _room(self, p, width):
         """This width in sizes of the font of a paragraph, as `_ems` measures."""
@@ -338,6 +377,19 @@ def _is_lines(block):
     return caption is not None and caption.get(W + "val") == LINES
 
 
+def _is_diagonal(p, room):
+    """Whether the room is in the table of this paragraph, but neither in its row nor in its column."""
+    cell = next(p.iterancestors(W + "tc"), None)
+    if cell is None:
+        return False
+    row = next(cell.iterancestors(W + "tr"))
+    for other in room.iterancestors(W + "tc"):
+        other_row = next(other.iterancestors(W + "tr"))
+        if next(other_row.iterancestors(W + "tbl")) is next(row.iterancestors(W + "tbl")):
+            return other_row is not row and other.grid_offset != cell.grid_offset
+    return False
+
+
 def _signs(p):
     """The elements with the text of a paragraph, without the text boxes in it."""
     for element in p.iter(W + "t", W + "tab", W + "br"):
@@ -347,6 +399,26 @@ def _signs(p):
 
 def _text(p):
     return "".join(text for _, text in _signs(p)) if p.tag == W + "p" else ""
+
+
+def _words(block):
+    """What a paragraph says, also in formulas, without gaps and pictures."""
+    if block.tag != W + "p":
+        return ""
+    text = read_text.text_of(block).replace(read_text.PICTURE, "").replace(read_text.CHART, "")
+    words = " ".join(GAP.sub(" ", text).split())
+    return words if _is_visible(words) else ""
+
+
+def _is_visible(text):
+    # Spaces, and signs that only control others, such as "\u200b".
+    return any(unicodedata.category(sign)[0] not in "ZC" for sign in text)
+
+
+def _check_visible(pieces):
+    texts = [part if isinstance(part, str) else "".join(text.text or "" for text in part.iter(M + "t")) for piece in pieces for part in _parts(piece)]
+    if not any(map(_is_visible, texts)):
+        raise ValueError("this answer is empty: leave out what stays empty, and `save` names it")
 
 
 def _cut(p, start, end):

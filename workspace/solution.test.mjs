@@ -252,3 +252,156 @@ print("other formats", len(list(filled.document.element.body.iter(qn("a:extLst")
 `);
   expect(output, "columns True\n", "other formats 0\n");
 });
+
+Deno.test("never writes an answer below another task", async () => {
+  const output = await using(`
+from docx.oxml import parse_xml
+from docx.oxml.ns import nsdecls
+from formula import add_formula
+sheet = Document()
+sheet.add_paragraph("1. Berechne 4 + 3.")
+sheet.add_paragraph("2. Berechne 8 + 5.")
+solution.add_lines(sheet, 1)
+sheet.add_paragraph("3. Nenne die Breite.")
+sheet.add_paragraph("4. Kairo liegt bei ____________ Breite.")
+sheet.add_paragraph("5. Nenne die Hauptstadt.")
+sheet.add_paragraph("6. Hauptstadt von Norwegen: ____________")
+sheet.add_paragraph("7. Löse die Gleichung.")
+add_formula(sheet.add_paragraph(), "x + 1 = 3")
+solution.add_lines(sheet, 1)
+sheet.add_paragraph("8. Erkläre den Satz.")
+sheet.add_paragraph("Antwort: ________________________")
+sheet.add_paragraph("9. Lies den Text.")
+sheet.add_paragraph("Nenne dann einen Grund.")
+sheet.add_picture("old.png", width=Mm(40))
+# A word in a drawing.
+sheet.paragraphs[-1].add_run()._r.append(parse_xml(f'<w:pict {nsdecls("w")} xmlns:v="urn:schemas-microsoft-com:vml"><v:shape><v:textbox><w:txbxContent><w:p><w:r><w:t>Nordpol</w:t></w:r></w:p></w:txbxContent></v:textbox></v:shape></w:pict>'))
+solution.add_lines(sheet, 1)
+table = sheet.add_table(2, 2)
+table.cell(0, 0).text, table.cell(0, 1).text = "Vorteil", "Nachteil"
+for cell in table.rows[1].cells:
+    solution.add_lines(cell, 1)
+sheet.save("Aufgaben.docx")
+filled = solution.load("Aufgaben.docx")
+filled.gaps("Kairo liegt", "30°")
+refused(lambda: filled.lines("Berechne 4", "7"))
+filled.lines("Berechne 8", "13")
+refused(lambda: filled.lines("Berechne 4", "7"))
+refused(lambda: filled.lines("Berechne 8", "14"))
+refused(lambda: filled.lines("Nenne die Breite", "30° N"))
+refused(lambda: filled.lines("Nenne die Hauptstadt", "Oslo"))
+refused(lambda: filled.gaps("Kairo liegt", "31°"))
+refused(lambda: filled.lines("Kairo liegt", "31°"))
+refused(lambda: filled.lines("Löse die", "2"))
+filled.lines("Erkläre den", "Er stimmt.")
+refused(lambda: filled.lines("Erkläre den", "Nein."))
+refused(lambda: filled.gaps("Antwort:", "Nein."))
+refused(lambda: filled.lines("Lies den", "Eis."))
+filled.lines("Nenne dann", "Eis.")
+refused(lambda: filled.lines("Vorteil", "gut"))
+refused(lambda: filled.lines("Nachteil", "teuer"))
+cells = filled.table("Vorteil").rows[1].cells
+filled.lines(cells[0], "gut")
+filled.lines(cells[1], "teuer")
+filled.save("Lösung.docx")
+print(read_text.text("Lösung.docx"))
+`);
+  expect(
+    output,
+    "between „Berechne 4“ and the next lines stands „2. Berechne 8 + 5.“: name the words directly before the lines",
+    "the lines after „Berechne 8“ have an answer already",
+    "between „Nenne die Breite“ and the next lines stands „4. Kairo liegt bei Breite.“",
+    "between „Nenne die Hauptstadt“ and the next lines stands „6. Hauptstadt von Norwegen:“",
+    "„4. Kairo liegt bei 30°________ Breite.“ has an answer already",
+    "the lines after „Kairo liegt“ have an answer already",
+    "between „Löse die“ and the next lines stands „x + 1 = 3“",
+    "the lines after „Erkläre den“ have an answer already",
+    "between „Lies den“ and the next lines stands „Nenne dann einen Grund.“",
+    "between „Vorteil“ and the next lines stands „Nachteil“",
+    "the next lines after „Nachteil“ are in another row and column",
+    "2. Berechne 8 + 5.\n| 13 |\n",
+    "4. Kairo liegt bei 30°_",
+    "Norwegen: ____________\n",
+    "Antwort: Er\u00a0stimmt.",
+    "| Eis. |",
+    "| | gut | | | teuer | |",
+  );
+});
+
+Deno.test("refuses an answer without a visible sign", async () => {
+  const output = await using(`
+filled = solution.load("Blatt.docx")
+cell = filled.table("Oslo").cell(1, 1)
+for empty in ([], [""], ["   "], ["\\u200b"], ["\\u00a0\\n"], [("", " ")], [frac("", "")]):
+    refused(lambda: filled.lines("Nenne einen", *empty))
+    refused(lambda: filled.write(cell, *empty))
+    refused(lambda: filled.gaps("Kairo liegt", empty, "x"))
+filled.save("leer.docx")
+print("unchanged", [p.text for p in Document("leer.docx").paragraphs] == [p.text for p in Document("Blatt.docx").paragraphs])
+filled.lines("Nenne einen", "0")
+filled.lines("Berechne", frac("U", "d"))
+filled.gaps("Kairo liegt", "0,0", [sub("x", "0")])
+filled.write(cell, "0")
+filled.save("Lösung.docx")
+print(read_text.text("Lösung.docx"))
+`);
+  check(output.split("refused: this answer is empty").length === 22, output);
+  const [empty, whole] = output.split("unchanged True");
+  expect(empty, "- the lines after: Nenne einen Grund.", "- Kairo liegt bei");
+  expect(whole, "Still empty", "| 0 |", "bei 0,0", "| Oslo | 0 |", "(U)/(d)");
+  check(!whole.includes("the lines after"), whole);
+});
+
+Deno.test("finds the room that belongs to these words", async () => {
+  const output = await using(`
+sheet = Document()
+sheet.add_paragraph("1. Kairo liegt bei ____________ Breite. Begründe.")
+solution.add_lines(sheet, 1)
+sheet.add_paragraph("2. Nenne Gründe: ____________")
+sheet.add_paragraph("_" * 60 + "\u200b")
+sheet.add_paragraph("3. Beschreibe die Karte.")
+sheet.add_paragraph("_" * 60 + "\u200b")
+table = sheet.add_table(3, 3)
+table.cell(0, 0).text = "Links"
+for column in (1, 2):
+    table.cell(0, column).text = "_" * 12
+table.cell(1, 1).text = "Oben"
+table.cell(2, 0).text = " "
+table.cell(2, 1).text = "_" * 12
+table.cell(2, 2).text = "Unten"
+solution.add_lines(sheet, 1)
+sheet.add_paragraph("Antwort: ____________")
+sheet.save("Räume.docx")
+filled = solution.load("Räume.docx")
+filled.lines("Kairo liegt", "Wegen der Karte.")
+refused(lambda: filled.lines("Kairo liegt", "x"))
+filled.gaps("Kairo liegt", "30°")
+filled.lines("Nenne Gründe", "Eis\\nWind")
+filled.lines("Beschreibe die", "Man sieht den Nil.")
+filled.lines("Links", "a" * 10)
+# Nothing is left of this gap.
+first = filled.table("Links").cell(0, 1)
+refused(lambda: filled.lines(first, "b"))
+filled.lines("Oben", "c")
+filled.lines("Unten", "d")
+filled.lines("Antwort:", "e")
+refused(lambda: filled.lines("Antwort:", "f"))
+filled.save("Lösung.docx")
+print(read_text.text("Lösung.docx").replace("\u00a0", " "))
+`);
+  expect(
+    output,
+    "refused: the lines after „Kairo liegt“ have an answer already",
+    "refused: the lines after „aaaaaaaaaa“ have an answer already",
+    "1. Kairo liegt bei 30°________ Breite. Begründe.\n| Wegen der Karte. |\n",
+    "2. Nenne Gründe: Eis",
+    "\nWind____",
+    "\nMan sieht den Nil.____",
+    "| Links | aaaaaaaaaa | ____________ |",
+    "| c___________ | Unten |",
+    "\n| d |\n",
+    "Antwort: e____",
+    "refused: the lines after „Antwort:“ have an answer already",
+  );
+  check(output.split("have an answer already").length === 4, output);
+});

@@ -108,7 +108,9 @@ filled.save("Feld Lösung.docx")                   # names what is still empty
 ```
 
 - Make lines only with `add_lines`, and gaps within a text with underscores. A task is found by some
-  of its words, and its answer goes on the first lines after them.
+  of its words. For `lines` take the last words before the lines: with other text between them the
+  answer is refused, because the lines could belong to another task.
+- An empty answer is refused. What stays empty is left out, and `save` names it.
 - An answer that does not fit is refused. Then shorten it, or make more room on the sheet and begin
   the solution again.
 - Draw into the same picture: keep the program for it, run it again with the addition in `C00000`
@@ -118,8 +120,10 @@ filled.save("Feld Lösung.docx")                   # names what is still empty
 - `filled.document` is the document of `python-docx`, for everything else. Hints for the teacher
   begin on a new page at the end: `add_heading(…).paragraph_format.page_break_before = True`.
 - Keep the program for the solution as a file in your working folder. When the sheet has changed,
-  also by the teacher, run it with the sheet as it is now and correct what it refuses. If the
-  teacher has changed the solution itself, change only the place in it that is meant.
+  also by the teacher, first read the sheet as it is now, solve every changed task again and correct
+  its answer in the program: other numbers in a task are never refused, and the old answer would
+  stand below them. Then run it and correct what it refuses. If the teacher has changed the solution
+  itself, change only the place in it that is meant.
 - On a sheet of the teacher, rows of underscores or dots are filled as well. Where they have other
   lines, write as well as it goes, look whether something has moved, and say what you could not fill
   in.
