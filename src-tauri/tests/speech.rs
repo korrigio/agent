@@ -79,6 +79,20 @@ async fn until_ended(writer: Pid) {
     panic!("the program is still running");
 }
 
+/// The app with everything loaded. The tests share the folder and look for the programs in it, so each has its turn until it
+/// drops the last part.
+async fn loaded() -> (Speech, PathBuf, tokio::sync::MutexGuard<'static, ()>) {
+    static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let turn = TURN.lock().await;
+    // The folder of a teacher can have such a name.
+    let data = Path::new(env!("CARGO_TARGET_TMPDIR")).join("Jürgen & Söhne");
+    let speech = Speech::new(&app(), &data);
+    speech.recogniser.load(|_| {}).await.unwrap();
+    speech.voice.load(|_| {}).await.unwrap();
+    assert!(speech.recogniser.is_ready() && speech.voice.is_ready());
+    (speech, data, turn)
+}
+
 /// Files with the right names that are no model. Returns their folder.
 fn broken_model(data: &Path) -> PathBuf {
     broken(data, "model")
@@ -142,13 +156,9 @@ fn a_crash_leaves_no_core_dump() {
 
 /// `SPEECH_MINUTES` makes it longer than a minute.
 #[tokio::test]
-#[ignore = "loads 670 MB"]
+#[ignore = "loads 790 MB"]
 async fn writes_down_german_with_terms_and_numbers() {
-    // The folder of a teacher can have such a name.
-    let data = Path::new(env!("CARGO_TARGET_TMPDIR")).join("Jürgen & Söhne");
-    let speech = Speech::new(&app(), &data);
-    speech.recogniser.load(|_| {}).await.unwrap();
-    assert!(speech.recogniser.is_ready());
+    let (speech, data, _turn) = loaded().await;
 
     let recording = recording();
     let texts = speech.write(std::slice::from_ref(&recording)).await;
@@ -193,10 +203,7 @@ async fn writes_down_german_with_terms_and_numbers() {
 #[tokio::test]
 #[ignore = "loads 790 MB"]
 async fn speaks_german_that_can_be_understood() {
-    let data = Path::new(env!("CARGO_TARGET_TMPDIR")).join("Jürgen & Söhne");
-    let speech = Speech::new(&app(), &data);
-    speech.recogniser.load(|_| {}).await.unwrap();
-    speech.voice.load(|_| {}).await.unwrap();
+    let (speech, _, _turn) = loaded().await;
 
     let texts = [
         "Die Schüler unterscheiden am Ende Längengrade und Breitengrade.",
