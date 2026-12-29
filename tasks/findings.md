@@ -1897,3 +1897,20 @@ it and `drain-findings.sh` works through it.
 * **Proof:** new cases in `workspace/solution.test.mjs` for each of the calls above, which fail today: `env -u NODE_OPTIONS pnpm exec deno test --allow-read --allow-run --allow-env=SystemRoot workspace/solution.test.mjs`. Also a task of several paragraphs, with its last words named, and one with a picture before its lines. All cases that exist stay green.
 * **Found by:** the agent in the app itself, in a chat with Felix that he passed on on 2026-12-29; reproduced and extended in the session of the same day. Built with f-20261226-09.
 * **Impact class:** behaviour
+
+---
+
+## 2026-12-29 — filed through the inbox spool
+
+### 2026-12-29 — Parallel classes share a folder, and the app and the agent know it
+
+* **ID:** f-20261229-02 · **Status:** open · **Area:** agent · **Root:** - · **Entry:** build · **Blocked:** none
+* **Where:** `link_folder` in `src-tauri/src/files/classes.rs:257` ("Classes can share a folder"), `list_files` in `src-tauri/src/agent/tools.rs:552`, `src/OpenClass.tsx`, `src-tauri/src/agent/instructions.md`.
+* **Defect:** many teachers have the same subject in two parallel classes, for example 8a and 8b in mathematics. Felix, 2026-12-29: "you want them to share exactly the same material and only adjust it maybe slightly to the class if they are a bit behind or you write a bit different tests in each one of them. But you generally want the same files and the same material in both." The file service already lets two classes link the same folder, but no hint to this was found in the window, and the agent does not learn that a folder is shared. When the teacher says in a chat of 8b "mach das leichter", it may change the file that 8a uses too.
+* **Goal:** (1) The app offers directly to share a folder with a parallel class, for example "Mit Parallelklasse teilen", in words that need no technical knowledge. (2) It shows which folders are shared and with which class. (3) The agent learns the same, with the names of the classes. (4) Shared material goes into the shared folder; tests and versions for one class go into the folder that only this class has. (5) When the teacher wants a change to a shared file and it is not clear whether it is for both, the agent asks: "Für beide Klassen oder nur für die 8b?" A version for one class is then a file of its own in that class's folder, and the shared one stays as it is.
+* **Stays as it is:** notes, dates, lessons and chats stay separate, because one class may be behind the other. A chat still reaches only folders that are linked to its class; there is no access to the folders of all classes. "Für eine andere Klasse verwenden" (f-20261225-11) stays for a lesson that is used again now and then, for example from last year.
+* **Open question:** how does a teacher come from one folder for each class, which is what the app suggests today, to a shared one beside them, without moving files by hand; and what does a class do that has only the shared folder when it needs a version of its own? Also to be checked before the plan: how the history and undoing behave when two classes link the same folder, or one links a folder inside a folder of the other.
+* **Failure scenario:** a teacher prepares 8a and 8b, has every sheet twice, and corrects a mistake in only one of them. Or both link one folder, and an easier version for 8b replaces the sheet of 8a.
+* **Proof:** tests that `list_files` names the other class at a shared folder and nothing at the others; two chats of two classes that change the same shared file one after the other, with undo in each; a folder that is no longer shared; that notes and dates of the other class do not come along. Window tests and screenshots of the class with and without a shared folder, light and dark. With a real account: "mach das leichter für die 8b" at a shared file leads to the question or to a file of its own.
+* **Found by:** Felix, 2026-12-29, about a suggestion of the agent in the app; he agreed to this design the same day: "Yes, I agree with all of this."
+* **Impact class:** behaviour
