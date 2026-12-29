@@ -467,8 +467,8 @@ The contract is in `~/.claude/references/findings-ledger-contract.md`. Product d
 * **Rejected:** Leaving the chats of the open class out of the latest ones (a row would disappear as soon as it is clicked). Coloured rows or names (teal already means open or to be done, and the kinds of files have colours too). Red and teal among the colours. The colours in the settings of the window (they would stay behind when a class is removed).
 * **Reason:** The same chats stood twice in the bar with up to three lines each, and pages, actions and chats looked alike. Felix agreed to this recommendation on 2026-12-29 ("Do everything as you recommend"). Measured contrast of the dots: at least 3.1:1 on every surface, light and dark.
 * **Reversal path:** `LATEST` in `src/ChatList.tsx`; without `ClassDot` the colours are not shown, and the column in the store does no harm.
-* **Decided by:** Felix, on the recommendation of Claude Code (Opus 5.6), 2026-12-29 · **Superseded-by:** -
-<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"fb22a38dbf0b316227f93e0755ced72e353d9245e3c7e9cbf83798a307667611","input_sha256":"516c2e44da46a2eb0cdce0c5ca301f54c68c0bea0423f591718757cd826cfff6","kind":"mutation-receipt","operation":"3829851dd5d8f4b50b44b77fc099bc1d1f7a8578e46ea7ccbf760bc162aee0b9","options":{"section":null},"request_id_sha256":null,"results":["d-20261229-01"],"target":"decisions-ledger","v":1} -->
+* **Decided by:** Felix, on the recommendation of Claude Code (Opus 5.6), 2026-12-29 · **Superseded-by:** d-20261229-02
+<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"13d9995f1646b1fa230131d378f57e369257c6ec1e5793e3c4fab8ff2e7bc8f7","input_sha256":"516c2e44da46a2eb0cdce0c5ca301f54c68c0bea0423f591718757cd826cfff6","kind":"mutation-receipt","operation":"3829851dd5d8f4b50b44b77fc099bc1d1f7a8578e46ea7ccbf760bc162aee0b9","options":{"section":null},"request_id_sha256":null,"results":["d-20261229-01"],"target":"decisions-ledger","v":1} -->
 
 ### d-20261229-02 — How does the bar on the left get calmer, and what tells the classes apart?
 
