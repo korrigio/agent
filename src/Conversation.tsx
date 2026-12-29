@@ -34,9 +34,12 @@ import {
 } from "./models.ts";
 import type { Marked } from "./places.ts";
 import { ask, explain, explainAi, explainPause, openFile } from "./problems.ts";
+import { ReadingBar, useSpokenMark } from "./Reading.tsx";
 import { positionIn, type ReadingPosition } from "./readingPosition.ts";
+import { sentencesOf } from "./speakAnswer.ts";
 import { Transcript, type TranscriptHandle } from "./Transcript.tsx";
 import { type Noticed, useNotice } from "./useNotice.tsx";
+import type { Reading } from "./useReading.ts";
 import type { Speech } from "./useSpeech.ts";
 import type { Unsent } from "./useUnsent.ts";
 
@@ -134,6 +137,7 @@ export function Conversation(
     drafts,
     attached,
     speech,
+    reading,
     choices,
     noticed,
     unsent,
@@ -146,6 +150,7 @@ export function Conversation(
     onOpenFile,
   }: {
     chat: number;
+    reading: Reading;
     /** The message to begin with, as its place among all items. Another object means that it is wanted again. */
     place?: { item?: number | null };
     /** Where the teacher was in each chat. */
@@ -219,6 +224,7 @@ export function Conversation(
     setProblem(null);
     unsent.tell(`${chat}`, null);
     if (!await mayGoTo(serviceOf(choice))) return false;
+    reading.stop();
     transcript.current?.toEnd();
     const result = await ask(command(), explain);
     if ("message" in result) {
@@ -232,6 +238,41 @@ export function Conversation(
     nextChoice !== undefined &&
     await goOn(nextChoice, () => commands.sendMessage(chat, nextChoice, text, places, files));
   const resume = (choice: Choice) => goOn(choice, () => commands.continueChat(chat, choice));
+
+  const heard = reading.now?.chat === chat ? reading.now : null;
+  const answerAt = (item: number) =>
+    transcript.current?.find(item)?.querySelector(".markdown") ?? null;
+  const read = (item: number) => {
+    const answer = answerAt(item);
+    if (!answer) return;
+    const sentences = sentencesOf(answer);
+    reading.begin({ chat, item }, sentences.map(({ place: _, ...sentence }) => sentence));
+  };
+  useSpokenMark(heard?.sentence ?? null, () => heard && answerAt(heard.item));
+  // Nothing is heard whose buttons nobody sees.
+  const { stop: stopReading } = reading;
+  useEffect(() => stopReading, [chat, stopReading]);
+
+  // The microphone would hear it, and the app ends it as well. What was still wanted is not wanted any more.
+  const isDictating = speech.speaking !== null;
+  useEffect(() => {
+    if (isDictating) stopReading();
+  }, [isDictating, stopReading]);
+
+  const isDone = talk !== null && !talk.live && !talk.pause;
+  /** The agent has worked here while the teacher has seen it. */
+  const hasWorked = useRef(false);
+  const readLast = useEffectEvent(() => {
+    const last = (items?.length ?? 0) - 1;
+    if (reading.isAutomatic && !speech.speaking && items?.[last]?.kind === "agent") read(last);
+  });
+  useEffect(() => {
+    if (talk?.live) hasWorked.current = true;
+    else if (talk) {
+      if (isDone && hasWorked.current) readLast();
+      hasWorked.current = false;
+    }
+  }, [talk, isDone]);
 
   /** Whatever waits goes out as soon as the agent has stopped, so this is also "Jetzt senden". */
   const stop = async () => {
@@ -251,19 +292,20 @@ export function Conversation(
     // Everywhere else and in a dialog the key has another meaning, and nobody loses what they are just saying.
     const { target } = event;
     const isHere = target === document.body ||
-      target instanceof Element && target.closest(".conversation, .composer") !== null;
+      target instanceof Element && target.closest(".conversation, .reading, .composer") !== null;
     if (!isHere || document.querySelector("dialog[open]") || speech.speaking) return;
     event.preventDefault();
-    void stop();
+    if (heard) reading.stop();
+    else void stop();
   });
-  const isWorking = Boolean(live);
+  const canStop = Boolean(live || heard);
   // Before the window is drawn: a key that comes right after the end must not stop anything any more.
   useLayoutEffect(() => {
-    if (!isWorking) return;
+    if (!canStop) return;
     const onKey = (event: KeyboardEvent) => stopByKey(event);
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [isWorking]);
+  }, [canStop]);
 
   /** The message that waits, unless it has gone out just now. */
   const takeNext = async () => {
@@ -321,6 +363,12 @@ export function Conversation(
       <Transcript position={positionIn(positions, chat)} ref={transcript}>
         <Items
           items={items ?? []}
+          readsAloud={{
+            item: heard?.item ?? null,
+            unavailable: speech.speaking ? "Beende zuerst deine Aufnahme." : undefined,
+            onRead: read,
+            onStop: reading.stop,
+          }}
           onOpenFile={onOpenFile}
           onOpenOutside={openOutside}
           onOpenLink={openLink}
@@ -380,6 +428,7 @@ export function Conversation(
         )}
       </Transcript>
       {notice}
+      <ReadingBar chat={chat} reading={reading} />
       <MessageField
         ref={field}
         hidden={notice !== null}

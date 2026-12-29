@@ -23,6 +23,8 @@ import {
   type LucideIcon,
   MessageSquareQuote,
   NotebookPen,
+  Square,
+  Volume2,
   Wrench,
 } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -87,9 +89,20 @@ const STEPS: Record<Step["kind"], LucideIcon> = {
   saved: FileCheck,
 };
 
+/** What reads the answers of a chat aloud. */
+export type ReadsAloud = {
+  /** The place of the answer that is being read. */
+  item: number | null;
+  /** Why it cannot begin now. */
+  unavailable?: string;
+  onRead: (item: number) => void;
+  onStop: () => void;
+};
+
 /** Everything said and done in a chat. */
-export function Items({ items, onOpenFile, onOpenOutside = null, onOpenLink }: {
+export function Items({ items, readsAloud, onOpenFile, onOpenOutside = null, onOpenLink }: {
   items: Item[];
+  readsAloud?: ReadsAloud;
   onOpenFile: OpenFile;
   onOpenOutside?: OpenOutside;
   onOpenLink: OpenLink;
@@ -121,7 +134,15 @@ export function Items({ items, onOpenFile, onOpenOutside = null, onOpenLink }: {
         </div>
       );
     }
-    return <Answer said={said} place={place} onOpenLink={onOpenLink} key={index} />;
+    return (
+      <Answer
+        said={said}
+        place={place}
+        readsAloud={readsAloud}
+        onOpenLink={onOpenLink}
+        key={index}
+      />
+    );
   });
 }
 
@@ -142,9 +163,10 @@ export const Said = ({ text, files, places, onOpenFile }: {
 /** So long an answer says that it was copied. */
 const COPIED_MS = 2_000;
 
-function Answer({ said, place, onOpenLink }: {
+function Answer({ said, place, readsAloud, onOpenLink }: {
   said: Extract<Item, { kind: "agent" }>;
   place: number;
+  readsAloud?: ReadsAloud;
   onOpenLink: OpenLink;
 }) {
   const section = useRef<HTMLElement>(null);
@@ -166,6 +188,7 @@ function Answer({ said, place, onOpenLink }: {
     setCopy({ failed: "message" in await ask(write(), () => NOT_COPIED) });
   };
   const isCopied = copy !== null && !copy.failed;
+  const isRead = readsAloud?.item === place;
 
   return (
     <section className="agent" aria-label="Antwort" data-item={place} ref={section}>
@@ -179,13 +202,24 @@ function Answer({ said, place, onOpenLink }: {
         </p>
       )}
       {said.searchSuggestions && <Suggestions html={said.searchSuggestions} />}
-      <div className={copy ? "copy shown" : "copy"}>
+      <div className={copy || isRead ? "copy shown" : "copy"}>
         <IconButton
           icon={Copy}
           name="Kopieren"
           label="Antwort kopieren"
           onClick={copyAnswer}
         />
+        {readsAloud && (isRead
+          ? <IconButton icon={Square} name="Vorlesen beenden" onClick={readsAloud.onStop} />
+          : (
+            <IconButton
+              icon={Volume2}
+              name="Vorlesen"
+              label="Antwort vorlesen"
+              unavailable={readsAloud.unavailable}
+              onClick={() => readsAloud.onRead(place)}
+            />
+          ))}
         {isCopied && (
           <span role="status">
             <Check />Kopiert

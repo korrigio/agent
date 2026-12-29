@@ -21,6 +21,7 @@ const SETTINGS: Settings = {
   wording: "short",
   files: { open: false, width: 440 },
   silent: false,
+  reading: { automatic: false, speed: 100 },
   state: null,
   calendarSpan: null,
   tabs: [],
@@ -122,7 +123,7 @@ beforeEach(() => {
         return { events: [], holidays: null };
       case "read_upcoming":
         return { today: "2027-01-11", lessons: [], exams: [], over: [] };
-      case "speech_model":
+      case "speech_download":
         return { isReady: false, size: 1 };
       case "window_shape":
         return { maximized: false, fullscreen: false };
@@ -629,7 +630,7 @@ test("a new chat with something in it keeps its tab", async () => {
   close("Neuer Chat");
   // Why speaking did not work.
   fireEvent.click(button("10c Mathe"));
-  answers.speech_model = () => ({ isReady: true, size: 1 });
+  answers.speech_download = () => ({ isReady: true, size: 1 });
   answers.begin_dictation = refuse({ kind: "failed" });
   fireEvent.click(button(/^(Sprechen|Diktieren|Nachricht sprechen)/));
   await screen.findByRole("alert");

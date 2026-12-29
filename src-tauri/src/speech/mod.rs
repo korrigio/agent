@@ -1,8 +1,12 @@
-//! Speaking instead of typing. What the teacher says is written down on this computer. The recording is only in the memory
-//! and is gone as soon as its text is there.
+//! Speaking instead of typing, and answers that are read aloud, both on this computer. A recording is only in the memory and is
+//! gone as soon as its text is there.
 
 mod model;
+mod program;
+mod reading;
 mod record;
+mod speaker;
+mod tempo;
 #[cfg(test)]
 mod tests;
 mod writer;
@@ -12,7 +16,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use specta::Type;
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use tokio::sync::oneshot;
@@ -20,7 +24,12 @@ use tokio::sync::oneshot;
 use crate::agent::Agent;
 
 pub use model::{LoadProblem, Model};
+pub use reading::{Reading, ReadingChange, ReadingProblem, Sentence};
+use reading::{ReadingControls, SystemLoudspeaker, play};
 use record::{Controls, End, GONE, Microphone, SystemMicrophone, TICK, record};
+pub use speaker::Sound;
+use speaker::Speaker;
+pub(crate) use speaker::speak_if_requested;
 use writer::Writer;
 pub(crate) use writer::write_down_if_requested;
 
@@ -64,22 +73,55 @@ pub enum DictationProblem {
     Failed,
 }
 
+/// What the teacher loads once.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum Download {
+    /// Writes down what they say.
+    Recogniser,
+    /// Reads answers aloud.
+    Voice,
+}
+
 pub struct Speech {
-    pub model: Model,
+    pub recogniser: Model,
+    pub voice: Model,
     writer: Writer,
+    speaker: Speaker,
     /// The recording that runs, or the last one.
     current: Mutex<Controls>,
+    /// The same for the reading.
+    reading: Mutex<ReadingControls>,
 }
 
 impl Speech {
     /// `app` is the app's own program, `data` its own folder.
     pub fn new(app: &Path, data: &Path) -> Self {
-        let model = Model::new(data);
+        let recogniser = Model::new(data, Download::Recogniser);
+        let voice = Model::new(data, Download::Voice);
         Self {
-            writer: Writer::new(app, &model.place()),
-            model,
+            writer: Writer::new(app, &recogniser.place()),
+            speaker: Speaker::new(app, &voice.place()),
+            recogniser,
+            voice,
             current: Mutex::default(),
+            reading: Mutex::default(),
         }
+    }
+
+    pub fn download(&self, download: Download) -> &Model {
+        match download {
+            Download::Recogniser => &self.recogniser,
+            Download::Voice => &self.voice,
+        }
+    }
+
+    /// Deletes what was loaded. Nothing goes on reading with a voice that nobody wants any more.
+    pub async fn remove(&self, download: Download) -> io::Result<()> {
+        if download == Download::Voice {
+            self.stop_reading();
+        }
+        self.download(download).remove().await
     }
 
     /// Records until `end` and then writes down the rest. `tell` learns everything. Another recording is discarded.
@@ -89,8 +131,10 @@ impl Speech {
         tell: impl Fn(Dictation) + Clone + Send + 'static,
     ) -> Result<(), DictationProblem> {
         let controls = Controls::default();
-        self.replace(controls.clone()).discard.cancel();
-        if !self.model.is_ready() {
+        replace(&self.current, controls.clone()).discard.cancel();
+        // The microphone would hear it.
+        self.stop_reading();
+        if !self.recogniser.is_ready() {
             return Err(DictationProblem::NoModel);
         }
         let program = Program {
@@ -111,20 +155,96 @@ impl Speech {
 
     /// Nobody wants the text any more.
     pub fn discard(&self) {
-        self.replace(Controls::default()).discard.cancel();
+        replace(&self.current, Controls::default()).discard.cancel();
     }
 
     /// The text of each piece with 16,000 samples in a second, or nothing for one that could not be written down. The model is
     /// not deleted meanwhile.
     pub async fn write(&self, pieces: &[Vec<f32>]) -> Vec<Option<String>> {
-        let _files = self.model.files.lock().await;
+        let _files = self.recogniser.files.lock().await;
         self.writer.write(pieces).await
     }
 
-    fn replace(&self, next: Controls) -> Controls {
-        let mut current = self.current.lock().unwrap_or_else(PoisonError::into_inner);
-        std::mem::replace(&mut current, next)
+    /// Reads the sentences aloud until the end or until it is stopped. `tell` learns everything. Another reading ends.
+    pub fn read(
+        self: Arc<Self>,
+        agent: Arc<Agent>,
+        sentences: Vec<Sentence>,
+        speed: u16,
+        tell: impl Fn(Reading) + Send + Sync + 'static,
+    ) -> Result<(), ReadingProblem> {
+        let tell = Arc::new(tell);
+        let controls = ReadingControls::with_speed(speed);
+        replace(&self.reading, controls.clone()).stop().cancel();
+        if !self.voice.is_ready() {
+            return Err(ReadingProblem::NoVoice);
+        }
+        let sentences = Arc::new(sentences);
+        let (sound, sounds) = std::sync::mpsc::channel();
+        let (texts, stop) = (sentences.clone(), controls.stop().clone());
+        tauri::async_runtime::spawn(async move {
+            let speaking = async {
+                let _memory = agent.memory_to_speak().await;
+                let texts: Vec<_> = texts.iter().map(|sentence| &*sentence.text).collect();
+                // Without a receiver nobody wants them any more.
+                let spoken = self.speak(&texts, |spoken| drop(sound.send(Ok(spoken))));
+                if let Err(error) = spoken.await {
+                    eprintln!("not everything could be spoken: {error}");
+                    let _ = sound.send(Err(ReadingProblem::Failed));
+                }
+            };
+            // Dropping it also ends the wait for memory and the program that speaks.
+            stop.run_until_cancelled(speaking).await;
+        });
+        tauri::async_runtime::spawn(async move {
+            let stop = controls.stop().clone();
+            let sentence = tell.clone();
+            let playing = tauri::async_runtime::spawn_blocking(move || {
+                let on_sentence = |number| sentence(Reading::Sentence(number));
+                let open = SystemLoudspeaker::open;
+                play(
+                    open,
+                    &sentences,
+                    &sounds,
+                    &controls,
+                    on_sentence,
+                    reading::TICK,
+                )
+            });
+            let problem = playing.await.unwrap_or_else(|error| {
+                eprintln!("the reading has broken down: {error}");
+                Some(ReadingProblem::Failed)
+            });
+            tell(Reading::Ended(problem));
+            // What is still being spoken is not needed any more.
+            stop.cancel();
+        });
+        Ok(())
     }
+
+    pub fn change_reading(&self, change: ReadingChange) {
+        let reading = self.reading.lock();
+        let reading = reading.unwrap_or_else(PoisonError::into_inner);
+        reading.change(change);
+    }
+
+    pub fn stop_reading(&self) {
+        replace(&self.reading, ReadingControls::default())
+            .stop()
+            .cancel();
+    }
+
+    /// Passes on the sound of each text as soon as it is spoken. The voice is not deleted meanwhile.
+    pub async fn speak(&self, texts: &[&str], on_sound: impl FnMut(Sound)) -> io::Result<()> {
+        let _files = self.voice.files.lock().await;
+        self.speaker.speak(texts, on_sound).await
+    }
+}
+
+/// Puts the next one in the place of the present one, which it returns.
+fn replace<T>(place: &Mutex<T>, next: T) -> T {
+    let mut present = place.lock().unwrap_or_else(PoisonError::into_inner);
+    std::mem::replace(&mut present, next)
 }
 
 /// What writes pieces down, or something simulated.

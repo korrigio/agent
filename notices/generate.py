@@ -265,12 +265,12 @@ def converter_parts():
 
 
 def speech_parts():
-    """The model that the teacher loads. The libraries for it are a part of the crate sherpa-onnx-sys."""
+    """The model and the voice that the teacher loads. The libraries for them are a part of the crate sherpa-onnx-sys."""
     lock = json.loads(read("speech/lock.json"))
     crate = f"sherpa-onnx-sys {lock['libraries']['version']}"
     if crate not in INSIDE:
         fail(f"notices/inside.json does not say what is compiled into {crate}, the libraries in speech/lock.json")
-    return inside_parts(lock["model"]["name"], required=True)
+    return [part for name in ("model", "voice") for part in inside_parts(lock[name]["name"], required=True)]
 
 
 def holiday_parts():
@@ -344,7 +344,7 @@ def collect():
                 part("Hermes Agent", "MIT", "https://github.com/NousResearch/hermes-agent", office)
             ],
             "Umwandlung von Office-Dateien in PDF": converter_parts(),
-            "Spracherkennung, die die App erst lädt, wenn du sprechen möchtest": speech_parts(),
+            "Spracherkennung und Stimme, die die App erst lädt, wenn du sprechen oder zuhören möchtest": speech_parts(),
             "Ferien und Feiertage im Kalender": holiday_parts(),
         }
     # An update must not keep a list that was made for another version.

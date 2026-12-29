@@ -66,7 +66,7 @@ jobs:
         working-directory: src-tauri
       - run: cargo test --locked
         working-directory: src-tauri
-      # Loads 670 MB as the app does and writes down a recording.
+      # Loads 790 MB as the app does, writes down a recording, and speaks and writes that down as well.
       - run: cargo test --locked --test speech -- --ignored --nocapture
         working-directory: src-tauri
       # Opens a window and compares the picture that it takes of itself.

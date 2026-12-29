@@ -558,13 +558,13 @@ async fn a_new_recording_ends_the_one_before_and_needs_the_model() {
     let data = tempfile::tempdir().unwrap();
     let speech = Arc::new(Speech::new(Path::new(""), data.path()));
     let before = Controls::default();
-    speech.replace(before.clone());
+    replace(&speech.current, before.clone());
     let begun = speech.clone().begin(agent(data.path()), |_| {});
     assert_eq!(begun, Err(DictationProblem::NoModel));
     assert!(before.discard.is_cancelled());
 
     let current = Controls::default();
-    speech.replace(current.clone());
+    replace(&speech.current, current.clone());
     speech.end();
     assert!(current.end.is_cancelled() && !current.discard.is_cancelled());
     speech.discard();
@@ -584,9 +584,54 @@ async fn it_takes_all_the_shared_memory_and_the_model_stays_meanwhile() {
     assert!(ends(program.turn()).await);
 
     // As long as somebody works on the files of the model, nothing is written down, and the other way round.
-    let files = program.speech.model.files.lock().await;
+    let files = program.speech.recogniser.files.lock().await;
     assert!(!ends(program.write(&[])).await);
-    assert!(!ends(program.speech.model.remove()).await);
+    assert!(!ends(program.speech.recogniser.remove()).await);
     drop(files);
     assert!(ends(program.write(&[])).await);
+}
+
+/// A reading that runs, and what the next step does with it.
+fn reading(speech: &Speech) -> ReadingControls {
+    let controls = ReadingControls::with_speed(100);
+    replace(&speech.reading, controls.clone());
+    controls
+}
+
+#[tokio::test]
+async fn a_reading_ends_with_a_recording_another_one_and_without_its_voice() {
+    let data = tempfile::tempdir().unwrap();
+    let speech = Arc::new(Speech::new(Path::new(""), data.path()));
+    let is_over = |controls: &ReadingControls| controls.stop().is_cancelled();
+
+    let running = reading(&speech);
+    let refused = speech.clone().begin(agent(data.path()), |_| {});
+    assert_eq!(refused, Err(DictationProblem::NoModel));
+    assert!(is_over(&running));
+
+    let running = reading(&speech);
+    let refused = (speech.clone()).read(agent(data.path()), vec![], 100, |_| {});
+    assert_eq!(refused, Err(ReadingProblem::NoVoice));
+    assert!(is_over(&running));
+
+    let running = reading(&speech);
+    speech.remove(Download::Recogniser).await.unwrap();
+    assert!(!is_over(&running));
+    speech.remove(Download::Voice).await.unwrap();
+    assert!(is_over(&running));
+
+    let running = reading(&speech);
+    speech.stop_reading();
+    assert!(is_over(&running));
+}
+
+#[tokio::test]
+async fn the_voice_stays_while_it_speaks() {
+    let data = tempfile::tempdir().unwrap();
+    let speech = Speech::new(Path::new(""), data.path());
+    let using = speech.voice.files.lock().await;
+    assert!(!ends(speech.speak(&["Hallo."], |_| {})).await);
+    assert!(!ends(speech.remove(Download::Voice)).await);
+    drop(using);
+    assert!(ends(speech.remove(Download::Voice)).await);
 }

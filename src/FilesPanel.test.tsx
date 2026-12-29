@@ -44,6 +44,7 @@ const SETTINGS: Settings = {
   wording: "short",
   files: { open: false, width: 440 },
   silent: false,
+  reading: { automatic: false, speed: 100 },
   state: null,
   calendarSpan: null,
   tabs: [],

@@ -3,7 +3,8 @@ import { escaped, formulaForOffice, readableFormula } from "./copyFormula.ts";
 /** An answer for other programs: with its headings, lists and tables, and for a plain text field. */
 type Copied = { html: string; text: string };
 
-const BLOCKS = "p, h1, h2, h3, h4, h5, h6, ul, ol, table, pre, blockquote, hr, .formula.block";
+export const BLOCKS =
+  "p, h1, h2, h3, h4, h5, h6, ul, ol, table, pre, blockquote, hr, .formula.block";
 /** What is copied as it is. Of everything else only the content counts. */
 const KEPT = /^(p|h[1-6]|ul|li|strong|em|del|code|pre|blockquote|thead|tbody|tr|sup|sub)$/;
 

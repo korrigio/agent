@@ -600,4 +600,9 @@ impl Agent {
     pub(crate) async fn memory_to_write_down(&self) -> SemaphorePermit<'_> {
         self.memory_for_teacher(2).await
     }
+
+    /// The same for reading an answer aloud. The voice needs half a gigabyte while it speaks.
+    pub(crate) async fn memory_to_speak(&self) -> SemaphorePermit<'_> {
+        self.memory_for_teacher(1).await
+    }
 }

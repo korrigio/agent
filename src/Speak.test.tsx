@@ -54,6 +54,7 @@ beforeEach(() => {
           wording: "short",
           files: { open: false, width: 440 },
           silent: false,
+          reading: { automatic: false, speed: 100 },
           tabs: [],
           openTab: null,
         };
@@ -68,9 +69,9 @@ beforeEach(() => {
         const value = { choice, items, live: null, pause: null, next: null };
         return (given.progress as Channel<unknown>).onmessage({ kind: "now", value });
       }
-      case "speech_model":
-        return { isReady, size: SIZE };
-      case "load_speech_model":
+      case "speech_download":
+        return { isReady: given.download === "voice" ? false : isReady, size: SIZE };
+      case "load_speech_download":
         return new Promise((resolve, reject) => {
           loading = {
             tell: (bytes) => act(() => (given.loaded as Channel<number>).onmessage(bytes)),
@@ -81,10 +82,10 @@ beforeEach(() => {
               }),
           };
         });
-      case "stop_loading_speech_model":
+      case "stop_loading_speech_download":
         void loading.end("stopped");
         return isStuck ? Promise.reject({ kind: "failed" }) : null;
-      case "remove_speech_model":
+      case "remove_speech_download":
         if (isStuck) return Promise.reject({ kind: "failed" });
         isReady = false;
         return null;
@@ -264,7 +265,7 @@ test("offers the download with its size, shows how far it is and is ready then",
   const offer = screen.getByRole("region", { name: "Spracheingabe" });
   expect(offer.textContent).toContain("einmal 672 MB aus dem Internet");
   expect(offer.textContent).toContain("wird nicht verschickt und nicht gespeichert");
-  expect(called("load_speech_model")).toBe(0);
+  expect(called("load_speech_download")).toBe(0);
   await click("Spracherkennung laden");
   loading.tell(120_000_000);
   expect(offer.textContent).toContain("120 von 672 MB");
@@ -284,7 +285,7 @@ test("a download can be stopped, and after a lost connection it goes on", async 
   await click(SPEAK);
   await click("Spracherkennung laden");
   await click("Abbrechen");
-  expect(called("stop_loading_speech_model")).toBe(1);
+  expect(called("stop_loading_speech_download")).toBe(1);
   expect(screen.queryByRole("alert")).toBeNull();
   await click("Spracherkennung laden");
   await loading.end("unreachable");
@@ -306,13 +307,13 @@ test("the settings show the download that runs, and delete the model", async () 
   await click("Spracherkennung laden");
   loading.tell(300_000_000);
   await click("Einstellungen");
-  await click("Sprechen");
-  const section = screen.getByRole("region", { name: "Sprechen" });
+  await click("Sprechen und Vorlesen");
+  const section = screen.getByRole("region", { name: "Sprechen und Vorlesen" });
   expect(section.textContent).toContain("300 von 672 MB");
   await loading.end();
   expect(section.textContent).toContain("belegt 672 MB");
   await click("Spracherkennung löschen");
-  expect(called("remove_speech_model")).toBe(1);
+  expect(called("remove_speech_download")).toBe(1);
   expect(button("Spracherkennung laden")).toBeTruthy();
 });
 
@@ -320,7 +321,7 @@ test("says when the model cannot be deleted", async () => {
   isStuck = true;
   await start();
   await click("Einstellungen");
-  await click("Sprechen");
+  await click("Sprechen und Vorlesen");
   await click("Spracherkennung löschen");
   expect(screen.getByRole("alert").textContent).toBe(FAILED);
   expect(button("Spracherkennung löschen")).toBeTruthy();
@@ -329,7 +330,7 @@ test("says when the model cannot be deleted", async () => {
   isReady = false;
   await start();
   await click("Einstellungen");
-  await click("Sprechen");
+  await click("Sprechen und Vorlesen");
   await click("Spracherkennung laden");
   await click("Abbrechen");
   await vi.waitFor(() => expect(screen.getByRole("alert").textContent).toBe(FAILED));
@@ -339,7 +340,7 @@ test("the model is not deleted while a text is being written down", async () => 
   await start();
   await speak();
   await click("Einstellungen");
-  await click("Sprechen");
+  await click("Sprechen und Vorlesen");
   tell({ kind: "writing" });
   expect(button("Spracherkennung löschen").disabled).toBe(true);
   tell(ended("ein Quiz"));

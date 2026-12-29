@@ -1,5 +1,5 @@
-//! Writes down recordings with the app's own program. The test with the real model, which the app itself loads first (670 MB),
-//! only runs when it is asked for: `cargo test --test speech -- --ignored --nocapture`.
+//! Writes down recordings and speaks with the app's own program. The tests with the real model and the real voice, which the app
+//! itself loads first (790 MB), only run when they are asked for: `cargo test --test speech -- --ignored --nocapture`.
 //!
 //! The voice in `recordings/` belongs to nobody who speaks there: it was made by a program with the voice "Thorsten"
 //! (CC0, https://github.com/thorstenMueller/Thorsten-Voice).
@@ -81,14 +81,21 @@ async fn until_ended(writer: Pid) {
 
 /// Files with the right names that are no model. Returns their folder.
 fn broken_model(data: &Path) -> PathBuf {
+    broken(data, "model")
+}
+
+/// `part` is a name in the lock.
+fn broken(data: &Path, part: &str) -> PathBuf {
     let lock = include_str!("../../speech/lock.json");
     let lock: serde_json::Value = serde_json::from_str(lock).unwrap();
     let place = data
         .join("speech")
-        .join(lock["model"]["name"].as_str().unwrap());
+        .join(lock[part]["name"].as_str().unwrap());
     std::fs::create_dir_all(&place).unwrap();
-    for file in lock["model"]["files"].as_array().unwrap() {
-        std::fs::write(place.join(file["name"].as_str().unwrap()), "nothing").unwrap();
+    for file in lock[part]["files"].as_array().unwrap() {
+        let file = place.join(file["name"].as_str().unwrap());
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, "nothing").unwrap();
     }
     place
 }
@@ -100,6 +107,15 @@ async fn a_model_that_cannot_be_loaded_gives_no_text() {
     let speech = Speech::new(&app(), data.path());
     let texts = speech.write(&[recording(), recording()]).await;
     assert_eq!(texts, [None, None]);
+}
+
+#[tokio::test]
+async fn a_voice_that_cannot_be_loaded_is_an_error() {
+    let data = tempfile::tempdir().unwrap();
+    broken(data.path(), "voice");
+    let speech = Speech::new(&app(), data.path());
+    let spoken = speech.speak(&["Guten Morgen."], |_| panic!("it has no voice"));
+    assert!(spoken.await.is_err());
 }
 
 /// It would contain what the teacher said.
@@ -131,8 +147,8 @@ async fn writes_down_german_with_terms_and_numbers() {
     // The folder of a teacher can have such a name.
     let data = Path::new(env!("CARGO_TARGET_TMPDIR")).join("Jürgen & Söhne");
     let speech = Speech::new(&app(), &data);
-    speech.model.load(|_| {}).await.unwrap();
-    assert!(speech.model.is_ready());
+    speech.recogniser.load(|_| {}).await.unwrap();
+    assert!(speech.recogniser.is_ready());
 
     let recording = recording();
     let texts = speech.write(std::slice::from_ref(&recording)).await;
@@ -171,4 +187,47 @@ async fn writes_down_german_with_terms_and_numbers() {
     };
     drop(writing);
     until_ended(writer).await;
+}
+
+/// Speaks and then writes down what it has heard.
+#[tokio::test]
+#[ignore = "loads 790 MB"]
+async fn speaks_german_that_can_be_understood() {
+    let data = Path::new(env!("CARGO_TARGET_TMPDIR")).join("Jürgen & Söhne");
+    let speech = Speech::new(&app(), &data);
+    speech.recogniser.load(|_| {}).await.unwrap();
+    speech.voice.load(|_| {}).await.unwrap();
+
+    let texts = [
+        "Die Schüler unterscheiden am Ende Längengrade und Breitengrade.",
+        "🙂",
+        "Der Einstieg dauert 8 bis 10 Minuten, zum Beispiel mit einer Karte.",
+    ];
+    let mut sounds = vec![];
+    let begin = Instant::now();
+    let spoken = speech.speak(&texts, |sound| sounds.push(sound)).await;
+    spoken.unwrap();
+    println!("speaking took {:.1?}", begin.elapsed());
+    assert_eq!(sounds.len(), texts.len());
+
+    // The recogniser wants another rate. The nearest sample is good enough for it.
+    let heard = [&sounds[0], &sounds[2]].map(|sound| {
+        let count = sound.samples.len() * RATE / sound.rate as usize;
+        let near = |place: usize| sound.samples[place * sound.rate as usize / RATE];
+        let samples = (0..count).map(|place| f32::from(near(place)) / 32_768.0);
+        samples.collect::<Vec<_>>()
+    });
+    let written = speech.write(&heard).await;
+    println!("{written:?}");
+    let written = written.into_iter().flatten().collect::<Vec<_>>().join(" ");
+    for words in [
+        "Schüler",
+        "Längengrade",
+        "Breitengrade",
+        "10 Minuten",
+        "zum Beispiel",
+        "Karte",
+    ] {
+        assert!(written.contains(words), "{words} is not in: {written}");
+    }
 }

@@ -42,5 +42,61 @@
         "sha256": "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d"
       }
     ]
+  },
+  "voice": {
+    "name": "vits-piper-de_DE-thorsten-high",
+    "address": "https://huggingface.co/csukuangfj/vits-piper-de_DE-thorsten-high/resolve/d0d70c92994440adabb10804fdbe9f075f066c7b",
+    "files": [
+      {
+        "name": "de_DE-thorsten-high.onnx",
+        "size": 113895328,
+        "sha256": "d3d0f8fc180fd28b64a286452572e4ea0716e45ac068ee6ee678f89777034e39"
+      },
+      {
+        "name": "tokens.txt",
+        "size": 921,
+        "sha256": "87c8ef66eae5473ed0cc0366b3964c736ca6c5f676c979522ea31234e47430b9"
+      },
+      {
+        "name": "espeak-ng-data/de_dict",
+        "size": 68276,
+        "sha256": "e9ac048df5cde03b74907d591c7b29b45ee9ec5fcd4592b0b894f0083572fcfd"
+      },
+      {
+        "name": "espeak-ng-data/en_dict",
+        "size": 166944,
+        "sha256": "71bd330ba8a2e3e8076e631508208ef49449d6147c17b7bd2b4b1e1468292e35"
+      },
+      {
+        "name": "espeak-ng-data/intonations",
+        "size": 2040,
+        "sha256": "3f8af65fd3eda9759a10f021d61361c120871f463515229c925995c7f90918cc"
+      },
+      {
+        "name": "espeak-ng-data/lang/gmw/de",
+        "size": 42,
+        "sha256": "f3cca92f94b70f8c25a29ee0a4c9ce4c7f1022241532e0647fa2b7f698bf104e"
+      },
+      {
+        "name": "espeak-ng-data/lang/gmw/en",
+        "size": 140,
+        "sha256": "4605d5330801de3641c6e366d15f129ea1f5ffbce8722642aba01ace07ab9c83"
+      },
+      {
+        "name": "espeak-ng-data/phondata",
+        "size": 550424,
+        "sha256": "4e0288957874029a8c3c9f41a8f517ad4bf18127046decbdd4b9d1d6807ce3a3"
+      },
+      {
+        "name": "espeak-ng-data/phonindex",
+        "size": 39074,
+        "sha256": "3ca7b8fa3b42624e4b0f152707e7a39245fce569aa99ea47c055d9e622fcf0c4"
+      },
+      {
+        "name": "espeak-ng-data/phontab",
+        "size": 55796,
+        "sha256": "886f3fa402cb0ba73d483aa8ad000af47a6b7cc06293c75a97913fba68a530f6"
+      }
+    ]
   }
 }

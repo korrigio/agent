@@ -1,7 +1,8 @@
 import { Channel } from "@tauri-apps/api/core";
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
-import { commands, type Dictation, type SpeechModel as Model } from "./bindings.ts";
-import { ask, explain, explainDictation, explainLoading } from "./problems.ts";
+import { commands, type Dictation } from "./bindings.ts";
+import { ask, explain, explainDictation } from "./problems.ts";
+import { useDownload } from "./useDownload.ts";
 
 /** The message field that can be seen. */
 type Field = {
@@ -28,11 +29,7 @@ export type Speech = ReturnType<typeof useSpeech>;
  * model go on while the teacher looks at something else.
  */
 export function useSpeech(drafts: Map<string, string>) {
-  /** Nothing until it is known. */
-  const [model, setModel] = useState<Model | null>(null);
-  /** How many bytes of the model are there, while it is loaded. */
-  const [loaded, setLoaded] = useState<number | null>(null);
-  const [loadProblem, setLoadProblem] = useState<string | null>(null);
+  const recogniser = useDownload("recogniser");
   const [speaking, setSpeaking] = useState<Speaking | null>(null);
   /** Where the teacher wanted to speak before the model was there. */
   const [offeredIn, setOfferedIn] = useState<string | null>(null);
@@ -40,16 +37,10 @@ export function useSpeech(drafts: Map<string, string>) {
   const [problems, setProblems] = useState<ReadonlyMap<string, string>>(new Map());
   const field = useRef<Field>(null);
 
-  const look = useCallback(async () => {
-    const result = await ask(commands.speechModel(), explain);
-    if ("data" in result) setModel(result.data);
-  }, []);
-
   useEffect(() => {
-    void look();
     // One that runs belongs to a page that was loaded again.
     void ask(commands.discardDictation(), explain);
-  }, [look]);
+  }, []);
 
   const setProblem = (place: string, problem: string | null) =>
     setProblems((known) => {
@@ -58,23 +49,6 @@ export function useSpeech(drafts: Map<string, string>) {
       else next.set(place, problem);
       return next;
     });
-
-  const load = async () => {
-    setLoaded(0);
-    setLoadProblem(null);
-    const result = await ask(commands.loadSpeechModel(new Channel(setLoaded)), explainLoading);
-    await look();
-    setLoaded(null);
-    // Whoever has stopped it learns from there whether that worked.
-    if ("message" in result && result.message) setLoadProblem(result.message);
-  };
-
-  const change = async (command: ReturnType<typeof commands.removeSpeechModel>) => {
-    setLoadProblem(null);
-    const result = await ask(command, explain);
-    await look();
-    if ("message" in result) setLoadProblem(result.message);
-  };
 
   const begin = async (place: string) => {
     if (speaking) return;
@@ -109,23 +83,18 @@ export function useSpeech(drafts: Map<string, string>) {
     setSpeaking(null);
     if (result.message) return setProblem(place, result.message);
     setOfferedIn(place);
-    await look();
+    await recogniser.look();
   };
 
   /** The teacher has finished speaking. */
   const end = useCallback(() => void ask(commands.endDictation(), explain), []);
 
   return {
-    model,
-    loaded,
-    loadProblem,
+    recogniser,
     speaking,
     offeredIn,
     problems,
     field,
-    load,
-    stopLoading: () => change(commands.stopLoadingSpeechModel()),
-    remove: () => change(commands.removeSpeechModel()),
     closeOffer: () => setOfferedIn(null),
     begin,
     end,

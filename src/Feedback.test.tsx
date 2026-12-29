@@ -54,6 +54,7 @@ beforeEach(() => {
           wording: "short",
           files: { open: false, width: 440 },
           silent: false,
+          reading: { automatic: false, speed: 100 },
           tabs: [],
           openTab: null,
         };
@@ -61,7 +62,7 @@ beforeEach(() => {
         return (given.list as Channel<unknown>).onmessage([]);
       case "read_upcoming":
         return { today: "2027-01-11", lessons: [], exams: [], over: [] };
-      case "speech_model":
+      case "speech_download":
         return { isReady: false, size: 1 };
       case "watch_drops":
         drags.push((step) => (given.drag as Channel<Drag>).onmessage(step));

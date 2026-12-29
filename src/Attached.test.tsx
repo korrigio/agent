@@ -78,6 +78,7 @@ beforeEach(() => {
           wording: "short",
           files: { open: false, width: 440 },
           silent: false,
+          reading: { automatic: false, speed: 100 },
           tabs: [],
           openTab: null,
         };

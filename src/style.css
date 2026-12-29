@@ -2593,6 +2593,23 @@ label.finished {
   margin-top: 0.75rem;
 }
 
+.reading {
+  display: flex;
+  gap: 0.25rem;
+  align-items: center;
+  margin-bottom: 0.5rem;
+}
+
+.reading > .status {
+  margin-right: 0.5rem;
+}
+
+/* The sentence that is being read aloud, see `useSpokenMark`. */
+::highlight(spoken) {
+  color: var(--on-teal);
+  background-color: var(--teal);
+}
+
 progress {
   display: block;
   width: 100%;

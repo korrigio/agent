@@ -4,7 +4,7 @@
  */
 
 /** One sign, name, number or piece of text. */
-type Run = {
+export type Run = {
   kind: "run";
   text: string;
   /** Signs stand between two parts or around them, words are not a part of the calculation. */
@@ -12,7 +12,7 @@ type Run = {
   /** `mathvariant` of MathML. */
   look?: string | null;
 };
-type Part =
+export type Part =
   | Run
   | { kind: "scripts"; base: Part[]; below: Part[]; above: Part[]; isBeside: boolean }
   /** With both numbers of an atom before it. */
@@ -76,7 +76,7 @@ const isFiller = (cell: Element) =>
 /** What the small signs above, below or beside it belong to, otherwise the element itself. */
 const coreOf = (element: Element) => isScript(element) ? element.children[0]! : element;
 
-function parse(element?: Element): Part[] {
+export function parse(element?: Element): Part[] {
   if (!element) return [];
   const children = [...element.children];
   const run = (is: Run["is"], text = element.textContent): Part[] =>

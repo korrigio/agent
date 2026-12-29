@@ -240,17 +240,22 @@ export const commands = {
 	restoreBackup: (options?: InvokeOptions) => typedError<null, BackupProblem_Serialize>(__TAURI_INVOKE("restore_backup", undefined, options)),
 	/** How a restore ended when the app was started. Nothing if there was none. */
 	restoreEnd: (options?: InvokeOptions) => typedError<RestoreEnd | null, Problem>(__TAURI_INVOKE("restore_end", undefined, options)),
-	speechModel: (options?: InvokeOptions) => typedError<SpeechModel, Problem>(__TAURI_INVOKE("speech_model", undefined, options)),
-	/** Loads the model and returns when it is ready. The window learns how many bytes there are. */
-	loadSpeechModel: (loaded: Channel<number>, options?: InvokeOptions) => typedError<null, LoadProblem>(__TAURI_INVOKE("load_speech_model", { loaded }, options)),
-	stopLoadingSpeechModel: (options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("stop_loading_speech_model", undefined, options)),
-	removeSpeechModel: (options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("remove_speech_model", undefined, options)),
+	speechDownload: (download: Download, options?: InvokeOptions) => typedError<SpeechDownload, Problem>(__TAURI_INVOKE("speech_download", { download }, options)),
+	/** Returns when it is ready. The window learns how many bytes there are. */
+	loadSpeechDownload: (download: Download, loaded: Channel<number>, options?: InvokeOptions) => typedError<null, LoadProblem>(__TAURI_INVOKE("load_speech_download", { download, loaded }, options)),
+	stopLoadingSpeechDownload: (download: Download, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("stop_loading_speech_download", { download }, options)),
+	removeSpeechDownload: (download: Download, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("remove_speech_download", { download }, options)),
 	/** Opens the microphone. The text comes after `end_dictation`, and nothing of the recording is kept. */
 	beginDictation: (dictation: Channel<Dictation_Serialize>, options?: InvokeOptions) => typedError<null, DictationProblem>(__TAURI_INVOKE("begin_dictation", { dictation }, options)),
 	/** The teacher has finished speaking. */
 	endDictation: (options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("end_dictation", undefined, options)),
 	/** Closes a microphone that the window has forgotten, because its page was loaded again. */
 	discardDictation: (options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("discard_dictation", undefined, options)),
+	/** Reads the sentences of an answer aloud. Another reading ends. */
+	readAloud: (sentences: Sentence[], speed: number, reading: Channel<Reading_Serialize>, options?: InvokeOptions) => typedError<null, ReadingProblem>(__TAURI_INVOKE("read_aloud", { sentences, speed, reading }, options)),
+	/** Does nothing when the reading has just ended. */
+	changeReading: (change: ReadingChange, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("change_reading", { change }, options)),
+	stopReading: (options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("stop_reading", undefined, options)),
 	/**
 	 * Reads a picture for the message to Felix. Nothing if the teacher has cancelled or there is none. Returns the address with the
 	 * picture in it.
@@ -854,6 +859,13 @@ export type Document_Serialize = {
 	/**  The app made the PDF beside it from an earlier version. */
 	hasOldPdf: boolean,
 };
+
+/**  What the teacher loads once. */
+export type Download =
+/**  Writes down what they say. */
+"recogniser" |
+/**  Reads answers aloud. */
+"voice";
 
 /**  What happens with files that somebody drags over the window. */
 export type Drag = "over" | "left" |
@@ -1980,6 +1992,53 @@ export type Readiness =
 /**  It is over, and something was there for it. */
 "past";
 
+/**  What the window learns while an answer is read. */
+export type Reading = Reading_Serialize | Reading_Deserialize;
+
+/**  How answers are read aloud. */
+export type ReadingAloud = ReadingAloud_Serialize | ReadingAloud_Deserialize;
+
+/**  How answers are read aloud. */
+export type ReadingAloud_Deserialize = {
+	/**  Each answer is read as soon as the agent has finished, if the teacher sees the chat. */
+	automatic?: boolean,
+	/**  In percent of the voice's usual speed. */
+	speed?: number,
+};
+
+/**  How answers are read aloud. */
+export type ReadingAloud_Serialize = {
+	/**  Each answer is read as soon as the agent has finished, if the teacher sees the chat. */
+	automatic: boolean,
+	/**  In percent of the voice's usual speed. */
+	speed: number,
+};
+
+/**  What the teacher does with a reading. */
+export type ReadingChange = { kind: "pause" } | { kind: "goOn" } | { kind: "nextParagraph" } |
+/**  In percent of the usual one. */
+{ kind: "speed"; content: number };
+
+export type ReadingProblem =
+/**  The voice has to be loaded first. */
+"noVoice" |
+/**  There is no loudspeaker, or it was gone before the end. */
+"noLoudspeaker" | "failed";
+
+/**  What the window learns while an answer is read. */
+export type Reading_Deserialize =
+/**  The sentence with this number begins. */
+{ kind: "sentence"; content: number } |
+/**  Always the last one. */
+{ kind: "ended"; content?: ReadingProblem | null };
+
+/**  What the window learns while an answer is read. */
+export type Reading_Serialize =
+/**  The sentence with this number begins. */
+{ kind: "sentence"; content: number } |
+/**  Always the last one. */
+{ kind: "ended"; content: ReadingProblem | null };
+
 /**  For whom the teacher takes something along. */
 export type Receiver = "otherClass" |
 /**  Then nothing in the copies names an author. */
@@ -2100,6 +2159,15 @@ export type SentFile_Serialize = {
 	preview: string | null,
 };
 
+/**  A part of an answer that is spoken in one go. */
+export type Sentence = {
+	text: string,
+	/**  The silence after it, in milliseconds. */
+	pause: number,
+	/**  The number of its paragraph. The teacher can go on to the next one. */
+	paragraph: number,
+};
+
 /**  What the teacher or the agent says about a teaching sequence. */
 export type SequenceDetails = {
 	title: string,
@@ -2132,6 +2200,7 @@ export type Settings_Deserialize = {
 	files?: FilesPanel_Deserialize,
 	/**  The computer does not say when a chat has ended. */
 	silent?: boolean,
+	reading?: ReadingAloud_Deserialize,
 	/**  Whose holidays the calendar shows. Without it there are none. */
 	state?: FederalState | null,
 	/**  How much of the calendar the teacher wants to see. Without a choice it follows from whether there is a timetable. */
@@ -2156,6 +2225,7 @@ export type Settings_Serialize = {
 	files: FilesPanel_Serialize,
 	/**  The computer does not say when a chat has ended. */
 	silent: boolean,
+	reading: ReadingAloud_Serialize,
 	/**  Whose holidays the calendar shows. Without it there are none. */
 	state: FederalState | null,
 	/**  How much of the calendar the teacher wants to see. Without a choice it follows from whether there is a timetable. */
@@ -2215,8 +2285,8 @@ export type Source = {
 
 export type SourceKind = "link" | "file";
 
-/**  What writes down the words of the teacher. */
-export type SpeechModel = {
+/**  What the teacher loads once to speak or to have answers read aloud. */
+export type SpeechDownload = {
 	isReady: boolean,
 	/**  What has to be loaded, in bytes. */
 	size: number,

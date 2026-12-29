@@ -9,6 +9,7 @@ import {
   type Page,
   type Pause,
   type Problem,
+  type ReadingProblem,
   type Refusal,
   type Refused,
   type Unshown,
@@ -266,6 +267,17 @@ export function explainDictation(problem: DictationProblem): string {
   return problem === "notAllowed" ? text + allowMicrophone() : text;
 }
 
+const READING_PROBLEMS: Record<ReadingProblem, string> = {
+  noVoice: "Die Stimme ist noch nicht geladen.",
+  noLoudspeaker:
+    "Die App findet keinen Lautsprecher. Schließe einen an oder wähle ihn in den Klangeinstellungen deines " +
+    "Computers aus.",
+  failed: "Die Antwort ließ sich nicht vorlesen. Versuche es noch einmal.",
+};
+
+/** What the teacher reads when an answer was not read to its end. */
+export const explainReading = (problem: ReadingProblem) => READING_PROBLEMS[problem] ?? FAILED;
+
 const FEEDBACK_PROBLEMS: Record<FeedbackProblem, string> = {
   tooShort: "Schreib bitte mindestens 10 Zeichen.",
   tooLong: "Deine Nachricht ist zu lang. Sie darf höchstens 5000 Zeichen haben.",
@@ -306,7 +318,7 @@ const LOAD_PROBLEMS: Record<LoadProblem, string> = {
   failed: FAILED,
 };
 
-/** What the teacher reads when the model for speech was not loaded. */
+/** What the teacher reads when what they need to speak or to listen was not loaded. */
 export const explainLoading = (problem: LoadProblem): string => LOAD_PROBLEMS[problem] ?? FAILED;
 
 /** What the teacher reads when a backup was not saved or not restored. */

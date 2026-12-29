@@ -16,7 +16,7 @@ import type {
 } from "./bindings.ts";
 import { Conversation } from "./Conversation.tsx";
 import { NewChat } from "./NewChat.tsx";
-import { agent, SILENT, talk, WithUnsent } from "./testChat.ts";
+import { agent, SILENT, talk, UNREAD, WithUnsent } from "./testChat.ts";
 import type { Speech } from "./useSpeech.ts";
 
 const QUESTION: Item = {
@@ -149,6 +149,7 @@ async function show(
     <WithUnsent>
       {(unsent) => (
         <Conversation
+          reading={UNREAD}
           unsent={unsent}
           chat={4}
           {...props}
@@ -604,6 +605,7 @@ test("says why a chat cannot be shown", async () => {
     <WithUnsent>
       {(unsent) => (
         <Conversation
+          reading={UNREAD}
           unsent={unsent}
           chat={4}
           {...talking(["chatGpt"], false)}
@@ -902,6 +904,7 @@ test("names saved files without a link when their class is gone", async () => {
     <WithUnsent>
       {(unsent) => (
         <Conversation
+          reading={UNREAD}
           unsent={unsent}
           chat={4}
           {...talking(["chatGpt"], false)}

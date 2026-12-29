@@ -16,7 +16,7 @@ import type {
 } from "./bindings.ts";
 import { Conversation } from "./Conversation.tsx";
 import type { ReadingPosition } from "./readingPosition.ts";
-import { agent, SILENT, talk } from "./testChat.ts";
+import { agent, SILENT, talk, UNREAD } from "./testChat.ts";
 
 // jsdom lays nothing out. Here every paragraph is a line of 40 px, and nothing else takes room.
 const LINE = 40;
@@ -138,6 +138,7 @@ const shownChat = (chat: number, place?: { item: number }) => (
     unsent={{ problems: new Map(), tell: vi.fn(), sending: new Set(), setSending: vi.fn() }}
     attached={new AllAttached()}
     speech={SILENT}
+    reading={UNREAD}
     choices={new Map()}
     noticed={{ services: ["chatGpt"], onRead: vi.fn() }}
     onConnect={vi.fn()}

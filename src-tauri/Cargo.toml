@@ -30,8 +30,8 @@ jpeg-encoder = "0.7.1"
 # The key store of each system has its own package below. `keyring` would never connect again after a failure.
 keyring-core = "1"
 reqwest = { version = "0.13", features = ["json", "form"] }
-# The microphone. Playing sounds is not needed.
-rodio = { version = "0.23", default-features = false, features = ["recording"] }
+# The microphone, and the loudspeaker for reading aloud. No sound comes from a file.
+rodio = { version = "0.23", default-features = false, features = ["playback", "recording"] }
 rusqlite = { version = "0.44", features = ["bundled"] }
 # The versions of reqwest. Only for the sites of the states, see `official/mod.rs`.
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }

@@ -50,6 +50,8 @@ export type TranscriptHandle = {
   toEnd: () => void;
   /** Goes to a message and stays there. Returns it, or nothing if there is none at this place. */
   toItem: (item: number) => HTMLElement | null;
+  /** The message at this place, without going there. */
+  find: (item: number) => HTMLElement | null;
 };
 
 /**
@@ -155,10 +157,13 @@ export function Transcript({ position, children, ref }: {
     stay();
   };
 
+  const find = (item: number) =>
+    said.current?.querySelector<HTMLElement>(`[data-item="${item}"]`) ?? null;
   useImperativeHandle(ref, () => ({
     toEnd,
+    find,
     toItem: (item) => {
-      const message = said.current!.querySelector<HTMLElement>(`[data-item="${item}"]`);
+      const message = find(item);
       if (!message) return null;
       message.scrollIntoView({ block: "center" });
       stay();

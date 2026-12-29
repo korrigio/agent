@@ -86,6 +86,7 @@ const SETTINGS: Settings = {
   wording: "short",
   files: { open: true, width: 440 },
   silent: false,
+  reading: { automatic: false, speed: 100 },
   state: null,
   calendarSpan: null,
   tabs: [],
@@ -122,7 +123,7 @@ type Command =
   | "open_licences"
   | "about_app"
   | "open_page"
-  | "speech_model"
+  | "speech_download"
   | "read_settings"
   | "write_settings"
   | "watch_drops"
@@ -237,7 +238,7 @@ beforeEach(() => {
     open_licences: () => null,
     about_app: () => ({ version: "0.1.0", parts: 1678 }),
     open_page: () => null,
-    speech_model: () => ({ isReady: false, size: 672_000_000 }),
+    speech_download: () => ({ isReady: false, size: 672_000_000 }),
     read_settings: () => SETTINGS,
     write_settings: () => null,
     watch_drops: () => null,
@@ -765,7 +766,7 @@ test("a menu divides the settings, and only the open point is shown", async () =
     "Gedächtnis": /^Jeder Chat kennt/,
     "Schreibweise": /^So nennt der Agent Gruppen/,
     "Vorlagen": /^Füge ein Arbeitsblatt oder eine Präsentation/,
-    "Sprechen": /Zum Sprechen lädt die App einmal 672 MB/,
+    "Sprechen und Vorlesen": /Zum Sprechen lädt die App einmal 672 MB/,
     "Meldungen": /^Wenn du gerade etwas anderes machst/,
     "Kalender": /^Wähle dein Bundesland/,
     "Sicherung": /^Eine Sicherung ist eine einzige Datei/,

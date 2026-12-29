@@ -1,4 +1,5 @@
-//! The files of the model that writes speech down. They are too large to come with the app, so the teacher loads them once.
+//! The files of the model that writes speech down, and those of the voice that reads answers aloud. They are too large to come
+//! with the app, so the teacher loads them once, each only if they want it.
 //! `speech/lock.json` has their address, sizes and hashes, and nothing is used that differs from it.
 
 use std::fs::{self, File, OpenOptions};
@@ -15,6 +16,8 @@ use specta::Type;
 use tokio::time::sleep;
 use tokio_util::sync::CancellationToken;
 
+use super::Download;
+
 const LOCK: &str = include_str!("../../../speech/lock.json");
 
 const CONNECTING: Duration = Duration::from_secs(10);
@@ -29,6 +32,7 @@ const STEP: u64 = 1_000_000;
 #[derive(Deserialize)]
 struct Lock {
     model: Pinned,
+    voice: Pinned,
 }
 
 /// What is to be loaded.
@@ -41,6 +45,7 @@ struct Pinned {
 
 #[derive(Clone, Deserialize)]
 struct PinnedFile {
+    /// Can be in a folder.
     name: String,
     size: u64,
     sha256: String,
@@ -102,9 +107,13 @@ pub struct Model {
 
 impl Model {
     /// `data` is the app's own folder.
-    pub fn new(data: &Path) -> Self {
+    pub fn new(data: &Path, download: Download) -> Self {
         let lock: Lock = serde_json::from_str(LOCK).expect("the file is part of the app");
-        Self::with(data, lock.model, FIRST_PAUSE)
+        let pinned = match download {
+            Download::Recogniser => lock.model,
+            Download::Voice => lock.voice,
+        };
+        Self::with(data, pinned, FIRST_PAUSE)
     }
 
     fn with(data: &Path, pinned: Pinned, first_pause: Duration) -> Self {
@@ -158,14 +167,21 @@ impl Model {
         if self.is_ready() {
             return Ok(());
         }
-        gone(fs::remove_dir_all(&self.folder))
+        self.delete()
     }
 
     /// Deletes everything that was loaded.
     pub async fn remove(&self) -> io::Result<()> {
         self.replace_loading(CancellationToken::new()).cancel();
         let _files = self.files.lock().await;
-        gone(fs::remove_dir_all(&self.folder))
+        self.delete()
+    }
+
+    fn delete(&self) -> io::Result<()> {
+        gone(fs::remove_dir_all(self.place()))?;
+        // Only if nothing else is in it.
+        let _ = fs::remove_dir(&self.folder);
+        Ok(())
     }
 
     fn part(&self, file: &PinnedFile) -> PathBuf {
@@ -173,7 +189,6 @@ impl Model {
     }
 
     async fn load_all(&self, tell: impl Fn(u64)) -> Result<(), LoadProblem> {
-        fs::create_dir_all(self.place())?;
         // Whom the app contacts is named in `src/AboutApp.tsx`.
         let client = Client::builder()
             .user_agent(concat!("KorrigioAgent/", env!("CARGO_PKG_VERSION")))
@@ -188,6 +203,7 @@ impl Model {
         for file in &self.pinned.files {
             let whole = self.place().join(&file.name);
             if length(&whole) != file.size {
+                fs::create_dir_all(whole.parent().unwrap_or(&self.folder))?;
                 self.load_file(&client, file, &|bytes| tell(before + bytes))
                     .await?;
                 fs::rename(self.part(file), whole)?;
@@ -496,13 +512,18 @@ mod tests {
     }
 
     #[test]
-    fn the_pinned_model_is_complete() {
-        let model = Model::new(Path::new("data"));
-        assert_eq!(model.pinned.files.len(), 4);
-        assert!((600_000_000..700_000_000).contains(&model.size()));
-        assert!(model.pinned.address.starts_with("https://"));
-        for file in &model.pinned.files {
-            assert_eq!(file.sha256.len(), 64, "{}", file.name);
+    fn the_pinned_files_are_complete() {
+        for (download, count, megabytes) in [
+            (Download::Recogniser, 4, 600..700),
+            (Download::Voice, 10, 110..120),
+        ] {
+            let model = Model::new(Path::new("data"), download);
+            assert_eq!(model.pinned.files.len(), count);
+            assert!(megabytes.contains(&(model.size() / 1_000_000)));
+            assert!(model.pinned.address.starts_with("https://"));
+            for file in &model.pinned.files {
+                assert_eq!(file.sha256.len(), 64, "{}", file.name);
+            }
         }
     }
 
@@ -527,6 +548,30 @@ mod tests {
         assert!(!test.model.is_ready() && test.is_empty());
         // There is nothing more to delete.
         test.model.remove().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn one_download_leaves_the_other_alone_and_can_have_folders() {
+        let (address, _) = server(|_, _, _| whole(SMALL));
+        let data = tempfile::tempdir().unwrap();
+        let of = |name: &str, file| {
+            let pinned = Pinned {
+                name: name.into(),
+                ..pinned(&address, &[(file, SMALL)])
+            };
+            Model::with(data.path(), pinned, Duration::from_millis(1))
+        };
+        let (first, second) = (of("first", "file"), of("second", "a/b/file"));
+        first.load(|_| {}).await.unwrap();
+        second.load(|_| {}).await.unwrap();
+        assert!(first.is_ready() && second.is_ready());
+        assert!(second.place().join("a/b/file").exists());
+        first.remove().await.unwrap();
+        assert!(!first.is_ready() && second.is_ready());
+        first.stop_loading().await.unwrap();
+        assert!(second.is_ready());
+        second.remove().await.unwrap();
+        assert!(!data.path().join("speech").exists());
     }
 
     #[tokio::test]

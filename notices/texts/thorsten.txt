@@ -1,0 +1,5 @@
+Thorsten-Voice
+By Thorsten Müller, dedicated to the public domain with CC0 1.0.
+Original: https://github.com/thorstenMueller/Thorsten-Voice
+Trained as a voice for Piper and converted to the ONNX format by the sherpa-onnx project (Fangjun Kuang):
+https://huggingface.co/csukuangfj/vits-piper-de_DE-thorsten-high

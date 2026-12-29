@@ -51,7 +51,7 @@ Deno.test("no program has to warn about lines that are too long", () => {
   check(long.length === 0, `too long: ${long[0]}`);
 });
 
-Deno.test("the licences name every wheel, Pyodide, Deno, what recognises speech and the holidays", () => {
+Deno.test("the licences name every wheel, Pyodide, Deno, what recognises speech and speaks, and the holidays", () => {
   const wheels = lock.files.filter(({ file }) => file.endsWith(".whl"));
   check(wheels.length > 0, "no wheel is pinned");
   const sources = wheels.map(({ url }) => `  Quelle: ${url}`);
@@ -59,6 +59,7 @@ Deno.test("the licences name every wheel, Pyodide, Deno, what recognises speech 
     `Pyodide ${lock.pyodide}`,
     `Deno ${project.devDependencies.deno}`,
     speech.model.name,
+    speech.voice.name,
     "OpenHolidays",
   ];
   const lines = new Set(notices.split("\n"));

@@ -1544,5 +1544,27 @@
         ]
       }
     ]
+  },
+  {
+    "inside": "vits-piper-de_DE-thorsten-high",
+    "parts": [
+      {
+        "name": "vits-piper-de_DE-thorsten-high",
+        "licence": "CC0-1.0",
+        "source": "https://github.com/thorstenMueller/Thorsten-Voice",
+        "texts": [
+          "thorsten.txt",
+          "https://raw.githubusercontent.com/spdx/license-list-data/v3.27.0/text/CC0-1.0.txt"
+        ]
+      },
+      {
+        "name": "eSpeak NG data of the voice",
+        "licence": "GPL-3.0-or-later",
+        "source": "https://github.com/csukuangfj/espeak-ng/tree/ed530aa113046142eb5115cf2fc9157854d0ffe1",
+        "texts": [
+          "https://raw.githubusercontent.com/csukuangfj/espeak-ng/ed530aa113046142eb5115cf2fc9157854d0ffe1/COPYING"
+        ]
+      }
+    ]
   }
 ]

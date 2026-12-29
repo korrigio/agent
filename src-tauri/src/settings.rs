@@ -27,6 +27,7 @@ pub struct Settings {
     pub files: FilesPanel,
     /// The computer does not say when a chat has ended.
     pub silent: bool,
+    pub reading: ReadingAloud,
     /// Whose holidays the calendar shows. Without it there are none.
     pub state: Option<FederalState>,
     /// How much of the calendar the teacher wants to see. Without a choice it follows from whether there is a timetable.
@@ -117,6 +118,25 @@ impl Default for FilesPanel {
     }
 }
 
+/// How answers are read aloud.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ReadingAloud {
+    /// Each answer is read as soon as the agent has finished, if the teacher sees the chat.
+    pub automatic: bool,
+    /// In percent of the voice's usual speed.
+    pub speed: u16,
+}
+
+impl Default for ReadingAloud {
+    fn default() -> Self {
+        Self {
+            automatic: false,
+            speed: 100,
+        }
+    }
+}
+
 /// How the agent names groups of people. Without a choice it writes "die Schüler" (Felix, 2026-12-24).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -180,6 +200,10 @@ mod tests {
                 width: 700,
             },
             silent: true,
+            reading: ReadingAloud {
+                automatic: true,
+                speed: 150,
+            },
             state: Some(FederalState::BY),
             calendar_span: Some(CalendarSpan::Month),
             tabs: vec![
@@ -205,7 +229,7 @@ mod tests {
                 r#"{ "introduced": true, "later": [1] }"#,
                 introduced.clone(),
             ),
-            (r#"{ "files": {} }"#, Settings::default()),
+            (r#"{ "files": {}, "reading": {} }"#, Settings::default()),
             ("{ half", Settings::default()),
             // A tab of a later version does not cost the others, and nothing else either.
             (

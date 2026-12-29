@@ -182,6 +182,10 @@ keyboard reaches it.
   speak instead of typing, up to 15 minutes in one go: the text appears in the message field, where it can be corrected, and is
   never sent by itself. Speech is recognised on the computer, and the recording is not kept. What is needed for that is loaded once,
   about 670 MB, when the teacher first wants to speak, and can be deleted in the settings.
+  An answer can be read aloud with one click, by a German voice on the computer that is loaded once as well, about 115 MB. The sentence that
+  can be heard is marked, and above the message field the teacher can pause, go on to the next paragraph, choose the speed and stop. Tables, formulas,
+  abbreviations and names of files are read as a person would say them. It ends when the teacher leaves the chat, sends a message or speaks.
+  Reading each new answer by itself is off until the teacher wants it.
   While the agent works, the teacher can already send the next message. It waits below the answer and goes out when the agent has finished. Enter in the empty field,
   Escape or "Anhalten" stops the agent and sends it at once. Until then it can be changed or removed. When the agent could not finish, it is in the message field again.
 - **Right: files and documents.** A panel that opens, closes and changes its width. It shows the folders of the class with a
@@ -198,7 +202,7 @@ the first start this is closed until the teacher wants to know it. The explanati
 start page has a message field and a choice of the class.
 With a timetable the next lessons stand below them, see "Calendar and timetable".
 
-**Settings** has everything in one place, divided into points: AI accounts, model and thoroughness, memory, wording, templates, speaking, messages of
+**Settings** has everything in one place, divided into points: AI accounts, model and thoroughness, memory, wording, templates, speaking and reading aloud, messages of
 the computer, the calendar, the backup, and "Über die App". A menu with an icon for each point stands on the right, in a small window above, and only the open point is shown.
 What goes on in a point, such as signing in, continues while the teacher looks at another one.
 
@@ -473,6 +477,10 @@ chat says so. Two chats never overwrite each other's work: the second one builds
 ChessRiddle Studio uses, was much slower and got more school terms wrong; a smaller model lost numbers without a sign. It needs up to
 one and a half gigabytes of the shared memory, for a few seconds every half minute.
 
+Answers are read by the voice "Thorsten" of Piper, with sherpa-onnx as well. It is the voice that ChessRiddle Studio uses for German. All sentences
+of an answer are made at once, much faster than they are heard, with half a gigabyte of the shared memory. It speaks only German, so
+sentences in another language sound wrong.
+
 **Documents in the panel.** Their pages are pictures from the same converter that the agent uses. It turns a document into a
 PDF, which takes a few seconds, and the app keeps this PDF until it is started again. The pages that the teacher sees are drawn
 from it in a moment.
@@ -501,11 +509,12 @@ is not used. If no tool works for a file, the app says that the layout was not c
 
 | Source | Planned use | Licence |
 | --- | --- | --- |
-| [ChessRiddle Studio](https://github.com/felixabeck/chessriddle-studio) | AI sign-in and connections, document reading, recording for the voice input, patterns for memory and calendar | GPL-3.0 |
+| [ChessRiddle Studio](https://github.com/felixabeck/chessriddle-studio) | AI sign-in and connections, document reading, recording for the voice input, playing and texts for reading aloud, patterns for memory and calendar | GPL-3.0 |
 | [Hermes Agent](https://github.com/NousResearch/hermes-agent) | the `microsoft-office` scripts and instructions, and the agent loop as a model | MIT |
 | [ONLYOFFICE](https://github.com/ONLYOFFICE) | converter for page images and old formats, as a separate program | AGPL-3.0 |
 | [calcard](https://github.com/stalwartlabs/calcard) | reads calendar files | Apache-2.0 or MIT |
 | [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) with [Parakeet](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) | recognises speech; the model is loaded by the teacher | Apache-2.0, CC-BY-4.0 |
+| [Thorsten-Voice](https://github.com/thorstenMueller/Thorsten-Voice), converted by [sherpa-onnx](https://huggingface.co/csukuangfj/vits-piper-de_DE-thorsten-high) | reads answers aloud; loaded by the teacher | CC0 1.0 |
 | New | agent loop, closed workspace, classes and context, interface, teaching instructions and templates | GPL-3.0 |
 
 The code for the AI connections is first copied and separated from the chess parts. Once step 1 of

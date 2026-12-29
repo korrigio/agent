@@ -13,7 +13,7 @@ the current step is in [docs/plans/](docs/plans/).
 | `docs/` | concept and plans |
 | `workspace/` | the closed workspace: runs the agent's Python code in Deno and Pyodide; `office/` has its scripts and instructions for Office files |
 | `converter/` | prepares the ONLYOFFICE converter that the app supplies to turn Office files into PDF |
-| `speech/` | pins and prepares the libraries that recognise speech, and pins the model that the teacher loads |
+| `speech/` | pins and prepares the libraries that recognise speech and speak, and pins the model and the voice that the teacher loads |
 | `src-tauri/` | the app in Rust: the agent, its window, the file service, the AI connections, page pictures, starting the workspace |
 | `src/` | the window in React; `bindings.ts` is generated from the Rust commands and is its only way to them |
 | `notices/` | `Lizenzen.txt` with the licences of everything the app contains, and the script that writes it |
@@ -167,10 +167,13 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
   `src/copyFormula.ts`: an equation in the form in which Office copies one, in a comment, and beside it readable text for every other program. `src-tauri/src/copying.rs`
   puts it on the clipboard, because WebKit would remove the comment.
 - Speaking instead of typing is in `src-tauri/src/speech/`. The recording is only in the memory and never in a file, a log
-  or a core dump (`keep_out_of_dumps` in `speech/writer.rs`).
+  or a core dump (`keep_out_of_dumps` in `speech/program.rs`).
   The app starts itself a second time to write it down (`speech/writer.rs`), while the teacher still speaks, and waits for the
-  memory with `memory_to_write_down`. Only `speech/model.rs` loads something large from the internet: with the address, the size
+  memory with `memory_to_write_down`. What this program and the one that speaks have in common is in `speech/program.rs`. Only `speech/model.rs` loads something large from the internet: with the address, the size
   and the hash in `speech/lock.json`. The text only goes into the message field, never to the agent by itself (`src/useSpeech.ts`).
+- Reading answers aloud is in `src-tauri/src/speech/` as well: `speaker.rs` makes the sound of all sentences in a program of its own, `reading.rs` plays it. There is one reading for
+  all chats (`src/useReading.ts`), which sends its commands one after the other. `src/speakAnswer.ts` and `src/spokenFormula.ts` make from the shown answer what is said, with the place of each
+  sentence in the page. How the voice reads something can be heard only with the voice itself. A reading never goes on where its buttons cannot be seen.
 - A backup and its way back are in `src-tauri/src/backup/`. What is in it is a fixed list there (`PLACES`, `archive::kind`): a new store or
   folder of the app needs its place in it, its check in `prepare.rs` and a higher `archive::FORMAT`, and secrets never get one. All stores are copied while
   the file service, the chats and the calendar are held, in this order. The file is untrusted: only rows come out of its databases, and every path is checked
@@ -244,7 +247,7 @@ pnpm tauri build
 
 `deno task runtime`, `deno task converter` and `deno task speech` prepare what the app contains and `pnpm build` the window that
 the Rust code contains, so all come before `cargo`, which runs in `src-tauri/`. On Linux it needs `libasound2-dev` for the
-microphone. The test for speech loads 670 MB the first time, and the one for the picture of the window opens a window for a moment. A changed command makes `cargo test` fail once and write
+microphone. The tests for speech load 790 MB the first time, and the one for the picture of the window opens a window for a moment. A changed command makes `cargo test` fail once and write
 `src/bindings.ts` again.
 
 ## Workflow

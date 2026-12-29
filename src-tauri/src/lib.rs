@@ -58,6 +58,7 @@ pub fn main() -> ExitCode {
     if let Some(ended) = child::guard_if_requested(arguments())
         .or_else(|| pages::draw_pages_if_requested(arguments()))
         .or_else(|| speech::write_down_if_requested(arguments()))
+        .or_else(|| speech::speak_if_requested(arguments()))
     {
         return ended;
     }
@@ -146,8 +147,12 @@ fn set_up(app: &mut App) -> Result<(), Box<dyn Error>> {
     window.on_window_event(move |event| {
         match event {
             WindowEvent::DragDrop(drag) => handle.state::<Drops>().handle(drag),
-            // Nobody can end the recording any more.
-            WindowEvent::Destroyed => handle.state::<Arc<Speech>>().discard(),
+            // Nobody can end the recording or the reading any more.
+            WindowEvent::Destroyed => {
+                let speech = handle.state::<Arc<Speech>>();
+                speech.discard();
+                speech.stop_reading();
+            }
             _ => {}
         }
     });
@@ -263,13 +268,16 @@ fn commands() -> Builder<tauri::Wry> {
             window::close_backup,
             window::restore_backup,
             window::restore_end,
-            window::speech_model,
-            window::load_speech_model,
-            window::stop_loading_speech_model,
-            window::remove_speech_model,
+            window::speech_download,
+            window::load_speech_download,
+            window::stop_loading_speech_download,
+            window::remove_speech_download,
             window::begin_dictation,
             window::end_dictation,
             window::discard_dictation,
+            window::read_aloud,
+            window::change_reading,
+            window::stop_reading,
             window::add_feedback_picture,
             window::take_screenshot,
             window::send_feedback,

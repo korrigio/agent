@@ -58,7 +58,9 @@ const CONTACTS: Fact[] = [
     title: "Hugging Face",
     text:
       "Von dieser Seite lädt die App einmal die Spracherkennung, wenn du sprechen statt tippen " +
-      "möchtest. Deine Aufnahmen werden nicht verschickt und nicht gespeichert.",
+      "möchtest, und einmal die Stimme, wenn du dir Antworten vorlesen lässt. Beides arbeitet dann auf deinem " +
+      "Computer. Deine Aufnahmen und die vorgelesenen Texte werden dafür nicht verschickt, und die Aufnahmen " +
+      "werden nicht gespeichert.",
   },
 ];
 

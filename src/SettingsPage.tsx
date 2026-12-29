@@ -25,10 +25,11 @@ import type {
 import { Holidays, type HolidaysProps } from "./Holidays.tsx";
 import { ModelChoice, Option } from "./ModelMenu.tsx";
 import { type Access, startingChoice } from "./models.ts";
-import { SpeechModel } from "./Speak.tsx";
+import { DownloadOffer } from "./Speak.tsx";
 import { Templates } from "./Templates.tsx";
 import { TimetablePoint } from "./Timetable.tsx";
 import type { Backup } from "./useBackup.ts";
+import type { Reading } from "./useReading.ts";
 import type { Speech } from "./useSpeech.ts";
 import type { Timetable } from "./useTimetable.ts";
 
@@ -52,7 +53,7 @@ const POINTS: Record<Point, { name: string; icon: LucideIcon }> = {
   notes: { name: "Gedächtnis", icon: Brain },
   wording: { name: "Schreibweise", icon: Type },
   templates: { name: "Vorlagen", icon: LayoutTemplate },
-  speech: { name: "Sprechen", icon: Mic },
+  speech: { name: "Sprechen und Vorlesen", icon: Mic },
   messages: { name: "Meldungen", icon: Bell },
   calendar: { name: "Kalender", icon: CalendarDays },
   backup: { name: "Sicherung", icon: Archive },
@@ -77,6 +78,7 @@ export function SettingsPage(
     isUnreadable,
     onChange,
     speech,
+    reading,
     notes,
     holidays,
     timetable,
@@ -100,6 +102,7 @@ export function SettingsPage(
     /** Stores what the teacher changes. Returns why it was not stored. */
     onChange: (changed: Partial<Settings>) => Promise<string | null>;
     speech: Speech;
+    reading: Reading;
     /** Everything that the agent remembers. */
     notes: ReactNode;
     holidays: HolidaysProps;
@@ -216,7 +219,39 @@ export function SettingsPage(
           : unreadable,
       )}
       {section("templates", <Templates />)}
-      {section("speech", <SpeechModel speech={speech} />)}
+      {section(
+        "speech",
+        <>
+          <h3>Sprechen statt tippen</h3>
+          <DownloadOffer
+            kind="recogniser"
+            download={speech.recogniser}
+            isInUse={speech.speaking !== null}
+          />
+          <h3>Antworten vorlesen</h3>
+          <DownloadOffer kind="voice" download={reading.voice} isInUse={reading.now !== null} />
+          {reading.voice.state?.isReady && (settings
+            ? (
+              <>
+                <div className="options">
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={settings.reading.automatic}
+                      onChange={() => {
+                        const { automatic, speed } = settings.reading;
+                        void change("reading", { reading: { automatic: !automatic, speed } });
+                      }}
+                    />
+                    <span>Jede neue Antwort im offenen Chat von selbst vorlesen</span>
+                  </label>
+                </div>
+                {problemOf("reading")}
+              </>
+            )
+            : unreadable)}
+        </>,
+      )}
       {section(
         "messages",
         settings

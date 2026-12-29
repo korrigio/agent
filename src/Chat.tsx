@@ -5,10 +5,12 @@ import { HandOver, type HandOverProps } from "./HandOver.tsx";
 import type { OpenFile } from "./Items.tsx";
 import { LessonsOfChat } from "./LessonsOfChat.tsx";
 import type { ReadingPosition } from "./readingPosition.ts";
+import type { Reading } from "./useReading.ts";
 
 /** The open chat below its name. */
 export function Chat({ chat, entry, handOver, onDeleted, ...conversation }: {
   chat: number;
+  reading: Reading;
   /** Nothing until the list of the chats has it. */
   entry?: ChatEntry;
   handOver: HandOverProps;

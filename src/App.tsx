@@ -64,6 +64,7 @@ import { useAction, useLatest } from "./useAction.ts";
 import { useBackup } from "./useBackup.ts";
 import { useHandovers } from "./useHandovers.ts";
 import { useHolidays } from "./useHolidays.ts";
+import { useReading } from "./useReading.ts";
 import { useSpeech } from "./useSpeech.ts";
 import { useTabKeys, useTabs } from "./useTabs.ts";
 import { Upcoming } from "./Upcoming.tsx";
@@ -264,6 +265,10 @@ export function App() {
     return done;
   }, []);
 
+  const reading = useReading({
+    settings: settings?.reading,
+    onChange: (changed) => void change((now) => ({ reading: changed(now.reading) })),
+  });
   const timetable = useTimetable();
   const update = useUpdate();
   /** What the teacher has chosen since the app was started. It counts also when it cannot be stored. */
@@ -622,6 +627,7 @@ export function App() {
             isUnreadable={settings === null && settingsProblem !== null}
             onChange={(changed) => change(() => changed)}
             speech={speech}
+            reading={reading}
             notes={notesOf(from, null)}
             holidays={holidays}
             timetable={timetable}
@@ -795,6 +801,7 @@ export function App() {
       <Chat
         key={chat}
         chat={chat}
+        reading={reading}
         entry={entry}
         place={view}
         positions={positions}

@@ -34,7 +34,10 @@ use crate::intake::{self, Drag, Drops, FileSource};
 use crate::messages::Clicks;
 use crate::official::OfficialList;
 use crate::settings::{Settings, SettingsFile};
-use crate::speech::{Dictation, DictationProblem, LoadProblem, Speech};
+use crate::speech::{
+    Dictation, DictationProblem, Download, LoadProblem, Reading, ReadingChange, ReadingProblem,
+    Sentence, Speech,
+};
 use crate::title_row::{self, WindowChange, WindowShape};
 use crate::updates::{NewVersion, UpdateProblem, Updates};
 
@@ -1105,41 +1108,53 @@ pub async fn save_year(
     agent.save_year(class, &year, replaces).await
 }
 
-/// What writes down the words of the teacher.
+/// What the teacher loads once to speak or to have answers read aloud.
 #[derive(Serialize, Type)]
 #[serde(rename_all = "camelCase")]
-pub struct SpeechModel {
+pub struct SpeechDownload {
     is_ready: bool,
     /// What has to be loaded, in bytes.
     size: u32,
 }
 
 #[tauri::command]
-pub async fn speech_model(speech: State<'_, Arc<Speech>>) -> Result<SpeechModel, Problem> {
-    Ok(SpeechModel {
-        is_ready: speech.model.is_ready(),
-        size: bytes(speech.model.size()),
+pub async fn speech_download(
+    speech: State<'_, Arc<Speech>>,
+    download: Download,
+) -> Result<SpeechDownload, Problem> {
+    let model = speech.download(download);
+    Ok(SpeechDownload {
+        is_ready: model.is_ready(),
+        size: bytes(model.size()),
     })
 }
 
-/// Loads the model and returns when it is ready. The window learns how many bytes there are.
+/// Returns when it is ready. The window learns how many bytes there are.
 #[tauri::command]
-pub async fn load_speech_model(
+pub async fn load_speech_download(
     speech: State<'_, Arc<Speech>>,
+    download: Download,
     loaded: Channel<u32>,
 ) -> Result<(), LoadProblem> {
     let tell = pass_on(loaded);
-    speech.model.load(|there| tell(bytes(there))).await
+    let model = speech.download(download);
+    model.load(|there| tell(bytes(there))).await
 }
 
 #[tauri::command]
-pub async fn stop_loading_speech_model(speech: State<'_, Arc<Speech>>) -> Result<(), Problem> {
-    Ok(speech.model.stop_loading().await?)
+pub async fn stop_loading_speech_download(
+    speech: State<'_, Arc<Speech>>,
+    download: Download,
+) -> Result<(), Problem> {
+    Ok(speech.download(download).stop_loading().await?)
 }
 
 #[tauri::command]
-pub async fn remove_speech_model(speech: State<'_, Arc<Speech>>) -> Result<(), Problem> {
-    Ok(speech.model.remove().await?)
+pub async fn remove_speech_download(
+    speech: State<'_, Arc<Speech>>,
+    download: Download,
+) -> Result<(), Problem> {
+    Ok(speech.remove(download).await?)
 }
 
 /// The window has no larger whole numbers, and the model is far smaller.
@@ -1170,6 +1185,35 @@ pub async fn end_dictation(speech: State<'_, Arc<Speech>>) -> Result<(), Problem
 #[tauri::command]
 pub async fn discard_dictation(speech: State<'_, Arc<Speech>>) -> Result<(), Problem> {
     speech.discard();
+    Ok(())
+}
+
+/// Reads the sentences of an answer aloud. Another reading ends.
+#[tauri::command]
+pub async fn read_aloud(
+    agent: TheAgent<'_>,
+    speech: State<'_, Arc<Speech>>,
+    sentences: Vec<Sentence>,
+    speed: u16,
+    reading: Channel<Reading>,
+) -> Result<(), ReadingProblem> {
+    let (tell, speech) = (pass_on(reading), Arc::clone(&speech));
+    speech.read(Arc::clone(&agent), sentences, speed, tell)
+}
+
+/// Does nothing when the reading has just ended.
+#[tauri::command]
+pub async fn change_reading(
+    speech: State<'_, Arc<Speech>>,
+    change: ReadingChange,
+) -> Result<(), Problem> {
+    speech.change_reading(change);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn stop_reading(speech: State<'_, Arc<Speech>>) -> Result<(), Problem> {
+    speech.stop_reading();
     Ok(())
 }
 
