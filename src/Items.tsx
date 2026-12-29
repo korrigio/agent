@@ -52,6 +52,7 @@ import { describe, serviceOf } from "./models.ts";
 import { carriedOut, Plan } from "./Plan.tsx";
 import { ask, NOT_COPIED } from "./problems.ts";
 import { remarkFormulas } from "./remarkFormulas.ts";
+import { type FeedbackOfChat, SuggestedFeedback } from "./SuggestedFeedback.tsx";
 import { SuggestedNotes } from "./SuggestedNotes.tsx";
 import { SuggestedYear } from "./SuggestedYear.tsx";
 
@@ -61,7 +62,8 @@ export type OpenFile = ((path: string, page?: number) => void) | null;
 /** Opens a file in its program or shows it in its folder. Nothing in a chat without a class as well. */
 type OpenOutside = ((path: string) => void) | null;
 
-type Step = Exclude<Item, { kind: "teacher" | "agent" }>;
+type Feedback = Extract<Item, { kind: "suggestedFeedback" }>;
+type Step = Exclude<Item, { kind: "teacher" | "agent" | "suggestedFeedback" }>;
 
 const STEPS: Record<Step["kind"], LucideIcon> = {
   listed: FolderSearch,
@@ -100,14 +102,36 @@ export type ReadsAloud = {
 };
 
 /** Everything said and done in a chat. */
-export function Items({ items, readsAloud, onOpenFile, onOpenOutside = null, onOpenLink }: {
+export function Items({
+  items,
+  isWorking = false,
+  readsAloud,
+  feedback,
+  onOpenFile,
+  onOpenOutside = null,
+  onOpenLink,
+}: {
   items: Item[];
+  /** The agent has not finished its last answer. */
+  isWorking?: boolean;
   readsAloud?: ReadsAloud;
+  /** Without it, a message to Felix is not offered. */
+  feedback?: FeedbackOfChat;
   onOpenFile: OpenFile;
   onOpenOutside?: OpenOutside;
   onOpenLink: OpenLink;
 }) {
-  return inGroups(items).map((group, index) => {
+  return inGroups(items, isWorking).map((group, index) => {
+    if ("suggested" in group) {
+      return feedback && (
+        <SuggestedFeedback
+          suggested={group.suggested}
+          place={group.place}
+          {...feedback}
+          key={index}
+        />
+      );
+    }
     if ("steps" in group) {
       return (
         <ul className="steps" data-item={group.place} key={index}>
@@ -250,20 +274,41 @@ function Origin({ of }: { of: ChatOrigin }) {
   );
 }
 
-/** With the place of the message or the first step among all items. A search leads there, and reading goes on there. */
+/**
+ * With the place of the message or the first step among all items. A search leads there, and reading goes on there. Only a
+ * suggested message to Felix stands further down than its place.
+ */
 type Group =
-  & ({ said: Extract<Item, { kind: "teacher" | "agent" }> } | { steps: Step[] })
+  & (
+    | { said: Extract<Item, { kind: "teacher" | "agent" }> }
+    | { steps: Step[] }
+    | { suggested: Feedback }
+  )
   & { place: number };
 
-/** Messages, and between them lists of steps. */
-function inGroups(items: Item[]): Group[] {
+/**
+ * Messages, and between them lists of steps. The agent suggests a message to Felix before its answer, but the teacher sees it
+ * below, when the answer is finished.
+ */
+function inGroups(items: Item[], isWorking: boolean): Group[] {
   const groups: Group[] = [];
+  let suggested: Group | null = null;
+  const showSuggested = () => {
+    if (suggested) groups.push(suggested);
+    suggested = null;
+  };
   for (const [place, item] of items.entries()) {
+    if (item.kind === "suggestedFeedback") {
+      suggested = { suggested: item, place };
+      continue;
+    }
+    if (item.kind === "teacher") showSuggested();
     const last = groups.at(-1);
     if (item.kind === "teacher" || item.kind === "agent") groups.push({ said: item, place });
     else if (last && "steps" in last) last.steps.push(item);
     else groups.push({ steps: [item], place });
   }
+  if (!isWorking) showSuggested();
   return groups;
 }
 

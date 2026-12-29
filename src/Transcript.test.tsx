@@ -145,6 +145,7 @@ const shownChat = (chat: number, place?: { item: number }) => (
     onItems={vi.fn()}
     classId={7}
     onOpenFile={vi.fn()}
+    feedback={{ onEdit: vi.fn(), onAnswered: vi.fn() }}
   />
 );
 

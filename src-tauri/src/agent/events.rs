@@ -105,7 +105,7 @@ impl Agent {
             };
             text += &remarks;
         }
-        Ok(Done::only(text))
+        Ok(Done::told(text))
     }
 
     fn describe_period(&self, has_class: bool, all: &Overview, first: Day, last: Day) -> String {

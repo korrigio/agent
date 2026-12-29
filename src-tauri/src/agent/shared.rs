@@ -14,8 +14,8 @@ use super::added::WaitingFiles;
 use super::show::Viewed;
 use super::store::{Chat, Ending, Step, Store, short_name};
 use super::{
-    Agent, ChatEntry, ChatState, Conversation, Item, Live, News, NextMessage, Pause, Progress,
-    Waiting, unless_stopped,
+    Agent, ChatEntry, ChatState, Conversation, FeedbackAnswer, Item, Live, News, NextMessage,
+    Pause, Progress, Waiting, unless_stopped,
 };
 use crate::ai::Message;
 use crate::backup::BackupProblem;
@@ -137,7 +137,7 @@ impl Shared {
         })
     }
 
-    /// The agent has begun or ended to work in a chat, or goes on with the next message.
+    /// The agent has begun or ended to work in a chat, or goes on with the next message, or something that was said has changed.
     fn turned(&mut self, chat: u32) {
         if self.open.as_ref().is_some_and(|(open, _)| *open == chat) {
             match self.conversation(chat) {
@@ -372,6 +372,15 @@ impl Agent {
                 // The files of the class, the memory, the calendar and the plan of the year are shown beside other chats too.
                 shared.tell_list();
             }
+        }
+        Ok(())
+    }
+
+    /// Notes what the teacher has done with the message to Felix that the agent has suggested, and shows it.
+    pub fn answer_feedback(&self, chat: u32, answer: FeedbackAnswer) -> Result<(), Problem> {
+        let mut shared = self.shared();
+        if shared.store()?.answer_feedback(chat, answer)? {
+            shared.turned(chat);
         }
         Ok(())
     }

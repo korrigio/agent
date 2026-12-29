@@ -419,6 +419,7 @@ async fn chatgpt_searches_calls_a_tool_and_reads_its_picture() {
 
     // The chat is stored in between, and the answer goes back with the result of the tool.
     let result = ToolResult {
+        problem: None,
         call: "call_1".into(),
         tool: "run_python".into(),
         text: "Seite 1".into(),
@@ -527,6 +528,7 @@ async fn gemini_searches_calls_tools_and_reads_their_pictures() {
 
     let result = |call: &str, pictures| {
         Message::ToolResult(ToolResult {
+            problem: None,
             call: call.into(),
             tool: "run_python".into(),
             text: "Seite 1".into(),
@@ -920,6 +922,7 @@ async fn another_model_gets_the_steps_in_its_own_form() {
         let own = round.items.clone();
         let result = |call: &str, pictures| {
             Message::ToolResult(ToolResult {
+                problem: None,
                 call: call.into(),
                 tool: "run_python".into(),
                 text: "Seite 1".into(),

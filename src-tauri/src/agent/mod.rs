@@ -21,6 +21,7 @@ mod passages;
 mod pdfs;
 mod places;
 mod proposal;
+mod report;
 mod save;
 mod search;
 mod shared;
@@ -65,6 +66,7 @@ pub use notes::{Note, Place, Section, SuggestedNote};
 pub(crate) use passages::is_divided;
 pub use pdfs::PdfOfDocument;
 pub use places::MarkedPlace;
+pub use report::{FeedbackAnswer, SuggestedFeedback};
 pub use search::{FoundChat, FoundMessage};
 pub use shared::State;
 use shared::Working;
@@ -246,6 +248,8 @@ pub enum Item {
         /// A curriculum from a text file only has parts.
         is_paged: bool,
     },
+    /// A message to Felix, which only a click of the teacher sends. There is at most one in a chat.
+    SuggestedFeedback(SuggestedFeedback),
     /// The service does not search the web in this chat.
     SearchOff {
         /// Because Google's free plan has no search. A chat from before the app kept this does not say it.
@@ -515,6 +519,7 @@ impl Agent {
                 tool: call.name,
                 text: NOT_DONE.into(),
                 pictures: Vec::new(),
+                problem: Some("nicht ausgeführt".into()),
             });
             self.add(&mut chat, message, None)?;
         }
@@ -853,6 +858,7 @@ impl Agent {
             let done = self.use_tool(chat, &call, stop).await?;
             let step = Step {
                 message: Some(Message::ToolResult(ToolResult {
+                    problem: done.problem(),
                     call: call.id,
                     tool: call.name,
                     text: done.text,

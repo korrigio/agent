@@ -12,11 +12,16 @@ import {
 } from "lucide-react";
 import { useCallback, useId, useState } from "react";
 import { hasFiles } from "./Attached.tsx";
-import { commands, type FeedbackKind, type FileSource } from "./bindings.ts";
+import {
+  commands,
+  type FeedbackKind,
+  type FileSource,
+  type SuggestedFeedback,
+} from "./bindings.ts";
 import { Dialog, Wrong } from "./Dialog.tsx";
 import felix from "./felix.jpg";
 import { IconButton } from "./IconButton.tsx";
-import { ask, explainFeedback } from "./problems.ts";
+import { ask, explain, explainFeedback } from "./problems.ts";
 import { useAction } from "./useAction.ts";
 import { useDrops } from "./useDrops.ts";
 
@@ -39,9 +44,18 @@ type Draft = {
   picture: string | null;
   /** The picture shows the window. */
   isScreenshot: boolean;
+  /** The chats whose agent has suggested something of it. They learn that it was sent. */
+  chats: number[];
 };
 
-const EMPTY: Draft = { kind: null, message: "", email: "", picture: null, isScreenshot: false };
+const EMPTY: Draft = {
+  kind: null,
+  message: "",
+  email: "",
+  picture: null,
+  isScreenshot: false,
+  chats: [],
+};
 
 /** Until the window has drawn what was just changed. */
 const drawn = () =>
@@ -62,9 +76,35 @@ export function useFeedback() {
     setDraft((draft) => ({ ...draft, ...changed }));
   }, []);
 
+  /** Opens what the agent has suggested in a chat, below what the teacher has written here already. */
+  const edit = useCallback((chat: number, { about, message }: SuggestedFeedback) => {
+    setIsSent(false);
+    setIsOpen(true);
+    // While one is being sent, the panel shows that one.
+    if (doing === "sending") return;
+    setDraft((draft) =>
+      draft.chats.includes(chat) ? draft : {
+        ...draft,
+        kind: draft.kind ?? about,
+        message: [draft.message.trim(), message].filter(Boolean).join("\n\n"),
+        chats: [...draft.chats, chat],
+      }
+    );
+  }, [doing]);
+
+  /** The teacher has sent or declined it in its chat. What they have written here themselves stays. */
+  const forget = useCallback((chat: number, suggested: SuggestedFeedback) => {
+    setDraft((draft) => {
+      if (!draft.chats.includes(chat)) return draft;
+      const message = draft.message.replace(suggested.message, "").trim();
+      const kind = message === "" ? null : draft.kind;
+      return { ...draft, kind, message, chats: draft.chats.filter((one) => one !== chat) };
+    });
+  }, []);
+
   const send = () =>
     run(async () => {
-      const { kind, message, email, picture } = draft;
+      const { kind, message, email, picture, chats } = draft;
       if (!kind) return "Wähle bitte aus, worum es geht.";
       setProblem(null);
       setDoing("sending");
@@ -73,6 +113,8 @@ export function useFeedback() {
       setDoing(null);
       if ("message" in result) return result.message;
       setDraft(EMPTY);
+      // It has arrived, so a problem with this is no reason to say anything else.
+      for (const chat of chats) void ask(commands.answerFeedback(chat, "sent"), explain);
       setIsSent(true);
       return null;
     });
@@ -103,6 +145,8 @@ export function useFeedback() {
   return {
     isOpen,
     open: () => setIsOpen(true),
+    edit,
+    forget,
     close: () => {
       setIsOpen(false);
       setIsSent(false);

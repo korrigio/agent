@@ -185,7 +185,8 @@ export function AboutApp({ onFeedback }: { onFeedback: () => void }) {
       <p>
         Nichts, was du ihm nicht selbst schickst. Die App braucht kein Konto bei Korrigio und
         enthält weder Statistik noch Werbung. Nur dein Feedback kommt bei Felix an, zusammen mit der
-        Version der App und deinem Betriebssystem.
+        Version der App und deinem Betriebssystem. Manchmal schlägt dir der Agent eine Meldung vor:
+        Du kannst sie ganz lesen, und erst dein Klick schickt sie ab.
       </p>
 
       <h3>Mit wem verbindet sich die App sonst noch?</h3>

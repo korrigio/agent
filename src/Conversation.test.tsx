@@ -70,6 +70,8 @@ const events = {
   onOpenFile: vi.fn(),
   onRead: vi.fn(),
   onConnect: vi.fn(),
+  onEdit: vi.fn(),
+  onAnswered: vi.fn(),
 };
 
 beforeEach(() => {
@@ -158,6 +160,7 @@ async function show(
           onItems={events.onItems}
           classId={7}
           onOpenFile={events.onOpenFile}
+          feedback={events}
         />
       )}
     </WithUnsent>,
@@ -613,6 +616,7 @@ test("says why a chat cannot be shown", async () => {
           onItems={events.onItems}
           classId={7}
           onOpenFile={events.onOpenFile}
+          feedback={events}
         />
       )}
     </WithUnsent>,
@@ -912,6 +916,7 @@ test("names saved files without a link when their class is gone", async () => {
           onItems={events.onItems}
           classId={null}
           onOpenFile={null}
+          feedback={events}
         />
       )}
     </WithUnsent>,
@@ -1090,4 +1095,22 @@ test("a formula opens no link and loads nothing", async () => {
   );
   expect(shown.length).toBe(5);
   expect(document.querySelector("a, img, iframe, [href], [src], [style*=evil]")).toBeNull();
+});
+
+test("offers a message to Felix as soon as the answer is finished", async () => {
+  const suggested = {
+    about: "bug",
+    text: "Die Tabelle ist zu breit.",
+    message: "Die Tabelle ist zu breit. Letzte Schritte: save",
+    answer: "open",
+  } as const;
+  const items: Item[] = [QUESTION, { kind: "suggestedFeedback", ...suggested }];
+  stored = working(items, "Hier ist");
+  await show();
+  expect(screen.queryByText("Soll ich das Felix melden?")).toBeNull();
+  act(() => now(talk([...items, agent("Hier ist das Blatt.")])));
+  fireEvent.click(button("Ändern"));
+  expect(events.onEdit).toHaveBeenCalledWith(4, expect.objectContaining(suggested));
+  await act(async () => void await fireEvent.click(button("An Felix senden")));
+  expect(called("send_suggested_feedback")).toEqual([["send_suggested_feedback", { chat: 4 }]]);
 });

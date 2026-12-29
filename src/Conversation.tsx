@@ -37,6 +37,7 @@ import { ask, explain, explainAi, explainPause, openFile } from "./problems.ts";
 import { ReadingBar, useSpokenMark } from "./Reading.tsx";
 import { positionIn, type ReadingPosition } from "./readingPosition.ts";
 import { sentencesOf } from "./speakAnswer.ts";
+import type { FeedbackOfChat } from "./SuggestedFeedback.tsx";
 import { Transcript, type TranscriptHandle } from "./Transcript.tsx";
 import { type Noticed, useNotice } from "./useNotice.tsx";
 import type { Reading } from "./useReading.ts";
@@ -148,6 +149,7 @@ export function Conversation(
     onItems,
     classId,
     onOpenFile,
+    feedback,
   }: {
     chat: number;
     reading: Reading;
@@ -160,6 +162,7 @@ export function Conversation(
     /** The class whose files these are. */
     classId: number | null;
     onOpenFile: OpenFile;
+    feedback: Omit<FeedbackOfChat, "chat">;
   } & Talking,
 ) {
   const [talk, setTalk] = useState<Talk | null>(null);
@@ -363,6 +366,8 @@ export function Conversation(
       <Transcript position={positionIn(positions, chat)} ref={transcript}>
         <Items
           items={items ?? []}
+          isWorking={Boolean(live)}
+          feedback={{ chat, ...feedback }}
           readsAloud={{
             item: heard?.item ?? null,
             unavailable: speech.speaking ? "Beende zuerst deine Aufnahme." : undefined,

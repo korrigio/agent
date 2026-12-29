@@ -6,7 +6,7 @@ pub mod backup;
 pub mod calendar;
 mod child;
 mod copying;
-mod feedback;
+pub mod feedback;
 pub mod files;
 mod frames;
 mod intake;
@@ -281,6 +281,8 @@ fn commands() -> Builder<tauri::Wry> {
             window::add_feedback_picture,
             window::take_screenshot,
             window::send_feedback,
+            window::send_suggested_feedback,
+            window::answer_feedback,
             window::change_window,
             window::window_shape,
             window::find_update,

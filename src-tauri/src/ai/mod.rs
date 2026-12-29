@@ -94,6 +94,11 @@ pub struct Choice {
 }
 
 impl Choice {
+    /// For a message to Felix, in the words of the service.
+    pub fn for_felix(self) -> String {
+        format!("{} ({})", self.model.id(), self.effort.level())
+    }
+
     /// What Felix recommends for a service, also for chats from before there was a choice.
     pub fn recommended(service: Service) -> Self {
         Self {

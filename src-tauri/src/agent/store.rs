@@ -14,6 +14,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use super::report::{FeedbackAnswer, SuggestedFeedback};
 use super::tools::EARLIER;
 use super::{
     ChatOrigin, Item, MarkedPlace, SEARCH_OFF, SavedFile, SentFile, curricula, notes, search,
@@ -25,7 +26,7 @@ use crate::files::{Class, Problem, Version, is_version, now, version_of, write_w
 use crate::one_line;
 
 /// What `Store::open` makes and converts to.
-pub(crate) const FORMAT: i32 = 12;
+pub(crate) const FORMAT: i32 = 13;
 
 /// Format 1. The current one is made from it step by step, also for a new database.
 const TABLES: &str = "
@@ -326,6 +327,10 @@ impl Store {
         if format < 12 {
             to_format_12(&mut database)?;
         }
+        if format < 13 {
+            // Since then a chat can have a message to Felix that the agent suggests. An older app could not read it.
+            database.pragma_update(None, "user_version", 13)?;
+        }
         let mut store = Self {
             database,
             data: data.into(),
@@ -479,6 +484,39 @@ impl Store {
         Ok(files
             .filter(|file| seen.insert(file.path.clone()))
             .collect())
+    }
+
+    /// The message to Felix that the agent has suggested in a chat, and its step. The query looks for it as it is written in JSON.
+    pub fn suggested_feedback(
+        &self,
+        chat: u32,
+    ) -> Result<Option<(i64, SuggestedFeedback)>, Problem> {
+        let query = r#"SELECT id, item FROM steps WHERE chat = ? AND item LIKE '%"kind":"suggestedFeedback"%'"#;
+        let mut query = self.database.prepare_cached(query)?;
+        for step in query.query_map([chat], |row| Ok((row.get(0)?, row.get::<_, String>(1)?)))? {
+            let (id, item) = step?;
+            if let Item::SuggestedFeedback(suggested) = from_json(&item)? {
+                return Ok(Some((id, suggested)));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Notes what the teacher has done with it. What was sent stays sent, also when they said "Nein" while it was on its way.
+    /// Returns whether something has changed.
+    pub fn answer_feedback(&self, chat: u32, answer: FeedbackAnswer) -> Result<bool, Problem> {
+        let (step, suggested) = self.suggested_feedback(chat)?.ok_or(Problem::Unknown)?;
+        if suggested.answer == FeedbackAnswer::Sent || suggested.answer == answer {
+            return Ok(false);
+        }
+        let item = Item::SuggestedFeedback(SuggestedFeedback {
+            answer,
+            ..suggested
+        });
+        let query = "UPDATE steps SET item = ? WHERE id = ?";
+        self.database
+            .execute(query, params![to_json(&item), step])?;
+        Ok(true)
     }
 
     /// Stores a step completely or not at all, and then takes it over into `chat`.

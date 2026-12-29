@@ -817,6 +817,7 @@ export function App() {
         onItems={onItems}
         classId={known ? known.id : null}
         onOpenFile={known ? (path, page) => showFile(known.id, path, page) : null}
+        feedback={{ onEdit: feedback.edit, onAnswered: feedback.forget }}
       />
     );
   };

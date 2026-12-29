@@ -265,6 +265,10 @@ export const commands = {
 	takeScreenshot: (options?: InvokeOptions) => typedError<string, FeedbackProblem>(__TAURI_INVOKE("take_screenshot", undefined, options)),
 	/** Sends the message to Felix. */
 	sendFeedback: (feedback: Feedback_Deserialize, options?: InvokeOptions) => typedError<null, FeedbackProblem>(__TAURI_INVOKE("send_feedback", { feedback }, options)),
+	/** Sends the message to Felix that the agent has suggested in this chat, as it stands there. */
+	sendSuggestedFeedback: (chat: number, options?: InvokeOptions) => typedError<null, FeedbackProblem>(__TAURI_INVOKE("send_suggested_feedback", { chat }, options)),
+	/** Notes that the teacher does not want to send it, or has sent it from the panel. */
+	answerFeedback: (chat: number, answer: FeedbackAnswer, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("answer_feedback", { chat, answer }, options)),
 	/** A click on one of the window's own buttons. */
 	changeWindow: (change: WindowChange, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("change_window", { change }, options)),
 	windowShape: (options?: InvokeOptions) => typedError<WindowShape, Problem>(__TAURI_INVOKE("window_shape", undefined, options)),
@@ -1009,6 +1013,9 @@ export type FederalState = "BB" | "BE" | "BW" | "BY" | "HB" | "HE" | "HH" | "MV"
 /**  What stands in the panel. Without `Debug`, so that nobody writes it into a log by accident. */
 export type Feedback = Feedback_Serialize | Feedback_Deserialize;
 
+/**  What the teacher has done with it. */
+export type FeedbackAnswer = "open" | "sent" | "declined";
+
 export type FeedbackKind = "bug" | "suggestion" | "praise" | "other";
 
 /**  Why nothing was sent or no picture was added. The window has a text for each. */
@@ -1300,6 +1307,10 @@ change: number; before?: CalendarEvent_Deserialize | null; after?: CalendarEvent
 ({ kind: "searchedCurriculum"; title: string; words: string }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; first?: never; free?: never; isPaged?: never; last?: never; moved?: never; name?: never; notes?: never; origin?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; unchecked?: never } | ({ kind: "readCurriculum"; title: string; first: number; last: number;
 /**  A curriculum from a text file only has parts. */
 isPaged: boolean }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; free?: never; moved?: never; name?: never; notes?: never; origin?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; unchecked?: never; words?: never } |
+/**  A message to Felix, which only a click of the teacher sends. There is at most one in a chat. */
+{
+	kind: "suggestedFeedback",
+} & SuggestedFeedback |
 /**  The service does not search the web in this chat. */
 ({ kind: "searchOff";
 /**  Because Google's free plan has no search. A chat from before the app kept this does not say it. */
@@ -1357,6 +1368,10 @@ change: number; before: CalendarEvent_Serialize | null; after: CalendarEvent_Ser
 ({ kind: "searchedCurriculum"; title: string; words: string }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; first?: never; free?: never; isPaged?: never; last?: never; moved?: never; name?: never; notes?: never; origin?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; unchecked?: never } | ({ kind: "readCurriculum"; title: string; first: number; last: number;
 /**  A curriculum from a text file only has parts. */
 isPaged: boolean }) & { added?: never; after?: never; before?: never; change?: never; description?: never; file?: never; files?: never; free?: never; moved?: never; name?: never; notes?: never; origin?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; unchecked?: never; words?: never } |
+/**  A message to Felix, which only a click of the teacher sends. There is at most one in a chat. */
+{
+	kind: "suggestedFeedback",
+} & SuggestedFeedback |
 /**  The service does not search the web in this chat. */
 ({ kind: "searchOff";
 /**  Because Google's free plan has no search. A chat from before the app kept this does not say it. */
@@ -2290,6 +2305,16 @@ export type SpeechDownload = {
 	isReady: boolean,
 	/**  What has to be loaded, in bytes. */
 	size: number,
+};
+
+/**  A message to Felix that the agent has prepared. */
+export type SuggestedFeedback = {
+	about: FeedbackKind,
+	/**  What the card says. */
+	text: string,
+	/**  All of what is sent, with `text` in it. Only the version of the app and the system are added on the way. */
+	message: string,
+	answer: FeedbackAnswer,
 };
 
 /**  A line that the agent would like to store, as the teacher sees it. It has gone through every check that storing it has. */

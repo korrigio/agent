@@ -243,7 +243,7 @@ impl Agent {
             store.offer(class, chat.id)?;
             store.offered_by(class)
         })?;
-        Ok(Done::only(match by == Some(chat.id) {
+        Ok(Done::told(match by == Some(chat.id) {
             true => MAY_OFFER,
             false => ALREADY_OFFERED,
         }))

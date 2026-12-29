@@ -25,7 +25,7 @@ use crate::web;
 const ADDRESS: &str = "https://api.korrigio.de/api/v1/feedback/agent";
 /// Characters. The window names both limits too.
 const MIN_MESSAGE: usize = 10;
-const MAX_MESSAGE: usize = 5000;
+pub(crate) const MAX_MESSAGE: usize = 5000;
 const MAX_EMAIL: usize = 254;
 const MAX_SYSTEM: usize = 64;
 /// A photo with more bytes is not even read.
@@ -36,7 +36,7 @@ const CONNECTING: Duration = Duration::from_secs(10);
 /// A picture needs its time in the network of a school.
 const PATIENCE: Duration = Duration::from_secs(180);
 
-#[derive(Clone, Copy, Serialize, Deserialize, Type)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "lowercase")]
 pub enum FeedbackKind {
     Bug,
@@ -54,6 +54,18 @@ pub struct Feedback {
     email: String,
     /// The address with the picture in it, as `picture` or `screenshot` has made it.
     picture: Option<String>,
+}
+
+impl Feedback {
+    /// What the agent has suggested. The teacher has read the message, and there is nothing else to send.
+    pub fn suggested(kind: FeedbackKind, message: String) -> Self {
+        Self {
+            kind,
+            message,
+            email: String::new(),
+            picture: None,
+        }
+    }
 }
 
 /// Why nothing was sent or no picture was added. The window has a text for each.
@@ -141,11 +153,15 @@ pub struct Sender {
 
 impl Default for Sender {
     fn default() -> Self {
-        Self::to(ADDRESS.into(), PATIENCE)
+        Self::at(ADDRESS)
     }
 }
 
 impl Sender {
+    pub fn at(address: &str) -> Self {
+        Self::to(address.into(), PATIENCE)
+    }
+
     fn to(address: String, patience: Duration) -> Self {
         // Whom the app contacts is named in `src/AboutApp.tsx`.
         let client = Client::builder()

@@ -329,3 +329,23 @@ async fn refuses_a_picture_that_is_too_large() {
         Err(FeedbackProblem::PictureTooLarge)
     );
 }
+
+#[tokio::test]
+async fn sends_what_the_agent_has_suggested_and_nothing_else() {
+    let (server, sender) = server(&[]).await;
+    let suggested = Feedback::suggested(FeedbackKind::Bug, WORDS.into());
+    sender.send(&suggested).await.unwrap();
+    let asked = server.asked.lock().unwrap();
+    let body = &asked[0].1;
+    assert_eq!(body["message"], WORDS);
+    let mut fields: Vec<_> = body.as_object().unwrap().keys().collect();
+    fields.sort();
+    let expected = [
+        "app_version",
+        "feedback_type",
+        "message",
+        "os_version",
+        "platform",
+    ];
+    assert_eq!(fields, expected);
+}

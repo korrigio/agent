@@ -196,6 +196,8 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
 - The message to Felix is in `src-tauri/src/feedback.rs` and `src/Feedback.tsx`. Only what stands in the panel, the version and the system go along, and nothing of it
   gets into a log. The key of a message comes from its content, so a second try after a lost answer stores nothing twice. The picture of the window is made by the
   web view itself (`src-tauri/src/snapshot.rs`), because a page that draws itself loses the pages of documents in WebKit.
+- The agent can suggest one message to Felix in each chat (`src-tauri/src/agent/report.rs`, `src/SuggestedFeedback.tsx`). Only a click of the teacher sends it, and exactly the text that is stored in the chat and
+  that they can read there. The app adds only facts without names, files or results of tools. The card stands below the finished answer.
 - What lies over a page to be filled in is a `Dialog` (`src/Dialog.tsx`). The question before something is deleted is a `DeleteQuestion`.
 - A list to choose from is a `ListMenu` (`src/ListMenu.tsx`), which `ClassMenu` uses as well. A list of things to do is an `ActionMenu`. In the window everything about days is in
   `src/days.ts`.

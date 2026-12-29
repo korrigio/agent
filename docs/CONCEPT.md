@@ -188,6 +188,8 @@ keyboard reaches it.
   Reading each new answer by itself is off until the teacher wants it.
   While the agent works, the teacher can already send the next message. It waits below the answer and goes out when the agent has finished. Enter in the empty field,
   Escape or "Anhalten" stops the agent and sends it at once. Until then it can be changed or removed. When the agent could not finish, it is in the message field again.
+  When the agent notices that the app itself falls short, for example because a tool fails again and again, it suggests a message to Felix below its answer, at most once in a
+  chat. One click sends it; the teacher can also read all of it, change it or decline. It says what the agent tried and what failed, never what was said or what is in the files.
 - **Right: files and documents.** A panel that opens, closes and changes its width. It shows the folders of the class with a
   search, and the files of this chat first. A click shows the document there, so that one screen is enough. It
   renews itself when the file changes. Editing happens in Word or PowerPoint, one click away. The teacher

@@ -539,10 +539,10 @@ impl Agent {
             let day = arguments.school_year.day(now.day);
             self.calendar.year_plan(class, day, state, &now)
         };
-        Ok(Done::only(match unless_broken(read.await)? {
-            Some(plan) => describe_plan(&plan),
-            None => UNREADABLE.into(),
-        }))
+        Ok(match unless_broken(read.await)? {
+            Some(plan) => Done::told(describe_plan(&plan)),
+            None => Done::only(UNREADABLE),
+        })
     }
 
     /// Shows the teacher a plan. The app adds up, and what does not fit is refused.

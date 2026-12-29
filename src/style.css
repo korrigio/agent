@@ -2410,6 +2410,52 @@ label.finished {
   color: var(--ink);
 }
 
+/* The message to Felix that the agent suggests. It stays quieter than the answer above it. */
+.suggested-feedback {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1rem;
+  border: 1px solid var(--edge);
+  border-radius: 0.75rem;
+}
+
+.suggested-feedback h3 {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  font-size: 1rem;
+}
+
+.suggested-feedback h3 > .lucide {
+  color: var(--teal);
+}
+
+.suggested-feedback .whole {
+  padding: 0.75rem;
+  font-size: 0.875rem;
+  background: var(--hover);
+  border-radius: 0.5rem;
+}
+
+.suggested-feedback .whole > p {
+  margin-bottom: 0.5rem;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.feedback-sent {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  font-size: 0.875rem;
+  color: var(--ink-soft);
+}
+
+.feedback-sent > .lucide {
+  color: var(--teal);
+}
+
 /* What the agent proposes is read like a page, not like a step in passing. A plan can be about several hundred files. */
 :is(.plan-to-tidy, .suggested-notes, .suggested-year) {
   display: flex;

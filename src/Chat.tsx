@@ -5,6 +5,7 @@ import { HandOver, type HandOverProps } from "./HandOver.tsx";
 import type { OpenFile } from "./Items.tsx";
 import { LessonsOfChat } from "./LessonsOfChat.tsx";
 import type { ReadingPosition } from "./readingPosition.ts";
+import type { FeedbackOfChat } from "./SuggestedFeedback.tsx";
 import type { Reading } from "./useReading.ts";
 
 /** The open chat below its name. */
@@ -20,6 +21,7 @@ export function Chat({ chat, entry, handOver, onDeleted, ...conversation }: {
   onItems: (chat: number, items: Item[]) => void;
   classId: number | null;
   onOpenFile: OpenFile;
+  feedback: Omit<FeedbackOfChat, "chat">;
 } & Talking) {
   return (
     <>

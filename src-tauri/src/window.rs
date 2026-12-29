@@ -12,10 +12,10 @@ use tauri_plugin_dialog::{DialogExt, FileDialogBuilder, FilePath};
 
 use crate::agent::{
     Added, Agent, Background, CURRICULUM_ENDINGS, ChatEntry, ClassCurricula, Comparison,
-    CurriculumProblem, Document, Drawing, FoundChat, HandedOver, LESSON_ENDING, LessonProblem,
-    Level, MarkedDates, MarkedPlace, MarkedWeek, NextMessage, PdfOfDocument, Place, Preparation,
-    Progress, Receiver, SavedYear, SchoolYear, Section, Situation, TEMPLATE_ENDINGS, Taken,
-    Template, TemplateProblem, Unshown, Upcoming, lesson_name,
+    CurriculumProblem, Document, Drawing, FeedbackAnswer, FoundChat, HandedOver, LESSON_ENDING,
+    LessonProblem, Level, MarkedDates, MarkedPlace, MarkedWeek, NextMessage, PdfOfDocument, Place,
+    Preparation, Progress, Receiver, SavedYear, SchoolYear, Section, Situation, TEMPLATE_ENDINGS,
+    Taken, Template, TemplateProblem, Unshown, Upcoming, lesson_name,
 };
 use crate::ai::{self, Account, Accounts, Ai, Choice};
 use crate::backup::{
@@ -1356,6 +1356,26 @@ pub async fn send_feedback(
     feedback: Feedback,
 ) -> Result<(), FeedbackProblem> {
     sender.send(&feedback).await
+}
+
+/// Sends the message to Felix that the agent has suggested in this chat, as it stands there.
+#[tauri::command]
+pub async fn send_suggested_feedback(
+    agent: TheAgent<'_>,
+    sender: State<'_, feedback::Sender>,
+    chat: u32,
+) -> Result<(), FeedbackProblem> {
+    agent.send_suggested_feedback(chat, &sender).await
+}
+
+/// Notes that the teacher does not want to send it, or has sent it from the panel.
+#[tauri::command]
+pub async fn answer_feedback(
+    agent: TheAgent<'_>,
+    chat: u32,
+    answer: FeedbackAnswer,
+) -> Result<(), Problem> {
+    agent.answer_feedback(chat, answer)
 }
 
 /// A click on one of the window's own buttons.

@@ -126,6 +126,9 @@ pub struct ToolResult {
     pub tool: String,
     pub text: String,
     pub pictures: Vec<Picture>,
+    /// What went wrong, in one or two words. No service gets it.
+    #[serde(default)]
+    pub problem: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

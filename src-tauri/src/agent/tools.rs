@@ -12,7 +12,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::shared::{PAGES, PYTHON};
 use super::store::{Chat, Work, WorkFile};
-use super::{Agent, Item, Pause, shorten, unless_stopped};
+use super::{Agent, Item, Pause, report, shorten, unless_stopped};
 use crate::ai::{Picture, PictureFormat, Tool, ToolCall};
 use crate::files::{Files, Problem, version_of};
 use crate::frames::is_plain_path;
@@ -62,16 +62,52 @@ pub struct Done {
     pub item: Option<Item>,
     /// The working folder after it, if it changed.
     pub work: Option<Work>,
+    pub verdict: Verdict,
+}
+
+/// Whether a tool did what it is for. The model reads it in the text; this is for a message to Felix, so it never has names or
+/// contents in it.
+pub enum Verdict {
+    /// As the teacher sees it: what shows them nothing had no success, because it was refused or something could not be read.
+    ByItem,
+    Worked,
+    Failed(String),
 }
 
 impl Done {
-    /// A result that only says something, for example why nothing was done.
+    /// A result that only says something, for example why nothing was done. Without an item it counts as one without success,
+    /// see `told`.
     pub fn only(text: impl Into<String>) -> Self {
         Self {
             text: text.into(),
             pictures: Vec::new(),
             item: None,
             work: None,
+            verdict: Verdict::ByItem,
+        }
+    }
+
+    /// The answer of a tool that has worked and shows the teacher nothing.
+    pub fn told(text: impl Into<String>) -> Self {
+        Self {
+            verdict: Verdict::Worked,
+            ..Self::only(text)
+        }
+    }
+
+    fn failed(problem: &str, text: impl Into<String>) -> Self {
+        Self {
+            verdict: Verdict::Failed(problem.into()),
+            ..Self::only(text)
+        }
+    }
+
+    /// What went wrong, in one or two words.
+    pub fn problem(&self) -> Option<String> {
+        match &self.verdict {
+            Verdict::Failed(problem) => Some(problem.clone()),
+            Verdict::ByItem if self.item.is_none() => Some("ohne Erfolg".into()),
+            Verdict::ByItem | Verdict::Worked => None,
         }
     }
 }
@@ -453,6 +489,22 @@ pub fn tools() -> Vec<Tool> {
             json!({ "teacher_words": text("The words with which the teacher agreed, copied exactly from a message after the plan.") }),
             &["teacher_words"],
         ),
+        tool(
+            "suggest_feedback",
+            "Prepares a message to Felix, who makes this app, about something in the app that does not work as it should or \
+             is missing. The teacher sees `text` below your answer and sends it with one click, or not. Only once in a chat, \
+             and as the last thing before your final answer.",
+            json!({
+                "about": {
+                    "type": "string",
+                    "enum": ["bug", "suggestion"],
+                    "description": "Whether something does not work, or is missing.",
+                },
+                "text": text("What the problem is, in one or two short German sentences that the teacher understands, at most 400 characters."),
+                "details": text("For Felix, in simple German, at most 3000 characters: what kind of task it was, what you tried, what happened instead, and what you think is the cause."),
+            }),
+            &["about", "text", "details"],
+        ),
     ]
 }
 
@@ -544,6 +596,9 @@ impl Agent {
             "suggest_year_plan" => with!(arguments => self.suggest_year_plan(chat, arguments)),
             "store_year_plan" => {
                 with!(arguments => self.store_year_plan(chat, &call.id, arguments))
+            }
+            "suggest_feedback" => {
+                with!(arguments => async { self.suggest_feedback(chat, arguments) })
             }
             name => Ok(Done::only(format!("There is no tool \"{name}\"."))),
         }
@@ -783,15 +838,19 @@ impl Agent {
         let ran = match ran {
             Ok(Outcome::Finished(ran)) => ran,
             Ok(Outcome::TimeOver) => {
-                return Ok(Done::only(format!(
-                    "Stopped after {} seconds. {unchanged}",
-                    self.limits.python.time.as_secs()
-                )));
+                return Ok(Done::failed(
+                    "zu lange gedauert",
+                    format!(
+                        "Stopped after {} seconds. {unchanged}",
+                        self.limits.python.time.as_secs()
+                    ),
+                ));
             }
             Ok(Outcome::OutputTooLarge) => {
-                return Ok(Done::only(format!(
-                    "The files became too large. {unchanged}"
-                )));
+                return Ok(Done::failed(
+                    "zu große Dateien",
+                    format!("The files became too large. {unchanged}"),
+                ));
             }
             Err(error @ WorkspaceError::Start { .. }) => {
                 eprintln!("{error}");
@@ -799,7 +858,10 @@ impl Agent {
             }
             Err(error) => {
                 let error = cut(&error.to_string(), ERROR);
-                return Ok(Done::only(format!("Python crashed: {error}\n{unchanged}")));
+                return Ok(Done::failed(
+                    "abgestürzt",
+                    format!("Python crashed: {error}\n{unchanged}"),
+                ));
             }
         };
         let mut work = Work::new();
@@ -845,7 +907,9 @@ impl Agent {
             let _ = writeln!(changes, "deleted: {path}");
         }
         let mut text = cut(&ran.output, PRINTED);
+        let mut verdict = Verdict::Worked;
         if let Some(error) = ran.error {
+            verdict = Verdict::Failed(report::kind_of_error(&error).unwrap_or("Fehler").into());
             let _ = write!(text, "\nError:\n{}", cut(&error, ERROR));
         }
         if !changes.is_empty() {
@@ -857,6 +921,7 @@ impl Agent {
         Ok(Done {
             item: Some(Item::Calculated),
             work: (work != chat.work).then_some(work),
+            verdict,
             ..Done::only(text)
         })
     }
@@ -931,6 +996,7 @@ impl Agent {
                 .collect(),
             item,
             work: Some(work),
+            verdict: Verdict::ByItem,
         })
     }
 
@@ -968,6 +1034,7 @@ impl Agent {
             pictures: found.into_iter().map(|one| one.preview).collect(),
             item: Some(Item::SearchedPictures { words }),
             work: None,
+            verdict: Verdict::ByItem,
         })
     }
 

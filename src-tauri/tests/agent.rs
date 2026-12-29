@@ -16,10 +16,10 @@ use axum::response::{IntoResponse, Response};
 use korrigio_agent::agent::{
     self, Added, Agent, Background, ChatEntry, ChatOrigin, ChatState, Chosen, ChosenFile,
     ClassCurricula, Commons, Comparison, Content, Conversation, Curriculum, CurriculumProblem,
-    Document, Drawing, FoundChat, HandedOver, Item, LessonProblem, Level, Limits, Live,
-    MarkedPlace, News, NextMessage, Pause, PdfOfDocument, Place, Progress, Readiness, Receiver,
-    Refusal, SavedYear, SchoolYear, Section, SuggestedNote, Taken, Template, TemplateKind,
-    TemplateProblem, Unshown, Waiting, Work,
+    Document, Drawing, FeedbackAnswer, FoundChat, HandedOver, Item, LessonProblem, Level, Limits,
+    Live, MarkedPlace, News, NextMessage, Pause, PdfOfDocument, Place, Progress, Readiness,
+    Receiver, Refusal, SavedYear, SchoolYear, Section, SuggestedFeedback, SuggestedNote, Taken,
+    Template, TemplateKind, TemplateProblem, Unshown, Waiting, Work,
 };
 use korrigio_agent::ai::{Ai, Choice, Effort, Model, Problem as AiProblem, Service};
 use korrigio_agent::backup::{self, Amount, BackupProblem, Backups, RestoreEnd, Start};
@@ -27,6 +27,7 @@ use korrigio_agent::calendar::{
     Calendar, CalendarEvent, Day, EventDetails, EventKind, FederalState, GoesTo, KindChoice,
     LessonChange, Part, Remark, SequenceDetails, WeeklyDetails, Weeks, YearChange,
 };
+use korrigio_agent::feedback::{FeedbackKind, FeedbackProblem, Sender};
 use korrigio_agent::files::{
     Change, FileChange, FileService, Files, ForeignPdf, Problem, Whereabouts, find_missing,
 };
@@ -1187,9 +1188,16 @@ async fn stops_and_goes_on_without_lost_work() {
         "half a text is not part of the chat"
     );
 
-    world.then(vec![save(&["8b/a.txt"]), say("Fertig.")]);
-    assert_eq!(world.resume().await.pause, None);
+    world.then(vec![
+        save(&["8b/a.txt"]),
+        report("bug", TOO_WIDE, "Eine Tabelle."),
+        say("Fertig."),
+    ]);
+    let chat = world.resume().await;
+    assert_eq!(chat.pause, None);
     assert_eq!(world.files(), ["a.txt"]);
+    let steps = "Letzte Schritte: run_python, run_python (nicht ausgeführt), save";
+    assert!(reported(&chat)[0].message.ends_with(steps));
 }
 
 #[tokio::test]
@@ -2034,10 +2042,15 @@ async fn a_program_that_fails_leaves_the_files_as_they_were() {
         python("open('8b/a.txt', 'w').write('b' * 2_000_000)"),
         python("import js; js.eval('Deno.exit(125)')"),
         python("print(open('8b/a.txt').read())"),
+        report("bug", TOO_WIDE, "Eine Tabelle."),
         say("Fertig."),
     ]);
-    world.finish("Los.").await;
+    let shown = world.finish("Los.").await;
     let results = world.results();
+    let steps = "run_python, run_python (zu lange gedauert), run_python (abgestürzt), run_python (zu große Dateien), \
+                 run_python (abgestürzt), run_python";
+    let message = &reported(&shown)[0].message;
+    assert!(message.ends_with(steps), "{message}");
     assert!(
         results[1].starts_with("Stopped after 15 seconds"),
         "{results:#?}"
@@ -10932,4 +10945,156 @@ async fn curricula_stay_when_a_class_goes_and_are_in_a_backup() {
     world.then(vec![read(3, 3), say("Da.")]);
     world.finish("Los.").await;
     assert!(world.results().pop().unwrap().contains("8.2 Optik"));
+}
+
+fn report(about: &str, text: &str, details: &str) -> Reply {
+    let arguments = json!({ "about": about, "text": text, "details": details });
+    call("suggest_feedback", arguments)
+}
+
+const TOO_WIDE: &str = "Die Tabelle läuft auf Seite 2 über den Rand.";
+
+/// The message to Felix that the teacher sees.
+fn reported(chat: &Conversation) -> Vec<SuggestedFeedback> {
+    let items = chat.items.iter().filter_map(|item| match item {
+        Item::SuggestedFeedback(suggested) => Some(suggested.clone()),
+        _ => None,
+    });
+    items.collect()
+}
+
+/// Korrigio's server for feedback, which refuses the first message, and what arrives there.
+async fn feedback_server() -> (Sender, Arc<Mutex<Vec<Value>>>) {
+    let arrived = Arc::new(Mutex::new(Vec::new()));
+    let take = {
+        let arrived = arrived.clone();
+        move |body: Bytes| {
+            let mut arrived = arrived.lock().unwrap();
+            arrived.push(serde_json::from_slice(&body).unwrap());
+            let is_first = arrived.len() == 1;
+            std::future::ready(match is_first {
+                true => StatusCode::SERVICE_UNAVAILABLE,
+                false => StatusCode::CREATED,
+            })
+        }
+    };
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    let router = axum::Router::new().fallback(take);
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    (Sender::at(&address), arrived)
+}
+
+#[tokio::test]
+async fn suggests_a_message_to_felix_that_only_the_teacher_sends() {
+    let mut world = World::new(vec![
+        python("open('8b/Lena.docx', 'w').write('Lena')\nraise ValueError('Lena fehlt')"),
+        // The name of an error can come from the material too.
+        python("raise type('Lena', (Exception,), {})('Lena fehlt')"),
+        call("read_calendar", json!({})),
+        call("read_calendar", json!({ "first": "Lena" })),
+        save(&["8b/Max.docx"]),
+        report("praise", TOO_WIDE, "Eine Tabelle."),
+        report("bug", "Kaputt.", "Eine Tabelle."),
+        report("bug", TOO_WIDE, " "),
+        report("bug", TOO_WIDE, "Eine Tabelle mit 7 Spalten."),
+        report("bug", TOO_WIDE, "Noch einmal."),
+        say("Hier ist dein Blatt."),
+    ])
+    .await;
+    let shown = world.finish("Mach ein Blatt für Lena.").await;
+    let chat = world.chat();
+    let results = world.results();
+    let expected = [
+        "The arguments are wrong",
+        "`text` needs",
+        "`details` needs",
+        "Nothing was sent yet",
+        "only one",
+    ];
+    for (result, expected) in results[5..].iter().zip(expected) {
+        assert!(result.contains(expected), "{result}");
+    }
+
+    let suggested = reported(&shown);
+    let [one] = &suggested[..] else {
+        panic!("{suggested:?}");
+    };
+    assert_eq!((&*one.text, one.about), (TOO_WIDE, FeedbackKind::Bug));
+    assert_eq!(one.answer, FeedbackAnswer::Open);
+    assert_eq!(
+        one.message,
+        format!(
+            "Vom Agenten vorgeschlagen\n\n{TOO_WIDE}\n\nWas genau passiert ist:\nEine Tabelle mit 7 Spalten.\n\n\
+             Angaben der App:\nKI: gemini-helium (medium)\nArten von Dateien im Chat: docx\nLetzte Schritte: \
+             run_python (ValueError), run_python (Fehler), read_calendar, read_calendar (ohne Erfolg), save (ohne Erfolg), \
+             suggest_feedback (ohne Erfolg), suggest_feedback (ohne Erfolg), suggest_feedback (ohne Erfolg)"
+        )
+    );
+
+    // It still waits after the next start, and after a try that did not work.
+    world.restart();
+    let (sender, arrived) = feedback_server().await;
+    let problem = world.agent.send_suggested_feedback(chat, &sender).await;
+    assert_eq!(problem, Err(FeedbackProblem::Unavailable));
+    let shown = world.shown(chat).await;
+    assert_eq!(reported(&shown)[0].answer, FeedbackAnswer::Open);
+
+    let seen = world.seen.clone();
+    let watcher = move |step| seen.lock().unwrap().push(step);
+    world.agent.open_chat(chat, watcher).await.unwrap();
+    let sent = world.agent.send_suggested_feedback(chat, &sender).await;
+    assert_eq!(sent, Ok(()));
+    let body = arrived.lock().unwrap()[1].clone();
+    assert_eq!(body["message"], one.message, "what the teacher can read");
+    assert_eq!(body["feedback_type"], "bug");
+    // The window learns it at once.
+    let Some(Progress::Now(now)) = world.seen.lock().unwrap().last().cloned() else {
+        panic!("the window did not learn about it");
+    };
+    assert_eq!(reported(&now)[0].answer, FeedbackAnswer::Sent);
+
+    // What was sent stays sent, and is not sent twice.
+    let decline = world.agent.answer_feedback(chat, FeedbackAnswer::Declined);
+    decline.unwrap();
+    let again = world.agent.send_suggested_feedback(chat, &sender).await;
+    assert_eq!(again, Err(FeedbackProblem::Failed));
+    assert_eq!(arrived.lock().unwrap().len(), 2);
+
+    // Also after an answer there is no second one.
+    world.then(vec![report("bug", TOO_WIDE, "Wieder."), say("Gut.")]);
+    let shown = world.finish("Und jetzt?").await;
+    let answers: Vec<_> = (reported(&shown).iter()).map(|one| one.answer).collect();
+    assert_eq!(answers, [FeedbackAnswer::Sent]);
+}
+
+#[tokio::test]
+async fn a_declined_message_to_felix_is_not_sent() {
+    let mut world = World::new(vec![
+        report(
+            "suggestion",
+            "Die App kann keine Filme schneiden.",
+            "Ein Film.",
+        ),
+        say("Das geht hier nicht."),
+    ])
+    .await;
+    world.finish("Schneide den Film.").await;
+    let chat = world.chat();
+    let decline = world.agent.answer_feedback(chat, FeedbackAnswer::Declined);
+    decline.unwrap();
+    world.restart();
+    let suggested = reported(&world.shown(chat).await).remove(0);
+    assert_eq!(suggested.answer, FeedbackAnswer::Declined);
+    assert_eq!(suggested.about, FeedbackKind::Suggestion);
+    let (sender, arrived) = feedback_server().await;
+    let sent = world.agent.send_suggested_feedback(chat, &sender).await;
+    assert_eq!(sent, Err(FeedbackProblem::Failed));
+    assert!(arrived.lock().unwrap().is_empty());
+
+    // They said "Nein" while it was on its way, and it has arrived.
+    let arrive = world.agent.answer_feedback(chat, FeedbackAnswer::Sent);
+    arrive.unwrap();
+    let suggested = reported(&world.shown(chat).await).remove(0);
+    assert_eq!(suggested.answer, FeedbackAnswer::Sent);
 }
