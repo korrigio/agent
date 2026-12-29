@@ -2180,13 +2180,19 @@ fn counted(input: u64) -> Value {
     json!({ "choices": [], "usage": { "prompt_tokens": input, "completion_tokens": 5 } })
 }
 
-fn begins(input: u64) -> Answer {
+/// Calls the tool of the trial.
+fn begins() -> Answer {
     let call = json!({ "index": 0, "id": "a", "function": { "name": "begin", "arguments": "{}" } });
     stream(&[
         piece(&json!({ "tool_calls": [call] })),
         end("tool_calls"),
-        counted(input),
+        counted(80),
     ])
+}
+
+/// So many tokens have arrived at the model, which says nothing.
+fn read(input: u64) -> Answer {
+    stream(&[end("stop"), counted(input)])
 }
 
 fn says(text: &str) -> Answer {
@@ -2199,7 +2205,8 @@ async fn an_own_model_is_stored_after_it_has_read_enough_and_called_a_tool() {
     let refusal = json!({ "error": { "message": "Unsupported parameter: 'max_tokens'" } });
     simulated.plan(COMPLETIONS, Answer::Json(400, refusal));
     simulated.plan(COMPLETIONS, says("Gern!"));
-    simulated.plan(COMPLETIONS, begins(WORDS + 100));
+    simulated.plan(COMPLETIONS, begins());
+    simulated.plan(COMPLETIONS, read(WORDS));
     simulated.plan(COMPLETIONS, says("Red."));
     assert_eq!(simulated.connect_own().await, Ok(()));
     let accounts = serde_json::to_value(simulated.ai.accounts().await).unwrap();
@@ -2213,11 +2220,14 @@ async fn an_own_model_is_stored_after_it_has_read_enough_and_called_a_tool() {
     let seen = simulated.seen(COMPLETIONS);
     assert_eq!(seen[0].bearer(), "Bearer own-key");
     let sent = seen[0].json();
-    let instructions = sent["messages"][0]["content"].as_str().unwrap();
-    assert!(instructions.split_whitespace().count() as u64 > WORDS);
+    // A small model forgets the tool behind so many words.
+    assert!(seen[0].body.len() < 2_000);
+    let reading = seen[3].json();
+    let words = reading["messages"][0]["content"].as_str().unwrap();
+    assert!(words.split_whitespace().count() as u64 >= WORDS);
     assert_eq!(sent["max_tokens"], 1_500);
     assert!(seen[1].json().get("max_tokens").is_none());
-    let picture = &seen[3].json()["messages"][1]["content"][1]["image_url"]["url"];
+    let picture = &seen[4].json()["messages"][1]["content"][1]["image_url"]["url"];
     assert!(
         picture
             .as_str()
@@ -2234,16 +2244,37 @@ async fn an_own_model_that_the_agent_cannot_work_with_is_not_stored() {
     let unknown = json!({ "error": { "message": "model \"ministral\" not found" } });
     for (answers, problem) in [
         // Ollama leaves out what does not fit, and only the count shows it.
-        (vec![begins(4_096)], Problem::ContextTooSmall),
-        (vec![begins(16_384)], Problem::ContextTooSmall),
-        (vec![Answer::Json(400, too_long)], Problem::ContextTooSmall),
-        // It has forgotten what it should do, and goes on without an end.
+        (vec![begins(), read(2_051)], Problem::ContextTooSmall),
+        (vec![begins(), read(16_384)], Problem::ContextTooSmall),
         (
-            vec![stream(&[
-                piece(&json!({ "content": "one two" })),
-                end("length"),
-            ])],
+            vec![begins(), Answer::Json(400, too_long)],
             Problem::ContextTooSmall,
+        ),
+        // Refused in words that nobody foresaw.
+        (
+            vec![
+                begins(),
+                Answer::Json(400, json!({ "error": "18005 tokens, limit is 4096" })),
+            ],
+            Problem::ContextTooSmall,
+        ),
+        (
+            vec![begins(), stream(&[end("error")])],
+            Problem::ContextTooSmall,
+        ),
+        (
+            vec![begins(), Answer::Stream(Vec::new(), End::Complete)],
+            Problem::Unreachable,
+        ),
+        // This says nothing about the length.
+        (
+            vec![begins(), Answer::Json(429, json!({}))],
+            Problem::RateLimited,
+        ),
+        // It goes on without an end.
+        (
+            vec![stream(&[end("length")]), stream(&[end("length")])],
+            Problem::NoToolCalls,
         ),
         (vec![says("Ja."), says("Ja.")], Problem::NoToolCalls),
         (vec![Answer::Json(400, no_tools)], Problem::NoToolCalls),
@@ -2267,7 +2298,11 @@ async fn an_own_model_that_does_not_see_the_picture_gets_none() {
         // Not every server counts.
         let call = json!({ "id": "a", "function": { "name": "begin", "arguments": "" } });
         let begins = stream(&[piece(&json!({ "tool_calls": [call] })), end("stop")]);
+        // The first try goes on without an end.
+        simulated.plan(COMPLETIONS, stream(&[end("length")]));
         simulated.plan(COMPLETIONS, begins);
+        // The answer is cut off, which says nothing about the reading.
+        simulated.plan(COMPLETIONS, stream(&[end("length")]));
         simulated.plan(COMPLETIONS, answer);
         assert_eq!(simulated.connect_own().await, Ok(()));
         let kept: Value = serde_json::from_str(&simulated.keys.get("own").unwrap()).unwrap();
@@ -2490,15 +2525,17 @@ async fn an_own_server_can_refuse_to_count_and_leave_out_the_end() {
 #[tokio::test]
 async fn an_own_model_is_not_stored_when_its_trial_is_stopped_or_disturbed() {
     let simulated = Simulated::start().await;
-    simulated.plan(COMPLETIONS, begins(WORDS));
+    simulated.plan(COMPLETIONS, begins());
+    simulated.plan(COMPLETIONS, read(WORDS));
     simulated.plan(COMPLETIONS, Answer::Json(429, json!({})));
     assert_eq!(simulated.connect_own().await, Err(Problem::RateLimited));
 
-    simulated.plan(COMPLETIONS, begins(WORDS));
+    simulated.plan(COMPLETIONS, begins());
+    simulated.plan(COMPLETIONS, read(WORDS));
     let half = event(&piece(&json!({ "content": "Re" })));
     simulated.plan(COMPLETIONS, Answer::Stream(vec![half], End::Silent));
     let stop = async {
-        while simulated.seen(COMPLETIONS).len() < 4 {
+        while simulated.seen(COMPLETIONS).len() < 6 {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
         simulated.ai.cancel_connecting();

@@ -39,8 +39,10 @@ const MIN_CONTEXT: u32 = 32_000;
 const TRIAL_WORDS: usize = 18_000;
 /// A small model does not always do at once what it can do.
 const TRIES: usize = 2;
-/// The longest answer of a trial in tokens, with thoughts. A model whose instructions were cut off can go on without an end.
-const TRIAL_ANSWER: u32 = 1_500;
+/// The longest answer of a trial in tokens, with thoughts. A small model can go on without an end.
+const MAX_TRIAL: u32 = 1_500;
+/// The same when only what it reads matters.
+const MAX_AFTER_READING: u32 = 16;
 /// What some servers refuse, although the answer is the same without it.
 const OPTIONAL: [&str; 2] = ["stream_options", "max_tokens"];
 const PICTURES_UNSEEN: &str = "\n(There are pictures here, but the model in use cannot see any. Do not guess what \
@@ -141,7 +143,8 @@ impl Own {
     }
 
     /// Stores the model after it has shown that the agent can work with it: it reads as much as the agent sends at least, and
-    /// calls a tool. It also shows whether it sees pictures.
+    /// calls a tool. It
+    /// also shows whether it sees pictures.
     pub(super) async fn connect(
         &self,
         server: &OwnServer,
@@ -157,17 +160,14 @@ impl Own {
             return Err(Problem::ContextTooSmall);
         }
         self.try_tool(&kept, cancellation).await?;
+        self.try_reading(&kept, cancellation).await?;
         kept.pictures = self.sees(&kept, cancellation).await?;
         let entry = serde_json::to_vec(&kept).map_err(|_| Problem::Failed)?;
         Ok(self.keys.write(KEY, entry).await?)
     }
 
+    /// In a short request: many words that mean nothing confuse a small model, although it can use tools.
     async fn try_tool(&self, kept: &Kept, cancellation: &CancellationToken) -> Result<(), Problem> {
-        let filling = "one two ".repeat(TRIAL_WORDS / 2);
-        let instructions = format!(
-            "The next words only test how much you can read. Ignore them.\n{filling}\nEnd of the test. When the \
-             user is ready, call the tool `begin`."
-        );
         let tools = [Tool {
             name: "begin".into(),
             description: "Begins the work.".into(),
@@ -176,33 +176,49 @@ impl Own {
         let messages = [Message::Teacher(
             "I am ready. Call the tool `begin` now.".into(),
         )];
+        let request = trial(
+            "When the user is ready, call the tool `begin`.",
+            &messages,
+            &tools,
+        );
         for _ in 0..TRIES {
-            let request = trial(&instructions, &messages, &tools);
-            let round = self
-                .ask(
-                    kept,
-                    &request,
-                    Some(TRIAL_ANSWER),
-                    &mut |_| {},
-                    cancellation,
-                )
+            let asked = self
+                .ask(kept, &request, Some(MAX_TRIAL), &mut |_| {}, cancellation)
                 .await;
-            let round = round.map_err(|problem| match problem {
-                Problem::TooLong | Problem::CutOff => Problem::ContextTooSmall,
-                problem => problem,
-            })?;
-            if round
-                .usage
-                .input
-                .is_some_and(|read| read < TRIAL_WORDS as u64)
-            {
-                return Err(Problem::ContextTooSmall);
-            }
-            if round.tool_calls.iter().any(|call| call.name == "begin") {
-                return Ok(());
+            match asked {
+                Ok(round) if round.tool_calls.iter().any(|call| call.name == "begin") => {
+                    return Ok(());
+                }
+                Ok(_) | Err(Problem::CutOff) => {}
+                Err(problem) => return Err(problem),
             }
         }
         Err(Problem::NoToolCalls)
+    }
+
+    /// Only what the server counts matters, not what the model makes of so many words.
+    async fn try_reading(
+        &self,
+        kept: &Kept,
+        cancellation: &CancellationToken,
+    ) -> Result<(), Problem> {
+        let words = "one two ".repeat(TRIAL_WORDS / 2);
+        let messages = [Message::Teacher("Say yes.".into())];
+        let request = trial(&words, &messages, &[]);
+        let mut unheard = |_: &str| {};
+        let limit = Some(MAX_AFTER_READING);
+        let answer = self.listen(kept, &request, limit, &mut unheard, cancellation);
+        let answer = answer.await.map_err(|problem| match problem {
+            // A short request has just worked, so the length is what the server refuses, in whatever words.
+            Problem::TooLong | Problem::Failed => Problem::ContextTooSmall,
+            problem => problem,
+        })?;
+        match (answer.usage.input, answer.end.as_deref()) {
+            (_, None) => Err(Problem::Unreachable),
+            (_, Some("error")) => Err(Problem::ContextTooSmall),
+            (Some(read), _) if read < TRIAL_WORDS as u64 => Err(Problem::ContextTooSmall),
+            _ => Ok(()),
+        }
     }
 
     /// Some servers refuse a picture, others leave it out without a word. So the model has to say what is on it.
@@ -214,13 +230,7 @@ impl Own {
         })];
         let request = trial("You describe pictures.", &messages, &[]);
         match self
-            .ask(
-                kept,
-                &request,
-                Some(TRIAL_ANSWER),
-                &mut |_| {},
-                cancellation,
-            )
+            .ask(kept, &request, Some(MAX_TRIAL), &mut |_| {}, cancellation)
             .await
         {
             Ok(round) => Ok(round.text.to_lowercase().contains("red")),
@@ -253,6 +263,19 @@ impl Own {
         on_text: &mut OnText<'_>,
         cancellation: &CancellationToken,
     ) -> Result<Round, Problem> {
+        let answer = self.listen(kept, request, max_tokens, on_text, cancellation);
+        answer.await?.finished(&kept.id())
+    }
+
+    /// The answer as it came. It can be cut off or empty.
+    async fn listen<'a, 'b>(
+        &self,
+        kept: &Kept,
+        request: &Request<'_>,
+        max_tokens: Option<u32>,
+        on_text: &'a mut OnText<'b>,
+        cancellation: &CancellationToken,
+    ) -> Result<Answer<'a, 'b>, Problem> {
         let mut body = body(kept, request);
         if let Some(max_tokens) = max_tokens {
             body["max_tokens"] = max_tokens.into();
@@ -286,7 +309,7 @@ impl Own {
             }
             answer.accept(&event);
         }
-        answer.finished(&kept.id())
+        Ok(answer)
     }
 
     async fn send(
