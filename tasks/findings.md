@@ -210,6 +210,9 @@ it and `drain-findings.sh` works through it.
 * **Also to judge, from f-20261227-06 (2026-12-28):** one plan for a school year made with a real account. Take a class with a curriculum and a timetable, open "Mein Schuljahr", click "Mit dem Agenten planen", agree, and look at three things: are the sequences and their numbers of lessons what a teacher would choose, does the agent say how many lessons stay free and why, and is the Word file good enough to hand in as a "Stoffverteilungsplan".
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"e8e44f14e4fe95a4818330728473d97b5b313c56a2473179737b6aa56e6c8f92","input_sha256":"99eea7e3c2f40da7ebb7b5bf3a5299939526ed4f5bc7f9b21994dff2bf5d1069","kind":"mutation-receipt","operation":"71883efc76b7cf1a79ab2f421371637b5d38257639d47046540ca44954e2d512","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-06"],"target":"f-20261223-06","v":1} -->
 
+* **To check with a real account (f-20261229-02):** in a class that shares a folder with a parallel one: "Mach das leichter" at a shared file leads to the question "Für beide Klassen oder nur für die 8b?", and "mach das leichter für die 8b" to a file of its own while the shared one stays. After "Mit Parallelklasse teilen", "Material vorschlagen lassen" leads to a plan that leaves tests where they are. The tests with a simulated service only show that the model gets what it needs for it.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"fa45066ada416c2a667375bd9083c31b96849476d3ffa07fbf77f9aaa8c84180","input_sha256":"99e1cc116e084db7e4c7650235327fe05cfc8e813b7fc937cbb95e91ca82f89e","kind":"mutation-receipt","operation":"c24a30086f93406e3fbf902166bc4a538d7e396e3af0070c32b45226c93b1cc1","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-06"],"target":"f-20261223-06","v":1} -->
+
 ---
 
 ## 2026-12-23 — filed through the inbox spool
