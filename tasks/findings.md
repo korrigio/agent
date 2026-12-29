@@ -213,6 +213,9 @@ it and `drain-findings.sh` works through it.
 * **To check with a real account (f-20261229-02):** in a class that shares a folder with a parallel one: "Mach das leichter" at a shared file leads to the question "Für beide Klassen oder nur für die 8b?", and "mach das leichter für die 8b" to a file of its own while the shared one stays. After "Mit Parallelklasse teilen", "Material vorschlagen lassen" leads to a plan that leaves tests where they are. The tests with a simulated service only show that the model gets what it needs for it.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"fa45066ada416c2a667375bd9083c31b96849476d3ffa07fbf77f9aaa8c84180","input_sha256":"99e1cc116e084db7e4c7650235327fe05cfc8e813b7fc937cbb95e91ca82f89e","kind":"mutation-receipt","operation":"c24a30086f93406e3fbf902166bc4a538d7e396e3af0070c32b45226c93b1cc1","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-06"],"target":"f-20261223-06","v":1} -->
 
+* **From f-20261229-03 (2026-12-29), only a real account can show:** whether the agent searches in the files on its own at the right moments ("wie in meinen bisherigen Arbeitsblättern", new material on a known topic) and not before a small correction, whether it takes words that stand in the material, opens what fits, goes on when files are not read yet, and says when scans were not searched.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"fb020f642023873dab97c2e37c0d25d0dc724fa58a3b1634fbf7c6c860ef4a92","input_sha256":"7ddc1e453ce3e35efb742021523d57471390b04482f19930e780830e957412c4","kind":"mutation-receipt","operation":"5c9cdcd8911b8a6ffb72cd2175a491976a5843c33797af6781c241aa91e85c3d","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-06"],"target":"f-20261223-06","v":1} -->
+
 ---
 
 ## 2026-12-23 — filed through the inbox spool
