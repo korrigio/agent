@@ -2407,6 +2407,7 @@ async fn an_own_model_gets_the_chat_in_the_form_of_its_server() {
     assert_eq!(arrived, "Ich rechne.");
     assert!(round.sent_chars() > "Ich rechne.Erst rechnen.".len());
     let result = Message::ToolResult(ToolResult {
+        problem: None,
         call: round.tool_calls[0].id.clone(),
         tool: "run_python".into(),
         text: "42".into(),
@@ -2421,6 +2422,7 @@ async fn an_own_model_gets_the_chat_in_the_form_of_its_server() {
         arguments: "[1".into(),
     }];
     let refused = Message::ToolResult(ToolResult {
+        problem: None,
         call: "call_far_too_long_for_mistral".into(),
         tool: "run_python".into(),
         text: "no object".into(),
@@ -2545,6 +2547,13 @@ async fn an_own_model_is_not_stored_when_its_trial_is_stopped_or_disturbed() {
     assert_eq!(simulated.keys.get("own"), None);
 }
 
+#[test]
+fn a_message_to_felix_names_no_level_that_an_own_model_never_got() {
+    let words = |service| Choice::recommended(service).for_felix();
+    assert_eq!(words(Service::ChatGpt), "gpt-6.3-astra (medium)");
+    assert_eq!(words(Service::Own), "own model");
+}
+
 #[tokio::test]
 async fn what_cannot_be_an_own_model_is_not_even_tried() {
     let simulated = Simulated::start().await;
@@ -2614,6 +2623,7 @@ async fn real_own_server() {
     let call = round.tool_calls[0].clone();
     messages.push(Message::Model(round));
     messages.push(Message::ToolResult(ToolResult {
+        problem: None,
         call: call.id,
         tool: call.name,
         text: "7006652".into(),
