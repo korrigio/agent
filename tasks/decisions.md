@@ -480,3 +480,14 @@ The contract is in `~/.claude/references/findings-ledger-contract.md`. Product d
 * **Reversal path:** `LATEST` in `src/ChatList.tsx`; without `ClassDot` the colours are not shown, and the column in the store does no harm.
 * **Decided by:** Felix, on the recommendation of Claude Code (Opus 5.6), 2026-12-29 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"bc501dfc7a93f121397e3e8879f073169cd93dbbafdaceeed5632db1457d95d4","input_sha256":"17cf65c339ea65fe490cf838658ec810b37ed23dd22d390dccb92cc31b0def06","kind":"mutation-receipt","operation":"15a4dc17dfff80068e5dabbb7b5ce18c0fb61a76bdb27c2c4f37e516dab2f2aa","options":{"section":null},"request_id_sha256":null,"results":["d-20261229-02"],"target":"decisions-ledger","v":1} -->
+
+### d-20261229-03 — Do the tabs show the colour of the class?
+
+* **Question:** Felix, 2026-12-29: "Do you think it would also be sensible to include those colors to the tabs in the header so that I quickly see which tab belongs to which class?"
+* **Governs:** src/TabRow.tsx, src/ActionMenu.tsx, src/ClassDot.tsx, src/style.css
+* **Chosen:** Yes, the same dot as everywhere, between the icon and the name of the tab, and in the list "Alle Tabs". Chats, new chats with a class and the pages of a class have it; everything without a class has none. The name of the class is in the name of the button and appears with the mouse, as in the calendar. The narrowest tab with a dot is 1rem wider, so the name keeps its room.
+* **Rejected:** The dot in the place of the icon (the icon shows whether a chat works or waits). Coloured tabs, stripes or names (they compete with what marks the open tab, see d-20261229-02). The name of the class in the tab (no room).
+* **Reason:** The tabs are where chats of several classes stand side by side, and only the tooltip said to which class each belongs. Felix agreed on 2026-12-29 ("Do everything as you recommend"). Looked at in Chrome, light and dark, with 7 and 14 tabs.
+* **Reversal path:** Take `ClassDot` out of `TabButton` and `ActionMenu`, and the two rules for `.class-dot` in tabs out of `src/style.css`. Nothing is stored.
+* **Decided by:** Felix, on the recommendation of Claude Code (Opus 5.6), 2026-12-29 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"6721103c677dc4863aed016fe9004709c5994919dfce1fe0e9e7feeabce32ff7","input_sha256":"e978ffa4e1c031e37bb49a3b96db487855f7b844728d45d3b57b123d9d1f1047","kind":"mutation-receipt","operation":"d03cc86d3dabe4f132d7d022c10e9d3cf63907a2093e48102b8717d0ca097198","options":{"section":null},"request_id_sha256":null,"results":["d-20261229-03"],"target":"decisions-ledger","v":1} -->
