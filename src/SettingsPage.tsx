@@ -143,14 +143,18 @@ export function SettingsPage(
     <div className="settings">
       <h1>Einstellungen</h1>
       <nav aria-label="Bereiche der Einstellungen">
-        {(Object.keys(POINTS) as Point[]).map((one) => (
-          <BarLink
-            key={one}
-            {...POINTS[one]}
-            isHere={one === point}
-            onClick={() => onPoint(one)}
-          />
-        ))}
+        {(Object.keys(POINTS) as Point[]).map((one) => {
+          const { name, icon: Icon } = POINTS[one];
+          return (
+            <BarLink
+              key={one}
+              icon={<Icon />}
+              name={name}
+              isHere={one === point}
+              onClick={() => onPoint(one)}
+            />
+          );
+        })}
       </nav>
       {section("ai", accounts ? <Accounts {...accounts} /> : noAccounts)}
       {section(

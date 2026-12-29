@@ -29,6 +29,20 @@
   --file-table: light-dark(oklch(0.5 0.12 150), oklch(0.76 0.13 150));
   --file-pdf: light-dark(oklch(0.52 0.18 25), oklch(0.74 0.14 22));
   --file-picture: light-dark(oklch(0.52 0.15 310), oklch(0.77 0.11 310));
+  /* The classes. The first six are those of the subjects on Korrigio's website, `--subject-…-fg` in its globals.css. There they
+     are for text, so pink, green and sky are brighter here in the light. The others are chosen to differ from them. */
+  --class-blue: light-dark(oklch(0.5 0.2 265), oklch(0.72 0.15 265));
+  --class-orange: light-dark(oklch(0.55 0.17 55), oklch(0.81 0.175 70));
+  --class-teal: light-dark(oklch(0.5 0.15 175), oklch(0.75 0.13 175));
+  --class-pink: light-dark(oklch(0.58 0.21 350), oklch(0.79 0.12 350));
+  --class-green: light-dark(oklch(0.52 0.15 142), oklch(0.79 0.12 135));
+  --class-sky: light-dark(oklch(0.62 0.13 225), oklch(0.79 0.12 220));
+  --class-violet: light-dark(oklch(0.5 0.2 305), oklch(0.7 0.17 305));
+  --class-red: light-dark(oklch(0.55 0.21 25), oklch(0.68 0.2 25));
+  --class-lime: light-dark(oklch(0.61 0.17 125), oklch(0.88 0.2 125));
+  --class-yellow: light-dark(oklch(0.62 0.13 90), oklch(0.88 0.16 98));
+  --class-brown: light-dark(oklch(0.43 0.08 55), oklch(0.6 0.08 55));
+  --class-grey: light-dark(oklch(0.55 0.01 185), oklch(0.75 0.01 185));
   /* A page of a document is white, also in the dark. */
   --paper: white;
   --on-paper: black;
@@ -177,6 +191,65 @@ button:is(:disabled, [aria-disabled="true"]) {
   grid-template-columns: minmax(0, 1fr);
   gap: 0.125rem;
   align-content: start;
+}
+
+/* The colour of a class, beside its name. It stays when the system replaces all colours by a few. */
+.class-dot {
+  display: inline-block;
+  flex: none;
+  width: 0.625rem;
+  height: 0.625rem;
+  margin-right: 0.375rem;
+  border-radius: 50%;
+  forced-color-adjust: none;
+}
+
+.class-dot.blue {
+  background: var(--class-blue);
+}
+
+.class-dot.orange {
+  background: var(--class-orange);
+}
+
+.class-dot.teal {
+  background: var(--class-teal);
+}
+
+.class-dot.sky {
+  background: var(--class-sky);
+}
+
+.class-dot.red {
+  background: var(--class-red);
+}
+
+.class-dot.lime {
+  background: var(--class-lime);
+}
+
+.class-dot.violet {
+  background: var(--class-violet);
+}
+
+.class-dot.green {
+  background: var(--class-green);
+}
+
+.class-dot.pink {
+  background: var(--class-pink);
+}
+
+.class-dot.yellow {
+  background: var(--class-yellow);
+}
+
+.class-dot.brown {
+  background: var(--class-brown);
+}
+
+.class-dot.grey {
+  background: var(--class-grey);
 }
 
 /* The name of a button that is only an icon. */
@@ -534,6 +607,19 @@ small {
   color: var(--ink-soft);
 }
 
+/* In the place of an icon. */
+:is(.bar-link, .title) > .class-dot {
+  margin: 0 0.25rem;
+}
+
+.bar-link > .class-dot {
+  align-self: center;
+}
+
+.title > .class-dot {
+  margin-top: 0.5625rem;
+}
+
 .bar-link[aria-current],
 .bar-link[aria-current] > .lucide {
   color: var(--teal);
@@ -560,6 +646,17 @@ small {
 .open-class > :not(.title, .bar-links) {
   margin-right: 0.5rem;
   margin-left: 0.5rem;
+}
+
+/* What belongs to the class as a whole stands apart from its chats. */
+.open-class > section + .bar-links {
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--edge);
+}
+
+.title > button.icon[aria-current] {
+  color: var(--teal);
+  background: var(--tint);
 }
 
 .title {
@@ -648,8 +745,8 @@ mark {
   padding: 0.625rem 1rem;
 }
 
-/* Chats: the state as an icon, the name, and below it one line. What can be done with a chat lies over the end of this
-   line as soon as the mouse or the keyboard is there. */
+/* Chats: the state as an icon and the name in one line, and in the list of all classes the class below it. What can be done
+   with a chat lies over the end of the last line as soon as the mouse or the keyboard is there. */
 .chats {
   margin: 0.25rem -0.5rem 0;
 }
@@ -667,7 +764,7 @@ mark {
 
 .chats .managed > button {
   display: grid;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 0 0.5rem;
   align-items: center;
   width: 100%;
@@ -681,21 +778,17 @@ mark {
 }
 
 .chats strong {
-  display: -webkit-box;
   overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
   font-weight: 400;
   line-height: 1.35;
-  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.chats strong > .lucide {
+/* It is open in a tab. */
+.chats strong + .lucide {
   width: 0.875rem;
   height: 0.875rem;
-  margin-left: 0.375rem;
-  vertical-align: -0.125rem;
-  color: var(--ink-soft);
 }
 
 .chats .new strong {
@@ -706,10 +799,10 @@ mark {
   color: var(--ink-soft);
 }
 
-.chats .managed > button > span {
+.chats .managed > button > span:not(.tip) {
   display: flex;
   flex-wrap: wrap;
-  grid-column: 2;
+  grid-column: 2 / -1;
   column-gap: 0.75rem;
   font-size: 0.8125rem;
   color: var(--ink-soft);
@@ -720,7 +813,7 @@ mark {
 }
 
 .chats :is(.asks, .new, .working) em,
-.chats .managed > :is(.asks, .new, .working) > .lucide {
+.chats .managed > :is(.asks, .new, .working) > .lucide:first-child {
   color: var(--teal);
 }
 
@@ -728,7 +821,7 @@ mark {
   font-weight: 600;
 }
 
-:is(.chats .working, .tab .working, .actions-menu > .working, .official .loading, .status) > .lucide {
+:is(.chats .working, .tab .working, .actions-menu > .working, .official .loading, .status) > .lucide:first-child {
   animation: turn 1.6s linear infinite;
 }
 
@@ -739,7 +832,7 @@ mark {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :is(.chats .working, .tab .working, .actions-menu > .working, .official .loading, .status) > .lucide {
+  :is(.chats .working, .tab .working, .actions-menu > .working, .official .loading, .status) > .lucide:first-child {
     animation: none;
   }
 }
@@ -768,6 +861,13 @@ mark {
 .chats button.icon {
   width: 1.5rem;
   height: 1.5rem;
+}
+
+/* Without a mouse the two buttons are always there, so the name ends before them. */
+@media not (hover: hover) {
+  .open-class .chats .managed > button {
+    padding-right: 3.75rem;
+  }
 }
 
 @media (hover: hover) {
@@ -1333,6 +1433,56 @@ button.more {
   width: 100%;
 }
 
+.colours {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 2rem));
+  width: 100%;
+  gap: 0.25rem;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+
+.colours legend {
+  padding: 0 0 0.25rem;
+}
+
+.edit .colours label {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  border: 2px solid transparent;
+  border-radius: 50%;
+}
+
+.edit .colours label:hover {
+  background: var(--tint);
+}
+
+.edit .colours label:has(:checked) {
+  border-color: var(--ink);
+}
+
+.edit .colours label:has(:focus-visible) {
+  outline: 3px solid var(--ring);
+}
+
+/* The whole circle is the button. It still can be reached and read out. */
+.colours input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  cursor: pointer;
+  opacity: 0;
+}
+
+.colours .class-dot {
+  width: 65%;
+  height: 65%;
+  margin: 0;
+}
+
 .edit section > h2 {
   font-size: 1rem;
   color: var(--ink);
@@ -1755,7 +1905,8 @@ button.more {
   margin-left: 0;
 }
 
-.finished {
+/* Not a chat that is finished, whose row has this class too. */
+label.finished {
   display: flex;
   gap: 0.375rem;
   align-items: center;
@@ -1781,6 +1932,10 @@ button.more {
 
 .went > button > .lucide {
   color: var(--teal);
+}
+
+.went .class-dot {
+  margin: 0;
 }
 
 .went > button[aria-expanded="true"] {
@@ -3443,7 +3598,12 @@ progress {
   background: color-mix(in oklch, var(--teal) 85%, var(--ink));
 }
 
-.calendar .event > span {
+/* On the filled background of an exam a dot needs an edge. */
+.calendar .event.exam > .class-dot {
+  box-shadow: 0 0 0 1.5px var(--on-teal);
+}
+
+.calendar .event > span:not(.class-dot) {
   margin-right: 0.25rem;
 }
 

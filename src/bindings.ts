@@ -11,6 +11,7 @@ export const commands = {
 	/** Makes a class with a folder that the teacher chooses. Returns nothing when they cancel. */
 	createClass: (options?: InvokeOptions) => typedError<Class_Serialize | null, Problem>(__TAURI_INVOKE("create_class", undefined, options)),
 	renameClass: (_class: number, name: string, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("rename_class", { class: _class, name }, options)),
+	colourClass: (_class: number, colour: Colour, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("colour_class", { class: _class, colour }, options)),
 	/**
 	 * Forgets the class, its dates and what the agent remembers about it. Its files stay where they are, and its chats go on without a
 	 * class.
@@ -634,6 +635,7 @@ export type ClassCurricula_Serialize = {
 export type Class_Deserialize = {
 	id: number,
 	name: string,
+	colour: Colour,
 	/**  At least one. None of them lies inside another one. */
 	folders: LinkedFolder_Deserialize[],
 };
@@ -641,9 +643,16 @@ export type Class_Deserialize = {
 export type Class_Serialize = {
 	id: number,
 	name: string,
+	colour: Colour,
 	/**  At least one. None of them lies inside another one. */
 	folders: LinkedFolder_Serialize[],
 };
+
+/**
+ *  What tells the classes apart at a glance. How each one looks is in `src/style.css`. Classes get them in this order.
+ *  Teal comes late, because in the window it also means what is open and what the teacher can do.
+ */
+export type Colour = "blue" | "orange" | "pink" | "green" | "violet" | "yellow" | "sky" | "red" | "brown" | "teal" | "lime" | "grey";
 
 /**  What a change of the agent has made different in a document. */
 export type Comparison = Comparison_Serialize | Comparison_Deserialize;

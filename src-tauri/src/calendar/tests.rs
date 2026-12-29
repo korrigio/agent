@@ -12,20 +12,12 @@ use tempfile::TempDir;
 use tokio::sync::Notify;
 
 use super::holidays::{MAX_ANSWER, is_current, read};
+use super::timetable::tests::classes;
 use super::*;
 use crate::key_store::Memory;
 
 const CLASS: u32 = 1;
 const OTHER: u32 = 2;
-
-fn classes(ids: &[u32]) -> Vec<Class> {
-    let class = |id: &u32| Class {
-        id: *id,
-        name: format!("Klasse {id}"),
-        folders: Vec::new(),
-    };
-    ids.iter().map(class).collect()
-}
 
 fn closed(data: &Path, service: &str) -> Calendar {
     Calendar::at(data.into(), Arc::new(Memory::default()), service, None)

@@ -2,14 +2,13 @@ import {
   CalendarDays,
   CircleQuestionMark,
   FolderPlus,
-  type LucideIcon,
   MessageSquare,
   Settings,
-  Users,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import type { ChatEntry_Serialize as ChatEntry, Class_Serialize as Class } from "./bindings.ts";
 import { LatestChats } from "./ChatList.tsx";
+import { ClassDot } from "./ClassDot.tsx";
 import { FoundChats, useChatSearch } from "./ChatSearch.tsx";
 import { NewVersion } from "./NewVersion.tsx";
 import { SearchField } from "./SearchField.tsx";
@@ -42,21 +41,31 @@ export function Bar(
   },
 ) {
   const { classNames, onGo, onOpenChat, onDeleted, onCreate } = actions;
-  const link = (icon: LucideIcon, name: string, to: View, isHere = view.kind === to.kind) => (
-    <BarLink icon={icon} name={name} isHere={isHere} onClick={() => onGo(to)} />
+  const link = (icon: ReactNode, name: string, to: View) => (
+    <BarLink
+      icon={icon}
+      name={name}
+      isHere={view.kind === to.kind}
+      onClick={() => onGo(to)}
+    />
   );
-  const row = (classId: number | null, icon: LucideIcon, name: string) => (
+  const row = (classId: number | null, name: string) => (
     <li key={classId}>
-      {open?.classId === classId
-        ? open.contents
-        : link(icon, name, { kind: "chat", classId, chat: null }, false)}
+      {open?.classId === classId ? open.contents : (
+        <BarLink
+          icon={classId === null ? <MessageSquare /> : <ClassDot classId={classId} />}
+          name={name}
+          isHere={false}
+          onClick={() => onGo({ kind: "chat", classId, chat: null })}
+        />
+      )}
     </li>
   );
   const { words, setWords, isSearching, ...search } = useChatSearch();
   return (
     <aside className="bar">
       <nav aria-label="Kalender">
-        {link(CalendarDays, "Kalender", { kind: "calendar" })}
+        {link(<CalendarDays />, "Kalender", { kind: "calendar" })}
       </nav>
       <SearchField
         label="Chats durchsuchen"
@@ -95,9 +104,9 @@ export function Bar(
                 </button>
               </div>
               <ul className="classes">
-                {classes.map(({ id, name }) => row(id, Users, name))}
+                {classes.map(({ id, name }) => row(id, name))}
                 {(open?.classId === null || chats.some((chat) => chat.class === null)) &&
-                  row(null, MessageSquare, "Ohne Klasse")}
+                  row(null, "Ohne Klasse")}
               </ul>
             </section>
           )}
@@ -105,16 +114,17 @@ export function Bar(
       </div>
       <nav aria-label="App">
         <NewVersion update={update} />
-        {link(Settings, "Einstellungen", { kind: "settings" })}
-        {link(CircleQuestionMark, "So funktioniert's", { kind: "help" })}
+        {link(<Settings />, "Einstellungen", { kind: "settings" })}
+        {link(<CircleQuestionMark />, "So funktioniert's", { kind: "help" })}
       </nav>
     </aside>
   );
 }
 
-/** Leads to another page, or to another point of the settings. */
-export function BarLink({ icon: Icon, name, isHere, onClick }: {
-  icon: LucideIcon;
+/** A line of the bar or of the menu of the settings, which leads to something else. */
+export function BarLink({ icon, name, isHere, onClick }: {
+  /** An icon, or the dot of a class. */
+  icon: ReactNode;
   name: string;
   /** The teacher looks at it now. */
   isHere: boolean;
@@ -127,7 +137,7 @@ export function BarLink({ icon: Icon, name, isHere, onClick }: {
       aria-current={isHere ? "page" : undefined}
       onClick={onClick}
     >
-      <Icon />
+      {icon}
       <span>{name}</span>
     </button>
   );

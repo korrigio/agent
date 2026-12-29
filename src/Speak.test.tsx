@@ -8,7 +8,12 @@ import { explainDictation, FAILED } from "./problems.ts";
 import { insertAt } from "./useSpeech.ts";
 
 const SIZE = 671_607_391;
-const CLASS = { id: 7, name: "8b", folders: [{ name: "8b", location: "/home/ada/8b" }] };
+const CLASS = {
+  id: 7,
+  name: "8b",
+  colour: "blue",
+  folders: [{ name: "8b", location: "/home/ada/8b" }],
+};
 
 let calls: [string, Record<string, unknown>][];
 /** The model for speech is there. */

@@ -11,12 +11,14 @@ import {
 import { useState } from "react";
 import type { ChatEntry_Serialize as ChatEntry, ChatState } from "./bindings.ts";
 import { ChatActions } from "./ChatActions.tsx";
+import { ClassDot } from "./ClassDot.tsx";
 import { shortTime } from "./Files.tsx";
+import { useTip } from "./useTip.tsx";
 
 /** So many chats of a class are visible at first. */
 const FIRST = 3;
 /** So many of the latest chats the bar shows, and older ones that are active. */
-const LATEST = 8;
+const LATEST = 4;
 
 export const STATES: Record<ChatState, { icon: LucideIcon; word: string }> = {
   working: { icon: LoaderCircle, word: "Arbeitet" },
@@ -47,40 +49,19 @@ export function ChatList({ chats, first = FIRST, open, inTabs, classNames, onOpe
   return (
     <>
       <ul className="chats">
-        {visible.map((chat) => {
-          // What the teacher sees right now is not new.
-          const isNew = chat.isNew && chat.id !== open;
-          const className = classNames && chat.class !== null && classNames.get(chat.class);
-          const { icon: Icon, word } = STATES[chat.state];
-          return (
-            <li key={chat.id}>
-              <ChatActions chat={chat} onDeleted={() => onDeleted(chat.id)}>
-                <button
-                  type="button"
-                  aria-current={chat.id === open ? "page" : undefined}
-                  className={isNew ? `plain ${chat.state} new` : `plain ${chat.state}`}
-                  onClick={() => onOpen(chat)}
-                >
-                  <Icon />
-                  <strong>
-                    {chat.name}
-                    {inTabs.has(chat.id) && (
-                      <>
-                        {" "}
-                        <AppWindow aria-label="In einem Tab offen" role="img" />
-                      </>
-                    )}
-                  </strong>
-                  <span>
-                    <em>{isNew && "Neu: "}{word}</em>
-                    {className && <span>{className}</span>}
-                    {chat.at !== null && <time>{shortTime(chat.at)}</time>}
-                  </span>
-                </button>
-              </ChatActions>
-            </li>
-          );
-        })}
+        {visible.map((chat) => (
+          <li key={chat.id}>
+            <ChatActions chat={chat} onDeleted={() => onDeleted(chat.id)}>
+              <ChatRow
+                chat={chat}
+                isOpen={chat.id === open}
+                isInTab={inTabs.has(chat.id)}
+                classNames={classNames}
+                onOpen={() => onOpen(chat)}
+              />
+            </ChatActions>
+          </li>
+        ))}
       </ul>
       {(hidden > 0 || all) && (
         <button
@@ -94,6 +75,59 @@ export function ChatList({ chats, first = FIRST, open, inTabs, classNames, onOpe
         </button>
       )}
     </>
+  );
+}
+
+/** The name of a chat in one line. Where chats of several classes stand together, the class and what the teacher has to know follow. */
+function ChatRow({ chat, isOpen, isInTab, classNames, onOpen }: {
+  chat: ChatEntry;
+  isOpen: boolean;
+  isInTab: boolean;
+  classNames?: Map<number, string>;
+  onOpen: () => void;
+}) {
+  // What the teacher sees right now is not new.
+  const isNew = chat.isNew && !isOpen;
+  const { icon: Icon, word } = STATES[chat.state];
+  const state = isNew ? `Neu: ${word}` : word;
+  const className = classNames &&
+    (chat.class === null ? "Ohne Klasse" : classNames.get(chat.class));
+  const facts = [
+    chat.name,
+    className,
+    state,
+    chat.at !== null && shortTime(chat.at),
+    isInTab && "in einem Tab offen",
+  ].filter(Boolean);
+  const { tip, hide, reached } = useTip(facts.join(" · "));
+  return (
+    <button
+      type="button"
+      aria-label={facts.join(", ")}
+      aria-current={isOpen ? "page" : undefined}
+      className={isNew ? `plain ${chat.state} new` : `plain ${chat.state}`}
+      {...reached}
+      onClick={() => {
+        hide();
+        onOpen();
+      }}
+    >
+      <Icon />
+      <strong>{chat.name}</strong>
+      {isInTab && <AppWindow />}
+      {classNames && (
+        <span>
+          {className && (
+            <span>
+              <ClassDot classId={chat.class} />
+              {className}
+            </span>
+          )}
+          {isActive({ ...chat, isNew }) && <em>{state}</em>}
+        </span>
+      )}
+      {tip}
+    </button>
   );
 }
 

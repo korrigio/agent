@@ -17,7 +17,7 @@ export function NewVersion({ update }: { update: Update }) {
   return (
     <>
       <BarLink
-        icon={Download}
+        icon={<Download />}
         name="Neue Version verfügbar"
         isHere={false}
         onClick={() => setIsOpen(true)}

@@ -692,6 +692,7 @@ fn refuses_a_database_that_the_app_has_not_written() {
             HISTORY,
             "PRAGMA foreign_keys = OFF; DELETE FROM classes".into(),
         ),
+        (HISTORY, "UPDATE classes SET colour = 'teal; x'".into()),
         (HISTORY, "DROP TABLE entries".into()),
         (HISTORY, "PRAGMA user_version = 0".into()),
         (CHATS, "UPDATE chats SET key = '../a'".into()),
@@ -774,8 +775,12 @@ fn refuses_a_database_that_the_app_has_not_written() {
         (CALENDAR, "UPDATE sequences SET lessons = 0".into()),
         (CALENDAR, "UPDATE plans SET begins = 'bald'".into()),
     ];
-    let newer = [(HISTORY, 4), (CHATS, 13), (CALENDAR, 7)]
-        .map(|(store, format)| (store, format!("PRAGMA user_version = {format}")));
+    let newer = [
+        (HISTORY, files::HISTORY_FORMAT),
+        (CHATS, agent::CHATS_FORMAT),
+        (CALENDAR, crate::calendar::FORMAT),
+    ]
+    .map(|(store, format)| (store, format!("PRAGMA user_version = {}", format + 1)));
     let damaged = damaged.into_iter().map(|it| (it, BackupProblem::Damaged));
     let all = damaged.chain(newer.into_iter().map(|it| (it, BackupProblem::Newer)));
     // One desk for all of them would keep the changes.

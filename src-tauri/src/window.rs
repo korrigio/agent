@@ -28,7 +28,7 @@ use crate::calendar::{
 use crate::copying::Copying;
 use crate::feedback::{self, Feedback, FeedbackProblem};
 use crate::files::{
-    Class, Entry, FileService, Listing, MissingFolder, Problem, Version, find_missing,
+    Class, Colour, Entry, FileService, Listing, MissingFolder, Problem, Version, find_missing,
 };
 use crate::intake::{self, Drag, Drops, FileSource};
 use crate::messages::Clicks;
@@ -101,6 +101,13 @@ pub async fn create_class(
 pub async fn rename_class(files: Service<'_>, class: u32, name: String) -> Result<(), Problem> {
     files
         .with(move |files| files.rename_class(class, &name))
+        .await
+}
+
+#[tauri::command]
+pub async fn colour_class(files: Service<'_>, class: u32, colour: Colour) -> Result<(), Problem> {
+    files
+        .with(move |files| files.colour_class(class, colour))
         .await
 }
 

@@ -2058,6 +2058,64 @@ fn names_classes_and_folders() {
     assert_eq!(school.folders(class).len(), 3);
 }
 
+fn colours(school: &School) -> Vec<Colour> {
+    let classes = school.files.classes().unwrap();
+    classes.iter().map(|class| class.colour).collect()
+}
+
+/// A class for each of these folders.
+fn with_classes(names: &[&str]) -> School {
+    let files: Vec<String> = names.iter().map(|name| format!("{name}/a")).collect();
+    let files: Vec<_> = files.iter().map(|file| (&**file, "")).collect();
+    let mut school = School::new(&files);
+    for name in names {
+        school.class(&[name]);
+    }
+    school
+}
+
+#[test]
+fn every_class_has_a_colour_of_its_own_that_the_teacher_can_change() {
+    use Colour::*;
+    let names: Vec<String> = (0..13).map(|number| format!("{number} Mathe")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let mut school = with_classes(&names);
+    let mut all = colours(&school);
+    assert_eq!(all[..3], [Blue, Orange, Pink]);
+    // Only with more classes than colours there is one twice.
+    assert_eq!(all.pop(), Some(Blue));
+    let is_new = |(index, colour): (usize, &Colour)| !all[..index].contains(colour);
+    assert!(all.iter().enumerate().all(is_new), "{all:?}");
+
+    let ids: Vec<u32> = (school.files.classes().unwrap().iter())
+        .map(|class| class.id)
+        .collect();
+    // The colour of a class that is gone is free again.
+    school.files.remove_class(ids[2]).unwrap();
+    school.files.remove_class(ids[12]).unwrap();
+    school.class(&["2 Mathe"]);
+    assert_eq!(colours(&school).last(), Some(&Pink));
+    // Violet would be the next one, but the teacher takes it for the class with teal, which is free then.
+    school.files.remove_class(ids[4]).unwrap();
+    school.files.colour_class(ids[9], Violet).unwrap();
+    school.files.rename_class(ids[9], "Chor").unwrap();
+    school.class(&["4 Mathe"]);
+    assert_eq!(colours(&school).last(), Some(&Teal));
+    let unknown = school.files.colour_class(99, Blue);
+    assert_eq!(unknown, Err(Problem::Unknown));
+    let school = school.restart();
+    assert_eq!(school.files.class(ids[9]).unwrap().colour, Violet);
+}
+
+#[test]
+fn gives_colours_to_the_classes_from_before() {
+    let school = with_classes(&["a", "b", "c"]);
+    let back = "ALTER TABLE classes DROP COLUMN colour; PRAGMA user_version = 3;";
+    school.files.history.database.execute_batch(back).unwrap();
+    let expected = [Colour::Blue, Colour::Orange, Colour::Pink];
+    assert_eq!(colours(&school.restart()), expected);
+}
+
 /// As the first version of the app left it: with one chosen folder, and answers that name their folder.
 #[test]
 fn converts_the_history_of_the_first_version() {
@@ -2924,7 +2982,7 @@ fn converts_the_history_from_before_the_pdfs() {
     save(&mut files, vec![edit("a.docx", "1", "2")]).unwrap();
     drop(files);
     let database = rusqlite::Connection::open(desk.data.path().join("history.db")).unwrap();
-    let back = "DROP TABLE pdfs; PRAGMA user_version = 2;";
+    let back = "DROP TABLE pdfs; ALTER TABLE classes DROP COLUMN colour; PRAGMA user_version = 2;";
     database.execute_batch(back).unwrap();
     drop(database);
     let mut files = desk.open().unwrap();

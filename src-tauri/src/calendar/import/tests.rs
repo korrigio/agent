@@ -10,6 +10,7 @@ use tempfile::TempDir;
 use tokio::sync::Notify;
 
 use super::*;
+use crate::files::Colour;
 use crate::key_store::{Memory, refused};
 
 const SECRET: &str = "stunden-geheim";
@@ -375,6 +376,7 @@ fn classes() -> Vec<Class> {
     let class = |(id, name): (u32, &str)| Class {
         id,
         name: name.into(),
+        colour: Colour::default(),
         folders: Vec::new(),
     };
     [(1, "8b Geografie"), (2, "9c Mathe")].map(class).into()

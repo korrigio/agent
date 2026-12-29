@@ -27,8 +27,8 @@ const NO_TIMETABLE: Timetable = {
 };
 
 const classes = [
-  { id: 7, name: "8b Geografie", folders: [] },
-  { id: 2, name: "10c Mathe", folders: [] },
+  { id: 7, name: "8b Geografie", colour: "blue" as const, folders: [] },
+  { id: 2, name: "10c Mathe", colour: "orange" as const, folders: [] },
 ];
 const event = (id: number, title: string, rest: Partial<EventDetails> = {}): CalendarEvent => ({
   id,

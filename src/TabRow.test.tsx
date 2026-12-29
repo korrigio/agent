@@ -12,8 +12,8 @@ import type {
 } from "./bindings.ts";
 import { talk } from "./testChat.ts";
 
-const geography: Class = { id: 7, name: "8b Geografie", folders: [] };
-const maths: Class = { id: 2, name: "10c Mathe", folders: [] };
+const geography: Class = { id: 7, name: "8b Geografie", colour: "blue", folders: [] };
+const maths: Class = { id: 2, name: "10c Mathe", colour: "orange", folders: [] };
 const SETTINGS: Settings = {
   introduced: true,
   newChats: null,
@@ -185,8 +185,10 @@ test("each chat has a tab, and one that is open already is only shown", async ()
   // The bar has the class of the open chat, and marks the chats with a tab.
   expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("10c Mathe");
   const latest = within(screen.getByRole("region", { name: "Letzte Chats" }));
-  expect(latest.getAllByRole("button", { name: /^Chat \d In einem Tab offen/ }).length).toBe(2);
-  expect(latest.getByRole("button", { name: /^Chat 3/ }).textContent).not.toMatch(/Tab/);
+  expect(latest.getAllByRole("button", { name: /^Chat \d, .*, in einem Tab offen$/ }).length).toBe(
+    2,
+  );
+  expect(latest.getByRole("button", { name: /^Chat 3/ }).ariaLabel).not.toMatch(/Tab/);
 });
 
 test("a tab shows what its chat is doing", async () => {

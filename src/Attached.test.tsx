@@ -25,7 +25,12 @@ import { explainRefused } from "./problems.ts";
 const SMALL = "data:image/jpeg;base64,AA";
 const PHOTO: WaitingFile = { id: 1, name: "Tafel.jpg", preview: SMALL };
 const SHEET: WaitingFile = { id: 2, name: "Blatt.docx", preview: null };
-const CLASS = { id: 7, name: "8b", folders: [{ name: "8b", location: "/home/ada/8b" }] };
+const CLASS = {
+  id: 7,
+  name: "8b",
+  colour: "blue",
+  folders: [{ name: "8b", location: "/home/ada/8b" }],
+};
 
 let calls: [string, Record<string, unknown>][];
 /** What the app answers when files are added, one after the other. */

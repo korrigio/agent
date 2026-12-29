@@ -8,8 +8,7 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use rusqlite::types::{Assign, FromSql, FromSqlError, FromSqlResult, ValueRef};
-use rusqlite::{Connection, OptionalExtension, Row, ToSql, params};
+use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -18,7 +17,7 @@ use specta::Type;
 use super::classes::{self, Class};
 use super::{Problem, disk, pdfs};
 
-/// Format 1. `classes::convert` and `pdfs::TABLE` make the current one from it, also for a new database.
+/// Format 1. `classes::convert`, `pdfs::TABLE` and `classes::convert_to_colours` make the current one from it, also for a new database.
 const TABLES: &str = "
 BEGIN;
 CREATE TABLE folder (path TEXT NOT NULL);
@@ -48,7 +47,7 @@ COMMIT;
 const KEPT_SECONDS: u32 = 400 * 24 * 60 * 60;
 
 /// What `History::open` makes and converts to.
-pub const FORMAT: i32 = 3;
+pub const FORMAT: i32 = 4;
 
 pub struct History {
     pub(super) database: Connection,
@@ -94,22 +93,25 @@ impl fmt::Display for Seen {
 /// Gives an enum without contents the same names in the database as in the window.
 macro_rules! stored_as_text {
     ($type:ty) => {
-        impl ToSql for $type {
-            fn to_sql(&self, target: Assign) -> rusqlite::Result<()> {
+        impl rusqlite::ToSql for $type {
+            fn to_sql(&self, target: rusqlite::types::Assign) -> rusqlite::Result<()> {
                 match serde_json::to_value(self) {
                     Ok(serde_json::Value::String(name)) => name.to_sql(target),
                     other => unreachable!("not a plain name: {other:?}"),
                 }
             }
         }
-        impl FromSql for $type {
-            fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
+        impl rusqlite::types::FromSql for $type {
+            fn column_result(
+                value: rusqlite::types::ValueRef<'_>,
+            ) -> rusqlite::types::FromSqlResult<Self> {
                 serde_json::from_value(value.as_str()?.into())
-                    .map_err(|error| FromSqlError::Other(error.into()))
+                    .map_err(|error| rusqlite::types::FromSqlError::Other(error.into()))
             }
         }
     };
 }
+pub(super) use stored_as_text;
 
 /// What happened to a document.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Type)]
@@ -292,6 +294,9 @@ impl History {
         }
         if format < 3 {
             database.execute_batch(pdfs::TABLE)?;
+        }
+        if format < 4 {
+            classes::convert_to_colours(&mut database)?;
         }
         Ok(Self { database, versions })
     }

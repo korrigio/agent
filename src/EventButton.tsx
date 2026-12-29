@@ -1,4 +1,5 @@
 import type { CalendarEvent_Serialize as CalendarEvent, Mark } from "./bindings.ts";
+import { ClassDot } from "./ClassDot.tsx";
 import { beginOn, whenOf } from "./days.ts";
 import { inWords, ReadinessMark, readinessOf } from "./Prepared.tsx";
 
@@ -25,6 +26,7 @@ export function EventButton({ event, day, className, marks, onEdit }: {
       title={about}
       onClick={() => onEdit(event)}
     >
+      <ClassDot classId={event.details.class} />
       {begin && <span>{begin}</span>}
       <ReadinessMark readiness={readiness} />
       {title}

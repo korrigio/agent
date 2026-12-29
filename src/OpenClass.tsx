@@ -1,11 +1,4 @@
-import {
-  Brain,
-  CalendarRange,
-  GraduationCap,
-  MessageSquarePlus,
-  SquarePen,
-  Users,
-} from "lucide-react";
+import { Brain, CalendarRange, GraduationCap, SquarePen } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
   type ChatEntry_Serialize as ChatEntry,
@@ -14,8 +7,10 @@ import {
 } from "./bindings.ts";
 import { BarLink } from "./Bar.tsx";
 import { ChatList, latestOf } from "./ChatList.tsx";
+import { ClassDot } from "./ClassDot.tsx";
 import { EditClass } from "./EditClass.tsx";
 import { IconButton } from "./IconButton.tsx";
+import { NewChatButton } from "./NewChatButton.tsx";
 import { ask, explain } from "./problems.ts";
 import type { View } from "./tabs.ts";
 import { changeAnd, useAction } from "./useAction.ts";
@@ -46,7 +41,7 @@ export function OpenClass({ known, isNew, page, onChanged, onRemoved, ...props }
   onChanged: () => Promise<void>;
   onRemoved: () => void;
 } & OpenProps) {
-  const { id, name, folders } = known;
+  const { id, name, colour, folders } = known;
   const { chats, chat, inTabs, onGo, onOpenChat, onDeleted } = props;
   const [editing, setEditing] = useState(isNew);
   const [naming, setNaming] = useState(isNew);
@@ -76,8 +71,11 @@ export function OpenClass({ known, isNew, page, onChanged, onRemoved, ...props }
   return (
     <div className="open-class" aria-busy={busy}>
       <div className="title" ref={title}>
-        <Users />
+        <ClassDot classId={id} />
         <h1>{name}</h1>
+        {!editing && (
+          <NewChatButton classId={id} isHere={chat === null && page === null} onGo={onGo} />
+        )}
         <IconButton
           icon={SquarePen}
           name="Klasse bearbeiten"
@@ -95,6 +93,7 @@ export function OpenClass({ known, isNew, page, onChanged, onRemoved, ...props }
         ? (
           <EditClass
             name={name}
+            colour={colour}
             folders={folders}
             naming={naming}
             busy={busy || agentWorks}
@@ -103,6 +102,7 @@ export function OpenClass({ known, isNew, page, onChanged, onRemoved, ...props }
                 setEditing(false);
                 setNaming(false);
               })}
+            onColour={(colour) => change(() => commands.colourClass(id, colour))}
             onLink={() => change(() => commands.linkFolder(id))}
             onUnlink={(folder) => change(() => commands.unlinkFolder(id, folder))}
             onRemove={remove}
@@ -110,35 +110,8 @@ export function OpenClass({ known, isNew, page, onChanged, onRemoved, ...props }
         )
         : (
           <>
-            <div className="bar-links">
-              <BarLink
-                icon={MessageSquarePlus}
-                name="Neuer Chat"
-                isHere={chat === null && page === null}
-                onClick={() => onGo({ kind: "chat", classId: id, chat: null })}
-              />
-              <BarLink
-                icon={Brain}
-                name="Gedächtnis"
-                isHere={page === "notes"}
-                onClick={() => onGo({ kind: "notes", classId: id })}
-              />
-              <BarLink
-                icon={GraduationCap}
-                name="Lehrplan"
-                isHere={page === "curriculum"}
-                onClick={() => onGo({ kind: "curriculum", classId: id })}
-              />
-              <BarLink
-                icon={CalendarRange}
-                name="Mein Schuljahr"
-                isHere={page === "year"}
-                onClick={() => onGo({ kind: "year", classId: id })}
-              />
-            </div>
             {own.length > 0 && (
               <section aria-label="Chats">
-                <h2>Chats</h2>
                 <ChatList
                   chats={own}
                   open={chat}
@@ -148,6 +121,26 @@ export function OpenClass({ known, isNew, page, onChanged, onRemoved, ...props }
                 />
               </section>
             )}
+            <div className="bar-links">
+              <BarLink
+                icon={<Brain />}
+                name="Gedächtnis"
+                isHere={page === "notes"}
+                onClick={() => onGo({ kind: "notes", classId: id })}
+              />
+              <BarLink
+                icon={<GraduationCap />}
+                name="Lehrplan"
+                isHere={page === "curriculum"}
+                onClick={() => onGo({ kind: "curriculum", classId: id })}
+              />
+              <BarLink
+                icon={<CalendarRange />}
+                name="Mein Schuljahr"
+                isHere={page === "year"}
+                onClick={() => onGo({ kind: "year", classId: id })}
+              />
+            </div>
           </>
         )}
     </div>

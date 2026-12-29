@@ -1,13 +1,13 @@
-import { FolderInput, MessageSquare, MessageSquarePlus } from "lucide-react";
+import { FolderInput, MessageSquare } from "lucide-react";
 import { useState } from "react";
 import {
   type ChatEntry_Serialize as ChatEntry,
   type Class_Serialize as Class,
   commands,
 } from "./bindings.ts";
-import { BarLink } from "./Bar.tsx";
 import { ChatList } from "./ChatList.tsx";
 import { ClassMenu } from "./ClassMenu.tsx";
+import { NewChatButton } from "./NewChatButton.tsx";
 import type { OpenProps } from "./OpenClass.tsx";
 import { ask, explain } from "./problems.ts";
 import { useAction } from "./useAction.ts";
@@ -22,22 +22,14 @@ export function LooseChats({ classes, ...props }: { classes: Class[] } & OpenPro
       <div className="title">
         <MessageSquare />
         <h1>Ohne Klasse</h1>
+        <NewChatButton classId={null} isHere={chat === null} onGo={onGo} />
       </div>
       <p>
         Hier kommt der Agent nur an Dateien, die du im Chat hinzufügst, und kann keine speichern.
       </p>
       {open && <Assign key={open.id} chat={open} classes={classes} />}
-      <div className="bar-links">
-        <BarLink
-          icon={MessageSquarePlus}
-          name="Neuer Chat"
-          isHere={chat === null}
-          onClick={() => onGo({ kind: "chat", classId: null, chat: null })}
-        />
-      </div>
       {loose.length > 0 && (
         <section aria-label="Chats">
-          <h2>Chats</h2>
           <ChatList
             chats={loose}
             open={chat}

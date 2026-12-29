@@ -204,6 +204,8 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
   through the app's own commands, as always. On macOS the app has its own menu bar, because the usual one closes the window with Cmd+W.
 - The bar on the left is the same on every page (`src/Bar.tsx`); `src/App.tsx` decides which page stands beside it. A chat
   and a new one use the same message field (`src/MessageField.tsx`).
+- The colour of a class is stored with it (`Colour` in `src-tauri/src/files/classes.rs`). It is shown only as a `ClassDot` (`src/ClassDot.tsx`), which gets the colours from the context
+  `ClassColours`, never without the name of the class: beside it, or in the calendar in the name of the button. The app gives a class one that no other class has, as long as there is one, and the teacher can choose any.
 - Colours are only the variables at the top of `src/style.css`, which come from Korrigio's website; icons are from Lucide. A button that is
   only an icon is an `IconButton`, which shows its name with the mouse and the keyboard (`src/useTip.tsx`). The frame around what the keyboard is on always takes its colour from
   `--ring`, which disappears after the mouse was used (`src/watchMouse.ts`). In a list, what is under the mouse has `--hover` and what is open `--tint`.

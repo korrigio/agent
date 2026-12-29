@@ -1,25 +1,29 @@
 import { Check, Folder, FolderPlus, Trash2 } from "lucide-react";
-import { useState } from "react";
-import type { LinkedFolder_Serialize as LinkedFolder } from "./bindings.ts";
+import { useId, useState } from "react";
+import type { Colour, LinkedFolder_Serialize as LinkedFolder } from "./bindings.ts";
+import { COLOURS, Dot } from "./ClassDot.tsx";
 import { DeleteQuestion } from "./DeleteQuestion.tsx";
 import { FolderAdvice } from "./FolderAdvice.tsx";
 
 /** The app cuts off a longer name, see `MAX_NAME` in `src-tauri/src/files/classes.rs`. */
 const MAX_NAME = 100;
 
-/** The name and the folders of a class. A new class is only asked for its name. */
-export function EditClass({ name, folders, naming, busy, ...actions }: {
+/** The name, the colour and the folders of a class. A new class is only asked for its name. */
+export function EditClass({ name, colour, folders, naming, busy, ...actions }: {
   name: string;
+  colour: Colour;
   folders: LinkedFolder[];
   naming: boolean;
   busy: boolean;
   onRename: (name: string) => void;
+  onColour: (colour: Colour) => void;
   onLink: () => void;
   onUnlink: (folder: string) => void;
   onRemove: () => void;
 }) {
-  const { onRename, onLink, onUnlink, onRemove } = actions;
+  const { onRename, onColour, onLink, onUnlink, onRemove } = actions;
   const [draft, setDraft] = useState(name);
+  const group = useId();
   const [removing, setRemoving] = useState(false);
   return (
     <div className="edit">
@@ -46,6 +50,21 @@ export function EditClass({ name, folders, naming, busy, ...actions }: {
       </form>
       {!naming && (
         <>
+          <fieldset className="colours">
+            <legend>Farbe der Klasse: {COLOURS[colour]}</legend>
+            {(Object.keys(COLOURS) as Colour[]).map((one) => (
+              <label key={one} title={COLOURS[one]}>
+                <input
+                  type="radio"
+                  name={group}
+                  aria-label={COLOURS[one]}
+                  checked={one === colour}
+                  onChange={() => onColour(one)}
+                />
+                <Dot colour={one} />
+              </label>
+            ))}
+          </fieldset>
           <section aria-label="Ordner">
             <h2>Ordner dieser Klasse</h2>
             <p>Der Agent arbeitet nur in diesen Ordnern.</p>

@@ -20,8 +20,8 @@ import { TimetablePoint } from "./Timetable.tsx";
 import { useTimetable } from "./useTimetable.ts";
 
 const classes = [
-  { id: 7, name: "8b Geografie", folders: [] },
-  { id: 2, name: "10c Mathe", folders: [] },
+  { id: 7, name: "8b Geografie", colour: "blue" as const, folders: [] },
+  { id: 2, name: "10c Mathe", colour: "orange" as const, folders: [] },
 ];
 const READ = Date.UTC(2027, 0, 13, 7, 12) / 1000;
 
@@ -761,7 +761,9 @@ test("the teacher confirms the suggested classes and corrects the others", async
   onNewClass.mockResolvedValueOnce({ data: 12 });
   choose(/^M 10c:/, "Neue Klasse anlegen …");
   await waitFor(() => expect(shown(/^M 10c:/)).toBe("Klasse wählen"));
-  rerender(<Point only={[...classes, { id: 12, name: "M 10c neu", folders: [] }]} />);
+  rerender(
+    <Point only={[...classes, { id: 12, name: "M 10c neu", colour: "blue", folders: [] }]} />,
+  );
   expect(shown(/^M 10c:/)).toBe("M 10c neu");
   refusals.assign_kinds = { kind: "unknown" };
   click("Zuordnung speichern");

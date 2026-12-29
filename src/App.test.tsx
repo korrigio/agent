@@ -31,11 +31,13 @@ const UNREADABLE_PARTS = /lassen sich nicht öffnen. Sie fehlen hier/;
 const geography: Class = {
   id: 7,
   name: "8b Geografie",
+  colour: "blue",
   folders: [{ name: "Unterricht 8b", location: "/home/ada/Schule/Unterricht 8b" }],
 };
 const maths: Class = {
   id: 2,
   name: "10c Mathe",
+  colour: "orange",
   folders: [
     { name: "Mathe", location: "/home/ada/Mathe" },
     { name: "Prüfungen", location: "/media/stick/Prüfungen" },
@@ -96,6 +98,7 @@ type Command =
   | "list_classes"
   | "create_class"
   | "rename_class"
+  | "colour_class"
   | "remove_class"
   | "link_folder"
   | "unlink_folder"
@@ -210,6 +213,7 @@ beforeEach(() => {
     list_classes: () => [geography, maths],
     create_class: () => geography,
     rename_class: () => null,
+    colour_class: () => null,
     remove_class: () => null,
     link_folder: () => null,
     unlink_folder: () => null,
@@ -1271,6 +1275,125 @@ test("changes the folders of a class", async () => {
   expect(called("unlink_folder")).toEqual([["unlink_folder", { class: 7, name: "Prüfungen" }]]);
 });
 
+/** The colours of the classes in this part of the page. */
+const dots = (selector: string) =>
+  [...document.querySelectorAll(`${selector} .class-dot`)].map((dot) => dot.classList[1]);
+
+test("the open class has its chats first, and then its pages", async () => {
+  chats = [chat(1)];
+  await start();
+  const buttons = () =>
+    [...document.querySelectorAll(".open-class button")].map((one) =>
+      one.ariaLabel ?? one.textContent
+    );
+  const pages = ["Gedächtnis", "Lehrplan", "Mein Schuljahr"];
+  await vi.waitFor(() =>
+    expect(buttons()).toEqual([
+      "Neuer Chat",
+      "Klasse bearbeiten",
+      "Chat 1, Fertig, 23.12.2026",
+      "Umbenennen: Chat 1",
+      "Löschen: Chat 1",
+      ...pages,
+    ])
+  );
+  await click("Klasse bearbeiten");
+  expect(screen.queryByRole("button", { name: "Neuer Chat" })).toBeNull();
+});
+
+test("the start page and the calendar show the colour of each class", async () => {
+  const day = today();
+  const occasion = (id: number, of: number | null, title: string | null) => ({
+    parts: [{ kind: "date" as const, id }],
+    class: of,
+    title,
+    first: day,
+    last: day,
+    begins: "08:00",
+    ends: "08:45",
+    room: "",
+    state: "held" as const,
+    isFinished: false,
+  });
+  const nothing = { chats: [], chosen: [], files: [] };
+  answers.read_upcoming = () => ({
+    today: day,
+    lessons: [{ occasion: occasion(1, 2, null), ...nothing }],
+    exams: [
+      { occasion: occasion(2, 7, "Test"), ...nothing },
+      { occasion: occasion(3, null, "Prüfung"), ...nothing },
+    ],
+    over: [{ occasion: occasion(4, 7, null), remark: null }],
+  });
+  const event = (id: number, of: number | null) => ({
+    id,
+    details: {
+      class: of,
+      kind: "exam",
+      title: `Termin ${id}`,
+      first: day,
+      last: day,
+      begins: null,
+      ends: null,
+      note: "",
+    },
+  });
+  answers.read_calendar = () => ({
+    events: [event(1, 7), event(2, null), event(3, 2)],
+    holidays: null,
+  });
+  answers.read_week = () => ({
+    lessons: [7, null, 2].map((of, index) => ({
+      origin: { kind: "single", id: index },
+      class: of,
+      title: "Fach",
+      number: null,
+      day,
+      begins: "08:00",
+      ends: "08:45",
+      room: "",
+      state: "held",
+    })),
+    letter: null,
+    weekly: [],
+    marks: [],
+  });
+  render(<App />);
+  await vi.waitFor(() => expect(dots(".upcoming li")).toEqual(["orange", "blue"]));
+  expect(dots(".went")).toEqual(["blue"]);
+  await click("Kalender");
+  await vi.waitFor(() => expect(dots(".month-and-next td")).toEqual(["blue", "orange"]));
+  expect(dots(".next")).toEqual(["blue", "orange"]);
+  await click("Woche");
+  await vi.waitFor(() => expect(dots(".week .lesson")).toEqual(["blue", "orange"]));
+  expect(dots(".week .event")).toEqual(["blue", "orange"]);
+});
+
+test("each class has a colour, which the teacher can change", async () => {
+  chats = [chat(2, { class: 2 }), chat(1), chat(3, { class: null })];
+  await start();
+  await vi.waitFor(() => expect(dots(".chats")).toEqual(["orange", "blue"]));
+  expect(dots(".classes")).toEqual(["blue", "orange"]);
+  await click("Klasse bearbeiten");
+  expect(screen.getByRole<HTMLInputElement>("radio", { name: "Blau" }).checked).toBe(true);
+  answers.colour_class = fail({ kind: "failed" });
+  fireEvent.click(screen.getByRole("radio", { name: "Rot" }));
+  await vi.waitFor(() => expect(alert()).toBe(explain({ kind: "failed" })));
+  expect(screen.getByRole<HTMLInputElement>("radio", { name: "Blau" }).checked).toBe(true);
+  calls = [];
+  answers.colour_class = () => {
+    answers.list_classes = () => [{ ...geography, colour: "green" }, maths];
+    return null;
+  };
+  fireEvent.click(screen.getByRole("radio", { name: "Grün" }));
+  await vi.waitFor(() => expect(dots(".chats")).toEqual(["orange", "green"]));
+  expect(called("colour_class")).toEqual([["colour_class", { class: 7, colour: "green" }]]);
+  // The teacher can go on trying, and reads the name of what they have chosen.
+  screen.getByText("Farbe der Klasse: Grün");
+  expect(screen.getByRole<HTMLInputElement>("radio", { name: "Grün" }).checked).toBe(true);
+  expect(dots(".open-class .title")).toEqual(["green"]);
+});
+
 test("removes a class only after a question", async () => {
   await start();
   await click("Klasse bearbeiten");
@@ -2093,22 +2216,38 @@ test("every page shows the latest chats, those that wait for the teacher first",
   ];
   render(<App />);
   const latest = within(await screen.findByRole("region", { name: "Letzte Chats" }));
-  const rows = () => latest.getAllByRole("listitem").map((row) => row.textContent);
+  const buttons = () => latest.getAllByRole("button", { name: /^(?!Umbenennen|Löschen)/ });
+  const rows = () => buttons().map((row) => row.ariaLabel);
   const all = [
-    expect.stringMatching(/^GlobusNeu: Wartet auf dich8b Geografie23.12.2026/),
-    expect.stringMatching(/^WandertagWartet auf dich$/),
-    expect.stringMatching(/^ZeitzonenArbeitet8b Geografie/),
-    expect.stringMatching(/^Chat 11 ?Fertig/),
-    expect.stringMatching(/^Chat 9 ?Fertig10c Mathe/),
-    expect.stringMatching(/^Chat 7 ?Angehalten/),
-    expect.stringMatching(/^Chat 6/),
-    expect.stringMatching(/^Chat 5/),
+    "Globus, 8b Geografie, Neu: Wartet auf dich, 23.12.2026",
+    "Zeitzonen, 8b Geografie, Arbeitet, 23.12.2026",
+    "Chat 11, 8b Geografie, Fertig, 23.12.2026",
+    "Chat 9, 10c Mathe, Fertig, 23.12.2026",
     // Older ones only when they work, wait or have something new.
-    expect.stringMatching(/^Chat 4 ?Wartet auf dich/),
-    expect.stringMatching(/^Chat 3 ?Arbeitet/),
-    expect.stringMatching(/^Chat 2 ?Neu: Fertig/),
+    "Wandertag, Ohne Klasse, Wartet auf dich",
+    "Chat 4, 8b Geografie, Wartet auf dich, 23.12.2026",
+    "Chat 3, 8b Geografie, Arbeitet, 23.12.2026",
+    "Chat 2, 8b Geografie, Neu: Fertig, 23.12.2026",
   ];
   expect(rows()).toEqual(all);
+  // To be seen are the class, and the state only when the teacher has to know it. The rest appears with the mouse.
+  expect(buttons().map((row) => row.textContent)).toEqual([
+    "Globus8b GeografieNeu: Wartet auf dich",
+    "Zeitzonen8b GeografieArbeitet",
+    "Chat 118b Geografie",
+    "Chat 910c Mathe",
+    "WandertagOhne KlasseWartet auf dich",
+    "Chat 48b GeografieWartet auf dich",
+    "Chat 38b GeografieArbeitet",
+    "Chat 28b GeografieNeu: Fertig",
+  ]);
+  vi.useFakeTimers();
+  fireEvent.mouseEnter(buttons()[2]);
+  act(() => vi.advanceTimersByTime(500));
+  vi.useRealTimers();
+  expect(document.querySelector(".tip")?.textContent)
+    .toBe("Chat 11 · 8b Geografie · Fertig · 23.12.2026");
+  fireEvent.mouseLeave(buttons()[2]);
   // They stay as they are when a class or another page is open.
   await click("10c Mathe");
   expect(rows()).toEqual(all);
@@ -2118,7 +2257,13 @@ test("every page shows the latest chats, those that wait for the teacher first",
   await screen.findByText("Gesagt in Globus");
   expect(heading()).toBe("8b Geografie");
   // It is not new any more, and keeps its place.
-  expect(rows()).toEqual([expect.stringMatching(/^Globus Wartet auf dich/), ...all.slice(1)]);
+  expect(rows()).toEqual([
+    "Globus, 8b Geografie, Wartet auf dich, 23.12.2026, in einem Tab offen",
+    ...all.slice(1),
+  ]);
+  // Below its class the name alone is enough.
+  const own = document.querySelector(".open-class .chats [aria-current=page]");
+  expect(own?.textContent).toBe("Globus");
 });
 
 test("the classes can be used when the chats cannot be loaded", async () => {
@@ -2160,8 +2305,10 @@ test("the bar stays where it is when one of the latest chats is opened", async (
 test("moves between chats while the agent works", async () => {
   chats = [chat(3, { state: "working" }), chat(2), chat(1, { class: 2, state: "working" })];
   await start();
-  const latest = () => screen.getByRole("region", { name: "Letzte Chats" }).textContent;
-  await vi.waitFor(() => expect(latest()).toMatch(/Chat 1 ?Arbeitet10c Mathe/));
+  const latest = () =>
+    within(screen.getByRole("region", { name: "Letzte Chats" }))
+      .getAllByRole("button").map((one) => one.ariaLabel).join();
+  await vi.waitFor(() => expect(latest()).toMatch(/Chat 1, 10c Mathe, Arbeitet/));
   // The folders of the class stay as they are until the agent has finished.
   const edit = screen.getByRole("button", { name: "Klasse bearbeiten" });
   const canEdit = () => edit.ariaDisabled !== "true";
@@ -2184,7 +2331,7 @@ test("moves between chats while the agent works", async () => {
   tellChats();
   await vi.waitFor(() => expect(canEdit()).toBe(true));
   await vi.waitFor(() => expect(called("list_files").length).toBe(before + 1));
-  expect(latest()).toMatch(/Chat 1 ?Neu: Fertig10c Mathe/);
+  expect(latest()).toMatch(/Chat 1, 10c Mathe, Neu: Fertig/);
   await openChat("Chat 1");
   await screen.findByRole("heading", { name: "10c Mathe" });
   // A class that has got another name has it everywhere.
@@ -2192,16 +2339,16 @@ test("moves between chats while the agent works", async () => {
   answers.list_classes = () => [{ ...geography, name: "8b Erdkunde" }, maths];
   tellChats();
   await openChat("Chat 1");
-  await vi.waitFor(() => expect(latest()).toMatch(/Chat 3 ?Neu: Fertig8b Erdkunde/));
+  await vi.waitFor(() => expect(latest()).toMatch(/Chat 3, 8b Erdkunde, Neu: Fertig/));
   chats = [chat(3), chat(1, { class: 2, isNew: true })];
   tellChats();
   // What the teacher sees right now is not new.
   await vi.waitFor(() =>
-    expect(latest()).toMatch(/Chat 3 ?Fertig8b Erdkunde.*Chat 1 ?Fertig10c Mathe/)
+    expect(latest()).toMatch(/Chat 3, 8b Erdkunde, Fertig.*Chat 1, 10c Mathe, Fertig/)
   );
   // Its row is marked, and a chat that was looked at stays one click away.
   const marked = document.querySelectorAll(".bar .chats [aria-current=page] strong");
-  expect([...marked].map((one) => one.textContent)).toEqual(["Chat 1 ", "Chat 1 "]);
+  expect([...marked].map((one) => one.textContent)).toEqual(["Chat 1", "Chat 1"]);
   await openChat("Chat 3");
   await screen.findByRole("heading", { name: "8b Erdkunde" });
 });
@@ -2410,8 +2557,8 @@ test("deletes a chat on the start page and stays there", async () => {
   chats = [chat(1, { at: Date.now() / 1000 }), chat(4, { class: null })];
   render(<App />);
   // Of today the time counts, and of other days the date.
-  expect((await screen.findByRole("button", { name: /^Chat 1/ })).textContent)
-    .toMatch(/^Chat 1Fertig8b Geografie\d\d:\d\d$/);
+  expect((await screen.findByRole("button", { name: /^Chat 1/ })).ariaLabel)
+    .toMatch(/^Chat 1, 8b Geografie, Fertig, \d\d:\d\d$/);
   fireEvent.click((await screen.findAllByRole("button", { name: "Löschen: Chat 4" }))[0]);
   answers.delete_chat = () => {
     chats = [chat(1)];
@@ -2560,8 +2707,9 @@ test("a search finds chats of all classes and opens one at the message", async (
     "Chat 223.12.2026",
     "Chat 423.12.2026",
   ]);
+  expect(dots(".found")).toEqual(["blue", "orange"]);
   expect(found.querySelector("mark")!.textContent).toBe("in");
-  expect(found.querySelector("span:empty")).toBeNull();
+  expect(found.querySelector("span:empty:not(.class-dot)")).toBeNull();
   expect(list.closest("[hidden]")).not.toBeNull();
 
   fireEvent.click(button(/^Chat 1/));
@@ -3175,7 +3323,7 @@ test("says when a chat cannot be taken along, and lets the teacher choose the cl
   expect(await reason()).toBe("Dafür brauchst du eine zweite Klasse.");
   cleanup();
 
-  const history: Class = { id: 9, name: "9a Geschichte", folders: [] };
+  const history: Class = { id: 9, name: "9a Geschichte", colour: "violet", folders: [] };
   answers.list_classes = () => [geography, maths, history];
   await openGlobus();
   await openChoice();

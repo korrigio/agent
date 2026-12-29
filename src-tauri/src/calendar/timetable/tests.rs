@@ -6,7 +6,7 @@ use tempfile::TempDir;
 
 use super::*;
 use crate::calendar::FORMAT;
-use crate::files::Class;
+use crate::files::{Class, Colour};
 use crate::key_store::Memory;
 
 fn day(text: &str) -> Day {
@@ -17,6 +17,7 @@ pub(in crate::calendar) fn classes(ids: &[u32]) -> Vec<Class> {
     let class = |id: &u32| Class {
         id: *id,
         name: format!("Klasse {id}"),
+        colour: Colour::default(),
         folders: Vec::new(),
     };
     ids.iter().map(class).collect()

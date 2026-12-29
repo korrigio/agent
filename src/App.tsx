@@ -30,6 +30,7 @@ import {
   type Taken_Serialize as Taken,
 } from "./bindings.ts";
 import { Chat } from "./Chat.tsx";
+import { ClassColours } from "./ClassDot.tsx";
 import { CurriculumPage, NewSchoolYear } from "./CurriculumPage.tsx";
 import { IconButton } from "./IconButton.tsx";
 import { LooseChats } from "./LooseChats.tsx";
@@ -288,6 +289,11 @@ export function App() {
 
   const classNames = useMemo(
     () => new Map((classes ?? []).map(({ id, name }) => [id, name])),
+    [classes],
+  );
+
+  const colours = useMemo(
+    () => new Map((classes ?? []).map(({ id, colour }) => [id, colour])),
     [classes],
   );
 
@@ -809,93 +815,99 @@ export function App() {
   };
 
   return (
-    <div className="app">
-      <TabRow
-        tabs={tabs.all}
-        open={tabs.open}
-        chats={chats ?? NO_CHATS}
-        classNames={classNames}
-        canReopen={tabs.closed.length > 0}
-        onShow={showTab}
-        onClose={closeTab}
-        onMove={row.move}
-        onNew={newChat}
-        onReopen={reopenTab}
-        onSettings={() => go({ kind: "settings" })}
-        onHelp={() => go({ kind: "help" })}
-        onAbout={() => openSettings("about")}
-        onFeedback={feedback.open}
-        onProblem={setProblem}
-      />
-      <Bar
-        view={view}
-        classes={classes}
-        chats={chats ?? NO_CHATS}
-        inTabs={inTabs}
-        open={hasOpen ? { classId: openId, contents: openContents() } : null}
-        classNames={classNames}
-        problem={problem ?? settingsProblem ?? (classes && listProblem)}
-        chatsProblem={chatsProblem}
-        busy={busy}
-        update={update}
-        onGo={go}
-        onOpenChat={openChat}
-        onDeleted={onDeleted}
-        onCreate={async () => {
-          if (await advise()) await create();
-        }}
-      />
-      <main className="sheet">
-        <div role="tabpanel" id={PANEL} aria-labelledby={elementOf(tab.id)}>
-          {filed && !tab.filesOpen && <FilesButton onOpen={() => arrange({ open: true })} />}
-          {restoreEnd && <Hint onRead={() => setRestoreEnd(null)}>{aboutRestore(restoreEnd)}</Hint>}
-          {explainsClosing && <Hint onRead={() => setExplainsClosing(false)}>{ABOUT_CLOSING}</Hint>}
-          {page()}
-          {tabs.all.filter(({ view }) => KEPT.includes(view.kind)).map((one) => (
-            // Behind a notice too, so that nothing gets lost that the teacher was just writing there.
-            <Kept
-              key={one.id}
-              isShown={one === tab && notice === null &&
-                (classes !== null || one.view.kind === "settings")}
-            >
-              <Unfinished value={unfinishedIn(one)}>{keptPage(one)}</Unfinished>
-            </Kept>
-          ))}
-        </div>
-      </main>
-      {filed && tab.filesOpen && (
-        <FilesPanel
-          key={filed.id}
-          known={filed}
-          tab={tab.id}
+    <ClassColours value={colours}>
+      <div className="app">
+        <TabRow
+          tabs={tabs.all}
+          open={tabs.open}
           chats={chats ?? NO_CHATS}
-          ofChat={filesOf(itemsOfChat)}
-          shown={tab.shown?.classId === filed.id ? tab.shown : null}
-          placeIn={(path) => {
-            const key = `${tab.id} ${path}`;
-            const place = documentPlaces.get(key) ?? { page: 1, above: 0, zoom: 0 };
-            documentPlaces.set(key, place);
-            return place;
+          classNames={classNames}
+          canReopen={tabs.closed.length > 0}
+          onShow={showTab}
+          onClose={closeTab}
+          onMove={row.move}
+          onNew={newChat}
+          onReopen={reopenTab}
+          onSettings={() => go({ kind: "settings" })}
+          onHelp={() => go({ kind: "help" })}
+          onAbout={() => openSettings("about")}
+          onFeedback={feedback.open}
+          onProblem={setProblem}
+        />
+        <Bar
+          view={view}
+          classes={classes}
+          chats={chats ?? NO_CHATS}
+          inTabs={inTabs}
+          open={hasOpen ? { classId: openId, contents: openContents() } : null}
+          classNames={classNames}
+          problem={problem ?? settingsProblem ?? (classes && listProblem)}
+          chatsProblem={chatsProblem}
+          busy={busy}
+          update={update}
+          onGo={go}
+          onOpenChat={openChat}
+          onDeleted={onDeleted}
+          onCreate={async () => {
+            if (await advise()) await create();
           }}
-          places={places}
-          onMark={(place) => changePlaces((all) => [...all, place])}
-          width={files.width}
-          onShow={(path) =>
-            row.change(tab.id, () => ({
-              shown: path === null ? null : { classId: filed.id, path },
-            }))}
-          onWidth={(width) => arrange({ width })}
-          onClose={() => arrange({ open: false })}
-          onChanged={renew}
         />
-      )}
-      {advice && (
-        <FolderDialog
-          onChoose={() => advice.onAnswer(true)}
-          onClose={() => advice.onAnswer(false)}
-        />
-      )}
-      {feedback.isOpen && <FeedbackPanel feedback={feedback} />}
-    </div>
+        <main className="sheet">
+          <div role="tabpanel" id={PANEL} aria-labelledby={elementOf(tab.id)}>
+            {filed && !tab.filesOpen && <FilesButton onOpen={() => arrange({ open: true })} />}
+            {restoreEnd && (
+              <Hint onRead={() => setRestoreEnd(null)}>{aboutRestore(restoreEnd)}</Hint>
+            )}
+            {explainsClosing && (
+              <Hint onRead={() => setExplainsClosing(false)}>{ABOUT_CLOSING}</Hint>
+            )}
+            {page()}
+            {tabs.all.filter(({ view }) => KEPT.includes(view.kind)).map((one) => (
+              // Behind a notice too, so that nothing gets lost that the teacher was just writing there.
+              <Kept
+                key={one.id}
+                isShown={one === tab && notice === null &&
+                  (classes !== null || one.view.kind === "settings")}
+              >
+                <Unfinished value={unfinishedIn(one)}>{keptPage(one)}</Unfinished>
+              </Kept>
+            ))}
+          </div>
+        </main>
+        {filed && tab.filesOpen && (
+          <FilesPanel
+            key={filed.id}
+            known={filed}
+            tab={tab.id}
+            chats={chats ?? NO_CHATS}
+            ofChat={filesOf(itemsOfChat)}
+            shown={tab.shown?.classId === filed.id ? tab.shown : null}
+            placeIn={(path) => {
+              const key = `${tab.id} ${path}`;
+              const place = documentPlaces.get(key) ?? { page: 1, above: 0, zoom: 0 };
+              documentPlaces.set(key, place);
+              return place;
+            }}
+            places={places}
+            onMark={(place) => changePlaces((all) => [...all, place])}
+            width={files.width}
+            onShow={(path) =>
+              row.change(tab.id, () => ({
+                shown: path === null ? null : { classId: filed.id, path },
+              }))}
+            onWidth={(width) => arrange({ width })}
+            onClose={() => arrange({ open: false })}
+            onChanged={renew}
+          />
+        )}
+        {advice && (
+          <FolderDialog
+            onChoose={() => advice.onAnswer(true)}
+            onClose={() => advice.onAnswer(false)}
+          />
+        )}
+        {feedback.isOpen && <FeedbackPanel feedback={feedback} />}
+      </div>
+    </ClassColours>
   );
 }

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { type ChatEntry_Serialize as ChatEntry, commands, type FoundChat } from "./bindings.ts";
+import { ClassDot } from "./ClassDot.tsx";
 import { shortTime } from "./Files.tsx";
 import { ask, explain } from "./problems.ts";
 
@@ -77,7 +78,12 @@ export function FoundChats({ found, problem, chats, open, classNames, onOpen }: 
                 </span>
               )}
               <small>
-                {className && <span>{className}</span>}
+                {className && (
+                  <span>
+                    <ClassDot classId={entry.class} />
+                    {className}
+                  </span>
+                )}
                 {entry.at !== null && <time>{shortTime(entry.at)}</time>}
               </small>
             </button>

@@ -29,6 +29,7 @@ const ROOT = "Unterricht 8b";
 const geography: Class = {
   id: 7,
   name: "8b Geografie",
+  colour: "blue",
   folders: [{ name: ROOT, location: "/home/ada/Unterricht 8b" }],
 };
 const maths: Class = { ...geography, id: 2, name: "10c Mathe" };

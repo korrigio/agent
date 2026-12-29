@@ -167,10 +167,12 @@ keyboard reaches it.
   the start page is always the first, and each chat, the calendar, the settings and the pages of a class have one of their own. A tab of a chat shows whether the agent works,
   has a question or is finished. Closing one ends and deletes nothing, and every tab is as the teacher left it, with what they have written and the files beside it. After a restart the
   same tabs are there. "Feedback" stands on the right.
-- **Left: chats and classes.** Everything there is, while the tabs are what is open now. The same bar on every page, also with the settings and "So funktioniert's". The latest chats of all
+- **Left: chats and classes.** Everything there is, while the tabs are what is open now. The same bar on every page, also with the settings and "So funktioniert's". The four latest chats of all
   classes stand at the top, those that wait for the teacher first, so that one click changes between classes. Older chats stay below them
-  while they work, wait for the teacher or have something new. Then come the classes, and the open one has all its chats. A chat is renamed
-  and deleted right there. A search finds words in all chats.
+  while they work, wait for the teacher or have something new. Then come the classes. The open one has all its chats, a "+" for a new one, and
+  below a line its memory, curriculum and school year. The name of a chat has one line, and the rest of it and the date appear with the mouse. A chat is renamed
+  and deleted right there. Each class has a colour, a dot beside its name in the bar, on the start page and in the calendar. The app
+  chooses one that no other class has, mostly from the colours of Korrigio's website, and the teacher can change it. A search finds words in all chats.
 - **Middle: the chat.** Formulas look like formulas. An answer can be copied with one click and keeps its headings, lists,
   tables and formulas in Word and in an e-mail. Photos and files can be dragged in, pasted or chosen, also before the first message
   and without a class. They are copies that belong to the chat: they stay as they are, give no access to the folder they come from

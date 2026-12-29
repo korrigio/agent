@@ -8,6 +8,7 @@ import {
   type Preparation_Serialize as Preparation,
   type Remark,
 } from "./bindings.ts";
+import { ClassDot } from "./ClassDot.tsx";
 import { clock, inShort, plusDays, shortDay, weekdayAndDay } from "./days.ts";
 import { LineEditor } from "./LineEditor.tsx";
 import { chatsOf, Finished, Prepared, type Ways } from "./Prepared.tsx";
@@ -111,6 +112,7 @@ export function Upcoming({ classNames, chats, news, ...actions }: {
                   }}
                 >
                   {remark && <Check />}
+                  <ClassDot classId={occasion.class} />
                   <span>
                     {name} <small>{day}</small>
                   </span>
@@ -178,6 +180,7 @@ function Row(
       </span>
       <div>
         <span id={about}>
+          <ClassDot classId={occasion.class} />
           <strong>{title ?? className}</strong>
           <small>
             {[

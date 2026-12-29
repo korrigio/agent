@@ -11,6 +11,7 @@ import {
   type Holiday_Serialize as Holiday,
   type Mark,
 } from "./bindings.ts";
+import { ClassDot } from "./ClassDot.tsx";
 import {
   inFull,
   inWords,
@@ -250,7 +251,10 @@ export function CalendarPage(
                     <span>
                       <strong>{title}</strong>
                       <small>{whenOf(event.details)}</small>
-                      <small>{nameOfClass(of)}</small>
+                      <small>
+                        <ClassDot classId={of} />
+                        {nameOfClass(of)}
+                      </small>
                     </span>
                   </button>
                 </li>

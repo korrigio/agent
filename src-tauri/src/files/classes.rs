@@ -6,21 +6,69 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OptionalExtension, params};
-use serde::{Serialize, Serializer};
+use serde::{Deserialize, Serialize, Serializer};
 use specta::Type;
 use unicode_normalization::UnicodeNormalization;
 
-use super::history::{History, Transition, path, text};
+use super::history::{History, Transition, path, stored_as_text, text};
 use super::{Files, Problem, names};
 use crate::one_line;
 
 /// Longer is no name for a class.
 const MAX_NAME: usize = 100;
 
+/// What tells the classes apart at a glance. How each one looks is in `src/style.css`. Classes get them in this order.
+/// Teal comes late, because in the window it also means what is open and what the teacher can do.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Type)]
+#[cfg_attr(test, derive(Default))]
+#[serde(rename_all = "camelCase")]
+pub enum Colour {
+    #[cfg_attr(test, default)]
+    Blue,
+    Orange,
+    Pink,
+    Green,
+    Violet,
+    Yellow,
+    Sky,
+    Red,
+    Brown,
+    Teal,
+    Lime,
+    Grey,
+}
+
+impl Colour {
+    const ALL: [Self; 12] = [
+        Self::Blue,
+        Self::Orange,
+        Self::Pink,
+        Self::Green,
+        Self::Violet,
+        Self::Yellow,
+        Self::Sky,
+        Self::Red,
+        Self::Brown,
+        Self::Teal,
+        Self::Lime,
+        Self::Grey,
+    ];
+
+    /// The first one that the fewest classes have, so two have the same only when there are more classes than colours.
+    fn next(taken: &[Self]) -> Self {
+        let uses = |colour: &Self| taken.iter().filter(|one| *one == colour).count();
+        let next = Self::ALL.into_iter().min_by_key(uses);
+        next.expect("there are colours")
+    }
+}
+
+stored_as_text!(Colour);
+
 #[derive(Clone, Debug, PartialEq, Serialize, Type)]
 pub struct Class {
     pub id: u32,
     pub name: String,
+    pub colour: Colour,
     /// At least one. None of them lies inside another one.
     pub folders: Vec<LinkedFolder>,
 }
@@ -175,8 +223,16 @@ impl Files {
         let folder = readable(folder)?;
         let change = self.history.database.transaction()?;
         let id = add_class(&change, &folder)?;
+        give_colour(&change, id)?;
         change.commit()?;
         self.class(id)
+    }
+
+    pub fn colour_class(&mut self, id: u32, colour: Colour) -> Result<(), Problem> {
+        let id = self.class(id)?.id;
+        let query = "UPDATE classes SET colour = ? WHERE id = ?";
+        self.history.database.execute(query, params![colour, id])?;
+        Ok(())
     }
 
     /// Without a name it keeps the old one.
@@ -229,14 +285,14 @@ impl History {
     pub(super) fn classes(&self) -> Result<Vec<Class>, Problem> {
         let mut query = self
             .database
-            .prepare("SELECT id, name FROM classes ORDER BY id")?;
-        let classes = query.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+            .prepare("SELECT id, name, colour FROM classes ORDER BY id")?;
+        let classes = query.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
         let mut query = self
             .database
             .prepare("SELECT name, path FROM folders WHERE class = ? ORDER BY rowid")?;
         let mut found = Vec::new();
         for class in classes {
-            let (id, name): (u32, String) = class?;
+            let (id, name, colour): (u32, String, Colour) = class?;
             let folders = query.query_map([id], |row| {
                 Ok(LinkedFolder {
                     name: row.get(0)?,
@@ -246,6 +302,7 @@ impl History {
             found.push(Class {
                 id,
                 name,
+                colour,
                 folders: folders.collect::<Result<_, _>>()?,
             });
         }
@@ -260,6 +317,17 @@ fn add_class(database: &Connection, folder: &Path) -> Result<u32, Problem> {
     let id = database.query_row(query, [&name], |row| row.get(0))?;
     add_folder(database, id, &name, folder)?;
     Ok(id)
+}
+
+/// Gives a class its first colour.
+fn give_colour(database: &Connection, id: u32) -> Result<(), Problem> {
+    let mut query =
+        database.prepare("SELECT colour FROM classes WHERE id <> ? AND colour <> ''")?;
+    let taken = query.query_map([id], |row| row.get(0))?;
+    let taken: Vec<Colour> = taken.collect::<Result<_, _>>()?;
+    let query = "UPDATE classes SET colour = ? WHERE id = ?";
+    database.execute(query, params![Colour::next(&taken), id])?;
+    Ok(())
 }
 
 fn add_folder(database: &Connection, class: u32, name: &str, folder: &Path) -> Result<(), Problem> {
@@ -287,5 +355,21 @@ pub fn convert(database: &mut Connection) -> Result<(), Problem> {
         add_class(&change, &folder)?;
     }
     change.execute_batch("DROP TABLE folder; PRAGMA user_version = 2;")?;
+    Ok(change.commit()?)
+}
+
+/// Until format 4 the classes had no colour. It is empty only until a class gets its first one.
+pub fn convert_to_colours(database: &mut Connection) -> Result<(), Problem> {
+    let change = database.transaction()?;
+    change.execute_batch("ALTER TABLE classes ADD COLUMN colour TEXT NOT NULL DEFAULT ''")?;
+    let ids: Vec<u32> = {
+        let mut query = change.prepare("SELECT id FROM classes ORDER BY id")?;
+        let ids = query.query_map([], |row| row.get(0))?;
+        ids.collect::<Result<_, _>>()?
+    };
+    for id in ids {
+        give_colour(&change, id)?;
+    }
+    change.pragma_update(None, "user_version", 4)?;
     Ok(change.commit()?)
 }

@@ -12,6 +12,7 @@ import {
   type Readiness,
   type WeeklyDetails_Serialize as WeeklyDetails,
 } from "./bindings.ts";
+import { ClassDot } from "./ClassDot.tsx";
 import {
   clock,
   dayAndMonth,
@@ -347,7 +348,10 @@ function LessonButton({ lesson, className, readiness, onOpen }: {
       onClick={onOpen}
     >
       <strong>
-        <span>{name}</span>
+        <span>
+          <ClassDot classId={lesson.class} />
+          {name}
+        </span>
         <ReadinessMark readiness={readiness} />
       </strong>
       <small>bis {clock(ends)}{room && `, ${room}`}</small>

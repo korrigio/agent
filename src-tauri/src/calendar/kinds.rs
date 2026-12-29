@@ -199,6 +199,7 @@ fn subjects_in(text: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::files::Colour;
 
     #[test]
     fn a_kind_is_the_title_and_the_classes_that_it_leaves_out() {
@@ -251,6 +252,7 @@ mod tests {
                 .map(|(id, name)| Class {
                     id,
                     name: (*name).into(),
+                    colour: Colour::default(),
                     folders: Vec::new(),
                 })
                 .collect();
