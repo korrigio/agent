@@ -36,7 +36,7 @@ use crate::official::OfficialList;
 use crate::settings::{Settings, SettingsFile};
 use crate::speech::{Dictation, DictationProblem, LoadProblem, Speech};
 use crate::title_row::{self, WindowChange, WindowShape};
-use crate::updates::{UpdateProblem, Updates};
+use crate::updates::{NewVersion, UpdateProblem, Updates};
 
 type Service<'a> = State<'a, Arc<FileService>>;
 type TheAgent<'a> = State<'a, Arc<Agent>>;
@@ -1247,12 +1247,12 @@ pub async fn restore_backup(
     backups.restore(move || app.restart()).await
 }
 
-/// The number of a newer version of the app, if there is one.
+/// A newer version of the app, if there is one.
 #[tauri::command]
 pub async fn find_update(
     app: tauri::AppHandle,
     updates: State<'_, Updates>,
-) -> Result<Option<String>, UpdateProblem> {
+) -> Result<Option<NewVersion>, UpdateProblem> {
     updates.find(&app).await
 }
 

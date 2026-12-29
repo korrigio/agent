@@ -22,6 +22,14 @@ const LOADING: Duration = Duration::from_secs(60 * 60);
 #[derive(Default)]
 pub struct Updates(Mutex<Option<Update>>);
 
+/// What the teacher learns about it before they install it.
+#[derive(Clone, Debug, PartialEq, Serialize, Type)]
+pub struct NewVersion {
+    version: String,
+    /// What is new in it, in Markdown: its section in `CHANGELOG.md`. Unlike the file of the version it is not signed, so it is only shown.
+    notes: Option<String>,
+}
+
 /// Why there is no new version now. The window has a text for each.
 #[derive(Clone, Debug, PartialEq, Serialize, Type)]
 #[serde(tag = "kind", content = "detail", rename_all = "camelCase")]
@@ -42,8 +50,8 @@ impl From<Problem> for UpdateProblem {
 }
 
 impl Updates {
-    /// The number of a newer version, if there is one.
-    pub async fn find(&self, app: &AppHandle) -> Result<Option<String>, UpdateProblem> {
+    /// A newer version, if there is one.
+    pub async fn find(&self, app: &AppHandle) -> Result<Option<NewVersion>, UpdateProblem> {
         // What a developer has just built is never replaced.
         if cfg!(debug_assertions) {
             return Ok(None);
@@ -55,7 +63,10 @@ impl Updates {
             // Otherwise the time to ask would also be the one to load.
             update.timeout = Some(LOADING);
         }
-        Ok(found.as_ref().map(|update| update.version.clone()))
+        Ok(found.as_ref().map(|update| NewVersion {
+            version: update.version.clone(),
+            notes: notes(update.body.as_deref()),
+        }))
     }
 
     /// Loads the version that was found, installs it and starts the app again. So it returns only when this did not work.
@@ -89,6 +100,12 @@ impl Updates {
     }
 }
 
+/// Nothing if the release says nothing, as those up to 1.1.0.
+fn notes(body: Option<&str>) -> Option<String> {
+    let body = body?.trim();
+    (!body.is_empty()).then(|| body.to_owned())
+}
+
 /// How much is there. Nothing if the server has not said how much it will be.
 fn percent(loaded: u64, all: Option<u64>) -> Option<u32> {
     let all = all.filter(|all| *all > 0)?;
@@ -119,6 +136,13 @@ mod tests {
         let changed = Error::SignatureUtf8("?".into());
         assert_eq!(not_loaded(changed), UpdateProblem::Damaged);
         assert_eq!(not_loaded(Error::ReleaseNotFound), UpdateProblem::Offline);
+    }
+
+    #[test]
+    fn has_only_notes_that_say_something() {
+        assert_eq!(notes(None), None);
+        assert_eq!(notes(Some(" \n")), None);
+        assert_eq!(notes(Some("\n- Neu\n\n")), Some("- Neu".into()));
     }
 
     #[test]

@@ -26,11 +26,13 @@ jobs:
     timeout-minutes: 10
     outputs:
       release: ${{ steps.draft.outputs.release }}
+      notes: ${{ steps.notes.outputs.notes }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Compare the versions and take the notes
+        id: notes
         env:
           TAG: ${{ github.ref_name }}
         run: |
@@ -39,6 +41,8 @@ jobs:
           grep -qx "version = \"$version\"" src-tauri/Cargo.toml || { echo "::error::Cargo.toml has another version"; exit 1; }
           awk -v heading="## $version" '$0 == heading { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
           grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md" || { echo "::error::CHANGELOG.md says nothing about $version"; exit 1; }
+          end=$(uuidgen)
+          { echo "notes<<$end"; cat "$RUNNER_TEMP/notes.md"; echo "$end"; } >> "$GITHUB_OUTPUT"
       - name: Make the draft
         id: draft
         env:
@@ -162,6 +166,8 @@ jobs:
           APPLE_API_ISSUER: ${{ runner.os == 'macOS' && secrets.APPLE_API_ISSUER || '' }}
         with:
           releaseId: ${{ needs.draft.outputs.release }}
+          # An installed app shows them before it is updated.
+          releaseBody: ${{ needs.draft.outputs.notes }}
           includeUpdaterJson: true
           args: --config src-tauri/tauri.release.conf.json --bundles ${{ matrix.bundles }}
 
@@ -257,6 +263,7 @@ jobs:
           RELEASE: ${{ needs.draft.outputs.release }}
         run: |
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern latest.json --dir "$RUNNER_TEMP"
+          jq -e '.notes | test("\\S")' "$RUNNER_TEMP/latest.json" > /dev/null || { echo "::error::latest.json does not say what is new"; exit 1; }
           for system in linux-x86_64 darwin-aarch64 windows-x86_64; do
             jq -e --arg system "$system" '.platforms[$system] | (.url | length > 0) and (.signature | length > 0)' "$RUNNER_TEMP/latest.json" > /dev/null \
               || { echo "::error::latest.json lacks $system"; exit 1; }

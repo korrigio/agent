@@ -8,12 +8,13 @@ import { useUpdate } from "./useUpdate.ts";
 
 /** Undefined if GitHub cannot be reached. */
 let version: string | null | undefined;
+let notes: string | null;
 let asked: number;
 let tell: (percent: number) => void;
 let fail: (problem: unknown) => void;
 
 beforeEach(() => {
-  [version, asked] = ["1.1.0", 0];
+  [version, notes, asked] = ["1.1.0", null, 0];
   // jsdom has no dialogs and no scrolling.
   HTMLDialogElement.prototype.showModal = function () {
     this.open = true;
@@ -27,7 +28,7 @@ beforeEach(() => {
     if (command === "find_update") {
       asked++;
       if (version === undefined) return Promise.reject({ kind: "offline" });
-      return version;
+      return version && { version, notes };
     }
     const { done } = input as { done: Channel<number> };
     tell = (percent) => done.onmessage(percent);
@@ -90,6 +91,26 @@ test("installs only after a click, shows how far it is and why it did not work",
   expect(screen.queryByRole("alert")).toBeNull();
   fireEvent.click(button("Jetzt installieren"));
   await screen.findByText("Die neue Version wird geladen.");
+});
+
+test("says what is new, without a link that could be opened", async () => {
+  notes = "- **Mein Schuljahr:** Der Plan\n- Mehr auf [dieser Seite](https://example.org)";
+  render(<Shown />);
+  fireEvent.click(await screen.findByRole("button", { name: "Neue Version verfügbar" }));
+  const news = screen.getByRole("region", { name: "Das ist neu" });
+  expect([...news.querySelectorAll("li")].map((point) => point.textContent)).toEqual([
+    "Mein Schuljahr: Der Plan",
+    "Mehr auf dieser Seite (https://example.org)",
+  ]);
+  // What can be opened in a chat is a button.
+  expect(news.querySelector("a, button")).toBeNull();
+});
+
+test("leaves out what is new when the release does not say it", async () => {
+  render(<Shown />);
+  fireEvent.click(await screen.findByRole("button", { name: "Neue Version verfügbar" }));
+  button("Jetzt installieren");
+  expect(screen.queryByRole("region")).toBeNull();
 });
 
 test("a failed question says nothing, and none is asked during the installation", async () => {

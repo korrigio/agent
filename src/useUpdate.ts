@@ -1,6 +1,6 @@
 import { Channel } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useState } from "react";
-import { commands } from "./bindings.ts";
+import { commands, type NewVersion_Serialize as Found } from "./bindings.ts";
 import { ask, explainUpdate } from "./problems.ts";
 import { useAction } from "./useAction.ts";
 
@@ -11,8 +11,7 @@ export type NewVersion = ReturnType<typeof useUpdate>;
 
 /** Whether there is a newer version of the app, and the way to it. */
 export function useUpdate() {
-  /** Its number. */
-  const [version, setVersion] = useState<string | null>(null);
+  const [found, setFound] = useState<Found | null>(null);
   /** How much of it is loaded, in percent. */
   const [done, setDone] = useState<number | null>(null);
   const { busy, problem, setProblem, run, working } = useAction();
@@ -22,7 +21,7 @@ export function useUpdate() {
       if (working.current) return;
       // Without the internet there is nothing to say: the teacher has not asked for it.
       const result = await ask(commands.findUpdate(), explainUpdate);
-      if ("data" in result && !working.current) setVersion(result.data);
+      if ("data" in result && !working.current) setFound(result.data);
     };
     void look();
     const timer = setInterval(() => void look(), ASK_AGAIN);
@@ -37,5 +36,5 @@ export function useUpdate() {
       return "message" in result ? result.message : null;
     }), [run]);
   const forget = useCallback(() => setProblem(null), [setProblem]);
-  return { version, done, isInstalling: busy, problem, install, forget };
+  return { found, done, isInstalling: busy, problem, install, forget };
 }

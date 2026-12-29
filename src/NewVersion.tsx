@@ -2,14 +2,16 @@ import { Download } from "lucide-react";
 import { useId, useState } from "react";
 import { BarLink } from "./Bar.tsx";
 import { Dialog, Wrong } from "./Dialog.tsx";
+import { Markdown } from "./Items.tsx";
 import type { NewVersion as Update } from "./useUpdate.ts";
 
 /** Says in the bar that there is a newer version, and installs it when the teacher wants that. */
 export function NewVersion({ update }: { update: Update }) {
-  const { version, done, isInstalling, problem, install, forget } = update;
+  const { found, done, isInstalling, problem, install, forget } = update;
   const [isOpen, setIsOpen] = useState(false);
   const id = useId();
-  if (version === null) return null;
+  const news = useId();
+  if (found === null) return null;
   const close = () => {
     setIsOpen(false);
     forget();
@@ -23,12 +25,21 @@ export function NewVersion({ update }: { update: Update }) {
         onClick={() => setIsOpen(true)}
       />
       {isOpen && (
-        <Dialog title={`Version ${version} installieren`} onClose={close}>
+        <Dialog title={`Version ${found.version} installieren`} onClose={close}>
           <div className="question">
             <p>
               Die App lädt die neue Version, schließt sich und öffnet sich wieder. Deine Chats und
               Dateien bleiben, wie sie sind. Schicke vorher ab, was du gerade schreibst.
             </p>
+            {found.notes !== null && (
+              <section>
+                <h3 id={news}>Das ist neu</h3>
+                <div className="news" tabIndex={0} role="region" aria-labelledby={news}>
+                  {/* Without sources no address in it can be opened. */}
+                  <Markdown text={found.notes} sources={[]} onOpenLink={() => {}} />
+                </div>
+              </section>
+            )}
             {isInstalling && (
               <div>
                 <p id={id}>

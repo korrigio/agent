@@ -175,7 +175,7 @@ button:is(:disabled, [aria-disabled="true"]) {
   opacity: 0.55;
 }
 
-:is(button, input, textarea, summary):focus-visible {
+:is(button, input, textarea, summary, .news):focus-visible {
   outline: 3px solid var(--ring);
   outline-offset: 2px;
 }
@@ -4133,6 +4133,18 @@ progress {
 .dialog textarea {
   margin-top: 0.25rem;
   resize: vertical;
+}
+
+/* What is new in a version. The buttons below it stay in sight. */
+.news {
+  max-height: 40vh;
+  padding-right: 0.5rem;
+  margin-top: 0.375rem;
+  overflow-y: auto;
+}
+
+.news li + li {
+  margin-top: 0.5rem;
 }
 
 /* For the moment in which the window takes a picture of itself. It keeps the keyboard. */

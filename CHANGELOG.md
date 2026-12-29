@@ -1,6 +1,6 @@
 # Änderungen
 
-Was in jeder Version neu ist, für Lehrkräfte geschrieben. Der Abschnitt einer Version ist auch der Text ihrer Veröffentlichung auf GitHub.
+Was in jeder Version neu ist, für Lehrkräfte geschrieben. Der Abschnitt einer Version ist auch der Text ihrer Veröffentlichung auf GitHub, auf korrigio.de/agent und in der App vor der Installation.
 
 ## 1.1.0
 

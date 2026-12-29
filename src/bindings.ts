@@ -263,8 +263,8 @@ export const commands = {
 	/** A click on one of the window's own buttons. */
 	changeWindow: (change: WindowChange, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("change_window", { change }, options)),
 	windowShape: (options?: InvokeOptions) => typedError<WindowShape, Problem>(__TAURI_INVOKE("window_shape", undefined, options)),
-	/** The number of a newer version of the app, if there is one. */
-	findUpdate: (options?: InvokeOptions) => typedError<string | null, UpdateProblem>(__TAURI_INVOKE("find_update", undefined, options)),
+	/** A newer version of the app, if there is one. */
+	findUpdate: (options?: InvokeOptions) => typedError<NewVersion_Serialize | null, UpdateProblem>(__TAURI_INVOKE("find_update", undefined, options)),
 	/** Installs the version that was found and starts the app again. `done` learns how much of it is loaded. */
 	installUpdate: (done: Channel<number>, options?: InvokeOptions) => typedError<null, UpdateProblem>(__TAURI_INVOKE("install_update", { done }, options)),
 };
@@ -1572,6 +1572,23 @@ export type MissingFolder = {
 export type Model = "astra" | "sol" | "helium" |
 /**  Only with billing. */
 "neon";
+
+/**  What the teacher learns about it before they install it. */
+export type NewVersion = NewVersion_Serialize | NewVersion_Deserialize;
+
+/**  What the teacher learns about it before they install it. */
+export type NewVersion_Deserialize = {
+	version: string,
+	/**  What is new in it, in Markdown: its section in `CHANGELOG.md`. Unlike the file of the version it is not signed, so it is only shown. */
+	notes?: string | null,
+};
+
+/**  What the teacher learns about it before they install it. */
+export type NewVersion_Serialize = {
+	version: string,
+	/**  What is new in it, in Markdown: its section in `CHANGELOG.md`. Unlike the file of the version it is not signed, so it is only shown. */
+	notes: string | null,
+};
 
 export type NextExam = NextExam_Serialize | NextExam_Deserialize;
 

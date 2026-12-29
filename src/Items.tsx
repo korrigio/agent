@@ -411,7 +411,7 @@ const FORMULAS: Components = {
 };
 
 /**
- * What the agent wrote. Only addresses that the AI service named as sources can be opened with a click: a text in a
+ * What the agent wrote, or what is new in a version of the app. Only addresses that the AI service named as sources can be opened with a click: a text in a
  * file could make the agent write an address that carries the teacher's material away.
  */
 export function Markdown({ text, sources, onOpenLink }: {
