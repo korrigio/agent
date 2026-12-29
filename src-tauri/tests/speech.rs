@@ -199,7 +199,8 @@ async fn writes_down_german_with_terms_and_numbers() {
     until_ended(writer).await;
 }
 
-/// Speaks and then writes down what it has heard.
+/// Speaks and then writes down what it has heard. The voice never speaks twice in exactly the same way, and in three of
+/// sixty readings one word was written down as another one. So two of three have to be right.
 #[tokio::test]
 #[ignore = "loads 790 MB"]
 async fn speaks_german_that_can_be_understood() {
@@ -210,31 +211,39 @@ async fn speaks_german_that_can_be_understood() {
         "🙂",
         "Der Einstieg dauert 8 bis 10 Minuten, zum Beispiel mit einer Karte.",
     ];
+    let readings = [texts; 3].concat();
     let mut sounds = vec![];
     let begin = Instant::now();
-    let spoken = speech.speak(&texts, |sound| sounds.push(sound)).await;
+    let spoken = speech.speak(&readings, |sound| sounds.push(sound)).await;
     spoken.unwrap();
     println!("speaking took {:.1?}", begin.elapsed());
-    assert_eq!(sounds.len(), texts.len());
+    assert_eq!(sounds.len(), readings.len());
 
     // The recogniser wants another rate. The nearest sample is good enough for it.
-    let heard = [&sounds[0], &sounds[2]].map(|sound| {
-        let count = sound.samples.len() * RATE / sound.rate as usize;
-        let near = |place: usize| sound.samples[place * sound.rate as usize / RATE];
-        let samples = (0..count).map(|place| f32::from(near(place)) / 32_768.0);
-        samples.collect::<Vec<_>>()
+    let heard = sounds.chunks(texts.len()).flat_map(|reading| {
+        [&reading[0], &reading[2]].map(|sound| {
+            let count = sound.samples.len() * RATE / sound.rate as usize;
+            let near = |place: usize| sound.samples[place * sound.rate as usize / RATE];
+            let samples = (0..count).map(|place| f32::from(near(place)) / 32_768.0);
+            samples.collect::<Vec<_>>()
+        })
     });
-    let written = speech.write(&heard).await;
+    let written = speech.write(&heard.collect::<Vec<_>>()).await;
     println!("{written:?}");
-    let written = written.into_iter().flatten().collect::<Vec<_>>().join(" ");
-    for words in [
-        "Schüler",
-        "Längengrade",
-        "Breitengrade",
-        "10 Minuten",
-        "zum Beispiel",
-        "Karte",
-    ] {
-        assert!(written.contains(words), "{words} is not in: {written}");
-    }
+    let is_right = |reading: &[Option<String>]| {
+        let text = reading.iter().flatten().cloned().collect::<Vec<_>>();
+        let text = text.join(" ");
+        let words = [
+            "Schüler",
+            "Längengrade",
+            "Breitengrade",
+            "10 Minuten",
+            "zum Beispiel",
+            "Karte",
+        ];
+        words.iter().all(|words| text.contains(words))
+    };
+    assert!(written.iter().all(Option::is_some), "{written:?}");
+    let right = written.chunks(2).filter(|reading| is_right(reading));
+    assert!(right.count() >= 2, "{written:?}");
 }

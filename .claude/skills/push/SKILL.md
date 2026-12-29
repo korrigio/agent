@@ -35,7 +35,7 @@ folders, handles sign-in or stores secrets.
 | `workspace/**`, `converter/**`, `speech/**`, `notices/**`, `LICENSE`, `src-tauri/Cargo.lock`, `src-tauri/Cargo.toml`, `src-tauri/rust-toolchain.toml`, `deno.json`, `package.json`, `pnpm-lock.yaml`, `.github/**` | `env -u NODE_OPTIONS pnpm exec deno task test` |
 | `src/**`, `index.html`, `vite.config.ts`, `tsconfig.json`, `package.json`, `pnpm-lock.yaml`, `.github/**` | `pnpm typecheck`, `pnpm test`, `pnpm build` |
 | `src-tauri/**`, `workspace/**`, `converter/**`, `speech/**`, `src/bindings.ts`, `package.json`, `pnpm-lock.yaml`, `.github/**` | after `pnpm build`, in `src-tauri/`: `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, `cargo test --locked`, where LibreOffice is installed also `cargo test --locked --test pages -- --ignored` |
-| `src-tauri/src/speech/**`, `speech/**` | in `src-tauri/`: `cargo test --locked --test speech -- --ignored` (loads 790 MB once) |
+| `src-tauri/src/speech/**`, `src-tauri/tests/speech.rs`, `speech/**` | in `src-tauri/`: `cargo test --locked --test speech -- --ignored` (loads 790 MB once) |
 | `src-tauri/src/snapshot.rs`, `src-tauri/tests/snapshot.rs` | in `src-tauri/`: `cargo test --locked --test snapshot -- --ignored` (opens a window for a moment) |
 | `src-tauri/**`, `workspace/**`, `converter/**`, `speech/**`, `notices/**`, `package.json`, `pnpm-lock.yaml`, `.github/**` | `pnpm tauri build` |
 
