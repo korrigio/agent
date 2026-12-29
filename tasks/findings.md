@@ -1885,7 +1885,7 @@ it and `drain-findings.sh` works through it.
 
 ### 2026-12-29 — A solution can have an answer under the wrong task, an empty answer or an outdated one
 
-* **ID:** f-20261229-01 · **Status:** open · **Area:** lessons · **Root:** - · **Entry:** lens · **Blocked:** none
+* **ID:** f-20261229-01 · **Status:** handled · **Area:** lessons · **Root:** - · **Entry:** lens · **Blocked:** none
 * **Where:** `lines`, `gaps` and `_runs` in `workspace/office/solution.py:88`, "Room for answers, and the solution" in `workspace/office/word.md:82`.
 * **Defect:** three ways in which a wrong solution is saved without a warning. Run on 197ccea in the closed workspace:
   - **(1) Wrong task.** `lines(task)` takes the next room anywhere after the task, also past the next task. Sheet "1. Berechne 4 + 3." without lines, then "2. Berechne 8 + 5." with lines: `lines("Berechne 4", "7")` writes 7 under task 2. If task 2 is answered with `lines` as well, the second call is refused. If the next task is a text with a gap, nothing is refused: `lines` and then `gaps` gave "Kairo liegt bei 730____ Breite", because `gaps` does not look at `_done` and takes the rest of the underscores for the gap.
@@ -1897,6 +1897,11 @@ it and `drain-findings.sh` works through it.
 * **Proof:** new cases in `workspace/solution.test.mjs` for each of the calls above, which fail today: `env -u NODE_OPTIONS pnpm exec deno test --allow-read --allow-run --allow-env=SystemRoot workspace/solution.test.mjs`. Also a task of several paragraphs, with its last words named, and one with a picture before its lines. All cases that exist stay green.
 * **Found by:** the agent in the app itself, in a chat with Felix that he passed on on 2026-12-29; reproduced and extended in the session of the same day. Built with f-20261226-09.
 * **Impact class:** behaviour
+* **Done (2026-12-29, f4dd9f3, d-20261229-06):** (1) `lines` takes only a room directly after the named words. Other text between them, also a formula, is refused and named in the error; pictures and words in a drawing do not count. A gap with words before it is room for the task above only after a word such as "Antwort:" (`LABEL`). In a table the room has to be in the same row or column, or the cell is given. A gap with an answer is not filled a second time, by `lines` or `gaps`. When a text with a gap has lines made with `add_lines` directly below it, `lines` takes those. (2) An answer without a visible sign, also an empty formula, is refused in `lines`, `gaps` and `write`. (3) `word.md` says that every changed task is read and solved again before the program runs, and that `lines` needs the last words before the lines.
+* **Proof:** three new tests in `workspace/solution.test.mjs`; two of them were run without the change and failed, the third was checked by three changes that each made it fail. Push gate green on 4f81f59, installed on Felix's computer. CI run 52515351028: all jobs green on Windows and Linux and the tests of the workspace on macOS; macOS not proven for the app (no machine free, two attempts).
+* **Rejected:** taking any words with a colon as a label for an answer: "Hauptstadt von Norwegen: ____" is a task of its own.
+* **Not tried:** a chat with a real account. Whether the agent solves changed tasks again depends on the model following `word.md`.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"5482d3e916074e5c2815e37746f977bd64f67f68baf6fe22f4bc9363e2470f6a","header_sha256":"1b917589bbc3864ed3f78ca4d0f39d6179076ae12b5f1dea4a65dcf2e3efd990","header_status":"handled","input_sha256":"13df515ba80bba15effb737825d29bb662903e51ca8eb3242959f690057d939e","kind":"mutation-receipt","operation":"a5c8f29468e13ee91a5fa8813b439cd1ef51010da300b7e12d4d166674c0650f","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-01"],"target":"f-20261229-01","v":1} -->
 
 ---
 
