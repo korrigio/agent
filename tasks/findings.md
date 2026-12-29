@@ -1878,3 +1878,22 @@ it and `drain-findings.sh` works through it.
 
 `src-tauri/src/ai/marks.rs` takes the marks out where a text arrives (`Text`, both services) and out of the arguments of a call (`Round::add_call`). Because the window, copying, the search, summaries and tools all take their text from there, nothing else changes. Format 12 of `chats.db` cleans the stored answers and their texts for the search in one transaction. What ChatGPT put out (`Round.items`) goes back to it unchanged, on purpose. Files, plans and notes that were saved with a mark before are not changed. Tests: a mark cut at every two places, several sources, without an end, other characters of the private area, arguments, a chat of format 11. Nothing to reuse was found in ChessRiddle Studio. Reviewed by four lenses (agy); the tests lens asked for more tests and approved them.
 <!-- ledger-meta {"command":"close","effect_lines":1,"effect_sha256":"f5294b7b93758f0587fa640ec4e106f5c1ba92639730336e38aa805a9ce99eab","header_sha256":"c637453e42dca434408012aa2aeb892c3e81202f0679bc86bd876b2e20ae5a1e","header_status":"handled","input_sha256":"db7f83b611837d3d327b3ebcbc6ae5a4347deecfd5a15cbf508a92fa50c0ffff","kind":"mutation-receipt","operation":"c837162df731d14a8676f6ad7b99216a91551d99962b513557f447fbf2a142bf","options":{"section":null},"request_id_sha256":null,"results":["f-20261228-01"],"target":"f-20261228-01","v":1} -->
+
+---
+
+## 2026-12-29 — filed through the inbox spool
+
+### 2026-12-29 — A solution can have an answer under the wrong task, an empty answer or an outdated one
+
+* **ID:** f-20261229-01 · **Status:** open · **Area:** lessons · **Root:** - · **Entry:** lens · **Blocked:** none
+* **Where:** `lines`, `gaps` and `_runs` in `workspace/office/solution.py:88`, "Room for answers, and the solution" in `workspace/office/word.md:82`.
+* **Defect:** three ways in which a wrong solution is saved without a warning. Run on 197ccea in the closed workspace:
+  - **(1) Wrong task.** `lines(task)` takes the next room anywhere after the task, also past the next task. Sheet "1. Berechne 4 + 3." without lines, then "2. Berechne 8 + 5." with lines: `lines("Berechne 4", "7")` writes 7 under task 2. If task 2 is answered with `lines` as well, the second call is refused. If the next task is a text with a gap, nothing is refused: `lines` and then `gaps` gave "Kairo liegt bei 730____ Breite", because `gaps` does not look at `_done` and takes the rest of the underscores for the gap.
+  - **(2) Empty answer.** `lines(task, "")`, `"   "`, `"\u200b"`, `lines(task)` without a piece and `gaps(target, "")` are accepted, and `save` does not name the place as empty. The cause is that every call puts the place into `_done`, not the invisible sign that `_runs` adds.
+  - **(3) Outdated answer.** `word.md` says about a sheet that has changed: run the program again "with the sheet as it is now and correct what it refuses". Changed numbers in a task are never refused, so the old answers stand on the new sheet.
+* **Goal:** (1) `lines` refuses when other text stands between the paragraph with the named words and the room, and the error says to name the words directly before the lines. A room that is itself a paragraph with a word such as "Antwort:" still works; another task with a gap in its text is not a room for this one. A gap that has an answer is not filled a second time. (2) An answer without any visible sign is refused in `lines`, `gaps` and `write`. "0", "0,0" and formulas stay valid. What shall stay empty is simply not filled, and `save` names it as today. (3) `word.md` says that after a change of the sheet every changed task is read and solved again before the program runs.
+* **Not part of it:** bookmarks, numbers for tasks or stored versions of tasks. Sheets of the teacher have none of them, and a refusal is enough.
+* **Failure scenario:** the agent forgets the lines of one task before a text with gaps. The teacher prints a solution with an answer under the wrong task.
+* **Proof:** new cases in `workspace/solution.test.mjs` for each of the calls above, which fail today: `env -u NODE_OPTIONS pnpm exec deno test --allow-read --allow-run --allow-env=SystemRoot workspace/solution.test.mjs`. Also a task of several paragraphs, with its last words named, and one with a picture before its lines. All cases that exist stay green.
+* **Found by:** the agent in the app itself, in a chat with Felix that he passed on on 2026-12-29; reproduced and extended in the session of the same day. Built with f-20261226-09.
+* **Impact class:** behaviour
