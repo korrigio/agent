@@ -165,6 +165,24 @@ jobs:
           includeUpdaterJson: true
           args: --config src-tauri/tauri.release.conf.json --bundles ${{ matrix.bundles }}
 
+      # GitHub counts how often each file is loaded, and Korrigio's dashboard shows this for the installers. So an installed app updates from
+      # a copy with another name. On macOS the file for updates is another one anyway.
+      - name: Load the copy for updates into the draft
+        if: runner.os != 'macOS' && needs.draft.outputs.release != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          shopt -s nullglob
+          installers=(src-tauri/target/release/bundle/deb/*.deb src-tauri/target/release/bundle/nsis/*-setup.exe)
+          [ "${#installers[@]}" -eq 1 ] || { echo "::error::expected one installer, found ${#installers[@]}"; exit 1; }
+          name=$(basename "${installers[0]}")
+          # GitHub makes points of spaces, as in the name of the installer.
+          name="${name// /.}"
+          copy="${name%.*}.update.${name##*.}"
+          cp "${installers[0]}" "$copy"
+          gh release upload "$TAG" "$copy" --repo "$GITHUB_REPOSITORY" --clobber
+
       - name: Check the signatures and start the app (macOS)
         if: runner.os == 'macOS'
         env:
@@ -236,10 +254,22 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
+          RELEASE: ${{ needs.draft.outputs.release }}
         run: |
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern latest.json --dir "$RUNNER_TEMP"
           for system in linux-x86_64 darwin-aarch64 windows-x86_64; do
             jq -e --arg system "$system" '.platforms[$system] | (.url | length > 0) and (.signature | length > 0)' "$RUNNER_TEMP/latest.json" > /dev/null \
               || { echo "::error::latest.json lacks $system"; exit 1; }
           done
+          # Installed apps get the copies for updates. Each has to be the signed installer itself.
+          mkdir "$RUNNER_TEMP/new"
+          jq '.platforms |= map_values(.url |= sub("(?<name>_amd64|_x64-setup)\\.(?<ending>deb|exe)$"; "\(.name).update.\(.ending)"))' \
+            "$RUNNER_TEMP/latest.json" > "$RUNNER_TEMP/new/latest.json"
+          gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE/assets?per_page=100" --jq 'map({(.name): .digest}) | add' > "$RUNNER_TEMP/digests.json"
+          for system in linux-x86_64 windows-x86_64; do
+            copy=$(jq -r --arg system "$system" '.platforms[$system].url | split("/") | last' "$RUNNER_TEMP/new/latest.json")
+            jq -e --arg copy "$copy" '($copy | contains(".update.")) and .[$copy] != null and .[$copy] == .[$copy | sub("\\.update\\."; ".")]' \
+              "$RUNNER_TEMP/digests.json" > /dev/null || { echo "::error::$copy is not the installer for $system"; exit 1; }
+          done
+          gh release upload "$TAG" "$RUNNER_TEMP/new/latest.json" --repo "$GITHUB_REPOSITORY" --clobber
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest

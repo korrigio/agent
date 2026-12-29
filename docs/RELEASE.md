@@ -10,6 +10,10 @@ Only when Felix has said that a version is to be published.
    each signed app once and publishes the draft when all three are finished. If one fails, the draft stays hidden: delete it before the next try.
 4. Afterwards look at the files of the release and at `latest.json`, which installed apps read.
 
+Never delete a published release: GitHub counts the downloads per file, and Korrigio's admin dashboard adds up those of the installers
+(`_x64-setup.exe`, `_aarch64.dmg`, `_amd64.deb`) over all releases. Installed apps update from other files, on Windows and Linux from a copy with
+`.update` in its name, so that an update does not count as a new download.
+
 ## Signing
 
 The secrets are in the settings of the repository. Their originals are on Felix's computer, outside every repository.
