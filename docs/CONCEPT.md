@@ -80,7 +80,8 @@ teacher already has a clear concept or wants to go straight to the files, the ag
 
 **Curriculum.** It is often the most important source. It says what has to be taught, and its website
 often offers worksheets, tasks and concepts that the agent can use or build on. No curriculum is supplied with the app: it comes from the
-official page of the state, on the page "Lehrplan" of the class.
+official page of the state, on the page "Lehrplan" of the class. As long as one counts for the class, this page shows only
+that one, so that the teacher sees that nothing is left to do. The way to another one is one click away.
 
 - **The app finds it itself** for thirteen states, all but Bremen, Saarland and Thuringia. After a click it reads the official list and shows the documents that fit school type, year
   and subject, with what the state writes beside them. An old and a new one both appear, and the teacher takes the one that counts. Everything else in

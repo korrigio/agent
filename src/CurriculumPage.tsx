@@ -1,5 +1,8 @@
 import {
   Check,
+  ChevronRight,
+  CircleMinus,
+  Ellipsis,
   ExternalLink,
   FilePlus2,
   GraduationCap,
@@ -11,10 +14,10 @@ import {
 } from "lucide-react";
 import {
   type FormEvent,
-  type ReactNode,
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -27,11 +30,11 @@ import {
   type Level,
   type OfficialList,
 } from "./bindings.ts";
+import { ActionMenu, type Entry } from "./ActionMenu.tsx";
 import { inWords } from "./days.ts";
 import { DeleteQuestion } from "./DeleteQuestion.tsx";
 import { Wrong } from "./Dialog.tsx";
 import { STATES } from "./Holidays.tsx";
-import { IconButton } from "./IconButton.tsx";
 import { type Choosable, ListMenu } from "./ListMenu.tsx";
 import { Option } from "./ModelMenu.tsx";
 import { explainOfficial, OfficialCurricula } from "./OfficialCurricula.tsx";
@@ -73,7 +76,7 @@ function explainRefusal(problem: CurriculumProblem): string {
     case "tooLarge":
       return "Diese Datei ist zu groß. Sie darf höchstens 50 MB und 1000 Seiten haben.";
     case "tooMany":
-      return `Mehr als ${MAX_CURRICULA} Lehrpläne passen nicht in die App. Lösche unten zuerst einen anderen.`;
+      return `Mehr als ${MAX_CURRICULA} Lehrpläne passen nicht in die App. Lösche zuerst einen anderen unter „Schon in der App“.`;
     case "locked":
       return "Ein Passwort schützt diese Datei. Lade den Lehrplan noch einmal von der Seite deines " +
         "Bundeslandes herunter.";
@@ -166,7 +169,10 @@ type Chosen = {
   isRefusalSeen: boolean;
 };
 
-/** What kind of class it is, which curriculum counts for it, and all that the app has. */
+/**
+ * The page has two states. As long as a curriculum counts for the class, it shows only that one, so that the teacher sees that
+ * nothing is left to do. Otherwise, or when they want another one, it leads through the choice.
+ */
 export function CurriculumPage({ classId, classNames, state, onSettings }: {
   classId: number;
   classNames: Map<number, string>;
@@ -185,6 +191,12 @@ export function CurriculumPage({ classId, classNames, state, onSettings }: {
   const [chosen, setChosen] = useState<Chosen | null>(null);
   /** Which curricula came from documents of the states since this page is open. */
   const [loaded, setLoaded] = useState<{ list: number; document: number; id: number }[]>([]);
+  /** The teacher wants to choose one although nothing is missing. */
+  const [wantsToChoose, setWantsToChoose] = useState(false);
+  /** The details of the class are open below the curriculum that counts. */
+  const [isDescribing, setDescribing] = useState(false);
+  /** The list of what is already in the app. */
+  const [isInAppOpen, setInAppOpen] = useState(false);
   /** For what the next curriculum shall count, if the year does not say it. Nothing until the teacher has chosen it. */
   const [chosenLevel, setLevel] = useState<Level | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -203,9 +215,34 @@ export function CurriculumPage({ classId, classNames, state, onSettings }: {
   const knownLevel = levelOf(known?.year ?? null);
   const level = knownLevel ?? chosenLevel ?? "lower";
   const isFull = (known?.all.length ?? 0) >= MAX_CURRICULA;
+  const inUse = (of: Level) => known?.all.find(({ id }) => id === known[of]);
+  /** Those that do not count for this class. */
+  const further = known?.all.filter(({ id }) => ALL_LEVELS.every((of) => known[of] !== id)) ?? [];
+  /** The teacher is writing about one of them or was asked whether it shall go. That must not disappear. */
+  const isInAppNeeded = further.some(({ id }) => id === draft?.id || id === deleting);
+  const isMissing = (knownLevel === null ? ALL_LEVELS : [knownLevel]).every((of) => !inUse(of));
+  const isChoosing = isMissing || wantsToChoose || isInAppNeeded;
+  /** The teacher can go on to the other level while a document is loading. */
+  const latestLevel = useRef(level);
+  useEffect(() => void (latestLevel.current = level), [level]);
+  const finish = () => {
+    setWantsToChoose(false);
+    setDescribing(false);
+  };
+  const heading = useRef<HTMLHeadingElement>(null);
+  const view = known && (isChoosing ? "choice" : "result");
+  const lastView = useRef(view);
+  // What was clicked is gone or hidden then, and the keyboard would begin at the top of the window.
+  useLayoutEffect(() => {
+    const isOther = lastView.current !== null && lastView.current !== view;
+    lastView.current = view;
+    const active = document.activeElement;
+    const isLost = active === document.body || active?.closest("[hidden]");
+    if (isOther && isLost) heading.current?.focus();
+  }, [view]);
   const canLoad = known !== null && !adding.busy && !isFull;
-  /** The form of a file opens, so first the teacher finishes what they are writing about another one. */
-  const canAdd = canLoad && draft === null;
+  /** Only while the teacher chooses. The form of a file opens, so first they finish what they are writing about another one. */
+  const canAdd = canLoad && draft === null && isChoosing;
   const addWith = (
     from: Chosen | null,
     command: () => ReturnType<typeof commands.addCurriculum>,
@@ -219,6 +256,7 @@ export function CurriculumPage({ classId, classNames, state, onSettings }: {
       if (data === null) return null;
       onAdded(data);
       await renew();
+      if (latestLevel.current === level) finish();
       return null;
     });
   const add = (isDropped: boolean) =>
@@ -238,7 +276,7 @@ export function CurriculumPage({ classId, classNames, state, onSettings }: {
   const canSearch = state !== null && search !== "byHand";
   const list = canSearch && found?.key === searchKey ? found.list : null;
   /** Otherwise the teacher has gone on to another level, for example, and its row is not there. */
-  const isInList = chosen !== null && chosen.list.number === list?.number;
+  const isInList = isChoosing && chosen !== null && chosen.list.number === list?.number;
   const isSeenNow = isInList && !adding.busy && adding.problem !== null;
   useEffect(() => {
     if (isSeenNow) setChosen((one) => one && { ...one, isRefusalSeen: true });
@@ -258,19 +296,32 @@ export function CurriculumPage({ classId, classNames, state, onSettings }: {
       .map((id) => classNames.get(id) ?? "einer anderen Klasse").join(", ");
   const assign = (of: Level, id: number | null) =>
     change(() => commands.useCurriculum(classId, of, id));
-  const inUse = (of: Level) => known.all.find(({ id }) => id === known[of]);
   const replaced = inUse(level);
-  const whatItReplaces = replaced &&
-    `„${replaced.title}“ in dieser Klasse. Für andere Klassen ändert sich nichts.`;
   /** One for the other level stays visible as long as it counts, because the agent uses it as well. */
-  const shown = ALL_LEVELS.filter((of) => knownLevel === null || of === level || inUse(of));
+  const relevant = ALL_LEVELS.filter((of) => knownLevel === null || of === level || inUse(of));
   /** Otherwise the teacher does not have to know that there are two. */
-  const namesLevel = shown.length > 1;
-  /** Each one stands at one place only, so that the teacher sees at once which one counts here. */
-  const further = known.all.filter(({ id }) => ALL_LEVELS.every((of) => known[of] !== id));
+  const namesLevel = relevant.length > 1;
+  /** Those for the same subject come first. */
+  const isSameSubject = ({ subject }: Curriculum) =>
+    subject.toLowerCase() === known.subject?.toLowerCase();
+  const others = [
+    ...further.filter(isSameSubject),
+    ...further.filter((one) => !isSameSubject(one)),
+  ];
   const useName = namesLevel ? `Für die ${LEVELS[level]} verwenden` : "In dieser Klasse verwenden";
-  /** What stands in the row of a curriculum: what it is, or its form, or the question before it is deleted. */
-  const entry = (one: Curriculum, levelName: string | null, where: string, action: ReactNode) =>
+  /** The page stays with this level, also when a document for the other one is loaded meanwhile. */
+  const chooseLevel = (of: Level) => {
+    setLevel(of);
+    setWantsToChoose(true);
+  };
+  const leaveChoice = () => {
+    setDeleting(null);
+    // Otherwise an old refusal would stand there the next time.
+    if (!adding.working.current) adding.setProblem(null);
+    finish();
+  };
+  /** What stands in the place of a curriculum for a moment: its form, or the question before it is deleted. */
+  const instead = (one: Curriculum) =>
     draft?.id === one.id
       ? (
         <Form
@@ -301,54 +352,128 @@ export function CurriculumPage({ classId, classNames, state, onSettings }: {
           {othersOf(one) && ` Er gilt dann auch nicht mehr in: ${othersOf(one)}.`}
         </DeleteQuestion>
       )
-      : (
-        <>
-          <span>
-            {levelName && <small>{levelName}</small>}
-            <strong>{one.title}</strong>
-            <small>{about(one)}</small>
-            {where && <small>{where}</small>}
-            {one.address && (
-              <button
-                type="button"
-                className="link"
-                onClick={() => void openSource(one.address!)}
-              >
-                Geladen von {new URL(one.address).hostname}
-              </button>
-            )}
-            {!one.hasText && (
-              <small>
-                Seine Seiten sind nur Bilder. Der Agent kann nicht darin suchen und sieht sich
-                einzelne Seiten an. Besser ist die Fassung von der Seite deines Bundeslandes.
-              </small>
-            )}
-          </span>
-          {action}
-          <IconButton
-            icon={Pencil}
-            name="Ändern"
-            label={`Ändern: ${one.title}`}
-            disabled={busy || draft !== null}
-            onClick={() => {
-              setDeleting(null);
-              setDraft({
-                id: one.id,
-                title: one.title,
-                subject: one.subject,
-                isNew: false,
-              });
-            }}
-          />
-          <IconButton
-            icon={Trash2}
-            name="Löschen"
-            label={`Löschen: ${one.title}`}
-            disabled={busy}
-            onClick={() => setDeleting(one.id)}
-          />
-        </>
+      : null;
+  const more = (one: Curriculum, entries: Entry[]) => (
+    <ActionMenu label={`Mehr: ${one.title}`} className="more" edge="right" entries={entries}>
+      <Ellipsis />
+    </ActionMenu>
+  );
+  const changing = (one: Curriculum): Entry[] => [
+    {
+      key: "change",
+      icon: Pencil,
+      name: "Umbenennen",
+      isDisabled: busy || draft !== null,
+      onChoose: () => {
+        setDeleting(null);
+        setDraft({ id: one.id, title: one.title, subject: one.subject, isNew: false });
+      },
+    },
+    {
+      key: "delete",
+      icon: Trash2,
+      name: "Löschen",
+      isDisabled: busy,
+      isApart: true,
+      onChoose: () => setDeleting(one.id),
+    },
+  ];
+  const onlyPictures = (one: Curriculum) =>
+    !one.hasText && (
+      <small>
+        Seine Seiten sind nur Bilder. Der Agent kann nicht darin suchen und sieht sich einzelne
+        Seiten an. Besser ist die Fassung von der Seite deines Bundeslandes.
+      </small>
+    );
+  /** While the teacher chooses, the one that will be replaced is only named. It stays if its form is open. */
+  const cards = isChoosing
+    ? relevant.filter((of) => inUse(of) && (of !== level || known[of] === draft?.id))
+    : relevant;
+  const card = (of: Level, at: number) => {
+    const one = inUse(of);
+    const name = namesLevel ? `${LEVELS[of]}: ` : "";
+    /** Counts one for both levels, only its first card can change or delete it: there is one form for it. */
+    const isRepeated = at > 0 && one !== undefined && one.id === known[cards[0]];
+    /** One that is left from the lower years can only be taken out. */
+    const canChoose = !isChoosing && (knownLevel === null || of === level);
+    const chooseButton = canChoose && (
+      <button
+        type="button"
+        disabled={busy || draft !== null}
+        onClick={() => {
+          setDeleting(null);
+          chooseLevel(of);
+        }}
+      >
+        {one ? "Anderen Lehrplan wählen" : "Lehrplan wählen"}
+      </button>
+    );
+    if (!one) {
+      return (
+        <li key={of} aria-label={LEVELS[of]}>
+          <span className="hint">{name}Kein Lehrplan</span>
+          {chooseButton}
+        </li>
       );
+    }
+    return (
+      <li key={of} aria-label={namesLevel ? LEVELS[of] : undefined}>
+        {(!isRepeated && instead(one)) || (
+          <>
+            <p className="in-use">
+              <Check />
+              {name}Der Agent nutzt diesen Lehrplan
+            </p>
+            <span>
+              <strong>{one.title}</strong>
+              {!isRepeated && (
+                <>
+                  {othersOf(one) && <small>Gilt auch in: {othersOf(one)}</small>}
+                  {one.address
+                    ? (
+                      <button
+                        type="button"
+                        className="link"
+                        onClick={() => void openSource(one.address!)}
+                      >
+                        Geladen von {new URL(one.address).hostname}
+                      </button>
+                    )
+                    : <small>Hinzugefügt am {inWords(one.added)}</small>}
+                  {onlyPictures(one)}
+                </>
+              )}
+            </span>
+            <div className="actions">
+              {chooseButton || (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void assign(of, null)}
+                >
+                  Herausnehmen
+                </button>
+              )}
+              {!isChoosing &&
+                (canChoose || !isRepeated) &&
+                more(one, [
+                  ...(canChoose
+                    ? [{
+                      key: "takeOut",
+                      icon: CircleMinus,
+                      name: "Herausnehmen",
+                      isDisabled: busy,
+                      onChoose: () => void assign(of, null),
+                    }]
+                    : []),
+                  ...(isRepeated ? [] : changing(one)),
+                ])}
+            </div>
+          </>
+        )}
+      </li>
+    );
+  };
   /** How far the adding is, or why it was refused. */
   const progress = adding.busy
     ? (
@@ -361,13 +486,189 @@ export function CurriculumPage({ classId, classNames, state, onSettings }: {
     )
     : <Wrong message={adding.problem} />;
 
+  const progressElsewhere = !isInList && (adding.busy || !chosen?.isRefusalSeen) && progress;
+  const aboutClass = (
+    <AboutClass
+      key={`class ${known.subject}`}
+      known={known}
+      state={state}
+      busy={busy}
+      isStep={isChoosing}
+      isOpen={isDescribing}
+      onOpen={setDescribing}
+      onSettings={onSettings}
+      onDescribe={(school, year) =>
+        void change(() => commands.describeClass(classId, school, year))}
+      onSubject={(subject) => void change(() => commands.setSubject(classId, subject))}
+    />
+  );
+  const counting = cards.length > 0 && (
+    <section key="counting" aria-label="In dieser Klasse gilt">
+      {isChoosing && <h3>Der Agent nutzt außerdem</h3>}
+      <ul className="cards">{cards.map(card)}</ul>
+    </section>
+  );
+  /** It is only hidden after the choice, because a search can still be running in it. What became of that stands there the next time. */
+  const choice = (
+    <section key="choice" aria-label="Welcher Lehrplan gilt?" hidden={!isChoosing}>
+      <h3>
+        <span className="step">2</span>Welcher Lehrplan gilt?
+      </h3>
+      {knownLevel === null && <LevelChoice level={level} onChoose={chooseLevel} />}
+      {canSearch && (
+        <OfficialCurricula
+          key={searchKey}
+          classId={classId}
+          level={level}
+          countsFor={namesLevel ? `für die ${LEVELS[level]}` : "in dieser Klasse"}
+          search={search}
+          of={STATES[state]}
+          list={list}
+          isLoading={adding.busy && chosen !== null}
+          chosen={isInList ? { number: chosen.document, progress } : null}
+          inUse={loaded.filter((one) => one.list === list?.number && one.id === known[level])
+            .map(({ document }) => document)}
+          canLoad={canLoad}
+          explain={explainRefusal}
+          onList={(list) => setFound(list && { key: searchKey, list })}
+          onLoad={(list, document) => void load(list, document)}
+        />
+      )}
+      {isChoosing && progressElsewhere}
+      {isFull && <p className="hint">{explainRefusal({ kind: "tooMany" })}</p>}
+      <div className="other-ways">
+        {/* Without a search it is the only way, so it is open. */}
+        <details open={!canSearch}>
+          <summary>
+            <ChevronRight />
+            <strong>Eigene Datei hinzufügen</strong>
+          </summary>
+          <div>
+            <ol>
+              <li>
+                <span>
+                  Lade den Lehrplan von der Seite deines Bundeslandes herunter. Steht er dort nur
+                  als Webseite, drucke sie im Browser als PDF.
+                </span>
+                {state === null
+                  ? (
+                    <button type="button" onClick={onSettings}>
+                      <MapPin />Bundesland wählen
+                    </button>
+                  )
+                  : (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void run(() => openPage({ curricula: state }))}
+                    >
+                      <ExternalLink />Seite für {STATES[state]} öffnen
+                    </button>
+                  )}
+              </li>
+              <li>
+                <span>
+                  Wähle die Datei aus oder ziehe sie hierher. Am besten ist ein PDF, Word und Text
+                  gehen auch.
+                </span>
+                <button
+                  type="button"
+                  disabled={!canAdd}
+                  onClick={() => void add(false)}
+                >
+                  <FilePlus2 />Datei auswählen
+                </button>
+              </li>
+            </ol>
+            <p className="hint">
+              Die App behält eine Kopie. Manche Länder haben gerade einen alten und einen neuen
+              Lehrplan: Nimm den, der für diese Jahrgangsstufe gilt.
+            </p>
+          </div>
+        </details>
+        {others.length > 0 && (
+          <details
+            open={isInAppOpen || isInAppNeeded}
+            onToggle={({ currentTarget }) => {
+              if (isInAppNeeded) currentTarget.open = true;
+              setInAppOpen(currentTarget.open);
+            }}
+          >
+            <summary>
+              <ChevronRight />
+              <strong>Schon in der App</strong>
+              <span>{others.length}</span>
+            </summary>
+            <div>
+              <ul aria-label="Schon in der App">
+                {others.map((one) => (
+                  <li key={one.id} aria-label={one.title}>
+                    {instead(one) ?? (
+                      <>
+                        <span>
+                          <strong>{one.title}</strong>
+                          <small>{about(one)}</small>
+                          <small>
+                            {othersOf(one) ? `Gilt in: ${othersOf(one)}` : "Gilt in keiner Klasse"}
+                          </small>
+                          {onlyPictures(one)}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          aria-label={`${useName}: ${one.title}`}
+                          onClick={() =>
+                            void change(
+                              () => commands.useCurriculum(classId, level, one.id),
+                              leaveChoice,
+                            )}
+                        >
+                          {useName}
+                        </button>
+                        {more(one, [
+                          ...(one.address
+                            ? [{
+                              key: "source",
+                              icon: ExternalLink,
+                              name: `Auf ${new URL(one.address).hostname} ansehen`,
+                              onChoose: () => void openSource(one.address!),
+                            }]
+                            : []),
+                          ...changing(one),
+                        ])}
+                      </>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </details>
+        )}
+      </div>
+    </section>
+  );
+
   return (
     <div className="notes curriculum" aria-busy={busy || adding.busy}>
-      <h2>Lehrplan</h2>
-      <p>
-        Der Agent sieht hier nach, was im Lehrplan steht, bevor er plant, und nennt dir die Stelle.
-        Ohne Lehrplan sucht er im Internet oder verlässt sich auf das, was er weiß.
-      </p>
+      <h2 ref={heading} tabIndex={-1}>{isChoosing ? "Lehrplan wählen" : "Lehrplan"}</h2>
+      {isMissing && (
+        <p>
+          Der Agent sieht im Lehrplan nach, bevor er plant, und nennt dir die Stelle. Ohne Lehrplan
+          sucht er im Internet oder verlässt sich auf das, was er weiß.
+        </p>
+      )}
+      {isChoosing && !isMissing && (
+        <div className="replacing">
+          {replaced && (
+            <p className="hint">
+              Der neue ersetzt „{replaced.title}“ in dieser Klasse. Für andere Klassen ändert sich
+              nichts.
+            </p>
+          )}
+          {/* What the teacher is writing has its own button for that. */}
+          <button type="button" disabled={draft !== null} onClick={leaveChoice}>Abbrechen</button>
+        </div>
+      )}
       {known.isDue && (
         <Due
           busy={busy}
@@ -375,157 +676,9 @@ export function CurriculumPage({ classId, classNames, state, onSettings }: {
         />
       )}
       <Wrong message={message} />
-      <AboutClass
-        key={known.subject}
-        known={known}
-        state={state}
-        busy={busy}
-        onSettings={onSettings}
-        onDescribe={(school, year) =>
-          void change(() => commands.describeClass(classId, school, year))}
-        onSubject={(subject) => void change(() => commands.setSubject(classId, subject))}
-      />
-      <section aria-label="In dieser Klasse gilt">
-        <h3>In dieser Klasse gilt</h3>
-        <ul>
-          {shown.map((of) => {
-            const one = inUse(of);
-            const takeOut = (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void assign(of, null)}
-              >
-                Herausnehmen
-              </button>
-            );
-            // Counts one for both levels, only its first row can change or delete it: there is one form for it.
-            const isRepeated = of === "upper" && one?.id === known.lower;
-            return (
-              <li key={of} aria-label={namesLevel ? LEVELS[of] : undefined}>
-                {one && !isRepeated
-                  ? entry(
-                    one,
-                    namesLevel ? LEVELS[of] : null,
-                    othersOf(one) && `Gilt auch in: ${othersOf(one)}`,
-                    takeOut,
-                  )
-                  : (
-                    <>
-                      <span>
-                        {namesLevel && <small>{LEVELS[of]}</small>}
-                        {one
-                          ? <strong>{one.title}</strong>
-                          : <span className="hint">Kein Lehrplan</span>}
-                      </span>
-                      {one && takeOut}
-                    </>
-                  )}
-              </li>
-            );
-          })}
-        </ul>
-      </section>
-      <section aria-label="Lehrplan hinzufügen">
-        <h3>Lehrplan hinzufügen</h3>
-        {knownLevel === null && <LevelChoice level={level} onChoose={setLevel} />}
-        {canSearch && (
-          <>
-            <OfficialCurricula
-              key={searchKey}
-              classId={classId}
-              level={level}
-              countsFor={namesLevel ? `für die ${LEVELS[level]}` : "in dieser Klasse"}
-              search={search}
-              of={STATES[state]}
-              list={list}
-              isLoading={adding.busy && chosen !== null}
-              chosen={isInList ? { number: chosen.document, progress } : null}
-              inUse={loaded.filter((one) => one.list === list?.number && one.id === known[level])
-                .map(({ document }) => document)}
-              canLoad={canLoad}
-              explain={explainRefusal}
-              onList={(list) => setFound(list && { key: searchKey, list })}
-              onLoad={(list, document) => void load(list, document)}
-            />
-            <p>Oder füge die Datei selbst hinzu:</p>
-          </>
-        )}
-        <ol>
-          <li>
-            <span>
-              Lade den Lehrplan von der Seite deines Bundeslandes herunter. Steht er dort nur als
-              Webseite, drucke sie im Browser als PDF.
-            </span>
-            {state === null
-              ? (
-                <button type="button" onClick={onSettings}>
-                  <MapPin />Bundesland wählen
-                </button>
-              )
-              : (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void run(() => openPage({ curricula: state }))}
-                >
-                  <ExternalLink />Seite für {STATES[state]} öffnen
-                </button>
-              )}
-          </li>
-          <li>
-            <span>
-              Wähle die Datei aus oder ziehe sie hierher. Am besten ist ein PDF, Word und Text gehen
-              auch.
-            </span>
-            <button
-              type="button"
-              disabled={!canAdd}
-              onClick={() => void add(false)}
-            >
-              <FilePlus2 />Datei auswählen
-            </button>
-          </li>
-        </ol>
-        {!isInList && (adding.busy || !chosen?.isRefusalSeen) && progress}
-        <p className="hint">
-          {isFull
-            ? explainRefusal({ kind: "tooMany" })
-            : replaced
-            ? `Er ersetzt ${whatItReplaces}`
-            : "Die App behält eine Kopie. Manche Länder haben gerade einen alten und einen neuen " +
-              "Lehrplan: Nimm den, der für diese Jahrgangsstufe gilt."}
-        </p>
-      </section>
-      {further.length > 0 && (
-        <section aria-label="Weitere Lehrpläne in der App">
-          <h3>Weitere Lehrpläne in der App</h3>
-          {replaced && (
-            <p className="hint">
-              Mit „{useName}“ ersetzt du {whatItReplaces}
-            </p>
-          )}
-          <ul>
-            {further.map((one) => (
-              <li key={one.id} aria-label={one.title}>
-                {entry(
-                  one,
-                  null,
-                  othersOf(one) ? `Gilt in: ${othersOf(one)}` : "Gilt in keiner Klasse",
-                  <button
-                    type="button"
-                    disabled={busy}
-                    aria-label={`${useName}: ${one.title}`}
-                    onClick={() => void assign(level, one.id)}
-                  >
-                    {useName}
-                  </button>,
-                )}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+      {!isChoosing && progressElsewhere}
+      {/* The keys keep what the teacher is writing about the class when the parts change places. */}
+      {isChoosing ? [aboutClass, choice, counting] : [counting, aboutClass, choice]}
       {drops.isOver && <div className="drop-here">Loslassen, um den Lehrplan hinzuzufügen</div>}
     </div>
   );
@@ -550,14 +703,20 @@ function LevelChoice({ level, onChoose }: { level: Level; onChoose: (level: Leve
 }
 
 /** What the agent should know about the class. All of it can be left out. */
-function AboutClass({ known, state, busy, onSettings, onDescribe, onSubject }: {
-  known: ClassCurricula;
-  state: FederalState | null;
-  busy: boolean;
-  onSettings: () => void;
-  onDescribe: (school: string, year: number | null) => void;
-  onSubject: (subject: string) => void;
-}) {
+function AboutClass(
+  { known, state, busy, isStep, isOpen, onOpen, onSettings, onDescribe, onSubject }: {
+    known: ClassCurricula;
+    state: FederalState | null;
+    busy: boolean;
+    /** It is the first step of the choice. Otherwise it is one line that can be opened. */
+    isStep: boolean;
+    isOpen: boolean;
+    onOpen: (isOpen: boolean) => void;
+    onSettings: () => void;
+    onDescribe: (school: string, year: number | null) => void;
+    onSubject: (subject: string) => void;
+  },
+) {
   const [subject, setSubject] = useState(known.subject ?? "");
   const isWriting = subject.trim() !== (known.subject ?? "");
   useUnfinished(isWriting);
@@ -589,57 +748,104 @@ function AboutClass({ known, state, busy, onSettings, onDescribe, onSubject }: {
     onSubject(subject);
   };
   const row = useId();
+  /** What the teacher has not saved yet must not disappear. */
+  const isShown = isStep || isOpen || isWriting;
+  const inOneLine = [
+    state && STATES[state],
+    known.school,
+    known.year && `${known.year}. Klasse`,
+    known.subject,
+  ].filter(Boolean).join(", ");
   return (
-    <section aria-label="Diese Klasse">
-      <h3>Diese Klasse</h3>
-      <dl>
-        <dt>Bundesland</dt>
-        <dd>
-          <span>{state === null ? "Noch nicht gewählt" : STATES[state]}</span>
-          <button type="button" className="link" onClick={onSettings}>
-            In den Einstellungen {state === null ? "wählen" : "ändern"}
-          </button>
-        </dd>
-        <dt>Schulart</dt>
-        <dd>
-          <ListMenu
-            label="Schulart:"
-            options={schools}
-            chosen={known.school}
-            none={noSchool}
-            onChoose={(school) => onDescribe(school, known.year)}
-          />
-        </dd>
-        <dt>Jahrgangsstufe</dt>
-        <dd>
-          <ListMenu
-            label="Jahrgangsstufe:"
-            options={years}
-            chosen={known.year}
-            none={noYear}
-            onChoose={(year) => onDescribe(known.school, year)}
-          />
-        </dd>
-        <dt>
-          <label htmlFor={row}>Fach</label>
-        </dt>
-        <dd>
-          <form onSubmit={save}>
-            <input
-              id={row}
-              value={subject}
-              maxLength={MAX_SUBJECT}
-              placeholder="Zum Beispiel Geografie"
-              onChange={(event) => setSubject(event.target.value)}
-            />
-            {isWriting && (
-              <button type="submit" className="primary" disabled={busy}>
-                <Check />Speichern
-              </button>
-            )}
-          </form>
-        </dd>
-      </dl>
+    <section aria-label="Diese Klasse" className={isShown ? undefined : "in-one-line"}>
+      {isShown && (
+        <h3>
+          {isStep
+            ? (
+              <>
+                <span className="step">1</span>Welche Klasse ist das?
+              </>
+            )
+            : "Diese Klasse"}
+        </h3>
+      )}
+      {isShown
+        ? (
+          <dl>
+            <div>
+              <dt>Bundesland</dt>
+              <dd>
+                <span>{state === null ? "Noch nicht gewählt" : STATES[state]}</span>
+                <button
+                  type="button"
+                  className="link"
+                  aria-label={`Bundesland in den Einstellungen ${
+                    state === null ? "wählen" : "ändern"
+                  }`}
+                  onClick={onSettings}
+                >
+                  {state === null ? "Wählen" : "Ändern"}
+                </button>
+              </dd>
+            </div>
+            <div>
+              <dt>Schulart</dt>
+              <dd>
+                <ListMenu
+                  label="Schulart:"
+                  options={schools}
+                  chosen={known.school}
+                  none={noSchool}
+                  onChoose={(school) => onDescribe(school, known.year)}
+                />
+              </dd>
+            </div>
+            <div>
+              <dt>Jahrgangsstufe</dt>
+              <dd>
+                <ListMenu
+                  label="Jahrgangsstufe:"
+                  options={years}
+                  chosen={known.year}
+                  none={noYear}
+                  onChoose={(year) => onDescribe(known.school, year)}
+                />
+              </dd>
+            </div>
+            <div>
+              <dt>
+                <label htmlFor={row}>Fach</label>
+              </dt>
+              <dd>
+                <form onSubmit={save}>
+                  <input
+                    id={row}
+                    value={subject}
+                    maxLength={MAX_SUBJECT}
+                    placeholder="Zum Beispiel Geografie"
+                    onChange={(event) => setSubject(event.target.value)}
+                  />
+                  {isWriting && (
+                    <button type="submit" className="primary" disabled={busy}>
+                      <Check />Speichern
+                    </button>
+                  )}
+                </form>
+              </dd>
+            </div>
+          </dl>
+        )
+        : <p className="hint">{inOneLine || "Noch keine Angaben zu dieser Klasse"}</p>}
+      {!isStep && !isWriting && (
+        <button
+          type="button"
+          className={isShown ? undefined : "link"}
+          aria-label={isShown ? undefined : "Angaben zur Klasse ändern"}
+          onClick={() => onOpen(!isShown)}
+        >
+          {isShown ? "Fertig" : "Ändern"}
+        </button>
+      )}
     </section>
   );
 }

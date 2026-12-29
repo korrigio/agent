@@ -633,14 +633,14 @@ test("a class has a page for its curriculum, to which a new school year leads", 
   answers.read_curricula = () => ({ ...known, isDue: true });
   await start();
   await click("Ansehen");
-  await screen.findByRole("heading", { name: "Lehrplan" });
+  await screen.findByRole("heading", { name: "Lehrplan wählen" });
   expect(screen.getByRole("button", { name: "Lehrplan" }).getAttribute("aria-current")).toBe(
     "page",
   );
   expect(screen.getByRole("button", { name: "Neuer Chat" }).getAttribute("aria-current"))
     .toBeNull();
   expect(called("read_curricula").at(-1)).toEqual(["read_curricula", { class: 7 }]);
-  await click("In den Einstellungen wählen");
+  await click("Bundesland in den Einstellungen wählen");
   await screen.findByRole("combobox", { name: /^Bundesland/ });
 });
 
@@ -1602,7 +1602,7 @@ test("the pages of the classes take turns in one tab", async () => {
   await start();
   await click("Gedächtnis");
   await click("Lehrplan");
-  await screen.findByRole("heading", { name: "Lehrplan" });
+  await screen.findByRole("heading", { name: "Lehrplan wählen" });
   expect(tabNames()).toEqual(["Lehrplan"]);
   await click("Mein Schuljahr");
   await screen.findByRole("heading", { name: "Mein Schuljahr" });

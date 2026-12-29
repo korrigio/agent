@@ -99,6 +99,8 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
   agent gets them only through its two tools and never as a file: a tool uses the one that counts at this moment and limits what comes into the chat. Which one counts only the
   teacher says (`curricula_in_use`), never the app. How words are found in the pages is in `passages.rs`. No real curriculum is committed; the tests make theirs with
   `src-tauri/tests/documents/make_pdf.py`. The official pages are fixed in `src-tauri/src/window.rs`, and the types of schools in `src/schools.ts`.
+- The page "Lehrplan" (`src/CurriculumPage.tsx`) has two states: what counts for the class, and the two steps to choose one. It shows the second one only when nothing counts, when the teacher
+  wants another one, or while they are writing about one that does not count.
 - The lists of the states are read in `src-tauri/src/official/`, only after a click of the teacher. Its `lists.rs` has their addresses and the only computers that are asked, also for redirects and
   documents. A state is added only after reading its `robots.txt` and its terms of use. A list is complete or refused, and what a page does not say never takes a document out (`fits.rs`). A plan that is
   web pages becomes parts with the state's own headings in `text.rs`, complete or refused as well, and has no `content` in the store. The window

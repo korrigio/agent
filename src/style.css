@@ -3001,9 +3001,27 @@ progress {
   font-size: 0.875rem;
 }
 
-/* The curriculum of a class: what it is on the left, what can be done with it on the right. */
+/* The curriculum of a class: the one that counts in a box of its own, or the two steps to choose one. */
 .curriculum section {
+  gap: 0.75rem;
   width: 100%;
+}
+
+/* It has the keyboard only when what was clicked is gone. */
+.curriculum > h2:focus {
+  outline: none;
+}
+
+.curriculum .step {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  font-size: 0.875rem;
+  color: var(--on-teal);
+  background: var(--teal);
+  border-radius: 50%;
 }
 
 .curriculum li,
@@ -3017,7 +3035,7 @@ progress {
   padding: 0.5rem 0;
 }
 
-.curriculum ul:not(.menu) > li:not(:last-child) {
+.curriculum ul:not(.menu, .cards) > li:not(:last-child) {
   border-bottom: 1px solid var(--edge);
 }
 
@@ -3028,6 +3046,67 @@ progress {
 .curriculum li :is(small, strong) {
   display: block;
   white-space: normal;
+}
+
+.curriculum .cards {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.curriculum .cards > li {
+  gap: 0.75rem;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--edge);
+  border-radius: 0.75rem;
+}
+
+.curriculum .cards > li > span > :not(strong) {
+  margin-top: 0.25rem;
+}
+
+.curriculum .cards .actions {
+  flex: 1 1 100%;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.curriculum .more > button {
+  padding: 0.25rem 0.375rem;
+}
+
+.curriculum .more > button > .lucide {
+  color: var(--ink-soft);
+}
+
+.curriculum .replacing {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.curriculum .replacing > p {
+  flex: 1 1 16rem;
+}
+
+.curriculum .in-one-line {
+  flex-flow: row wrap;
+  gap: 0.25rem 0.75rem;
+}
+
+/* The ways that are needed less often. */
+.curriculum .other-ways {
+  width: 100%;
+  border-top: 1px solid var(--edge);
+}
+
+.curriculum .other-ways > details {
+  margin: 0;
+  border-bottom: 1px solid var(--edge);
+}
+
+.curriculum .other-ways > details > summary {
+  padding: 0.625rem 0.5rem;
 }
 
 .curriculum ol {
@@ -3042,16 +3121,23 @@ progress {
   counter-increment: step;
 }
 
+/* Each name stands above its field, and all of them in one row if there is room. */
 .curriculum dl {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 0.5rem 1.25rem;
-  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.5rem;
   width: 100%;
+}
+
+.curriculum dt {
+  margin-bottom: 0.25rem;
+  font-size: 0.875rem;
+  color: var(--ink-soft);
 }
 
 .curriculum dd {
   display: flex;
+  min-height: 1.75rem;
   margin: 0;
 }
 
@@ -3063,7 +3149,7 @@ progress {
 }
 
 .curriculum dd > form > input {
-  flex: 1 1 12rem;
+  flex: 1 1 11rem;
   width: auto;
   min-width: 0;
 }
@@ -3084,9 +3170,17 @@ progress {
 
 .curriculum li > .in-use {
   display: inline-flex;
-  flex: none;
   gap: 0.5rem;
   align-items: center;
+}
+
+.curriculum li > span.in-use {
+  flex: none;
+}
+
+.curriculum .cards > li > .in-use {
+  font-size: 0.875rem;
+  color: var(--teal);
 }
 
 .curriculum .in-use > .lucide {
