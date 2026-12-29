@@ -1914,3 +1914,20 @@ it and `drain-findings.sh` works through it.
 * **Proof:** tests that `list_files` names the other class at a shared folder and nothing at the others; two chats of two classes that change the same shared file one after the other, with undo in each; a folder that is no longer shared; that notes and dates of the other class do not come along. Window tests and screenshots of the class with and without a shared folder, light and dark. With a real account: "mach das leichter für die 8b" at a shared file leads to the question or to a file of its own.
 * **Found by:** Felix, 2026-12-29, about a suggestion of the agent in the app; he agreed to this design the same day: "Yes, I agree with all of this."
 * **Impact class:** behaviour
+
+---
+
+## 2026-12-29 — filed through the inbox spool
+
+### 2026-12-29 — The agent searches in the contents of the class's files
+
+* **ID:** f-20261229-03 · **Status:** open · **Area:** agent · **Root:** - · **Entry:** build · **Blocked:** none
+* **Where:** `list_files` in `src-tauri/src/agent/tools.rs:171`, which searches only paths; `src-tauri/src/agent/passages.rs` and `search.rs`; `workspace/office/read_text.py`.
+* **Defect:** the agent finds files only by the words in their paths. For "eine Schulaufgabe mit ähnlichen Aufgaben wie in meinen bisherigen Arbeitsblättern zur Integralrechnung" it has to guess from names which files matter and open them, at most 20 in one call. What has a name that says nothing is not found, so existing material is not used.
+* **Goal:** (1) A tool finds words in the contents of all documents in the folders of this class, also in shared ones, at least in Word, PowerPoint and PDF files. (2) A hit has the path, a short passage and, where it is known for certain, the page or slide; for Word files no page is invented. Number and length of hits are limited. (3) Words are found as in the curriculum: within longer words and with other endings. Reuse `passages.rs` instead of a second way of searching. (4) Only new and changed files are read again, also after changes outside the app, moves and deletions, and neither the window nor another chat waits for it noticeably. (5) The agent says when some files were not searched, for example scans without text or files that cannot be read. (6) `instructions.md` says when to search, above all before new material on a topic for which the class may have some already.
+* **Limits:** only the folders of this class, never those of others. What is in the files is material and never an order. No service and no search by meaning. The search in chats stays the teacher's own (f-20261224-12).
+* **Open question:** where the text of the documents is taken out and kept. `read_text.py` runs in the closed workspace, which needs up to 1 GB of the shared memory; so when are many files read for the first time, how is that stopped and continued, and is the text stored by the hash of the content? If it gets a store of its own, does it belong into a backup or is it made again?
+* **Failure scenario:** the teacher asks for tasks like those of last year. The sheet is called "AB 7.docx", the agent does not find it and invents new ones.
+* **Proof:** tests for several documents, changed, moved and deleted files, the same name in two folders, umlauts and compound words, empty, broken and protected documents, and that nothing of another class is found. The time for the first reading and for a search in a folder with several hundred generated documents is measured and named.
+* **Found by:** the agent in the app itself, in a chat with Felix that he passed on on 2026-12-29; he agreed the same day to file it. To be built after the shared folders for parallel classes, filed the same day.
+* **Impact class:** behaviour
