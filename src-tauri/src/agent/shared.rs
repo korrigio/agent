@@ -13,6 +13,7 @@ use tokio_util::sync::CancellationToken;
 use super::added::WaitingFiles;
 use super::show::Viewed;
 use super::store::{Chat, Ending, Step, Store, short_name};
+use super::texts::Texts;
 use super::{
     Agent, ChatEntry, ChatState, Conversation, FeedbackAnswer, Item, Live, News, NextMessage,
     Pause, Progress, Waiting, unless_stopped,
@@ -43,6 +44,8 @@ pub struct State {
     /// The document that the teacher looks at.
     pub(super) viewed: Mutex<Viewed>,
     pub(super) waiting: Mutex<WaitingFiles>,
+    /// The texts of the files, which nobody but a search needs. So the window and the chats never wait for them.
+    pub(super) texts: Arc<Texts>,
     /// Something was added to `ended`.
     pub(super) has_ended: Notify,
 }
@@ -54,6 +57,7 @@ impl Default for State {
             memory: Semaphore::new(MEMORY),
             viewed: Mutex::default(),
             waiting: Mutex::default(),
+            texts: Arc::default(),
             has_ended: Notify::new(),
         }
     }

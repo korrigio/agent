@@ -12,6 +12,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::shared::{PAGES, PYTHON};
 use super::store::{Chat, Work, WorkFile};
+use super::templates::finished;
 use super::tidy::some_of;
 use super::{Agent, Item, Pause, report, shorten, unless_stopped};
 use crate::ai::{Picture, PictureFormat, Tool, ToolCall};
@@ -21,7 +22,7 @@ use crate::pages::{PAGES_AT_ONCE, PagesError, Seen};
 use crate::workspace::{self, File, Outcome, WorkspaceError};
 
 /// More would not fit into the memory of the workspace.
-const MAX_WORK_BYTES: u64 = 200 * 1024 * 1024;
+pub const MAX_WORK_BYTES: u64 = 200 * 1024 * 1024;
 const MAX_WORK_FILES: usize = 500;
 const MAX_LISTED: usize = 1_000;
 /// Files of the teacher in one call.
@@ -44,6 +45,7 @@ pub const EARLIER: &str = "vorher";
 /// The tools that use the teacher's folders.
 const NEED_CLASS: &[&str] = &[
     "list_files",
+    "search_files",
     "save",
     "make_pdfs",
     "find_copies",
@@ -206,9 +208,17 @@ pub fn tools() -> Vec<Tool> {
     vec![
         tool(
             "list_files",
-            "Lists the folders of this class and all files in them, and the files in your working folder.",
+            "Lists the folders of this class and all files in them, and the files in your working folder. Knows only their names: \
+             search_files searches in their texts.",
             json!({ "search": text("Only files whose path contains all these words. The name of the folder of the class does not count.") }),
             &[],
+        ),
+        tool(
+            "search_files",
+            "Searches in the texts of all documents in the folders of this class (docx, pptx, pdf, odt, xlsx and plain texts) and shows \
+             the best files with short passages. Finds material whose name says nothing. Says what was not searched.",
+            json!({ "words": text("Few German words that would stand in the material. Endings do not matter, and a word is also found within a longer one.") }),
+            &["words"],
         ),
         tool(
             "open_files",
@@ -622,6 +632,7 @@ impl Agent {
         }
         match call.name.as_str() {
             "list_files" => with!(arguments => self.list_files(chat, arguments)),
+            "search_files" => with!(arguments => self.search_files(chat, arguments, stop)),
             "open_files" => with!(arguments => self.open_files(chat, arguments, stop)),
             "run_python" => with!(arguments => self.run_python(chat, arguments, stop)),
             "look_at_pages" => with!(arguments => self.look_at_pages(chat, arguments, stop)),
@@ -817,36 +828,9 @@ impl Agent {
             problem: Option<String>,
         }
         let limit = (TEXTS / files.len()).max(SHORTEST_TEXT);
-        let paths: Vec<&str> = files.iter().map(|file| file.name.as_str()).collect();
-        // Text in JSON is also a text in Python, so no name can become a part of the program.
-        let paths = json!(json!(paths).to_string());
-        let code =
-            format!("import json, read_text\nread_text.report(json.loads({paths}), {limit})");
-        let limits = workspace::Limits::default();
-        let ran = unless_stopped(stop, self.workspace.run(&code, files, limits)).await?;
-        let ran = match ran {
-            Err(error @ WorkspaceError::Start { .. }) => {
-                eprintln!("{error}");
-                return Err(Problem::Failed.into());
-            }
-            ran => ran,
-        };
-        let reports: Option<Vec<Report>> = match &ran {
-            // Libraries can print warnings before it.
-            Ok(Outcome::Finished(ran)) => {
-                (ran.output.lines().last()).and_then(|report| serde_json::from_str(report).ok())
-            }
-            _ => None,
-        };
-        if reports.is_none() {
-            let reason = match ran {
-                Ok(Outcome::Finished(ran)) => ran.error.unwrap_or_default(),
-                Ok(Outcome::TimeOver) => "it took too long".into(),
-                Ok(Outcome::OutputTooLarge) => "the texts are too long".into(),
-                Err(error) => error.to_string(),
-            };
-            eprintln!("texts could not be read: {}", cut(&reason, ERROR));
-        }
+        let arguments = limit.to_string();
+        let reports = self.read_with::<Report>("report", files, &arguments, stop);
+        let reports = reports.await?;
         let Some(reports) = reports.filter(|reports| reports.len() == files.len()) else {
             let names: Vec<_> = files.iter().map(|file| file.name.as_str()).collect();
             return Ok(format!(
@@ -875,6 +859,32 @@ impl Agent {
             }
         }
         Ok(text)
+    }
+
+    /// Calls a function of `workspace/office/read_text.py` with the paths of these files and more arguments. It prints a list with
+    /// an entry for each file. When there is none, the log says why. The caller has the memory for Python.
+    pub(super) async fn read_with<T: DeserializeOwned>(
+        &self,
+        function: &str,
+        files: &[File],
+        arguments: &str,
+        stop: &CancellationToken,
+    ) -> Result<Option<Vec<T>>, Pause> {
+        let paths: Vec<&str> = files.iter().map(|file| file.name.as_str()).collect();
+        // Text in JSON is also a text in Python, so no name can become a part of the program.
+        let paths = json!(json!(paths).to_string());
+        let code = format!(
+            "import json, read_text\nread_text.{function}(json.loads({paths}), {arguments})"
+        );
+        let limits = workspace::Limits::default();
+        let ran = unless_stopped(stop, self.workspace.run(&code, files, limits)).await?;
+        let read = finished(ran)?.and_then(|ran| {
+            // Libraries can print warnings before it.
+            let report = ran.output.lines().last().unwrap_or_default();
+            serde_json::from_str(report).map_err(|error| error.to_string())
+        });
+        let read = read.inspect_err(|reason| eprintln!("texts could not be read: {reason}"));
+        Ok(read.ok())
     }
 
     async fn run_python(

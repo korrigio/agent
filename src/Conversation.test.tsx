@@ -284,6 +284,10 @@ test("shows the steps while the agent works and then the answer", async () => {
   await vi.waitFor(() =>
     expect(screen.getByRole("status").textContent).toMatch(/Ein anderer Chat rechnet gerade/)
   );
+  tell({ kind: "waiting", value: "reading" });
+  await vi.waitFor(() =>
+    expect(screen.getByRole("status").textContent).toMatch(/liest die Dateien der Klasse/)
+  );
   tell({ kind: "waiting", value: null });
   await vi.waitFor(() =>
     expect(screen.getByRole("status").textContent).toBe("Der Agent arbeitet …")

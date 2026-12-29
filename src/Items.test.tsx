@@ -6,7 +6,7 @@ import { agent } from "./testChat.ts";
 
 afterEach(cleanup);
 
-test("says what the agent has looked up in the curriculum", () => {
+test("says what the agent has looked up", () => {
   const read = (first: number, last: number, isPaged: boolean): Item => ({
     kind: "readCurriculum",
     title: "Physik",
@@ -20,6 +20,7 @@ test("says what the agent has looked up in the curriculum", () => {
     read(3, 3, true),
     read(3, 5, true),
     read(2, 2, false),
+    { kind: "searchedFiles", words: "Integral Fläche" },
   ];
   render(<Items items={items} onOpenFile={null} onOpenLink={() => {}} />);
   expect(screen.getAllByRole("listitem").map((step) => step.textContent)).toEqual([
@@ -28,6 +29,7 @@ test("says what the agent has looked up in the curriculum", () => {
     "Im Lehrplan „Physik“ gelesen: Seite 3",
     "Im Lehrplan „Physik“ gelesen: Seite 3 bis 5",
     "Im Lehrplan „Physik“ gelesen: Teil 2",
+    "In deinen Dateien gesucht: Integral Fläche",
   ]);
 });
 

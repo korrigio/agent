@@ -16,7 +16,7 @@ use super::proposal::{Proposal, Stage};
 use super::store::{Chat, Store, Work, WorkFile};
 use super::tools::{Done, EARLIER, describe_shared_files, explain};
 use super::{Agent, Item, Pause};
-use crate::files::{Change, Files, MAX_FILE_BYTES, Problem, Tidied, Version};
+use crate::files::{Change, Files, Look, MAX_FILE_BYTES, Problem, SeenFile, Tidied, Version};
 
 /// From format 4 to 5 of the chats: the classes in which the agent has offered to tidy up, and the chat in which it did.
 pub const TABLE: &str = "CREATE TABLE tidying (class INTEGER PRIMARY KEY, chat INTEGER NOT NULL);";
@@ -255,8 +255,8 @@ impl Agent {
         chat: &Chat,
         stop: &CancellationToken,
     ) -> Result<Done, Pause> {
-        let (sizes, left_out) = self.sizes(chat).await?;
-        let compared = self.compare(chat, &sizes, left_out, stop).await?;
+        let (look, left_out) = self.look_at_files(chat).await?;
+        let compared = self.compare(chat, &look.files, left_out, stop).await?;
         let mut text = match compared.copies.len() {
             0 => "No two files have the same content.\n".into(),
             count => format!("{count} groups of files with exactly the same content:\n"),
@@ -273,36 +273,36 @@ impl Agent {
         })
     }
 
-    /// All files of the class with their sizes, and what is not among them.
-    async fn sizes(&self, chat: &Chat) -> Result<(Vec<(String, u64)>, Vec<String>), Pause> {
+    /// All files of the class, and what is not among them, as the model reads it.
+    pub(super) async fn look_at_files(&self, chat: &Chat) -> Result<(Look, Vec<String>), Pause> {
         let id = chat.class.ok_or(Problem::Unknown)?;
-        let look = move |files: &mut Files| Ok((files.class(id)?, files.sizes(id)?));
-        let (class, (sizes, found)) = self.files.with(look).await?;
-        if found.missing.len() == class.folders.len() {
-            return Err(Problem::FolderUnreadable(found.missing).into());
+        let look = move |files: &mut Files| Ok((files.class(id)?, files.look(id)?));
+        let (class, look) = self.files.with(look).await?;
+        if look.missing.len() == class.folders.len() {
+            return Err(Problem::FolderUnreadable(look.missing).into());
         }
-        let mut left_out: Vec<String> = (found.missing.iter())
+        let mut left_out: Vec<String> = (look.missing.iter())
             .map(|folder| format!("the folder {folder}/, which cannot be reached now"))
             .collect();
-        if found.truncated {
+        if look.truncated {
             left_out.push("a part of the files, because there are too many".into());
         }
-        if found.unreadable {
+        if look.unreadable {
             left_out.push("some folders or files that cannot be read".into());
         }
-        Ok((sizes, left_out))
+        Ok((look, left_out))
     }
 
     async fn compare(
         &self,
         chat: &Chat,
-        sizes: &[(String, u64)],
+        files: &[SeenFile],
         mut left_out: Vec<String>,
         stop: &CancellationToken,
     ) -> Result<Compared, Pause> {
         let mut by_size: HashMap<u64, Vec<&String>> = HashMap::new();
-        for (path, size) in sizes.iter().filter(|(_, size)| *size > 0) {
-            by_size.entry(*size).or_default().push(path);
+        for file in files.iter().filter(|file| file.size > 0) {
+            by_size.entry(file.size).or_default().push(&file.path);
         }
         let mut by_content: BTreeMap<Version, Vec<String>> = BTreeMap::new();
         for (size, paths) in by_size.into_iter().filter(|(_, paths)| paths.len() > 1) {
@@ -359,8 +359,8 @@ impl Agent {
     ) -> Result<Done, Pause> {
         let class = chat.class.ok_or(Problem::Unknown)?;
         let nothing = |why: String| Ok(Done::only(format!("There is no new plan. {why}")));
-        let (sizes, left_out) = self.sizes(chat).await?;
-        let files: Vec<String> = sizes.iter().map(|(path, _)| path.clone()).collect();
+        let (look, left_out) = self.look_at_files(chat).await?;
+        let files: Vec<String> = look.files.iter().map(|file| file.path.clone()).collect();
         let removed: BTreeSet<_> = (arguments.remove_copies.iter())
             .map(|path| composed(path))
             .collect();
@@ -372,7 +372,7 @@ impl Agent {
         let mut changes = Vec::new();
         if !removed.is_empty() {
             let mut left = removed.clone();
-            let compared = self.compare(chat, &sizes, left_out, stop).await?;
+            let compared = self.compare(chat, &look.files, left_out, stop).await?;
             for (version, paths) in compared.copies {
                 let (gone, stay): (Vec<_>, Vec<_>) =
                     (paths.into_iter()).partition(|path| removed.contains(&composed(path)));

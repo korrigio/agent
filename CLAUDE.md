@@ -83,6 +83,9 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
   teacher, it first shows all lines (`suggest_notes`) and stores them when the teacher has agreed (`store_notes`).
 - What was said is stored a second time for the teacher's search, in the table `said` (`src-tauri/src/agent/search.rs`). The
   agent does not get this search: a chat loads nothing from other classes.
+- The texts of the teacher's files are in `src-tauri/src/agent/texts.rs`, in a store of their own, `texts.db`, by the hash of the content. Everything in it can be made again: it is in no backup, a damaged one
+  is deleted, and a change of how `report_for_search` in `workspace/office/read_text.py` reads needs a higher `READER`. Files are read only while the agent searches, in small runs, so that others get the memory in between.
+  A search asks only for the contents of the files that the folders of its class have at this moment, and says what it did not search.
 - Every program that needs much memory waits for its share with `Agent::memory`: all chats together use at most 2 GB.
 - Every operation on files names its class. Paths begin with the name of a folder of that class, also when it
   has only one (`src-tauri/src/files/classes.rs`).
@@ -179,7 +182,7 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
   all chats (`src/useReading.ts`), which sends its commands one after the other. `src/speakAnswer.ts` and `src/spokenFormula.ts` make from the shown answer what is said, with the place of each
   sentence in the page. How the voice reads something can be heard only with the voice itself. A reading never goes on where its buttons cannot be seen.
 - A backup and its way back are in `src-tauri/src/backup/`. What is in it is a fixed list there (`PLACES`, `archive::kind`): a new store or
-  folder of the app needs its place in it, its check in `prepare.rs` and a higher `archive::FORMAT`, and secrets never get one. All stores are copied while
+  folder of the app needs its place in it (only `texts.db` has none on purpose), its check in `prepare.rs` and a higher `archive::FORMAT`, and secrets never get one. All stores are copied while
   the file service, the chats and the calendar are held, in this order. The file is untrusted: only rows come out of its databases, and every path is checked
   (`src-tauri/src/files/copied.rs`). The states change places only at the start of the app and only by renaming (`exchange.rs`).
 - A folder that is somewhere else is found again with `Files::find_folder` (`src-tauri/src/files/moved.rs`), which changes only the app's notes about paths. Paths of

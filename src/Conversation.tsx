@@ -75,6 +75,9 @@ const WAITING: Record<Waiting, string> = {
   turn:
     "Ein anderer Chat rechnet gerade. Der Agent macht hier weiter, sobald dein Computer genug " +
     "Speicher frei hat.",
+  reading:
+    "Der Agent liest die Dateien der Klasse, um darin zu suchen. Beim ersten Mal dauert das " +
+    "etwas länger.",
 };
 
 /** What every place needs where the teacher talks with the agent. */

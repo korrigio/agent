@@ -1,4 +1,4 @@
-//! Finds the pages of a curriculum that say something about some words. A word is also found within a longer one, because
+//! Finds the pages of a curriculum or of a file that say something about some words. A word is also found within a longer one, because
 //! German puts words together, and with another ending.
 
 use std::cmp::Reverse;
@@ -31,6 +31,8 @@ pub struct Found {
 
 pub struct Hit {
     pub page: u32,
+    /// How many of the different words are on it, and how often all of them together. More of the first is better.
+    pub fit: (usize, usize),
     pub passages: Vec<String>,
 }
 
@@ -140,13 +142,14 @@ pub fn find(pages: &[(u32, String)], searched: &str) -> Found {
         for (is_found, count) in is_found.iter_mut().zip(&counts) {
             *is_found |= *count > 0;
         }
-        hits.push((different, counts.iter().sum::<usize>(), *page, text, counts));
+        let fit = (different, counts.iter().sum::<usize>());
+        hits.push((fit, *page, text, counts));
     }
     let total = hits.len();
     // The order of the pages stays where two are equally good.
-    hits.sort_by_key(|(different, all, ..)| Reverse((*different, *all)));
+    hits.sort_by_key(|(fit, ..)| Reverse(*fit));
     let hits = hits.into_iter().take(MAX_PAGES);
-    let hits = hits.map(|(_, _, page, text, counts)| {
+    let hits = hits.map(|(fit, page, text, counts)| {
         let mut on_page: Vec<&Wanted> = (wanted.iter().zip(counts))
             .filter_map(|(word, count)| (count > 0).then_some(word))
             .collect();
@@ -160,7 +163,11 @@ pub fn find(pages: &[(u32, String)], searched: &str) -> Found {
             }
             passages.extend(word.passage(&text));
         }
-        Hit { page, passages }
+        Hit {
+            page,
+            fit,
+            passages,
+        }
     });
     Found {
         hits: hits.collect(),
@@ -209,6 +216,7 @@ mod tests {
         let order: Vec<u32> = found.hits.iter().map(|hit| hit.page).collect();
         assert_eq!((order, found.total), (vec![3, 2], 2));
         assert_eq!(found.nowhere, ["radioaktivität"]);
+        assert_eq!((found.hits[0].fit, found.hits[1].fit), ((2, 3), (1, 1)));
         assert_eq!(
             found.hits[0].passages,
             ["GESCHWINDIGKEITEN und Kräfte, Kräfte"]

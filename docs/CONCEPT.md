@@ -353,6 +353,10 @@ document, and the app shows where it is and what happened to it.
 - **Nothing is overwritten unnoticed.** If the file changed while the agent was working, the agent
   applies its work to the new version. If the file is open in Office, the app asks the teacher to save
   and close it, and then continues. It does not save a second copy.
+- **The agent finds material whose name says nothing.** It searches in the texts of all Word, PowerPoint, PDF and other documents
+  of the class, in shared folders too, and gets short passages with the page or slide where that is known. The app takes the text out of each
+  file once, when the agent searches, on the teacher's computer. The first search in several hundred files takes up to a minute, later ones less than a second. Scans
+  and pictures have no text to be found, and the agent knows which files were not searched.
 - **Every lesson has its place.** The app shows each lesson with its files and opens them with one
   click. The agent's working files never appear in the class folder. Only a hidden file needed to
   replace a document safely exists there for a moment while saving.
@@ -410,7 +414,7 @@ classes, chats, memory, templates, curricula, dates, lessons, plans for the scho
 app says how large it will be, and the teacher can leave out the older versions. Chats go on meanwhile. The file is read again
 after writing, and only then it gets its name.
 
-- **Not in it:** the access to the AI, the link to the timetable and the speech recognition, which are set up again on a new computer, and the teacher's lesson
+- **Not in it:** the texts of the files, which the app takes out again, the access to the AI, the link to the timetable and the speech recognition, which are set up again on a new computer, and the teacher's lesson
   files, which they save themselves. The file contains all chats and has no password, so it belongs in a safe place. The app does
   not save it into a folder of a class, where the agent and colleagues could read it.
 - **Bringing it back** is offered on the first start and in the settings. The app checks the file and shows from when it is, what

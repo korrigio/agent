@@ -12,6 +12,7 @@ import {
   Eye,
   FileCheck,
   FileDiff,
+  FileSearch,
   FolderSearch,
   FolderTree,
   GlobeOff,
@@ -68,6 +69,7 @@ type Step = Exclude<Item, { kind: "teacher" | "agent" | "suggestedFeedback" }>;
 const STEPS: Record<Step["kind"], LucideIcon> = {
   listed: FolderSearch,
   opened: BookOpen,
+  searchedFiles: FileSearch,
   compared: FileDiff,
   planned: ListChecks,
   tidiedUp: FolderTree,
@@ -337,6 +339,8 @@ function StepText({ step, onOpenFile, onOpenOutside }: {
           )}
         </>
       );
+    case "searchedFiles":
+      return `In deinen Dateien gesucht: ${step.words}`;
     case "compared":
       return "Dateien miteinander verglichen";
     case "planned":

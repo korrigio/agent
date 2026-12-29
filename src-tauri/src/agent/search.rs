@@ -1,4 +1,4 @@
-//! Searches all chats for the teacher: their names, what the teacher wrote and what the agent answered. The agent does not
+//! Searches all chats for the teacher (`texts.rs` searches in the files for the agent): their names, what the teacher wrote and what the agent answered. The agent does not
 //! get this search, because a chat loads nothing from other classes.
 
 use std::collections::HashMap;

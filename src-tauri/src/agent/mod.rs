@@ -29,6 +29,7 @@ mod shorten;
 mod show;
 mod store;
 mod templates;
+mod texts;
 mod tidy;
 mod tools;
 mod upcoming;
@@ -123,6 +124,8 @@ pub struct Limits {
     pub tokens: u64,
     /// Shortening for less would only cost time.
     pub worth_removing: u64,
+    /// After so long a search in the files reads no more of them for now.
+    pub reading: Duration,
     /// For one Python program.
     pub python: workspace::Limits,
     /// All pictures of one request, as they are sent.
@@ -170,6 +173,7 @@ impl Default for Limits {
             rounds: 100,
             tokens: 200_000,
             worth_removing: 50_000,
+            reading: Duration::from_secs(60),
             python: workspace::Limits {
                 time: Duration::from_secs(120),
                 ..workspace::Limits::default()
@@ -224,6 +228,10 @@ pub enum Item {
         files: Vec<String>,
         /// Documents among them whose pages could not be shown to the agent.
         unchecked: Vec<String>,
+    },
+    /// The agent has searched in the texts of the files of the class.
+    SearchedFiles {
+        words: String,
     },
     /// The agent has compared the files of the class to find copies.
     Compared,
@@ -319,6 +327,8 @@ pub enum Waiting {
     Service,
     /// Other chats use the memory that the next program needs.
     Turn,
+    /// The app reads files of the class that it does not know yet, to search in them.
+    Reading,
 }
 
 /// Why the agent stopped before it was finished. The chat can go on in every case.

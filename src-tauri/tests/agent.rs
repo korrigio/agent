@@ -11327,3 +11327,308 @@ async fn a_declined_message_to_felix_is_not_sent() {
     let suggested = reported(&world.shown(chat).await).remove(0);
     assert_eq!(suggested.answer, FeedbackAnswer::Sent);
 }
+
+fn search_files(words: &str) -> Reply {
+    call("search_files", json!({ "words": words }))
+}
+
+/// Invented material.
+const MATERIAL: &str = r#"
+import os
+from docx import Document
+from pptx import Presentation
+os.makedirs("8b/Alt")
+sheet = Document()
+sheet.add_heading("Flächeninhalte")
+sheet.add_paragraph("Berechne die Integrale mit der Stammfunktion.")
+sheet.save("8b/Alt/AB 7.docx")
+sheet.save("8b/Kopie.docx")
+deck = Presentation()
+for title in ["Einstieg", "Die Integralrechnung im Alltag"]:
+    deck.slides.add_slide(deck.slide_layouts[5]).shapes.title.text = title
+deck.save("8b/Stunde.pptx")
+make("8b/Skript.pdf", ["Inhalt des Skripts von diesem Jahr", "Hier geht es um das Bestimmen von Integralen.", ""])
+make("8b/scan.pdf", ["", ""])
+make("8b/zu.pdf", ["Integral"], user_password="geheim", algorithm="AES-256")
+open("8b/kaputt.docx", "w").write("Integral")
+open("8b/leer.txt", "w").close()
+open("8b/Test.txt", "w").write("Übungen zum Wetter")
+open("8b/Bild.jpg", "w").write("Integral")
+open("8b/alt.doc", "w").write("Integral")
+"#;
+
+impl World {
+    async fn with_material() -> Self {
+        let world = Self::new(vec![]).await;
+        let code = format!("{MAKE_PDF}{MATERIAL}");
+        std::fs::create_dir(world.path("Alt")).unwrap();
+        world.teacher(&code).await;
+        world
+    }
+
+    /// What the last search has told the agent.
+    async fn searched(&self, words: &str) -> String {
+        self.then(vec![search_files(words), say("Da.")]);
+        self.finish("Such bitte.").await;
+        self.results().pop().unwrap()
+    }
+
+    fn texts(&self) -> rusqlite::Connection {
+        rusqlite::Connection::open(self.root.path().join("data/texts.db")).unwrap()
+    }
+}
+
+#[tokio::test]
+async fn finds_material_whose_name_says_nothing() {
+    let world = World::with_material().await;
+    let result = world
+        .searched("Integral  Stammfunktion Radioaktivität")
+        .await;
+    let expected = r#"At least one word of "Integral Stammfunktion Radioaktivität" is in 4 of 5 files that were searched. The best ones first:
+
+8b/Alt/AB 7.docx (the same content: 8b/Kopie.docx)
+- # Flächeninhalte Berechne die Integrale mit der Stammfunktion.
+
+8b/Skript.pdf, on 1 page
+- page 2: Hier geht es um das Bestimmen von Integralen.
+
+8b/Stunde.pptx, on 1 slide
+- slide 2: Die Integralrechnung im Alltag
+
+Nowhere: radioaktivität
+
+Not searched, or not completely:
+- without text that can be read, mostly scans and pictures: 8b/leer.txt, 8b/scan.pdf
+- some of their pages or slides have no text that can be read: 8b/Skript.pdf
+- damaged or protected: 8b/kaputt.docx, 8b/zu.pdf
+- other kinds of files: 1 .doc, 1 .jpg. list_files knows their names.
+"#;
+    // Two that are equally good stand in the order of their paths.
+    assert_eq!(result, expected);
+    let reading = Progress::Waiting(Some(Waiting::Reading));
+    assert!(world.seen.lock().unwrap().contains(&reading));
+    let chat = world.shown(world.chat()).await;
+    let step = Item::SearchedFiles {
+        words: "Integral Stammfunktion Radioaktivität".into(),
+    };
+    assert!(chat.items.contains(&step), "{:#?}", chat.items);
+
+    // Nothing is read a second time, and an umlaut can be stored in two ways.
+    world.seen.lock().unwrap().clear();
+    let result = world.searched("U\u{308}bung").await;
+    assert!(
+        result.contains("8b/Test.txt\n- Übungen zum Wetter\n"),
+        "{result}"
+    );
+    assert!(!world.seen.lock().unwrap().contains(&reading));
+    let result = world.searched("Vulkan").await;
+    assert!(
+        result.starts_with("\"Vulkan\" is in none of the 5 files that were searched."),
+        "{result}"
+    );
+    // A heading above a scan can be found all the same, and a text that was cut is named.
+    let heading = "UPDATE parts SET text = 'Vulkan' WHERE number = 1 AND key IN (
+                       SELECT key FROM files WHERE path LIKE '%scan.pdf')";
+    assert_eq!(world.texts().execute(heading, []).unwrap(), 1);
+    let cut = "UPDATE texts SET is_cut = 1 WHERE key LIKE '%.pptx'";
+    assert_eq!(world.texts().execute(cut, []).unwrap(), 1);
+    let result = world.searched("Vulkan").await;
+    assert!(result.contains("is in 1 of 6 files"), "{result}");
+    assert!(result.contains("8b/scan.pdf, on 1 page\n- page 1: Vulkan"));
+    assert!(result.contains("pictures: 8b/leer.txt, 8b/scan.pdf\n"));
+    assert!(result.contains("- only their beginning was searched: 8b/Stunde.pptx\n"));
+    let result = world.searched(" … ").await;
+    assert_eq!(result, "Nothing was searched: give at least one word.");
+}
+
+/// What was changed in the store shows whether a file was read again.
+#[tokio::test]
+async fn reads_only_new_and_changed_files_again() {
+    let world = World::with_material().await;
+    world.searched("Wetter").await;
+    let mark = "UPDATE parts SET text = 'Marke ' || text";
+    assert!(world.texts().execute(mark, []).unwrap() > 0);
+    std::fs::rename(world.path("Alt/AB 7.docx"), world.path("Neu.docx")).unwrap();
+    std::fs::remove_file(world.path("Kopie.docx")).unwrap();
+    std::fs::remove_file(world.path("Stunde.pptx")).unwrap();
+    std::fs::write(world.path("Test.txt"), "Übungen zum Klima und zum Boden").unwrap();
+    std::fs::write(world.path("Dazu.txt"), "Klima").unwrap();
+    let result = world.searched("Marke Klima Integral").await;
+    for (path, is_there) in [
+        ("8b/Neu.docx\n- Marke # Flächeninhalte", true),
+        ("8b/Skript.pdf, on 3 pages\n- page 2: Marke Hier", true),
+        ("8b/Test.txt\n- Übungen zum Klima", true),
+        ("8b/Dazu.txt\n- Klima", true),
+        ("AB 7", false),
+        ("Kopie", false),
+        ("Stunde", false),
+        ("Wetter", false),
+    ] {
+        assert_eq!(result.contains(path), is_there, "{path}: {result}");
+    }
+    // Nothing is left of what is gone.
+    let count =
+        |query: &str| -> u32 { (world.texts().query_row(query, [], |row| row.get(0))).unwrap() };
+    assert_eq!(count("SELECT count(*) FROM files"), 8);
+    assert_eq!(count("SELECT count(*) FROM texts"), 8);
+    assert_eq!(
+        count("SELECT count(*) FROM parts WHERE text LIKE '%Alltag%' OR text LIKE '%Wetter%'"),
+        0
+    );
+}
+
+#[tokio::test]
+async fn searches_only_in_the_folders_of_the_class() {
+    let world = World::new(vec![]).await;
+    let folder = |name: &str| world.root.path().join(name);
+    let other = new_class(&world.agent, folder("9c")).await;
+    std::fs::create_dir_all(folder("Beide")).unwrap();
+    let (class, both) = (world.class, folder("Beide"));
+    let link = move |files: &mut Files| {
+        files.link_folder(class, &both)?;
+        files.link_folder(other, &both)
+    };
+    world.agent.files.with(link).await.unwrap();
+    for (path, text) in [
+        ("8b/Blatt.txt", "Vulkan in der 8b"),
+        ("Beide/Blatt.txt", "Vulkan für beide"),
+        ("9c/Blatt.txt", "Vulkan in der 9c"),
+        ("9c/Kopie.txt", "Vulkan in der 8b"),
+    ] {
+        std::fs::write(folder(path), text).unwrap();
+    }
+    // The other class is searched first, so that the store knows its files.
+    world.then_in("Neunte", vec![search_files("Vulkan"), say("Da.")]);
+    let (_, work) = world.begin(Some(other), "Neunte Klasse.").await;
+    work.await.unwrap();
+    let result = world.results().pop().unwrap();
+    assert!(result.contains("in 3 of 3 files") && result.contains("Beide/Blatt.txt"));
+    assert!(!result.contains("8b/"), "{result}");
+
+    let result = world.searched("Vulkan").await;
+    assert!(result.contains("in 2 of 2 files"), "{result}");
+    assert!(result.contains("8b/Blatt.txt\n- Vulkan in der 8b"));
+    assert!(result.contains("Beide/Blatt.txt\n- Vulkan für beide"));
+    assert!(!result.contains("9c"), "{result}");
+
+    // What cannot be reached now is not forgotten, only what no class has any more.
+    std::fs::rename(folder("Beide"), folder("weg")).unwrap();
+    let count = || -> u32 {
+        let query = "SELECT count(*) FROM files";
+        (world.texts().query_row(query, [], |row| row.get(0))).unwrap()
+    };
+    let result = world.searched("Vulkan").await;
+    assert!(result.contains("in 1 of 1 file "), "{result}");
+    assert!(result.contains("- the folder Beide/, which cannot be reached now"));
+    assert_eq!(count(), 4);
+    world.agent.remove_class(other).await.unwrap();
+    world.searched("Vulkan").await;
+    assert_eq!(count(), 2);
+
+    world.then_in("Ohne", vec![search_files("Vulkan"), say("Gut.")]);
+    let (_, work) = world.begin(None, "Ohne Klasse.").await;
+    work.await.unwrap();
+    let result = world.results().pop().unwrap();
+    assert!(result.contains("belongs to no class"), "{result}");
+    std::fs::rename(folder("8b"), folder("auch weg")).unwrap();
+    world.then(vec![search_files("Vulkan")]);
+    let missing = Problem::FolderUnreadable(vec!["8b".into(), "Beide".into()]);
+    assert_eq!(world.send("Such.").await.pause, Some(Pause::Files(missing)));
+}
+
+#[tokio::test]
+async fn a_search_that_takes_too_long_goes_on_with_the_next_one() {
+    let limits = Limits {
+        reading: Duration::ZERO,
+        ..small()
+    };
+    let world = World::with(vec![], limits).await;
+    let old = std::time::SystemTime::now() - Duration::from_secs(1000);
+    for number in 0..41 {
+        let file = world.path(&format!("{number}.txt"));
+        std::fs::write(&file, format!("Vulkan {number}")).unwrap();
+        if number == 7 {
+            let file = std::fs::File::options().write(true).open(file).unwrap();
+            file.set_modified(old).unwrap();
+        }
+    }
+    let result = world.searched("Vulkan").await;
+    assert!(result.contains("in 40 of 40 files"), "{result}");
+    assert!(result.contains("- 1 file that the app has not read yet."));
+    assert!(result.contains("More words would show"), "{result}");
+    let result = world.searched("7").await;
+    assert!(result.contains("in 1 of 41 files"), "{result}");
+    assert!(result.contains("8b/7.txt") && !result.contains("not read yet"));
+
+    // A file that was moved still has its text when its turn comes only in the second search.
+    let mark = "UPDATE parts SET text = 'Marke' WHERE text = 'Vulkan 7'";
+    assert_eq!(world.texts().execute(mark, []).unwrap(), 1);
+    std::fs::rename(world.path("7.txt"), world.path("alt.txt")).unwrap();
+    for number in 100..140 {
+        let text = format!("Neu {number}");
+        std::fs::write(world.path(&format!("{number}.txt")), text).unwrap();
+    }
+    let result = world.searched("Marke").await;
+    assert!(result.contains("in none of the 80 files"), "{result}");
+    assert!(result.contains("- 1 file that the app has not read yet."));
+    let result = world.searched("Marke").await;
+    assert!(result.contains("in 1 of 81 files") && result.contains("8b/alt.txt"));
+}
+
+/// It is found by reading fewer files at once, and then never tried again.
+#[tokio::test]
+async fn one_file_that_needs_too_much_memory_does_not_hide_the_others() {
+    let world = World::new(vec![]).await;
+    for number in 0..3 {
+        std::fs::write(world.path(&format!("{number}.txt")), "Vulkan").unwrap();
+    }
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(world.path("gross.odt")).unwrap());
+    let options = zip::write::SimpleFileOptions::default();
+    zip.start_file("content.xml", options).unwrap();
+    for _ in 0..1200 {
+        std::io::Write::write_all(&mut zip, &[b' '; 1 << 20]).unwrap();
+    }
+    zip.finish().unwrap();
+    let result = world.searched("Vulkan").await;
+    assert!(result.contains("in 3 of 3 files"), "{result}");
+    let given_up = "- took too long or too much memory: 8b/gross.odt\n";
+    assert!(result.contains(given_up), "{result}");
+    world.seen.lock().unwrap().clear();
+    assert!(world.searched("Vulkan").await.contains(given_up));
+    let reading = Progress::Waiting(Some(Waiting::Reading));
+    assert!(!world.seen.lock().unwrap().contains(&reading));
+}
+
+#[tokio::test]
+async fn a_damaged_store_of_texts_is_begun_again() {
+    let world = World::new(vec![]).await;
+    std::fs::write(world.path("a.txt"), "Vulkan").unwrap();
+    let store = world.root.path().join("data/texts.db");
+    std::fs::write(&store, "keine Datenbank".repeat(500)).unwrap();
+    let result = world.searched("Vulkan").await;
+    assert!(result.starts_with("The app cannot search in the files just now."));
+    assert!(world.searched("Vulkan").await.contains("8b/a.txt"));
+
+    // One that only refuses something now stays, and the window does not go on saying that files are read.
+    let refuse = "CREATE TRIGGER no BEFORE INSERT ON texts BEGIN SELECT RAISE(FAIL, 'no'); END";
+    world.texts().execute_batch(refuse).unwrap();
+    std::fs::write(world.path("b.txt"), "Vulkan, neu").unwrap();
+    world.seen.lock().unwrap().clear();
+    let result = world.searched("Vulkan").await;
+    assert!(result.starts_with("The app cannot search in the files just now."));
+    let waiting: Vec<_> = (world.seen.lock().unwrap().iter())
+        .filter(|step| matches!(step, Progress::Waiting(_)))
+        .cloned()
+        .collect();
+    let reading = Progress::Waiting(Some(Waiting::Reading));
+    assert_eq!(waiting, [reading, Progress::Waiting(None)]);
+    world.texts().execute_batch("DROP TRIGGER no").unwrap();
+    assert!(world.searched("Vulkan").await.contains("in 2 of 2 files"));
+
+    // Another way of reading reads everything again.
+    let mut world = world;
+    let change = "UPDATE parts SET text = 'alt'; PRAGMA user_version = 99;";
+    world.texts().execute_batch(change).unwrap();
+    world.restart();
+    assert!(world.searched("Vulkan").await.contains("8b/a.txt"));
+}

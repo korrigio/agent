@@ -22,6 +22,7 @@ use std::fs::{self, File, TryLockError};
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use serde::Serialize;
 use specta::Type;
@@ -230,6 +231,30 @@ pub struct Tidied {
     pub new_folders: Vec<String>,
 }
 
+/// The files of a class as the system describes them.
+#[derive(Debug, Default)]
+pub struct Look {
+    pub files: Vec<SeenFile>,
+    /// Folders of the class of which every file is there. Only in these a file that is not there is gone.
+    pub complete: Vec<PathBuf>,
+    /// These are the same as in `Found`.
+    pub missing: Vec<String>,
+    pub truncated: bool,
+    pub unreadable: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct SeenFile {
+    /// As the agent uses it.
+    pub path: String,
+    /// Where it is, with all links resolved.
+    pub place: PathBuf,
+    pub size: u64,
+    pub modified: Option<SystemTime>,
+    /// As long as it stays the same, the content does too.
+    pub stamp: String,
+}
+
 /// Whether a file is where the app expects it.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -326,20 +351,39 @@ impl Files {
         Ok(in_all_folders(&self.class(class)?, search))
     }
 
-    /// All visible files of the class with their sizes, and what could not be looked at.
-    pub fn sizes(&self, class: u32) -> Result<(Vec<(String, u64)>, Found), Problem> {
+    /// All visible files of the class with what the system says about them, without opening one.
+    pub fn look(&self, class: u32) -> Result<Look, Problem> {
         let class = self.class(class)?;
-        let mut found = in_all_folders(&class, |folder| listing::list(folder, MAX_SEARCHED));
-        let mut sizes = Vec::new();
-        for file in &found.files {
-            let path = file.path();
-            let size = (self.existing(&class, &path).ok()).and_then(|file| fs::metadata(file).ok());
-            match size {
-                Some(size) => sizes.push((path, size.len())),
-                None => found.unreadable = true,
+        let mut look = Look::default();
+        for folder in &class.folders {
+            let list = |()| listing::list(&folder.path, MAX_SEARCHED);
+            let Some(found) = folder.check().ok().and_then(list) else {
+                look.missing.push(folder.name.clone());
+                continue;
+            };
+            let mut unreadable = found.unreadable;
+            for file in found.files {
+                let path = file.below(&folder.name).path();
+                let place = self.existing(&class, &path).ok();
+                let seen = place.and_then(|place| Some((fs::metadata(&place).ok()?, place)));
+                match seen {
+                    Some((seen, place)) => look.files.push(SeenFile {
+                        path,
+                        place,
+                        size: seen.len(),
+                        modified: seen.modified().ok(),
+                        stamp: stamp_of(&seen),
+                    }),
+                    None => unreadable = true,
+                }
             }
+            if !found.truncated && !unreadable {
+                look.complete.push(folder.path.clone());
+            }
+            look.truncated |= found.truncated;
+            look.unreadable |= unreadable;
         }
-        Ok((sizes, found))
+        Ok(look)
     }
 
     /// The version of a file of any size, without a copy of it for the workspace.
@@ -382,15 +426,10 @@ impl Files {
         let class = self.class(class)?;
         let file = self.existing(&class, path)?;
         let found = fs::metadata(&file).map_err(|cause| problem_with(&class, &file, cause))?;
-        // Some drives have no usable times. Then only the size tells.
-        let seen = |found: &fs::Metadata| {
-            let seen = Seen::of(found).map(|seen| seen.to_string());
-            seen.unwrap_or_else(|| found.len().to_string())
-        };
-        let mut stamp = seen(&found);
+        let mut stamp = stamp_of(&found);
         // Without one, or when it cannot be looked at, the document is there all the same.
         if let Some(pdf) = pdfs::beside(&file).and_then(|pdf| fs::metadata(pdf).ok()) {
-            stamp = format!("{stamp}, {}", seen(&pdf));
+            stamp = format!("{stamp}, {}", stamp_of(&pdf));
         }
         Ok(stamp)
     }
@@ -940,6 +979,12 @@ fn folders_above(class: &Class, file: Option<&Place>) -> Vec<PathBuf> {
     let mut above: Vec<PathBuf> = above.map(Path::to_owned).collect();
     above.reverse();
     above
+}
+
+/// Size and time of a file. Some drives have no usable times. Then only the size tells.
+fn stamp_of(found: &fs::Metadata) -> String {
+    let seen = Seen::of(found).map(|seen| seen.to_string());
+    seen.unwrap_or_else(|| found.len().to_string())
 }
 
 /// What is found in the folders of a class. One that cannot be reached does not hide the others.

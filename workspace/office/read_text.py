@@ -8,6 +8,7 @@
 import json
 import os
 import re
+import time
 import zipfile
 
 from lxml import etree
@@ -29,6 +30,8 @@ SIGNS = str.maketrans({
 # In a PDF these are signs of a font of its own, mostly bullets.
 PRIVATE = re.compile("[\ue000-\uf8ff]")
 CONTROL = re.compile("[\x00-\x08\x0b-\x1f\x7f\ud800-\udfff]")
+# What this module writes itself where there is no text, and signs that are no text either.
+NO_TEXT = re.compile(r"^--- .* ---$|\[picture\]|\[chart\]|[\W_]", re.MULTILINE)
 
 
 def _name(element):
@@ -122,15 +125,21 @@ def headers_and_footers(document):
     return ("header", headers), ("footer", footers)
 
 
-def _pptx(path):
+def _slides(path):
+    """Whether each slide is hidden, and its lines with the notes."""
     from office import open_presentation
-    for number, slide in enumerate(open_presentation(path).slides, 1):
-        hidden = " (hidden)" if slide._element.get("show") == "0" else ""
-        yield f"--- slide {number}{hidden} ---"
-        yield from lines_of(slide._element)
+    for slide in open_presentation(path).slides:
+        lines = list(lines_of(slide._element))
         if slide.has_notes_slide and (notes := slide.notes_slide.notes_text_frame):
             if notes.text.strip():
-                yield f"Notes: {notes.text}"
+                lines.append(f"Notes: {notes.text}")
+        yield slide._element.get("show") == "0", lines
+
+
+def _pptx(path):
+    for number, (is_hidden, lines) in enumerate(_slides(path), 1):
+        yield f"--- slide {number}{' (hidden)' if is_hidden else ''} ---"
+        yield from lines
 
 
 def clean(text):
@@ -145,6 +154,9 @@ def pages_of(reader):
     for number, page in enumerate(reader.pages, 1):
         try:
             pages.append(clean(page.extract_text()))
+        except MemoryError:
+            # It says nothing about the page.
+            raise
         except Exception as error:
             problems.append(error)
             print(f"page {number} cannot be read: {type(error).__name__}: {error}")
@@ -202,9 +214,13 @@ READERS = {
 }
 
 
+def _ending(path):
+    return os.path.splitext(path)[1].lower().removeprefix(".")
+
+
 def text(path):
     """The whole text, or None for a kind of file without readable text."""
-    reader = READERS.get(os.path.splitext(path)[1].lower().removeprefix("."))
+    reader = READERS.get(_ending(path))
     return None if reader is None else "\n".join(reader(path)).strip()
 
 
@@ -215,8 +231,55 @@ def report(paths, limit):
         try:
             whole = text(path)
             problem = None if whole is not None else "this kind of file has no readable text"
+        except MemoryError:
+            raise
         except Exception as error:
             whole, problem = None, f"the text cannot be read: {type(error).__name__}: {error}"
         whole = whole or ""
         files.append({"text": whole[:limit], "length": len(whole), "problem": problem})
+    print(json.dumps(files, ensure_ascii=False))
+
+
+def _parts(path):
+    """What the numbers of the parts count, and the text of each one. Without a unit nobody knows where a page ends."""
+    ending = _ending(path)
+    if ending == "pdf":
+        from pypdf import PdfReader
+        return "page", pages_of(PdfReader(path))
+    if ending in ("pptx", "ppsx"):
+        return "slide", [clean("\n".join(lines)) for _, lines in _slides(path)]
+    return None, [clean(text(path) or "")]
+
+
+def _for_search(path, limit):
+    try:
+        unit, parts = _parts(path)
+    except MemoryError:
+        raise
+    except Exception as error:
+        print(f"a file cannot be read: {type(error).__name__}: {error}")
+        return {"unit": None, "parts": [], "without_text": 0, "is_cut": False, "is_unreadable": True}
+    little = LITTLE if unit == "page" else 1
+    without_text = sum(len(NO_TEXT.sub("", part)) < little for part in parts)
+    kept, room = [], limit
+    for part in parts:
+        kept.append(part[:max(room, 0)])
+        room -= len(part)
+    return {"unit": unit, "parts": kept, "without_text": without_text, "is_cut": room < 0, "is_unreadable": False}
+
+
+def report_for_search(paths, limit, seconds):
+    """Prints for the app the texts of the first files, as many as it reads in this time, but at least one. Removes all files, so
+    that they do not go back to the app."""
+    begun = time.monotonic()
+    files = []
+    try:
+        for path in paths:
+            if files and time.monotonic() - begun > seconds:
+                break
+            files.append(_for_search(path, limit))
+            os.remove(path)
+    finally:
+        for path in filter(os.path.exists, paths):
+            os.remove(path)
     print(json.dumps(files, ensure_ascii=False))
