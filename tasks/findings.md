@@ -2040,7 +2040,7 @@ it and `drain-findings.sh` works through it.
 ## 2026-12-30 — filed through the inbox spool
 
 ### 2026-12-30 — The whole school year at a glance
-* **ID:** f-20261230-04 · **Status:** open · **Area:** app · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20261230-04 · **Status:** open · **Area:** app · **Root:** - · **Entry:** lens · **Blocked:** none
 
 * **Defect:** there is no overview of the whole year. "Mein Schuljahr" exists only for each class, the calendar shows a week or a month, and the start page shows exams but no other dates, such as events of the school.
 * **Where:** `src/CalendarPage.tsx` (`SPANS`), `src/YearBand.tsx`, `src-tauri/src/calendar/year.rs`, `src-tauri/src/calendar/prepared.rs`, `src/Upcoming.tsx`, `CalendarSpan` in the settings.
@@ -2051,3 +2051,5 @@ it and `drain-findings.sh` works through it.
 * **Open question:** how does the view stay readable with many classes on a small laptop, and which school year does it show in the summer holidays?
 * **Found by:** Felix, 2026-12-30
 * **Impact class:** behaviour
+* **Entry revalidated (2026-12-30):** build → lens. Both parts of the open question are answered by what is there. Readable with many classes: the band of a class (`src/YearBand.tsx`) has everything in per cent of the width, so 11 rows of it below one line of months need about 400 pixels and no scrolling to the side. Which year in summer: a school year begins on 1 August everywhere (`Day::school_year`), and in July the next one can already be meant (`Day::timetable_year`, d-20261225 for the timetable); so the next one is shown as soon as the summer holidays have begun. The change only reads: no stored format, no folder of the teacher, no sensitive path. **Proof:** tests in `calendar/year/tests.rs` and of the page for every case that the finding names, and a look at the window with 8 classes and 2 areas.
+<!-- ledger-meta {"command":"set-header","effect_lines":1,"effect_sha256":"4d2217feef8ddc9064b36fcfd51c7d231d8d9602a84f358aadf7d986f6633095","header_sha256":"b87bebfd8e01c3647bdc6ea9e205a0f77235b0ca41890c0175c77e10c4a51e28","header_status":"open","input_sha256":"4fda3eb8044af0947c7d002613361aacbb63f0ae639ad79076fd04bb698d0f36","kind":"mutation-receipt","operation":"43fe6b1918b79588eca3b10f8d283ec0a8d7c62427544c40a00a9d1efbeaf1ae","options":{"headers":{"Entry":"lens"},"section":null},"request_id_sha256":null,"results":["f-20261230-04"],"target":"f-20261230-04","v":1} -->
