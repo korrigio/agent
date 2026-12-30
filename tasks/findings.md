@@ -2060,3 +2060,19 @@ it and `drain-findings.sh` works through it.
 * **Not proven:** the look in the installed app with real data.
 * **Rejected:** see d-20261230-04. One remark of the review was skipped: a half-written form cannot get to another year, because its tab is unfinished and another year then gets a tab of its own (`src/tabs.test.ts`).
 <!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"fa3eceabf11ec2ac2a72dcc765a5dee0ea9276a8664a6d61992d113ca431443c","header_sha256":"c9cb0fd73328de801e57c29b893572fef8796c8151674f20a6202823e3425028","header_status":"handled","input_sha256":"c29eb5c7caaf99e3181c677fb210cea8b5e134c0e7a1250836957d541812b8b0","kind":"mutation-receipt","operation":"9e095ced4abdd5577f84940b1c97a16264c31d22ba243d5221e4e4dfcf18112e","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-04"],"target":"f-20261230-04","v":1} -->
+
+---
+
+## 2026-12-30 — filed through the inbox spool
+
+### 2026-12-30 — A solution can still have a wrong or outdated answer, and the first search stops half-way
+
+* **ID:** f-20261230-05 · **Status:** open · **Area:** workspace · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Where:** `_find` and `_room_after` in `workspace/office/solution.py`; `describe` in `src-tauri/src/agent/texts.rs` and `Limits::reading`.
+* **Defect:** what f-20261229-01 and f-20261229-03 left open. (1) A picture between a task and the lines was passed over, so the answer went under a task that is only a picture. (2) Two tasks in one paragraph with a manual line break counted as one. (3) A task was found by a part of its words, so the old answer 7 stayed when 4 + 3 had become 8 + 5. (4) A search in the 113 real files of a class ended after 60 seconds with 25 of them unread, and its answer began with "in none of the 86 files, try other words".
+* **Goal:** a task is named by its whole text up to the lines, with formulas and "[picture]". A search reads on for up to five minutes and says first when it is not finished.
+* **Not part of it:** stored versions of tasks, ids in the sheet, reading in the background, filters and weights for hits.
+* **Failure scenario:** the teacher changes a number on the sheet, the agent runs its old program again, and the printed solution has the old answer.
+* **Proof:** new cases in `workspace/solution.test.mjs` and in `a_search_that_takes_too_long_goes_on_with_the_next_one`.
+* **Found by:** the agent in the app itself, in a chat that Felix passed on on 2026-12-30; (1) to (3) reproduced in the closed workspace the same day. Felix, 2026-12-30: "Do everything as you recommend."
+* **Impact class:** behaviour
