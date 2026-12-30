@@ -2887,7 +2887,7 @@ progress {
   color: var(--ink-soft);
 }
 
-/* No flex boxes: with them, WebKit leaves room for the legend a second time at the end of these fieldsets. */
+/* No flex box: in one, WebKit leaves room for the legend of a fieldset a second time at its end, until something changes its size. */
 .options > :not(:first-child) {
   margin-top: 0.875rem;
 }

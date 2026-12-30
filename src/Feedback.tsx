@@ -204,24 +204,27 @@ export function FeedbackPanel({ feedback }: { feedback: ReturnType<typeof useFee
                 Verbesserung vor. Ich lese jede Nachricht selbst.
               </p>
             </div>
-            <fieldset className="choices" disabled={doing === "sending"}>
-              <legend>Worum geht es?</legend>
-              {(Object.keys(KINDS) as FeedbackKind[]).map((kind) => {
-                const { name, icon: Icon } = KINDS[kind];
-                return (
-                  <label key={kind}>
-                    <input
-                      type="radio"
-                      name={label}
-                      checked={draft.kind === kind}
-                      onChange={() => change({ kind })}
-                    />
-                    <Icon />
-                    {name}
-                  </label>
-                );
-              })}
-            </fieldset>
+            {/* Directly in a flex box, WebKit leaves room for the legend a second time. */}
+            <div>
+              <fieldset className="choices" disabled={doing === "sending"}>
+                <legend>Worum geht es?</legend>
+                {(Object.keys(KINDS) as FeedbackKind[]).map((kind) => {
+                  const { name, icon: Icon } = KINDS[kind];
+                  return (
+                    <label key={kind}>
+                      <input
+                        type="radio"
+                        name={label}
+                        checked={draft.kind === kind}
+                        onChange={() => change({ kind })}
+                      />
+                      <Icon />
+                      {name}
+                    </label>
+                  );
+                })}
+              </fieldset>
+            </div>
             <label>
               Nachricht
               <textarea

@@ -95,21 +95,25 @@ export function EditClass({ kind, name, colour, folders, naming, busy, onShare, 
       </form>
       {!naming && (
         <>
-          <fieldset className="colours">
-            <legend>{texts.colour}: {COLOURS[colour]}</legend>
-            {(Object.keys(COLOURS) as Colour[]).map((one) => (
-              <label key={one} title={COLOURS[one]}>
-                <input
-                  type="radio"
-                  name={group}
-                  aria-label={COLOURS[one]}
-                  checked={one === colour}
-                  onChange={() => onColour(one)}
-                />
-                <Dot colour={one} />
-              </label>
-            ))}
-          </fieldset>
+          {/* Directly in a flex box, WebKit leaves room for the legend a second time. */}
+          <div>
+            <fieldset className="colours">
+              <legend>{texts.colour}: {COLOURS[colour]}</legend>
+              {(Object.keys(COLOURS) as Colour[]).map((one) => (
+                <label key={one} title={COLOURS[one]}>
+                  <input
+                    type="radio"
+                    name={group}
+                    aria-label={COLOURS[one]}
+                    checked={one === colour}
+                    onChange={() =>
+                      onColour(one)}
+                  />
+                  <Dot colour={one} />
+                </label>
+              ))}
+            </fieldset>
+          </div>
           <section aria-label="Ordner">
             <h2>{texts.folders}</h2>
             <p>Der Agent arbeitet nur in diesen Ordnern.</p>
