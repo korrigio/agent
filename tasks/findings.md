@@ -2088,7 +2088,7 @@ it and `drain-findings.sh` works through it.
 
 ### 2026-12-30 — The agent looks into earlier chats of the same class
 
-* **ID:** f-20261230-06 · **Status:** open · **Area:** agent · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261230-06 · **Status:** handled · **Area:** agent · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Where:** new `src-tauri/src/agent/earlier.rs`; `src-tauri/src/agent/tools.rs`, `src-tauri/src/agent/instructions.md`.
 * **Defect:** "Mach die nächste Stunde wie damals bei der Einführung der bedingten Wahrscheinlichkeit" cannot be followed when that plan is in no file and no note: the agent does not get the search in chats (f-20261224-12).
 * **Goal:** the agent finds the other chats of its own class or area by words, reads what was said there, and sees which lesson a chat prepared and how it went. The teacher sees that it looked there.
@@ -2097,3 +2097,8 @@ it and `drain-findings.sh` works through it.
 * **Proof:** tests with a chat of another class, one without a class, the lesson with its remark, and a chat that is too long for one answer.
 * **Found by:** the agent in the app itself, in a chat that Felix passed on on 2026-12-30. Felix agreed to the search within one class the same day: "Do everything as you recommend."
 * **Impact class:** behaviour
+* **Done (2026-12-30, e1ec3d3, d-20261230-06):** `search_chats` and `read_chat` in `src-tauri/src/agent/earlier.rs`. The agent finds the other chats of its class or area by words, with who said it, the lesson that the chat prepared and how it went, and reads a chat in parts with the names of the saved files. The chat shows "In früheren Chats gesucht" and "Früheren Chat gelesen". The text about where content goes names it (`src/Welcome.tsx`).
+* **Reuse:** `passages.rs`, `describe` of the lessons and the remarks of this app. Nothing was taken from ChessRiddle Studio, Korrigio or Hermes, and they were not searched for it: the search builds only on this app's own chats and calendar.
+* **Proof:** three tests through the agent and one of the parts: another class, no class, its own chat, a lesson and a foreign remark, names of files and printed output that are not found, a chat that is too long, nine chats, a broken calendar. The two steps were looked at in a browser.
+* **Not tried:** when a real model looks into earlier chats on its own.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"535324c4d0cb3f9e7583d3f3cd6898f23dc6c5925de6ee6d8e654a15d61feab8","header_sha256":"d3e9b7daa823ecca8c58af481c60d4dc620bcd12ea6ce37f5259d8dc52268448","header_status":"handled","input_sha256":"d80c341a904a81c6be47c7902a63eaf85492a04c42ade33a891f609076f2039b","kind":"mutation-receipt","operation":"a3452e316199f9ef34282c9b795cc9212fdc892c78956c3be94dc7f24868ecfc","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-06"],"target":"f-20261230-06","v":1} -->
