@@ -4716,6 +4716,27 @@ progress {
   font-size: 1.25rem;
 }
 
+/* The two ways to the folder of a new class, in a dialog and at the first start. */
+.folder-choices,
+.folder-choices :is(section, form) {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  align-items: start;
+}
+
+.folder-choices {
+  gap: 1.25rem;
+}
+
+.folder-choices h3 {
+  font-size: 1rem;
+}
+
+.folder-choices :is(form, label) {
+  width: 100%;
+}
+
 .dialog .fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));

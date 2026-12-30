@@ -120,6 +120,8 @@ pub enum Problem {
     OtherFolder(Vec<String>),
     /// The system does not allow a new folder beside these.
     NoFolderBeside(Vec<String>),
+    /// The system does not allow the app to make a folder for a class.
+    NoNewFolder,
     /// The agent works in this chat, or in one of this class.
     AgentWorks,
     /// The agent can remember no more lines here.

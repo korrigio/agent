@@ -93,6 +93,8 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
 - Every program that needs much memory waits for its share with `Agent::memory`: all chats together use at most 2 GB.
 - Every operation on files names its class. Paths begin with the name of a folder of that class, also when it
   has only one (`src-tauri/src/files/classes.rs`).
+- Every class and area has a folder. The teacher chooses one, or the app makes an empty one in "Korrigio Agent" in their documents (`Files::create_class_with_folder`), which never takes one that is there already.
+  Both ways are offered by `FolderChoices` in `src/FolderAdvice.tsx`.
 - An area is a row of `classes` with the kind `Area` (`ClassKind` in `src-tauri/src/files/classes.rs`), so in the code "class" stands for both. What only teaching has is refused for an area with `teaches`, in `check_class` or, without the
   calendar, `check_teaching`; a new command or tool for lessons does the same, and a tool goes into `NEED_TEACHING`. The window shows it only for the kind `class`; the words for both are in `src/classKind.ts`.
 - What the agent is told everywhere is in `instructions.md`, only for classes in `class.md` and `teaching.md`, only for areas in `area.md`, only for chats without a class in `general.md`, together with those for classes.

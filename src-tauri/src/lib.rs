@@ -165,6 +165,7 @@ fn commands() -> Builder<tauri::Wry> {
         .commands(collect_commands![
             window::list_classes,
             window::create_class,
+            window::create_class_with_folder,
             window::rename_class,
             window::colour_class,
             window::remove_class,

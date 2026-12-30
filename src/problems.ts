@@ -88,6 +88,9 @@ export function explain(problem: Problem): string {
     case "noFolderBeside":
       return `Neben ${names(problem.files)} kann die App keinen Ordner anlegen. Wähle hier einen ` +
         "Ordner, den eine der Klassen schon hat.";
+    case "noNewFolder":
+      return "Die App kann in deinen Dokumenten keinen Ordner anlegen. Lege selbst einen an und wähle ihn " +
+        "mit „Ordner auswählen“.";
     case "alreadyRunning":
       return "Korrigio Agent ist schon geöffnet. Benutze das andere Fenster.";
     case "agentWorks":

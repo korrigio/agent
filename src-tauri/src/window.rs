@@ -103,6 +103,27 @@ pub async fn create_class(
         .await
 }
 
+/// The folder in the teacher's documents in which the app makes those for classes and areas. `src/FolderAdvice.tsx` names it.
+const PLACE_FOR_FOLDERS: &str = "Korrigio Agent";
+
+/// Makes a class or an area with this name and a new, empty folder for it.
+#[tauri::command]
+pub async fn create_class_with_folder(
+    app: tauri::AppHandle,
+    files: Service<'_>,
+    kind: ClassKind,
+    name: String,
+) -> Result<Class, Problem> {
+    let documents = app.path().document_dir().map_err(|error| {
+        eprintln!("the folder for documents is not known: {error}");
+        Problem::NoNewFolder
+    })?;
+    let place = documents.join(PLACE_FOR_FOLDERS);
+    files
+        .with(move |files| files.create_class_with_folder(&place, &name, kind))
+        .await
+}
+
 #[tauri::command]
 pub async fn rename_class(files: Service<'_>, class: u32, name: String) -> Result<(), Problem> {
     files

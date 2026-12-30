@@ -2092,6 +2092,57 @@ fn shares_a_folder_that_is_there() {
     assert_eq!(school.folders(first), ["8a"]);
 }
 
+#[test]
+fn makes_a_class_with_a_new_folder() {
+    let mut school = School::new(&[]);
+    // Neither the documents nor the app's own folder in them has to be there.
+    let place = school.path("Dokumente/Korrigio Agent");
+    let make =
+        |files: &mut Files, name| files.create_class_with_folder(&place, name, ClassKind::Area);
+    let area = make(&mut school.files, "  Fach-\nbetreuung ").unwrap();
+    assert_eq!(
+        (area.name.as_str(), area.kind),
+        ("Fach- betreuung", ClassKind::Area)
+    );
+    assert_eq!(school.folders(area.id), ["Fach- betreuung"]);
+    assert!(place.join("Fach- betreuung").is_dir());
+    let blatt = vec![create("Fach- betreuung/Blatt", "neu")];
+    school.save(area.id, blatt).unwrap();
+
+    // What is there already belongs to something else and is never taken.
+    let second = make(&mut school.files, "Fach- betreuung").unwrap();
+    assert_eq!(second.name, "Fach- betreuung");
+    assert_eq!(school.folders(second.id), ["Fach- betreuung (2)"]);
+    assert!(school.listed(second.id).is_empty());
+
+    // The class keeps a name that no folder can have.
+    let third = make(&mut school.files, "8b: Mathe/Physik").unwrap();
+    assert_eq!(third.name, "8b: Mathe/Physik");
+    assert_eq!(school.folders(third.id), ["8b- Mathe-Physik"]);
+
+    assert_eq!(make(&mut school.files, " "), Err(Problem::Failed));
+    assert_eq!(school.files.classes().unwrap().len(), 3);
+}
+
+#[test]
+fn leaves_neither_class_nor_folder_when_one_of_them_fails() {
+    let mut school = School::new(&[("Datei", "1")]);
+    let make = |school: &mut School, place| {
+        let place = school.path(place);
+        school
+            .files
+            .create_class_with_folder(&place, "8b", ClassKind::Class)
+    };
+    assert_eq!(make(&mut school, "Datei"), Err(Problem::NoNewFolder));
+    assert!(school.files.classes().unwrap().is_empty());
+    let refuse = "CREATE TRIGGER refuse BEFORE INSERT ON folders
+                  BEGIN SELECT RAISE(ABORT, 'no'); END";
+    school.files.history.database.execute_batch(refuse).unwrap();
+    assert_eq!(make(&mut school, "Ort"), Err(Problem::HistoryUnavailable));
+    assert!(school.files.classes().unwrap().is_empty());
+    assert!(!school.path("Ort/8b").exists());
+}
+
 /// Either both classes have the new folder, or none of them and there is no folder.
 #[test]
 fn leaves_no_folder_when_it_cannot_be_shared() {

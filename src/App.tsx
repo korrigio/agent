@@ -44,7 +44,7 @@ import { OpenClass } from "./OpenClass.tsx";
 import { OpenLesson } from "./OpenLesson.tsx";
 import { compare, time } from "./Files.tsx";
 import { FeedbackPanel, useFeedback } from "./Feedback.tsx";
-import { FolderDialog } from "./FolderAdvice.tsx";
+import { type FolderChoice, FolderDialog } from "./FolderAdvice.tsx";
 import { FilesButton, filesOf, FilesPanel } from "./FilesPanel.tsx";
 import type { DocumentPlace } from "./Pages.tsx";
 import type { Ways } from "./Prepared.tsx";
@@ -402,34 +402,39 @@ export function App() {
     row.reopen();
   };
 
-  /** Takes the answer to the open advice about the folder. Nothing while it is not open. */
+  /** Takes the answer to the open question for the folder. Nothing while it is not open. */
   const [advice, setAdvice] = useState<
-    { kind: ClassKind; onAnswer: (goesOn: boolean) => void } | null
+    { kind: ClassKind; onAnswer: (choice: FolderChoice | null) => void } | null
   >(null);
-  /** Says which folder is right. Returns whether the teacher goes on. */
+  /** Asks whether the teacher has a folder already or wants a new one. Returns nothing when they go back. */
   const advise = async (kind: ClassKind) => {
-    const goesOn = await new Promise<boolean>((onAnswer) => setAdvice({ kind, onAnswer }));
+    const choice = await new Promise<FolderChoice | null>((onAnswer) =>
+      setAdvice({ kind, onAnswer })
+    );
     setAdvice(null);
-    return goesOn;
+    return choice;
   };
   /**
    * Lets the teacher make a class or an area with its folder. The page stays the same. Whoever calls this or `create` shows the advice
    * about the folder before: with `advise`, or on the page itself.
    */
-  const createClass = async (kind: ClassKind) => {
-    const result = await ask(commands.createClass(kind), explain);
+  const createClass = async (kind: ClassKind, folder: FolderChoice) => {
+    const result = folder === "existing"
+      ? await ask(commands.createClass(kind), explain)
+      : await ask(commands.createClassWithFolder(kind, folder.className), explain);
     if ("message" in result) return result;
     const created = result.data;
     // Read again and not added here, because a list that was asked for before or meanwhile can arrive as well.
     if (created) await renew();
     return { data: created?.id ?? null };
   };
-  const create = (kind: ClassKind) =>
+  const create = (kind: ClassKind, folder: FolderChoice) =>
     run(async () => {
-      const result = await createClass(kind);
+      const result = await createClass(kind, folder);
       if ("message" in result) return result.message;
       if (result.data !== null) {
-        go({ kind: "chat", classId: result.data, chat: null, isNew: true });
+        // Only a class with a folder that was there has the name of its folder and is asked for its own.
+        go({ kind: "chat", classId: result.data, chat: null, isNew: folder === "existing" });
       }
       return null;
     });
@@ -682,7 +687,10 @@ export function App() {
             holidays={holidays}
             timetable={timetable}
             classes={teaching}
-            onNewClass={async () => await advise("class") ? createClass("class") : { data: null }}
+            onNewClass={async () => {
+              const folder = await advise("class");
+              return folder ? createClass("class", folder) : { data: null };
+            }}
             backup={backup}
             onFeedback={feedback.open}
           />
@@ -766,7 +774,7 @@ export function App() {
           connected={connected}
           classes={classes}
           busy={busy}
-          onChooseFolder={() => void create("class")}
+          onChooseFolder={(folder) => void create("class", folder)}
           talk={talkIn(tab, null)}
           backup={backup}
           onDone={() => {
@@ -938,7 +946,8 @@ export function App() {
             onOpenChat={openChat}
             onDeleted={onDeleted}
             onCreate={async (kind) => {
-              if (await advise(kind)) await create(kind);
+              const folder = await advise(kind);
+              if (folder) await create(kind, folder);
             }}
           />
         </Activity>
@@ -994,8 +1003,8 @@ export function App() {
         {advice && (
           <FolderDialog
             kind={advice.kind}
-            onChoose={() => advice.onAnswer(true)}
-            onClose={() => advice.onAnswer(false)}
+            onChoose={advice.onAnswer}
+            onClose={() => advice.onAnswer(null)}
           />
         )}
         {feedback.isOpen && <FeedbackPanel feedback={feedback} />}

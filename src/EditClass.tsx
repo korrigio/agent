@@ -2,18 +2,14 @@ import { Check, Folder, FolderPlus, FolderSymlink, Trash2 } from "lucide-react";
 import { useId, useState } from "react";
 import type { ClassKind, Colour, LinkedFolder_Serialize as LinkedFolder } from "./bindings.ts";
 import { COLOURS, Dot } from "./ClassDot.tsx";
+import { MAX_NAME, WORDS } from "./classKind.ts";
 import { DeleteQuestion } from "./DeleteQuestion.tsx";
 import { FolderAdvice } from "./FolderAdvice.tsx";
 import { isWhollyShared, sharing } from "./Files.tsx";
 
-/** The app cuts off a longer name, see `MAX_NAME` in `src-tauri/src/files/classes.rs`. */
-const MAX_NAME = 100;
-
 /** Whole sentences and their parts, because the article changes with the word. */
 const TEXTS: Record<ClassKind, {
-  whichName: string;
   name: string;
-  example: string;
   colour: string;
   folders: string;
   unlink: (folder: string) => string;
@@ -21,9 +17,7 @@ const TEXTS: Record<ClassKind, {
   removed: string;
 }> = {
   class: {
-    whichName: "Wie heißt die Klasse?",
     name: "Name der Klasse",
-    example: "8b Geografie",
     colour: "Farbe der Klasse",
     folders: "Ordner dieser Klasse",
     unlink: (folder) => `Ordner ${folder} aus der Klasse nehmen`,
@@ -34,9 +28,7 @@ const TEXTS: Record<ClassKind, {
       "Stunde gehören. Ihre Chats findest du dann unter „Ohne Klasse“. Deine Dateien bleiben, wo sie sind.",
   },
   area: {
-    whichName: "Wie heißt der Bereich?",
     name: "Name des Bereichs",
-    example: "Oberstufenkoordination",
     colour: "Farbe des Bereichs",
     folders: "Ordner dieses Bereichs",
     unlink: (folder) => `Ordner ${folder} aus dem Bereich nehmen`,
@@ -79,10 +71,10 @@ export function EditClass({ kind, name, colour, folders, naming, busy, onShare, 
         }}
       >
         <label>
-          {naming ? texts.whichName : texts.name}
+          {naming ? WORDS[kind].whichName : texts.name}
           <input
             value={draft}
-            placeholder={texts.example}
+            placeholder={WORDS[kind].example}
             maxLength={MAX_NAME}
             autoFocus={naming}
             onFocus={(event) => event.target.select()}

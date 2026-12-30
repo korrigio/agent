@@ -157,7 +157,8 @@ class has one for each school year.
 7. **The teacher is responsible for the content.** Pupils' work stays in folders the agent cannot
    open. Teachers know that pupils' data does not belong in lesson material, so the app does not
    search files for names. Where the teacher chooses a folder for a class, the app says that only teaching material belongs in
-   it and no class lists, marks or pupils' work, because the agent can open everything in it. When an AI account is connected,
+   it and no class lists, marks or pupils' work, because the agent can open everything in it. Whoever has no folder yet gives the
+   class a name, and the app makes an empty one in the documents of the teacher. Every class and area has a folder: without one the agent could save nothing. When an AI account is connected,
    the app says once that the content needed for a task, including web searches, goes to that service.
 
 ## The window
@@ -201,7 +202,7 @@ keyboard reaches it.
   The document can be saved as a PDF or opened for printing there.
 
 **The first start** explains in a few sentences what the app does, and leads through three steps: connect an AI, choose a
-folder, and, if the teacher likes, a talk with the agent to get to know each other. It says why a folder is needed, that the agent
+folder or let the app make one, and, if the teacher likes, a talk with the agent to get to know each other. It says why a folder is needed, that the agent
 cannot open any other folder, that every change can be undone, and that messages, what the agent reads, the dates and lessons of the class and its web searches go
 to OpenAI or Google. What an AI agent is and how it differs from a chat with an AI is explained there too, in a few sentences and with a picture; on
 the first start this is closed until the teacher wants to know it. The explanation stays available as "So funktioniert's". **Every later start** brings back the tabs of the last time. The
@@ -445,7 +446,7 @@ This is for two classes at the same time. For a lesson that is used again now an
 ## Areas beside the classes
 
 Many teachers have another task at their school, for example as Oberstufenkoordinator, Koordinator für Berufliche Orientierung or Fachbetreuer, with much paperwork. For this they make a "Bereich" beside
-their classes, as they make a class: with a folder, a name and a colour.
+their classes, as they make a class: with a folder that they have or that the app makes, a name and a colour.
 
 - **Its own things:** chats, folders, memory, dates, what there is to do, and projects. The panel with the files, undoing, templates, the search and the backup work as in a class.
 - **Without what only teaching has:** no lessons and exams, no timetable, curriculum, subject, "Mein Schuljahr" and no sentences about how a lesson went. The app does not show them there, and refuses them.

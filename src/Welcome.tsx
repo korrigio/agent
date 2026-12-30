@@ -1,19 +1,11 @@
-import {
-  ChevronRight,
-  CircleCheck,
-  FolderOpen,
-  FolderPlus,
-  type LucideIcon,
-  Send,
-  Undo2,
-} from "lucide-react";
+import { ChevronRight, CircleCheck, FolderOpen, type LucideIcon, Send, Undo2 } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { ABOUT_AGENTS, AboutAgents } from "./AboutAgents.tsx";
 import { Accounts, type AccountsProps, FROM_ALL_CLASSES, WITH } from "./Accounts.tsx";
 import { RestoreBackup } from "./Backup.tsx";
 import { BeginTalk, type TalkProps } from "./BeginTalk.tsx";
 import type { Class_Serialize as Class, Service } from "./bindings.ts";
-import { FolderAdvice } from "./FolderAdvice.tsx";
+import { type FolderChoice, FolderChoices } from "./FolderAdvice.tsx";
 import type { Backup } from "./useBackup.ts";
 
 /** Says who gets what the teacher writes and has. */
@@ -33,7 +25,7 @@ const FACTS: Fact[] = [
     icon: FolderOpen,
     title: "Der Agent arbeitet nur in deinen Ordnern",
     text:
-      "Für jede Klasse und jeden Bereich wählst du einen Ordner. Dort und in den Unterordnern liest er dein Material, und " +
+      "Für jede Klasse und jeden Bereich wählst du einen Ordner, oder die App legt einen neuen an. Dort und in den Unterordnern liest er dein Material, und " +
       "dort speichert er neue Dateien. Andere Ordner kann er nicht öffnen. Klassenlisten, Noten und " +
       "Schülerarbeiten gehören deshalb nicht in diesen Ordner.",
   },
@@ -114,7 +106,7 @@ export function Welcome({ accounts, connected, classes, busy, talk, backup, ...a
   /** Nothing without a connected AI. */
   talk: TalkProps | null;
   backup: Backup;
-  onChooseFolder: () => void;
+  onChooseFolder: (choice: FolderChoice) => void;
   /** The teacher does not want to talk now. */
   onDone: () => void;
 }) {
@@ -154,19 +146,17 @@ export function Welcome({ accounts, connected, classes, busy, talk, backup, ...a
           <Accounts {...accounts} />
         </FirstStep>
         <FirstStep
-          title="Ordner auswählen"
+          title="Ordner für deine erste Klasse"
           done={folder}
         >
-          <p>
-            Der Agent braucht einen Ordner mit deinem Material für eine Klasse. Du hast noch keinen?
-            Dann lege gleich im nächsten Fenster einen neuen an.
-          </p>
-          <FolderAdvice />
+          {hasAi ? <FolderChoices kind="class" busy={busy} onChoose={onChooseFolder} /> : (
+            <p>
+              Du wählst einen Ordner mit deinem Material, oder die App legt einen neuen an. Verbinde
+              zuerst eine KI.
+            </p>
+          )}
           {hasAi && (
             <div className="actions">
-              <button type="button" className="primary" onClick={onChooseFolder} disabled={busy}>
-                <FolderPlus />Ordner auswählen
-              </button>
               <button type="button" onClick={() => setWithoutFolder(true)} disabled={busy}>
                 Erst einmal ohne Ordner
               </button>

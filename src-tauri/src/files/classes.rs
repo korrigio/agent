@@ -288,9 +288,8 @@ fn name_for(classes: &[Class; 2]) -> String {
     names::portable(&format!("{} und {} gemeinsam", names[0], names[1]))
 }
 
-/// Makes a folder beside this one, with a number if there is something with the name already.
-fn make_folder(beside: &Path, name: &str) -> io::Result<PathBuf> {
-    let parent = beside.parent().ok_or(ErrorKind::NotFound)?;
+/// Makes a folder in this place, with a number if there is something with the name already.
+fn make_folder(parent: &Path, name: &str) -> io::Result<PathBuf> {
     for name in with_numbers(name) {
         let folder = parent.join(name);
         disk::point();
@@ -303,6 +302,15 @@ fn make_folder(beside: &Path, name: &str) -> io::Result<PathBuf> {
         }
     }
     unreachable!("there is always a next number")
+}
+
+/// Removes the folder that was just made when it could not be stored.
+fn unless_failed<T>(stored: Result<T, Problem>, made: &Path) -> Result<T, Problem> {
+    if stored.is_err() {
+        // Only an empty folder can be removed like this.
+        let _ = fs::remove_dir(made);
+    }
+    stored
 }
 
 /// The folder with all links resolved, if it can be read.
@@ -331,15 +339,43 @@ impl Files {
     /// Makes a class or an area with this folder and the name of the folder.
     pub fn create_class(&mut self, folder: &Path, kind: ClassKind) -> Result<Class, Problem> {
         let folder = readable(folder)?;
+        let id = self.add(&free_name(&folder, &[]), &folder, kind)?;
+        self.class(id)
+    }
+
+    /// Makes a class or an area with this name and a new, empty folder for it in `place`, which is made as well when it is not there.
+    pub fn create_class_with_folder(
+        &mut self,
+        place: &Path,
+        name: &str,
+        kind: ClassKind,
+    ) -> Result<Class, Problem> {
+        let name = class_name(name).ok_or(Problem::Failed)?;
+        let made = fs::create_dir_all(place).and_then(|()| {
+            let place = fs::canonicalize(place)?;
+            make_folder(&place, &names::portable(&name))
+        });
+        let folder = made.map_err(|cause| {
+            eprintln!("no folder can be made for a class: {cause}");
+            match Problem::from(cause) {
+                Problem::NoSpace => Problem::NoSpace,
+                _ => Problem::NoNewFolder,
+            }
+        })?;
+        let id = unless_failed(self.add(&name, &folder, kind), &folder)?;
+        self.class(id)
+    }
+
+    fn add(&mut self, name: &str, folder: &Path, kind: ClassKind) -> Result<u32, Problem> {
         let change = self.history.database.transaction()?;
-        let id = add_class(&change, &folder)?;
+        let id = add_class(&change, name, folder)?;
         change.execute(
             "UPDATE classes SET kind = ? WHERE id = ?",
             params![kind, id],
         )?;
         give_colour(&change, id)?;
         change.commit()?;
-        self.class(id)
+        Ok(id)
     }
 
     pub fn colour_class(&mut self, id: u32, colour: Colour) -> Result<(), Problem> {
@@ -352,9 +388,7 @@ impl Files {
     /// Without a name it keeps the old one.
     pub fn rename_class(&mut self, id: u32, name: &str) -> Result<(), Problem> {
         let id = self.class(id)?.id;
-        let name = one_line(name);
-        let name: String = name.chars().take(MAX_NAME).collect();
-        if !name.is_empty() {
+        if let Some(name) = class_name(name) {
             let query = "UPDATE classes SET name = ? WHERE id = ?";
             self.history.database.execute(query, params![name, id])?;
         }
@@ -412,19 +446,16 @@ impl Files {
         let beside = classes[0].own_folder().or(classes[0].folders.first());
         let beside = beside.ok_or(Problem::Unknown)?;
         beside.check()?;
-        let folder = make_folder(&beside.path, &name_for(&classes)).map_err(|cause| {
+        let parent = beside.path.parent().ok_or(ErrorKind::NotFound.into());
+        let made = parent.and_then(|parent| make_folder(parent, &name_for(&classes)));
+        let folder = made.map_err(|cause: io::Error| {
             eprintln!("no folder can be made beside a class: {cause}");
             match Problem::from(cause) {
                 Problem::NoSpace => Problem::NoSpace,
                 _ => Problem::NoFolderBeside(vec![beside.name.clone()]),
             }
         })?;
-        let linked = self.link_to_all(&classes, &folder);
-        if linked.is_err() {
-            // Only an empty folder can be removed like this.
-            let _ = fs::remove_dir(&folder);
-        }
-        linked?;
+        unless_failed(self.link_to_all(&classes, &folder), &folder)?;
         self.class(class)?.relative(&folder).ok_or(Problem::Failed)
     }
 
@@ -516,12 +547,17 @@ fn sharing_of(own: u32, folder: &Path, all: &[Class]) -> Vec<SharedWith> {
     shared.collect()
 }
 
-/// Adds a class that has the name of its folder.
-fn add_class(database: &Connection, folder: &Path) -> Result<u32, Problem> {
-    let name = free_name(folder, &[]);
+/// What the teacher wrote as a name, or nothing if it is empty.
+fn class_name(written: &str) -> Option<String> {
+    let name: String = one_line(written).chars().take(MAX_NAME).collect();
+    (!name.is_empty()).then_some(name)
+}
+
+/// Adds a class with its first folder.
+fn add_class(database: &Connection, name: &str, folder: &Path) -> Result<u32, Problem> {
     let query = "INSERT INTO classes (name) VALUES (?) RETURNING id";
-    let id = database.query_row(query, [&name], |row| row.get(0))?;
-    add_folder(database, id, &name, folder)?;
+    let id = database.query_row(query, [name], |row| row.get(0))?;
+    add_folder(database, id, &free_name(folder, &[]), folder)?;
     Ok(id)
 }
 
@@ -558,7 +594,7 @@ pub fn convert(database: &mut Connection) -> Result<(), Problem> {
     let query = "SELECT path FROM folder";
     let folder = change.query_row(query, [], |row| path(row, 0)).optional()?;
     if let Some(folder) = folder {
-        add_class(&change, &folder)?;
+        add_class(&change, &free_name(&folder, &[]), &folder)?;
     }
     change.execute_batch("DROP TABLE folder; PRAGMA user_version = 2;")?;
     Ok(change.commit()?)

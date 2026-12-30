@@ -103,6 +103,7 @@ const FIRST_START: Settings = { ...SETTINGS, introduced: false, noticed: [] };
 type Command =
   | "list_classes"
   | "create_class"
+  | "create_class_with_folder"
   | "rename_class"
   | "colour_class"
   | "remove_class"
@@ -222,6 +223,7 @@ beforeEach(() => {
   answers = {
     list_classes: () => [geography, maths],
     create_class: () => geography,
+    create_class_with_folder: () => geography,
     rename_class: () => null,
     colour_class: () => null,
     remove_class: () => null,
@@ -531,8 +533,9 @@ test("the first start explains the app and leads to the first class", async () =
     return made;
   };
   fireEvent.click(button("Ordner auswählen"));
-  const input = await screen.findByLabelText<HTMLInputElement>("Wie heißt die Klasse?");
-  expect(input.value).toBe("Unterricht 8b");
+  // The question of the step before has the same words.
+  const input = await screen.findByDisplayValue<HTMLInputElement>("Unterricht 8b");
+  expect(screen.getByLabelText("Wie heißt die Klasse?")).toBe(input);
   expect(document.activeElement).toBe(input);
   expect(screen.queryByRole("button", { name: /Klasse entfernen/ })).toBeNull();
   answers.list_files = () => listing;
@@ -557,6 +560,26 @@ test("the first start explains the app and leads to the first class", async () =
   ]);
   toStart();
   await screen.findByRole("heading", START);
+});
+
+test("at the first start the app makes the folder for the first class", async () => {
+  answers.read_settings = () => FIRST_START;
+  answers.list_classes = () => [];
+  answers.create_class_with_folder = () => {
+    answers.list_classes = () => [geography];
+    return geography;
+  };
+  render(<App />);
+  await screen.findByText("Verbunden mit ChatGPT");
+  await screen.findByText(/in deinen Dokumenten unter „Korrigio Agent“/);
+  const field = screen.getByLabelText("Wie heißt die Klasse?");
+  fireEvent.change(field, { target: { value: "8b Geografie" } });
+  await click("Neuen Ordner anlegen");
+  await screen.findByText("Eingerichtet: 8b Geografie");
+  expect(called("create_class_with_folder")).toEqual([
+    ["create_class_with_folder", { kind: "class", name: "8b Geografie" }],
+  ]);
+  expect(screen.queryByLabelText("Wie heißt die Klasse?")).toBeNull();
 });
 
 test("the first start goes on without a folder, and later starts do not explain again", async () => {
@@ -1323,6 +1346,7 @@ test("a new area gets its folder and its name, and stands below the classes", as
   // The same words as for a class.
   dialog.getByText(WHICH_FOLDER);
   fireEvent.click(dialog.getByRole("button", { name: "Ordner auswählen" }));
+  await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   const field = await screen.findByLabelText<HTMLInputElement>("Wie heißt der Bereich?");
   expect(called("create_class")).toEqual([["create_class", { kind: "area" }]]);
   fireEvent.change(field, { target: { value: "Oberstufe" } });
@@ -1331,6 +1355,42 @@ test("a new area gets its folder and its name, and stands below the classes", as
   expect(heading()).toBe("Abiturkoordination");
   expect(namesIn("Klassen")).toEqual(["8b Geografie", "10c Mathe"]);
   expect(screen.queryByText(/^Für andere Aufgaben an der Schule/)).toBeNull();
+});
+
+test("the app makes the folder for a new area, which has its name already", async () => {
+  answers.create_class_with_folder = () => {
+    answers.list_classes = () => [upperYears, geography, maths];
+    return upperYears;
+  };
+  await start();
+  await click("Neuer Bereich");
+  const dialog = within(await screen.findByRole("dialog"));
+  const make = dialog.getByRole<HTMLButtonElement>("button", { name: "Neuen Ordner anlegen" });
+  const field = dialog.getByLabelText("Wie heißt der Bereich?");
+  fireEvent.change(field, { target: { value: "  " } });
+  expect(make.disabled).toBe(true);
+  fireEvent.change(field, { target: { value: "Abiturkoordination" } });
+  fireEvent.click(make);
+  await vi.waitFor(() => expect(heading()).toBe("Abiturkoordination"));
+  expect(called("create_class_with_folder")).toEqual([
+    ["create_class_with_folder", { kind: "area", name: "Abiturkoordination" }],
+  ]);
+  expect(called("create_class")).toEqual([]);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  // Nobody is asked for the name a second time.
+  expect(screen.queryByLabelText("Wie heißt der Bereich?")).toBeNull();
+});
+
+test("says when the app cannot make a folder", async () => {
+  const problem: Problem = { kind: "noNewFolder" };
+  answers.create_class_with_folder = fail(problem);
+  await start();
+  await click("Neue Klasse");
+  const dialog = within(await screen.findByRole("dialog"));
+  const field = dialog.getByLabelText("Wie heißt die Klasse?");
+  fireEvent.change(field, { target: { value: "8c" } });
+  fireEvent.click(dialog.getByRole("button", { name: "Neuen Ordner anlegen" }));
+  await vi.waitFor(() => expect(alert()).toBe(explain(problem)));
 });
 
 test("an area has nothing that only lessons need", async () => {
@@ -2666,6 +2726,7 @@ test("explains every refusal", () => {
   );
   expect(explain({ kind: "folderUnreadable", files: ["A", "B"] }))
     .toMatch(/^Diese Ordner lassen .* „A“ und „B“/);
+  expect(explain({ kind: "noNewFolder" })).toMatch(/keinen Ordner anlegen.*„Ordner auswählen“/);
 });
 
 test("every page shows the latest chats, those that wait for the teacher first", async () => {

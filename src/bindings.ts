@@ -10,6 +10,8 @@ export const commands = {
 	listClasses: (options?: InvokeOptions) => typedError<Class_Serialize[], Problem>(__TAURI_INVOKE("list_classes", undefined, options)),
 	/** Makes a class or an area with a folder that the teacher chooses. Returns nothing when they cancel. */
 	createClass: (kind: ClassKind, options?: InvokeOptions) => typedError<Class_Serialize | null, Problem>(__TAURI_INVOKE("create_class", { kind }, options)),
+	/** Makes a class or an area with this name and a new, empty folder for it. */
+	createClassWithFolder: (kind: ClassKind, name: string, options?: InvokeOptions) => typedError<Class_Serialize, Problem>(__TAURI_INVOKE("create_class_with_folder", { kind, name }, options)),
 	renameClass: (_class: number, name: string, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("rename_class", { class: _class, name }, options)),
 	colourClass: (_class: number, colour: Colour, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("colour_class", { class: _class, colour }, options)),
 	/**
@@ -2112,6 +2114,8 @@ export type Problem =
 { kind: "otherFolder"; files: string[] } |
 /**  The system does not allow a new folder beside these. */
 { kind: "noFolderBeside"; files: string[] } |
+/**  The system does not allow the app to make a folder for a class. */
+{ kind: "noNewFolder" } |
 /**  The agent works in this chat, or in one of this class. */
 { kind: "agentWorks" } |
 /**  The agent can remember no more lines here. */
