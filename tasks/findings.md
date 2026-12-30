@@ -222,6 +222,9 @@ it and `drain-findings.sh` works through it.
 * **Also to watch with a real account (f-20261230-02, 2026-12-30):** whether the agent enters something in "Zu erledigen" on its own when the teacher mentions it, puts the steps of a project there with days, keeps apart what is a date and what is to do, and ticks something only when it is really done. Tests with an invented model cannot show that.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"947b12341a5852928c6065938ba0296866e5e2f19e57cb9a475fd303d3abe0e6","input_sha256":"1b3d6d8e309393eacdaa95b9b01334dd917abdf8f1ecfd243d34b9a4de9fd085","kind":"mutation-receipt","operation":"345afbee390f71ad2528cf2921a99796c2d1a6714a613f2a3071fba070f2fad2","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-06"],"target":"f-20261223-06","v":1} -->
 
+* **Annotation (2026-12-30, from f-20261230-03):** only a real account can show the following: (1) in a chat without a class, "Die 8b schreibt am Montag, und am Mittwoch ist Konferenz" enters one date for the class and one for none; with two classes that fit, the agent asks once which one is meant. (2) "Trag alle Termine aus dem Jahresplan ein" with a real schedule as PDF, also one that is a table: every date with the right day and year, all in one call. (3) "Klima braucht zwei Stunden mehr" changes only this in the plan and keeps the sections and notes of all other sequences. (4) The agent does these things without asking first.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"2e9731a8bc075ac692839641be9fb15ddbd988b6bfa264666ef7779ffca8ee6a","input_sha256":"8b377d34b98c001d5b783fe1168ec8bb3e5d72e5fa1d3e9fd512718822ff48a2","kind":"mutation-receipt","operation":"36dd1e147bfb497634619f2d29a5ad74a08f3391a36a842684133ba5b9f930a2","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-06"],"target":"f-20261223-06","v":1} -->
+
 ---
 
 ## 2026-12-23 — filed through the inbox spool
