@@ -1970,3 +1970,21 @@ it and `drain-findings.sh` works through it.
 * **Open question:** is an area a class with a kind, so that everything that names a class works for it, or a type of its own, and how does each place that is only for classes refuse an area?
 * **Found by:** Felix, 2026-12-30
 * **Impact class:** behaviour
+
+---
+
+## 2026-12-30 — filed through the inbox spool
+
+### 2026-12-30 — To-dos that the agent keeps by itself
+* **ID:** f-20261230-02 · **Status:** open · **Area:** app · **Root:** - · **Entry:** build · **Blocked:** none
+
+* **Defect:** what a teacher has to do besides preparing lessons has no place in the app: copy worksheets, book a room, hand in an exam proposal, the steps of a long project.
+* **Where:** `src-tauri/src/calendar/`, `src-tauri/src/agent/events.rs` and `upcoming.rs` as patterns, `src/Upcoming.tsx`, `src/CalendarPage.tsx`, `src-tauri/src/backup/`.
+* **Depends on:** f-20261230-01. If that is not handled, do not start: set `Blocked` to `waits-for-earlier-step` and pick nothing in its place.
+* **Goal:** (1) A to-do is one line, for a class, an area or neither, and if the teacher wants with a day or tied to a lesson; then it moves with the lesson. (2) "Zu erledigen" on the start page: overdue, today and the next days, the rest folded away. Those with a day are in the calendar too. (3) The agent adds, changes, ticks and deletes them at once, without asking for agreement, says it in one line, and each change can be undone. For a long project it enters the steps with their days. (4) It ticks one only when the teacher says that it is done or when it has done exactly this work itself. (5) From a to-do a click begins a chat about it. (6) By hand everything works without an AI.
+* **Not part of it:** priorities, labels, subtasks, repeating to-dos, messages of the computer.
+* **Decided by Felix (2026-12-30):** as much autonomy for the agent as possible: "The agent should be able to add to-dos, he should be able to check them [...] my idea is that I just chat with the agent, and then the agent does as much as possible by himself." The limits in (4) are the agent's proposal, to which he did not object.
+* **Proof:** tests for entering, changing, ticking, deleting and undoing by hand and through the chat; for a lesson that moves, is cancelled or disappears; that words that only a file or a web page says change nothing; that a chat sees only the to-dos of its class or area; the start page and the calendar looked at in the real window.
+* **Open question:** what happens to a to-do whose lesson is cancelled or disappears from the timetable, and how many to-dos go into each request?
+* **Found by:** Felix, 2026-12-30
+* **Impact class:** behaviour
