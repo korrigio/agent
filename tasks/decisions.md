@@ -617,3 +617,14 @@ The contract is in `~/.claude/references/findings-ledger-contract.md`. Product d
 * **Reversal path:** `_find`, `_key` and `_ends` in `solution.py` with the items in `word.md`; `Limits::reading`.
 * **Decided by:** Claude Code (Opus 5.6), on the recommendation that Felix agreed to on 2026-12-30 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"28e368e0191e52f3c523b01147225e2e48df68700c886804b4a33ddd9d471006","input_sha256":"a0183203742fb2eff03c60a59ace31bd377c5e260a374dfc488ee18702aaad9a","kind":"mutation-receipt","operation":"2312cc88781c0cdb14edbe634aa863150bb80195e8f6534e543755d1fc72a19c","options":{"section":null},"request_id_sha256":null,"results":["d-20261230-05"],"target":"decisions-ledger","v":1} -->
+
+### d-20261230-06 — What does the agent see of earlier chats?
+
+* **Question:** f-20261230-06: how does the agent follow "wie damals", when a chat loads nothing from other classes?
+* **Governs:** f-20261230-06, src-tauri/src/agent/earlier.rs, src-tauri/src/agent/instructions.md
+* **Chosen:** Two tools. `search_chats` finds the other chats of the same class or area by words, with `passages.rs` as in files and curricula, and names the lesson that a chat prepared and the teacher's sentence about it. `read_chat` gives what was said there and the names of the files that were saved, in parts of 30,000 characters. Both are steps that the teacher sees. Words of the teacher from there never count for notes, dates or plans.
+* **Rejected:** Sorting what was said into suggested, decided, taught and how it went (the app cannot know the first three; the agent is told how to tell them apart). Results of tools and contents of files from old chats (long, and out of date). The search of the teacher in `search.rs` (it needs every word and has no other endings). Chats of other classes, and any for a chat without a class.
+* **Reason:** Felix agreed on 2026-12-30 to a search within one class ("Do everything as you recommend."). It keeps what f-20261224-12 wanted: nothing from other classes.
+* **Reversal path:** take both tools out of `tools.rs` and `instructions.md`; nothing is stored for them except the two kinds of steps.
+* **Decided by:** Felix, on the recommendation of Claude Code (Opus 5.6), 2026-12-30 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"744f773e28054fa8c30f054d6239c41b2efc0b9de5f6ddde6eb4b0bc2463b932","input_sha256":"fc5e9324f67bbb6ca2fd937650792870036f71bd1d9bd804205893084ef58aa8","kind":"mutation-receipt","operation":"2e608736fe1b308f5123bb1ce0754fd7e35367960f3cddf0a4c7bb577cecacbb","options":{"section":null},"request_id_sha256":null,"results":["d-20261230-06"],"target":"decisions-ledger","v":1} -->
