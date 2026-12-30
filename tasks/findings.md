@@ -1986,7 +1986,7 @@ it and `drain-findings.sh` works through it.
 ## 2026-12-30 — filed through the inbox spool
 
 ### 2026-12-30 — To-dos that the agent keeps by itself
-* **ID:** f-20261230-02 · **Status:** open · **Area:** app · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20261230-02 · **Status:** handled · **Area:** app · **Root:** - · **Entry:** build · **Blocked:** none
 
 * **Defect:** what a teacher has to do besides preparing lessons has no place in the app: copy worksheets, book a room, hand in an exam proposal, the steps of a long project.
 * **Where:** `src-tauri/src/calendar/`, `src-tauri/src/agent/events.rs` and `upcoming.rs` as patterns, `src/Upcoming.tsx`, `src/CalendarPage.tsx`, `src-tauri/src/backup/`.
@@ -1998,6 +1998,12 @@ it and `drain-findings.sh` works through it.
 * **Open question:** what happens to a to-do whose lesson is cancelled or disappears from the timetable, and how many to-dos go into each request?
 * **Found by:** Felix, 2026-12-30
 * **Impact class:** behaviour
+* **Done (3651993, d-20261230-02):** "Zu erledigen" on the start page (overdue, today, the next seven days, the rest folded away) and in the calendar, there also on its day in month and week and without an AI. One line each for a class, an area or neither, without a day, with one, or with a lesson. The agent has `enter_todos`, `tick_todos` and `delete_todos`; it does them at once, the chat says each call in one line or a short list with one button to undo. One click begins a chat about an entry in its class.
+* **Open question answered:** the to-do stays on the last known day and says that the lesson is cancelled or not in the timetable any more; 15 open ones go into each request, with the number of the rest.
+* **Proof:** tests by hand and through the chat for entering, changing, ticking, deleting and undoing; for lessons that move, are cancelled, come back, are deleted or get another class; words that only an opened file has change nothing in any of the tools; a chat of a class, of an area and of neither has only its own. Looked at in the real window with an invented model: start page, month, week, form, the steps of a project entered in a chat, light, dark and narrow.
+* **Not proven:** whether a real model enters and ticks at the right moment. Noted in f-20261223-06.
+* **Rejected:** see d-20261230-02.
+<!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"23d667df11405857287e4844e66a6d350d6dbd5cddd192fc0dad702c95d08bbc","header_sha256":"4abc9547911fdfed842d4862f0009d9f41a99606dc73915b995015f7523018e2","header_status":"handled","input_sha256":"702090c4be2dfc7538bd698e1e473680b8f4fe9b90dc906bfbc3dfec8e2a0172","kind":"mutation-receipt","operation":"1090ef71cc871bbf7617306dfe1dc1b4e3b5797505826c3aaca1130c09350cc2","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-02"],"target":"f-20261230-02","v":1} -->
 
 ---
 
