@@ -219,6 +219,9 @@ it and `drain-findings.sh` works through it.
 * **From f-20261230-01 (2026-12-30), only a real account can show:** whether a model works in a "Bereich" as `src-tauri/src/agent/area.md` says: a first version instead of many questions, marked spaces instead of invented facts, rules of the state only with a source, "Projekt" and never "Unterrichtssequenz", the state of a long project in its notes; and whether a chat of a class is as good as before, since its instructions are divided into `instructions.md`, `class.md` and `teaching.md` in another order.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"ee6a8937eae0caa7c7656e907dd1ad10a42731d4ba01e5ee3b20a8825d5c1203","input_sha256":"3c9e5f6e9486b70527fa41379b7f07295cf82f9a6f53ee4d525823cca8e998e0","kind":"mutation-receipt","operation":"c2e2f4d760742a79fa026fb9e0eb3da4200a884e2d25182574f8fc0e32735ec2","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-06"],"target":"f-20261223-06","v":1} -->
 
+* **Also to watch with a real account (f-20261230-02, 2026-12-30):** whether the agent enters something in "Zu erledigen" on its own when the teacher mentions it, puts the steps of a project there with days, keeps apart what is a date and what is to do, and ticks something only when it is really done. Tests with an invented model cannot show that.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"947b12341a5852928c6065938ba0296866e5e2f19e57cb9a475fd303d3abe0e6","input_sha256":"1b3d6d8e309393eacdaa95b9b01334dd917abdf8f1ecfd243d34b9a4de9fd085","kind":"mutation-receipt","operation":"345afbee390f71ad2528cf2921a99796c2d1a6714a613f2a3071fba070f2fad2","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-06"],"target":"f-20261223-06","v":1} -->
+
 ---
 
 ## 2026-12-23 — filed through the inbox spool
