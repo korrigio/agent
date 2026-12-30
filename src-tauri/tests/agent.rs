@@ -11965,6 +11965,232 @@ async fn searches_only_in_the_folders_of_the_class() {
     assert_eq!(world.send("Such.").await.pause, Some(Pause::Files(missing)));
 }
 
+/// It gets only the chats of its own class, and each with the lesson that it prepared.
+#[tokio::test]
+async fn looks_into_earlier_chats_of_the_class() {
+    let world = World::new(vec![]).await;
+    let (agent, class) = (&world.agent, world.class);
+    let other = new_class(agent, world.root.path().join("9c")).await;
+    enter_lesson(agent, class, &in_days(1), "08:00", "08:45").await;
+    let lesson = agent.upcoming().await.unwrap().lessons[0].occasion.clone();
+    let begin = async |class: Option<u32>, text: &'static str, answer: &str| {
+        world.then_in(text, vec![say(answer)]);
+        let (chat, work) = world.begin(class, text).await;
+        work.await.unwrap();
+        chat
+    };
+    let old = begin(
+        Some(class),
+        "Einstieg in Wahrscheinlichkeiten?",
+        "Mein Vorschlag: das Ziegenproblem als Spiel.",
+    )
+    .await;
+    let small = begin(Some(class), "Nur ein Spiel.", "Memory.").await;
+    let foreign = begin(Some(other), "Ziegenproblem in der Neunten", "Gut.").await;
+    let without = begin(None, "Ziegenproblem ohne Klasse", "Gut.").await;
+    agent.prepare(old, &lesson.parts, true).await.unwrap();
+    let remark = Remark {
+        lesson: lesson.parts[0].clone(),
+        class,
+        day: lesson.first.clone(),
+        begins: "08:00".into(),
+        text: "Das Spiel kam gut an.".into(),
+    };
+    agent.write_remark(&remark).await.unwrap();
+    // A newer one of a lesson that no chat has prepared.
+    let foreign_remark = Remark {
+        lesson: Part::Program { id: 99 },
+        day: in_days(2),
+        text: "Andere Stunde.".into(),
+        ..remark
+    };
+    agent.write_remark(&foreign_remark).await.unwrap();
+
+    // Their texts occur in the next chat as well.
+    world.script.by_chat.lock().unwrap().clear();
+    let search = |words: &str| call("search_chats", json!({ "words": words }));
+    let read = |chat: u32, first: usize| call("read_chat", json!({ "chat": chat, "first": first }));
+    world.then(vec![
+        search("Ziegenproblem Spiel Vulkan"),
+        search("Neunten"),
+        search(" "),
+        read(old, 1),
+        read(old, 2),
+        read(old, 3),
+        read(foreign, 1),
+        read(without, 1),
+        say("Wieder als Spiel."),
+    ]);
+    let chat = world.finish("Mach es wie beim Ziegenproblem.").await;
+    let results = world.results();
+    let result = &results[0];
+    assert!(result.starts_with(
+        "At least one word of \"Ziegenproblem Spiel Vulkan\" is in 2 of the 2 other chats"
+    ));
+    let place = |text: &str| {
+        result
+            .find(text)
+            .unwrap_or_else(|| panic!("{text}: {result}"))
+    };
+    assert!(place(&format!("Chat {old} ")) < place(&format!("Chat {small} ")));
+    place("- [2] you: Mein Vorschlag: das Ziegenproblem als Spiel.");
+    place("- [1] the teacher: Nur ein Spiel.");
+    let today = in_days(0);
+    let weekday = Day::parse(&today).unwrap().weekday();
+    place(&format!("last used on {weekday}, {today}"));
+    place("It prepared the lesson on ");
+    place("How it went, in the words of the teacher: \"Das Spiel kam gut an.\"");
+    assert_eq!(result.matches("It prepared").count(), 1, "{result}");
+    assert!(!result.contains("Andere Stunde"), "{result}");
+    assert_eq!(
+        results[1],
+        "\"Neunten\" is in none of the 2 other chats of this class.\n"
+    );
+    assert!(results[2].starts_with("Nothing was searched"));
+    let both = "[1] the teacher:\nEinstieg in Wahrscheinlichkeiten?\n\n[2] you:\nMein Vorschlag: das Ziegenproblem als Spiel.\n\n";
+    assert!(results[3].ends_with(both), "{}", results[3]);
+    assert!(results[4].ends_with("\n\n[2] you:\nMein Vorschlag: das Ziegenproblem als Spiel.\n\n"));
+    assert!(!results[4].contains("[1]"));
+    assert!(results[5].ends_with("Nothing is there from this message on."));
+    for result in &results[6..] {
+        assert!(
+            result.starts_with("There is no other chat with this number"),
+            "{result}"
+        );
+    }
+    // The chat itself is no earlier one, and what is said in another one does not count here.
+    world.then(vec![
+        read(world.chat(), 1),
+        call(
+            "enter_dates",
+            json!({
+                "dates": [{ "kind": "other", "title": "Spiel", "first": in_days(5) }],
+                "teacher_words": "Nur ein Spiel.",
+            }),
+        ),
+        say("Gut."),
+    ]);
+    world.finish("Und jetzt?").await;
+    let results = world.results();
+    let [own, date] = &results[results.len() - 2..] else {
+        panic!()
+    };
+    assert!(own.starts_with("There is no other chat"), "{own}");
+    assert!(
+        date.contains("is not in any message of the teacher in this chat"),
+        "{date}"
+    );
+    let steps: Vec<_> = chat
+        .items
+        .iter()
+        .filter(|item| matches!(item, Item::ReadChat { .. }))
+        .collect();
+    assert_eq!(steps.len(), 3);
+    assert!(chat.items.contains(&Item::SearchedChats {
+        words: "Neunten".into()
+    }));
+
+    world.then_in(
+        "Ganz ohne",
+        vec![search("Spiel"), read(old, 1), say("Gut.")],
+    );
+    let (_, work) = world.begin(None, "Ganz ohne Klasse.").await;
+    work.await.unwrap();
+    let results = world.results();
+    assert!(
+        results
+            .iter()
+            .all(|result| result.contains("belongs to no class")),
+        "{results:?}"
+    );
+}
+
+/// A long chat comes in parts, with the files that were saved in it.
+#[tokio::test]
+async fn reads_a_long_chat_in_parts() {
+    let world = World::new(vec![
+        python("open('8b/Blatt.txt', 'w').write('Text'); print('GEDRUCKT')"),
+        save(&["8b/Blatt.txt"]),
+        say(&format!("Anfang {}", "a".repeat(20_000))),
+        say(&format!("Mitte {}", "b".repeat(40_000))),
+        say("Ende."),
+    ])
+    .await;
+    for text in ["Eins.", "Zwei.", "Drei."] {
+        world.finish(text).await;
+    }
+    let long = world.chat.lock().unwrap().take().unwrap();
+    let read = |first: usize| call("read_chat", json!({ "chat": long, "first": first }));
+    let search = |words: &str| call("search_chats", json!({ "words": words }));
+    let from_the_beginning = call("read_chat", json!({ "chat": long }));
+    world.then(vec![
+        from_the_beginning,
+        read(4),
+        read(5),
+        // A name of a file and what a program printed were not said.
+        search("Blatt GEDRUCKT"),
+        say("Gut."),
+    ]);
+    world.finish("Lies.").await;
+    let [first, middle, last, nothing] = &world.results()[..] else {
+        panic!()
+    };
+    assert!(
+        first.contains("Eins.\n\n(you saved 8b/Blatt.txt)\n\n[2] you:\nAnfang a"),
+        "{first}"
+    );
+    assert!(first.ends_with("[3] the teacher:\nZwei.\n\nThere is more: go on with first = 4.\n"));
+    assert!(middle.contains("[4] you:\nMitte b") && middle.chars().count() < 31_000);
+    assert!(middle.ends_with("The rest of this message is left out. Go on with first = 5.\n"));
+    assert!(
+        last.ends_with("\n\n[5] the teacher:\nDrei.\n\n[6] you:\nEnde.\n\n"),
+        "{last}"
+    );
+    assert!(
+        nothing.contains("is in none of the 1 other chats"),
+        "{nothing}"
+    );
+}
+
+/// The best chats and messages, and also without the calendar.
+#[tokio::test]
+async fn shows_only_the_best_chats_and_messages() {
+    let mut world = World::new(vec![]).await;
+    for number in 0..9 {
+        world.then(vec![
+            say(&format!("Vulkan {number}")),
+            say("Vulkan zwei"),
+            say("Vulkan drei"),
+        ]);
+        for text in ["Los.", "Weiter.", "Vulkan!"] {
+            world.finish(text).await;
+        }
+        *world.chat.lock().unwrap() = None;
+    }
+    let search = || call("search_chats", json!({ "words": "Vulkan" }));
+    world.then(vec![search(), say("Gut.")]);
+    world.finish("Such.").await;
+    let result = world.results().pop().unwrap();
+    assert!(result.contains("in 9 of the 9 other chats"), "{result}");
+    assert_eq!(result.matches("\nChat ").count(), 8, "{result}");
+    assert_eq!(result.matches("\n- [").count(), 24, "{result}");
+    assert!(result.ends_with("More words would show which of the others fit.\n"));
+    // Where all are equally good, the newest comes first.
+    assert!(
+        result.contains("Vulkan 8") && !result.contains("Vulkan 0"),
+        "{result}"
+    );
+
+    world.agent = new_agent(Path::new("/unused"), &world.origin, small());
+    let file = world.root.path().join("data/calendar.db");
+    std::fs::write(file, "kaputt".repeat(999)).unwrap();
+    world.agent = new_agent(world.root.path(), &world.origin, small());
+    world.then(vec![search(), say("Gut.")]);
+    world.finish("Noch einmal.").await;
+    let result = world.results().pop().unwrap();
+    assert!(result.contains("in 9 of the 9 other chats"), "{result}");
+}
+
 #[tokio::test]
 async fn a_search_that_takes_too_long_goes_on_with_the_next_one() {
     let limits = Limits {
@@ -12157,6 +12383,7 @@ async fn an_area_and_a_class_know_the_teacher_and_nothing_of_each_other() {
             "\"subject\"",
             "that are cancelled",
             "an exam or a trip",
+            "the lessons that they prepared",
         ] {
             assert_eq!(
                 tools.contains(only_for_classes),

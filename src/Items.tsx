@@ -24,6 +24,7 @@ import {
   ListTodo,
   type LucideIcon,
   MessageSquareQuote,
+  MessagesSquare,
   NotebookPen,
   Square,
   Volume2,
@@ -72,6 +73,8 @@ const STEPS: Record<Step["kind"], LucideIcon> = {
   listed: FolderSearch,
   opened: BookOpen,
   searchedFiles: FileSearch,
+  searchedChats: MessagesSquare,
+  readChat: MessagesSquare,
   compared: FileDiff,
   planned: ListChecks,
   tidiedUp: FolderTree,
@@ -361,6 +364,10 @@ function StepText({ step, kind, names: ofClasses, onOpenFile, onOpenOutside }: {
       );
     case "searchedFiles":
       return `In deinen Dateien gesucht: ${step.words}`;
+    case "searchedChats":
+      return `In früheren Chats gesucht: ${step.words}`;
+    case "readChat":
+      return `Früheren Chat gelesen: „${step.name}“`;
     case "compared":
       return "Dateien miteinander verglichen";
     case "planned":

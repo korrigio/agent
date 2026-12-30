@@ -42,10 +42,12 @@ const PICTURES: &[&str] = &["png", "jpg", "jpeg", "webp", "gif", "svg", "tif", "
 /// Where an unsaved version goes when the teacher's version is opened again.
 pub const EARLIER: &str = "vorher";
 
-/// The tools that use the teacher's folders.
+/// The tools for what belongs to one class or area: the teacher's folders and the other chats.
 const NEED_CLASS: &[&str] = &[
     "list_files",
     "search_files",
+    "search_chats",
+    "read_chat",
     "save",
     "make_pdfs",
     "find_copies",
@@ -65,9 +67,9 @@ const NEED_TEACHING: &[&str] = &[
 pub(super) const ONLY_CLASSES: &str = "Nothing was done. This is an area, and an area has no curriculum and no plan for a \
 school year. Only classes have them.";
 
-/// What a tool for the teacher's files says in a chat without a class.
-const NO_CLASS: &str = "This chat belongs to no class, so there are no folders of the teacher. Nothing was done. Tell the \
-teacher to choose the class or the area on the left beside this chat if the task needs their files or if they want to have a file.";
+/// What these tools say in a chat without a class.
+const NO_CLASS: &str = "This chat belongs to no class, so there are no folders of the teacher and no earlier chats. Nothing was done. Tell the \
+teacher to choose the class or the area on the left beside this chat if the task needs their files or an earlier chat or if they want to have a file.";
 
 /// What a tool did.
 pub struct Done {
@@ -313,6 +315,29 @@ pub fn tools(chat: BelongsTo) -> Vec<Tool> {
              the best files with short passages. Finds material whose name says nothing. Says what was not searched.",
             json!({ "words": text("Few German words that would stand in the material. Endings do not matter, and a word is also found within a longer one.") }),
             &["words"],
+        ),
+        tool(
+            "search_chats",
+            match is_area {
+                true => {
+                    "Searches in what the teacher and you said in the other chats of this area and shows the best chats with short passages."
+                }
+                false => {
+                    "Searches in what the teacher and you said in the other chats of this class and shows the best chats with short passages, \
+                     the lessons that they prepared and how those went."
+                }
+            },
+            json!({ "words": text("Few German words that would have been said there. Endings do not matter, and a word is also found within a longer one.") }),
+            &["words"],
+        ),
+        tool(
+            "read_chat",
+            "Shows what was said in another chat that search_chats has found, and which files you saved there.",
+            json!({
+                "chat": number("Its number."),
+                "first": number("The first message that you want to read, 1 if left out."),
+            }),
+            &["chat"],
         ),
         tool(
             "open_files",
@@ -796,6 +821,8 @@ impl Agent {
         match call.name.as_str() {
             "list_files" => with!(arguments => self.list_files(chat, arguments)),
             "search_files" => with!(arguments => self.search_files(chat, arguments, stop)),
+            "search_chats" => with!(arguments => self.search_chats(chat, arguments)),
+            "read_chat" => with!(arguments => self.read_chat(chat, arguments)),
             "open_files" => with!(arguments => self.open_files(chat, arguments, stop)),
             "run_python" => with!(arguments => self.run_python(chat, arguments, stop)),
             "look_at_pages" => with!(arguments => self.look_at_pages(chat, arguments, stop)),

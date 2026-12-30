@@ -1,5 +1,5 @@
 //! Searches all chats for the teacher (`texts.rs` searches in the files for the agent): their names, what the teacher wrote and what the agent answered. The agent does not
-//! get this search, because a chat loads nothing from other classes.
+//! get this search: `earlier.rs` gives it only the chats of its own class.
 
 use std::collections::HashMap;
 use std::sync::Arc;

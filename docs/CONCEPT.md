@@ -388,6 +388,8 @@ document, and the app shows where it is and what happened to it.
   of the class, in shared folders too, and gets short passages with the page or slide where that is known. The app takes the text out of each
   file once, when the agent searches, on the teacher's computer. The first search in several hundred files can take some minutes, later ones less than a second. Scans
   and pictures have no text to be found, and the agent knows which files were not searched.
+- **The agent looks into earlier chats of the same class or area** when the teacher speaks of something from then, for example "wie damals bei der bedingten Wahrscheinlichkeit". It finds the chat by
+  words, reads what was said, and sees which lesson it prepared and how that went. The chat shows that it looked there. Chats of other classes stay closed, and a chat without a class reaches none.
 - **Every lesson has its place.** The app shows each lesson with its files and opens them with one
   click. The agent's working files never appear in the class folder. Only a hidden file needed to
   replace a document safely exists there for a moment while saving.

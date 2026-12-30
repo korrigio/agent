@@ -532,7 +532,7 @@ fn describe_remarks(remarks: &[Remark]) -> String {
 }
 
 /// A lesson or an exam as the model reads it. Its room, which comes from outside, already stands beside the next lessons.
-fn describe(occasion: &Occasion) -> String {
+pub(super) fn describe(occasion: &Occasion) -> String {
     let what = match (&occasion.title, occasion.parts.as_slice()) {
         (Some(title), [Part::Date { id }]) => format!("the exam [{id}] {title:?}"),
         (_, [_]) => "the lesson".into(),

@@ -84,7 +84,8 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
   for each one. The notes go into every request, so their number and length stay limited. After a talk to get to know the
   teacher, it first shows all lines (`suggest_notes`) and stores them when the teacher has agreed (`store_notes`).
 - What was said is stored a second time for the teacher's search, in the table `said` (`src-tauri/src/agent/search.rs`). The
-  agent does not get this search: a chat loads nothing from other classes.
+  agent does not get this search. It looks only into the other chats of its own class or area, in `src-tauri/src/agent/earlier.rs`: into what was said there and which files were saved, never into
+  results of tools or added files. What the teacher wrote in another chat never counts as words of the teacher in this one.
 - The texts of the teacher's files are in `src-tauri/src/agent/texts.rs`, in a store of their own, `texts.db`, by the hash of the content. Everything in it can be made again: it is in no backup, a damaged one
   is deleted, and a change of how `report_for_search` in `workspace/office/read_text.py` reads needs a higher `READER`. Files are read only while the agent searches, in small runs, so that others get the memory in between. One search
   goes on for at most five minutes (`Limits::reading`), and one that is not finished says so first.

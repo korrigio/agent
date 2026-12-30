@@ -21,6 +21,8 @@ test("says what the agent has looked up", () => {
     read(3, 5, true),
     read(2, 2, false),
     { kind: "searchedFiles", words: "Integral Fläche" },
+    { kind: "searchedChats", words: "Einstieg Wahrscheinlichkeit" },
+    { kind: "readChat", name: "Bedingte Wahrscheinlichkeit" },
   ];
   render(<Items items={items} onOpenFile={null} onOpenLink={() => {}} />);
   expect(screen.getAllByRole("listitem").map((step) => step.textContent)).toEqual([
@@ -30,6 +32,8 @@ test("says what the agent has looked up", () => {
     "Im Lehrplan „Physik“ gelesen: Seite 3 bis 5",
     "Im Lehrplan „Physik“ gelesen: Teil 2",
     "In deinen Dateien gesucht: Integral Fläche",
+    "In früheren Chats gesucht: Einstieg Wahrscheinlichkeit",
+    "Früheren Chat gelesen: „Bedingte Wahrscheinlichkeit“",
   ]);
 });
 

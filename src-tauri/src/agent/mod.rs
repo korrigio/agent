@@ -9,6 +9,7 @@
 mod added;
 mod commons;
 mod curricula;
+mod earlier;
 mod events;
 mod handover;
 mod lesson;
@@ -254,6 +255,14 @@ pub enum Item {
     /// The agent has searched in the texts of the files of the class.
     SearchedFiles {
         words: String,
+    },
+    /// The agent has searched in the other chats of its class.
+    SearchedChats {
+        words: String,
+    },
+    /// The agent has read what was said in the chat with this name.
+    ReadChat {
+        name: String,
     },
     /// The agent has compared the files of the class to find copies.
     Compared,

@@ -20,7 +20,7 @@ import type { Backup } from "./useBackup.ts";
 export const WHERE_CONTENT_GOES =
   "Die KI läuft bei OpenAI (ChatGPT), bei Google (Gemini) oder auf dem Server, den du für ein eigenes Modell einträgst. " +
   "Sie bekommt alles, was der Agent für seine Arbeit braucht. " +
-  "Dazu gehören deine Nachrichten, die Dateien und Fotos, die er ansieht, kurze Stellen aus deinen Dateien, wenn er darin sucht, was er sich über dich und die Klasse oder den Bereich gemerkt hat, " +
+  "Dazu gehören deine Nachrichten, die Dateien und Fotos, die er ansieht, kurze Stellen aus deinen Dateien, wenn er darin sucht, was in anderen Chats der Klasse oder des Bereichs steht, wenn er dort nachsieht, was er sich über dich und die Klasse oder den Bereich gemerkt hat, " +
   "die Termine daraus, was du dafür zu erledigen hast, die Stunden der Klasse mit dem, was du über sie schreibst, dein Plan für ihr Schuljahr, " +
   "der Name einer anderen Klasse oder eines Bereichs mit demselben Ordner, und seine Suchanfragen im Internet. " +
   FROM_ALL_CLASSES;
