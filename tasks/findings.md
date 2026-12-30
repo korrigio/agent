@@ -2067,7 +2067,7 @@ it and `drain-findings.sh` works through it.
 
 ### 2026-12-30 — A solution can still have a wrong or outdated answer, and the first search stops half-way
 
-* **ID:** f-20261230-05 · **Status:** open · **Area:** workspace · **Root:** - · **Entry:** inline · **Blocked:** none
+* **ID:** f-20261230-05 · **Status:** handled · **Area:** workspace · **Root:** - · **Entry:** inline · **Blocked:** none
 * **Where:** `_find` and `_room_after` in `workspace/office/solution.py`; `describe` in `src-tauri/src/agent/texts.rs` and `Limits::reading`.
 * **Defect:** what f-20261229-01 and f-20261229-03 left open. (1) A picture between a task and the lines was passed over, so the answer went under a task that is only a picture. (2) Two tasks in one paragraph with a manual line break counted as one. (3) A task was found by a part of its words, so the old answer 7 stayed when 4 + 3 had become 8 + 5. (4) A search in the 113 real files of a class ended after 60 seconds with 25 of them unread, and its answer began with "in none of the 86 files, try other words".
 * **Goal:** a task is named by its whole text up to the lines, with formulas and "[picture]". A search reads on for up to five minutes and says first when it is not finished.
@@ -2076,6 +2076,11 @@ it and `drain-findings.sh` works through it.
 * **Proof:** new cases in `workspace/solution.test.mjs` and in `a_search_that_takes_too_long_goes_on_with_the_next_one`.
 * **Found by:** the agent in the app itself, in a chat that Felix passed on on 2026-12-30; (1) to (3) reproduced in the closed workspace the same day. Felix, 2026-12-30: "Do everything as you recommend."
 * **Impact class:** behaviour
+* **Done (2026-12-30, 92eb9b7, d-20261230-05):** a task is named by its whole text up to the lines, also over several paragraphs, with formulas and "[picture]". A part of it, a changed number or formula, and a picture or text in between are refused, and the error says what to do. A picture in the same paragraph as a gap also counts as a task of its own. A search in files reads on for up to five minutes and begins with "This search is not finished" when files are still unread.
+* **Proof:** three new tests in `workspace/solution.test.mjs` with the reported sheets and with a changed number, formula, gap and box; the test of the unfinished search. Lenses (agy): correctness and root-cause found the picture beside a gap, the tests lens three missing cases; all repaired and closed.
+* **Known limits:** an exchanged picture, another cell of a table and a text that was not named are not noticed; `word.md` says so.
+* **Not tried:** a chat with a real account, and the time of a first search in the 113 files of the report.
+<!-- ledger-meta {"command":"close","effect_lines":4,"effect_sha256":"323367c6afa636b970594f0efac97663220f0054ff149cce6379dd21a42f7c34","header_sha256":"b6e640d51353dafda68486c20db383a6a47f994ee730a47c5679dec43363a309","header_status":"handled","input_sha256":"95a8455406988ce47dc486c4073830b58ff3636c5480d649fe939c081d32713f","kind":"mutation-receipt","operation":"146c7e8385e2e0ae6e82c4ad247ddba6692f2323d3a03c8e367822aba22a9f1c","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-05"],"target":"f-20261230-05","v":1} -->
 
 ---
 
