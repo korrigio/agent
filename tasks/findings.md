@@ -216,6 +216,9 @@ it and `drain-findings.sh` works through it.
 * **From f-20261229-03 (2026-12-29), only a real account can show:** whether the agent searches in the files on its own at the right moments ("wie in meinen bisherigen Arbeitsblättern", new material on a known topic) and not before a small correction, whether it takes words that stand in the material, opens what fits, goes on when files are not read yet, and says when scans were not searched.
 <!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"fb020f642023873dab97c2e37c0d25d0dc724fa58a3b1634fbf7c6c860ef4a92","input_sha256":"7ddc1e453ce3e35efb742021523d57471390b04482f19930e780830e957412c4","kind":"mutation-receipt","operation":"5c9cdcd8911b8a6ffb72cd2175a491976a5843c33797af6781c241aa91e85c3d","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-06"],"target":"f-20261223-06","v":1} -->
 
+* **From f-20261230-01 (2026-12-30), only a real account can show:** whether a model works in a "Bereich" as `src-tauri/src/agent/area.md` says: a first version instead of many questions, marked spaces instead of invented facts, rules of the state only with a source, "Projekt" and never "Unterrichtssequenz", the state of a long project in its notes; and whether a chat of a class is as good as before, since its instructions are divided into `instructions.md`, `class.md` and `teaching.md` in another order.
+<!-- ledger-meta {"command":"annotate","effect_lines":1,"effect_sha256":"ee6a8937eae0caa7c7656e907dd1ad10a42731d4ba01e5ee3b20a8825d5c1203","input_sha256":"3c9e5f6e9486b70527fa41379b7f07295cf82f9a6f53ee4d525823cca8e998e0","kind":"mutation-receipt","operation":"c2e2f4d760742a79fa026fb9e0eb3da4200a884e2d25182574f8fc0e32735ec2","options":{"section":null},"request_id_sha256":null,"results":["f-20261223-06"],"target":"f-20261223-06","v":1} -->
+
 ---
 
 ## 2026-12-23 — filed through the inbox spool
