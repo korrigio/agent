@@ -2013,7 +2013,7 @@ it and `drain-findings.sh` works through it.
 ## 2026-12-30 — filed through the inbox spool
 
 ### 2026-12-30 — One chat for everything, and the agent changes plans directly
-* **ID:** f-20261230-03 · **Status:** open · **Area:** agent · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20261230-03 · **Status:** handled · **Area:** agent · **Root:** - · **Entry:** build · **Blocked:** none
 
 * **Defect:** the teacher cannot just tell the agent what comes up. A chat without a class can enter no date (`NO_CLASS` in `events.rs`) and sees none (`overview_for`), a plan for the school year is stored only after another agreement (`is_agreed` in `year.rs`), and dates that only a file contains are not entered without asking (`NOT_SAID`).
 * **Where:** `src-tauri/src/agent/events.rs`, `year.rs`, `proposal.rs`, `lessons.rs`, `instructions.md`, `src/CalendarPage.tsx`, `src/AboutApp.tsx`, `src/NewChat.tsx`, `docs/CONCEPT.md`, `CLAUDE.md`.
@@ -2025,6 +2025,12 @@ it and `drain-findings.sh` works through it.
 * **Open question:** how does undoing a year plan work when the teacher has changed it since, and which dates, to-dos and plans go into each request of a general chat, and which only through a tool?
 * **Found by:** Felix, 2026-12-30
 * **Impact class:** behaviour
+* **Done (2026-12-30):** 1cb238a. A chat without a class reads and changes the dates, to-dos and year plans of all classes and areas and what belongs to none; every one of them says to what it belongs, and an unclear name is refused (`agent/reach.rs`). `change_year_plan` stores a plan at once and says what is different; `enter_dates` and `delete_dates` take whole lists with one undo. What the agent did with one call is in one place for all three kinds (`calendar/changes.rs`, calendar format 8, chats format 14). The rule "at once, and ask only when it is not clear what is meant" stands once in `instructions.md`; `general.md` is new. The texts in the calendar, "Über die App", the notice after connecting, the form of a date, a new chat, "Ohne Klasse" and "Mein Schuljahr" say what the agent knows and what goes to the AI.
+* **Open question answered:** d-20261230-03. A plan is taken back only while nobody has changed it since; several changes of the agent can be taken back one after the other. Each request of a general chat has the names of all classes, the next 15 dates and 15 to-dos; lessons and plans only come through a tool for one named class.
+* **Proof:** tests for two classes and an area in one chat, with what stays closed to it; for a chat of a class, which gets nothing of others, also after it was a general one; for storing and undoing a plan without a second agreement; for a file with hidden instructions, whose words change nothing; for the dates of a list, undone together; for the changes and chats of version 1.3.0. The window was looked at in Chrome with invented data, light, dark and narrow.
+* **Not proven:** whether a real model chooses the right class, asks when it is unclear and reads a whole schedule correctly. Noted in f-20261223-06.
+* **Rejected:** see d-20261230-03.
+<!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"6349b087ccd69127541c6d817ddb18b534f700bd4cdfa2dee7a98116b4dd1a43","header_sha256":"57791b3078f136fb3aed9abdfa179a8812a4c7f674c96046ff234e051e71cc2d","header_status":"handled","input_sha256":"d7926f375416576da2110eb28cb1381d7b41644fb2762c57a364dafab16ff8c0","kind":"mutation-receipt","operation":"473f7c2a12b205b63248295c50b81756d019c5f3501e9c8c58ec83184b9b4118","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-03"],"target":"f-20261230-03","v":1} -->
 
 ---
 
