@@ -2006,3 +2006,20 @@ it and `drain-findings.sh` works through it.
 * **Open question:** how does undoing a year plan work when the teacher has changed it since, and which dates, to-dos and plans go into each request of a general chat, and which only through a tool?
 * **Found by:** Felix, 2026-12-30
 * **Impact class:** behaviour
+
+---
+
+## 2026-12-30 — filed through the inbox spool
+
+### 2026-12-30 — The whole school year at a glance
+* **ID:** f-20261230-04 · **Status:** open · **Area:** app · **Root:** - · **Entry:** build · **Blocked:** none
+
+* **Defect:** there is no overview of the whole year. "Mein Schuljahr" exists only for each class, the calendar shows a week or a month, and the start page shows exams but no other dates, such as events of the school.
+* **Where:** `src/CalendarPage.tsx` (`SPANS`), `src/YearBand.tsx`, `src-tauri/src/calendar/year.rs`, `src-tauri/src/calendar/prepared.rs`, `src/Upcoming.tsx`, `CalendarSpan` in the settings.
+* **Depends on:** f-20261230-03. If that is not handled, do not start: set `Blocked` to `waits-for-earlier-step` and pick nothing in its place.
+* **Goal:** (1) "Jahr" as the third view of the calendar beside week and month: one row for the school with holidays and dates without a class, one for each class with its teaching sequences and exams, one for each area with its dates and to-dos. (2) Rows can be hidden, and a click leads to the details. (3) What it shows also stands in words, as below the band of a class. (4) Other dates that come soon stand on the start page too.
+* **Decided by Felix (2026-12-30):** he wants "one overview where I see all of this, all of my projects and everything".
+* **Proof:** tests for a year without a timetable, without a plan and without holidays, for the turn of the school year and for hidden rows; the view with 8 classes and 2 areas looked at in the real window, wide and narrow.
+* **Open question:** how does the view stay readable with many classes on a small laptop, and which school year does it show in the summer holidays?
+* **Found by:** Felix, 2026-12-30
+* **Impact class:** behaviour
