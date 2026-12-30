@@ -108,7 +108,7 @@ test("asks for an AI first and says once where the content goes", async () => {
   expect(called("connect_gemini")).toEqual([["connect_gemini", { key: "new-key" }]]);
   const notice = screen.getByRole("region", { name: "Hinweis" }).textContent;
   expect(notice).toMatch(
-    /geht an Google: deine Nachrichten.*die Klasse oder den Bereich.*die Termine daraus und die Stunden der Klasse/,
+    /geht an Google: deine Nachrichten.*die Klasse oder den Bereich.*die Termine daraus, was du dafür zu erledigen hast, die Stunden der Klasse/,
   );
   expect(notice).toContain("Suchanfragen im Internet");
   expect(notice).toContain("Google berechnet dir");
@@ -136,7 +136,7 @@ test("says what the free plan of Google cannot do", async () => {
   const notice = screen.getByRole("region", { name: "Hinweis" }).textContent;
   for (
     const part of [
-      "die Termine daraus und die Stunden der Klasse",
+      "die Termine daraus, was du dafür zu erledigen hast, die Stunden der Klasse",
       "nicht im Internet suchen",
       "Tageslimit",
       "ganze Unterrichtsstunde",

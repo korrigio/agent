@@ -104,6 +104,7 @@ const ways = {
   onOpenChat: vi.fn(),
   onOpenFile: vi.fn(),
   onNotes: vi.fn(),
+  onAboutTodo: vi.fn(),
 };
 const onSpan = vi.fn();
 

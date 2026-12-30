@@ -28,9 +28,8 @@ const TEXTS: Record<ClassKind, {
     folders: "Ordner dieser Klasse",
     unlink: (folder) => `Ordner ${folder} aus der Klasse nehmen`,
     remove: "Klasse entfernen",
-    removed:
-      "Die Klasse verschwindet aus der App, ihre Termine und Stunden verschwinden aus dem Kalender, " +
-      "und der Agent vergisst, was er sich zu ihr gemerkt hat. Auch weg sind ihre Pläne für das " +
+    removed: "Die Klasse verschwindet aus der App, ihre Termine und Stunden und was für sie zu " +
+      "erledigen ist, verschwinden aus dem Kalender, und der Agent vergisst, was er sich zu ihr gemerkt hat. Auch weg sind ihre Pläne für das " +
       "Schuljahr, was du über ihre Stunden geschrieben hast und welche Chats und Dateien zu welcher " +
       "Stunde gehören. Ihre Chats findest du dann unter „Ohne Klasse“. Deine Dateien bleiben, wo sie sind.",
   },
@@ -43,7 +42,8 @@ const TEXTS: Record<ClassKind, {
     unlink: (folder) => `Ordner ${folder} aus dem Bereich nehmen`,
     remove: "Bereich entfernen",
     removed:
-      "Der Bereich verschwindet aus der App, seine Termine verschwinden aus dem Kalender, und der " +
+      "Der Bereich verschwindet aus der App, seine Termine und was für ihn zu erledigen ist, " +
+      "verschwinden aus dem Kalender, und der " +
       "Agent vergisst, was er sich zu ihm gemerkt hat. Seine Chats findest du dann unter „Ohne " +
       "Klasse“. Deine Dateien bleiben, wo sie sind.",
   },

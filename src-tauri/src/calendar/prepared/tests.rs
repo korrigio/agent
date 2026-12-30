@@ -570,7 +570,7 @@ fn a_calendar_of_format_2_goes_on() {
     let id = add(&calendar, &monday());
     let old = calendar.with(|store| {
         store.execute_batch(
-            "DROP TABLE prepared; DROP TABLE remarks; DROP TABLE chosen; DROP TABLE plans; DROP TABLE sequences; DROP TABLE plan_calls; PRAGMA user_version = 2;",
+            "DROP TABLE prepared; DROP TABLE remarks; DROP TABLE chosen; DROP TABLE plans; DROP TABLE sequences; DROP TABLE plan_calls; DROP TABLE todos; DROP TABLE todo_changes; PRAGMA user_version = 2;",
         )?;
         Ok(())
     });
@@ -807,7 +807,7 @@ fn a_calendar_of_format_4_goes_on() {
     let lesson = [weekly(id, MONDAY)];
     calendar.prepare(1, &lesson, "chat", true).unwrap();
     let old = calendar.with(|store| {
-        store.execute_batch("DROP TABLE chosen; DROP TABLE plans; DROP TABLE sequences; DROP TABLE plan_calls; PRAGMA user_version = 4;")?;
+        store.execute_batch("DROP TABLE chosen; DROP TABLE plans; DROP TABLE sequences; DROP TABLE plan_calls; DROP TABLE todos; DROP TABLE todo_changes; PRAGMA user_version = 4;")?;
         Ok(())
     });
     old.unwrap();

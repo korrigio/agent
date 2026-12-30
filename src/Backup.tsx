@@ -30,9 +30,9 @@ export function BackupPoint({ backup, isShown }: {
     <>
       <p>
         Eine Sicherung ist eine einzige Datei mit allen Klassen, Bereichen, Chats, Terminen, Stunden
-        und Schuljahresplänen, dem Gedächtnis, deinen Vorlagen und Lehrplänen, den früheren
-        Fassungen deiner Dateien und deinen Einstellungen. Damit ziehst du auf einen neuen Computer
-        um oder holst alles zurück, wenn etwas kaputtgeht.
+        und Schuljahresplänen, allem, was du zu erledigen hast, dem Gedächtnis, deinen Vorlagen und
+        Lehrplänen, den früheren Fassungen deiner Dateien und deinen Einstellungen. Damit ziehst du
+        auf einen neuen Computer um oder holst alles zurück, wenn etwas kaputtgeht.
       </p>
       <p>
         Bewahre die Datei an einem sicheren Ort auf, denn sie enthält alle deine Chats.

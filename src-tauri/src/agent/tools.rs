@@ -228,6 +228,21 @@ pub fn tools(is_area: bool) -> Vec<Tool> {
                             trip. The app then takes out the lessons that the teacher entered by hand, and counts without them.",
         }),
     };
+    let mut todo = json!({
+        "text": text("What has to be done, in a few German words, for example \"Arbeitsblätter kopieren\". At most 200 characters."),
+        "day": text("Until when, like 2027-01-18. Leave it out if there is no day."),
+        "changes": {
+            "type": "integer",
+            "description": "The number of the one that this one replaces. Give all values, also those that stay the same.",
+        },
+    });
+    if !is_area {
+        todo["with_lesson"] = json!({
+            "type": "boolean",
+            "description": "true: it is for the lesson of this class on `day` and moves with it. If left out, one that you change keeps its lesson as long as its day stays.",
+        });
+    }
+    let numbers = json!({ "type": "array", "items": { "type": "integer" }, "description": "Their numbers, 1 to 30." });
     let needed_for_note: &[&str] = &["about", "teacher_words"];
     let mut tools = vec![
         tool(
@@ -381,10 +396,10 @@ pub fn tools(is_area: bool) -> Vec<Tool> {
             "read_calendar",
             match is_area {
                 true => {
-                    "Shows all dates of this area with their numbers and notes, and the holidays and days off of the teacher's state."
+                    "Shows all dates of this area with their numbers and notes, what the teacher has to do for it, and the holidays and days off of the teacher's state."
                 }
                 false => {
-                    "Shows all dates of this class with their numbers and notes, its lessons with those that are cancelled and how many are left before each exam, what the teacher said about how past lessons went, and the holidays and days off of the teacher's state."
+                    "Shows all dates of this class with their numbers and notes, what the teacher has to do for it, its lessons with those that are cancelled and how many are left before each exam, what the teacher said about how past lessons went, and the holidays and days off of the teacher's state."
                 }
             },
             json!({
@@ -429,6 +444,46 @@ pub fn tools(is_area: bool) -> Vec<Tool> {
                 "teacher_words": text("The words of the teacher in this chat that show it, copied exactly from their message."),
             }),
             &["date", "teacher_words"],
+        ),
+        tool(
+            "enter_todos",
+            "Enters what the teacher has to do in their list \"Zu erledigen\", or changes something there. All of it or nothing. They see \
+             it and can undo the whole call with one click.",
+            json!({
+                "todos": {
+                    "type": "array",
+                    "description": "1 to 30, in the order in which they have to be done.",
+                    "items": {
+                        "type": "object",
+                        "properties": todo,
+                        "required": ["text"],
+                        "additionalProperties": false,
+                    },
+                },
+                "teacher_words": text("The words of the teacher in this chat from which it comes, copied exactly from their message."),
+            }),
+            &["todos", "teacher_words"],
+        ),
+        tool(
+            "tick_todos",
+            "Ticks off what is done in the list \"Zu erledigen\", or opens it again. Only when the teacher says that it is done, or when \
+             you have done exactly this work yourself. They can undo it with one click.",
+            json!({
+                "todos": numbers,
+                "is_done": { "type": "boolean", "description": "false opens them again. true if left out." },
+                "teacher_words": text("The words with which the teacher said that it is done, or gave you this work, copied exactly from their message."),
+            }),
+            &["todos", "teacher_words"],
+        ),
+        tool(
+            "delete_todos",
+            "Deletes something from the list \"Zu erledigen\" that does not have to be done any more. What is done is ticked and not \
+             deleted. They can undo it with one click.",
+            json!({
+                "todos": numbers,
+                "teacher_words": text("The words of the teacher in this chat that show it, copied exactly from their message."),
+            }),
+            &["todos", "teacher_words"],
         ),
         tool(
             "read_year_plan",
@@ -699,6 +754,9 @@ impl Agent {
             "read_calendar" => with!(arguments => self.read_calendar(chat, arguments)),
             "enter_date" => with!(arguments => self.enter_date(chat, &call.id, arguments)),
             "delete_date" => with!(arguments => self.delete_date(chat, &call.id, arguments)),
+            "enter_todos" => with!(arguments => self.enter_todos(chat, &call.id, arguments)),
+            "tick_todos" => with!(arguments => self.tick_todos(chat, &call.id, arguments)),
+            "delete_todos" => with!(arguments => self.delete_todos(chat, &call.id, arguments)),
             "read_year_plan" => with!(arguments => self.read_year_plan(chat, arguments)),
             "suggest_year_plan" => with!(arguments => self.suggest_year_plan(chat, arguments)),
             "store_year_plan" => {

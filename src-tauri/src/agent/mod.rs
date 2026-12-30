@@ -31,6 +31,7 @@ mod store;
 mod templates;
 mod texts;
 mod tidy;
+mod todos;
 mod tools;
 mod upcoming;
 mod year;
@@ -46,7 +47,7 @@ use specta::Type;
 use tokio_util::sync::CancellationToken;
 
 use crate::ai::{self, Ai, Choice, Message, Request, Round, Source, ToolResult};
-use crate::calendar::{Calendar, CalendarEvent, Part};
+use crate::calendar::{Calendar, CalendarEvent, Part, Todo};
 use crate::files::{
     Class, ClassKind, FileService, Files, Opened, Problem, Version, teaches, version_of,
 };
@@ -114,7 +115,7 @@ and texts in several parts.";
 const SEARCH_OFF: &str = "Web search is not available with the teacher's account. Go on without it, and say so \
 where it matters. Do not guess what you would have looked up.";
 const WITHOUT_CLASS: &str = "It belongs to no class yet, so there is no folder of the teacher: you can neither list \
-nor open their files nor save nor enter dates in their calendar. Everything else works: talking, planning, the web, pictures, Python, your working \
+nor open their files nor save nor enter dates in their calendar. What they have to do and what belongs to no class you can enter with `enter_todos`. Everything else works: talking, planning, the web, pictures, Python, your working \
 folder and the files that the teacher adds to the chat. When a task needs a file of the teacher, or when they want to have a file, tell them to choose the class or the area on the \
 left beside this chat. Do not ask for a class otherwise.";
 /// For the chat and for documents. What the teacher has chosen comes before it.
@@ -278,6 +279,14 @@ pub enum Item {
         change: u32,
         before: Option<Box<CalendarEvent>>,
         after: Option<Box<CalendarEvent>>,
+    },
+    /// The agent has changed what the teacher has to do, with one call. Those only in `after` are new, and those only in `before` are
+    /// gone. One that was changed is in both, at the same place, and has another number.
+    TodoChange {
+        /// With this number it can be taken back.
+        change: u32,
+        before: Vec<Todo>,
+        after: Vec<Todo>,
     },
     /// A plan for a school year, which waits until the teacher agrees.
     SuggestedYear(YearSuggestion),

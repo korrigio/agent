@@ -16,7 +16,7 @@ use super::archive::Archive;
 use super::*;
 use crate::ai::{Choice, Service};
 use crate::calendar::{
-    Calendar, EventDetails, EventKind, FederalState, SequenceDetails, YearChange,
+    Calendar, EventDetails, EventKind, FederalState, SequenceDetails, TodoDetails, YearChange,
 };
 use crate::files::disk::testing::{crash_at, set_room};
 use crate::files::{Change, ClassKind, version_of};
@@ -297,6 +297,7 @@ impl Desk {
         let calendar = Calendar::new(desk.data().into(), Arc::new(Memory::default()));
         calendar.open(&classes).unwrap();
         calendar.write(None, exam("Globus")).unwrap();
+        calendar.write_todo(None, to_do()).unwrap();
         let now = calendar.now().unwrap();
         let details = globe();
         let plan = YearChange::Add { details };
@@ -374,6 +375,15 @@ fn exam(title: &str) -> EventDetails {
     }
 }
 
+fn to_do() -> TodoDetails {
+    TodoDetails {
+        class: Some(1),
+        text: "Globus holen".into(),
+        due: None,
+        done: None,
+    }
+}
+
 fn try_prepare(data: &Path, file: &Path) -> Result<prepare::Prepared, BackupProblem> {
     prepare::prepare(data, file, &mut |_, _| {})
 }
@@ -426,6 +436,9 @@ fn brings_everything_into_an_empty_and_into_a_used_app() {
         let events = calendar.overview(None).unwrap().events;
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].details, exam("Globus"));
+        let todos = calendar.todos(None).unwrap().all;
+        assert_eq!(todos.len(), 1);
+        assert_eq!(todos[0].todo.details, to_do());
         let now = calendar.now().unwrap();
         let plan = calendar.year_plan(class.id, now.day, None, &now).unwrap();
         assert_eq!(plan.sequences.len(), 1);
@@ -773,6 +786,16 @@ fn refuses_a_database_that_the_app_has_not_written() {
         ),
         (CALENDAR, "CREATE VIEW v AS SELECT 1".into()),
         (CALENDAR, "DROP TABLE changes".into()),
+        (CALENDAR, "UPDATE todos SET text = 'a' || char(10) || 'b'".into()),
+        (CALENDAR, "UPDATE todos SET due = 'bald'".into()),
+        (
+            CALENDAR,
+            "UPDATE todos SET due = '2027-01-18', kind = 'a', number = 1, day = ''".into(),
+        ),
+        (
+            CALENDAR,
+            "INSERT INTO todo_changes (chat, call, before, after) VALUES ('a', 'b', '[]', '{}')".into(),
+        ),
         (CALENDAR, "UPDATE sequences SET lessons = 0".into()),
         (CALENDAR, "UPDATE plans SET begins = 'bald'".into()),
     ];
@@ -870,7 +893,7 @@ fn reads_what_older_versions_have_written() {
     desk.database(CALENDAR)
         .execute_batch(
             "DROP TABLE weekly; DROP TABLE singles; DROP TABLE letters; DROP TABLE source; DROP TABLE kinds;
-             DROP TABLE lessons; DROP TABLE prepared; DROP TABLE remarks; DROP TABLE chosen; DROP TABLE plans; DROP TABLE sequences; DROP TABLE plan_calls; PRAGMA user_version = 1;",
+             DROP TABLE lessons; DROP TABLE prepared; DROP TABLE remarks; DROP TABLE chosen; DROP TABLE plans; DROP TABLE sequences; DROP TABLE plan_calls; DROP TABLE todos; DROP TABLE todo_changes; PRAGMA user_version = 1;",
         )
         .unwrap();
     let data = tempfile::tempdir().unwrap();

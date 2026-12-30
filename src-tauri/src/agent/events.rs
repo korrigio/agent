@@ -24,7 +24,7 @@ pub(super) const MAX_LISTED: usize = 100;
 /// Days that the tool shows if the model names none.
 const AHEAD: i64 = 365;
 
-const UNREADABLE: &str = "The calendar cannot be opened at the moment. Everything else works. Tell the teacher if it matters for \
+pub(super) const UNREADABLE: &str = "The calendar cannot be opened at the moment. Everything else works. Tell the teacher if it matters for \
 the task.";
 const NO_CLASS: &str = "This chat belongs to no class, so you cannot enter, change or delete dates. Nothing was changed. Tell \
 the teacher that they can choose the class or the area on the left beside this chat, or enter the date themselves under \"Kalender\".";
@@ -107,6 +107,10 @@ impl Agent {
             };
             text += &remarks;
         }
+        let Some(todos) = unless_broken(self.describe_all_todos(chat))? else {
+            return Ok(Done::only(UNREADABLE));
+        };
+        text += &todos;
         Ok(Done::told(text))
     }
 
@@ -130,7 +134,8 @@ impl Agent {
                 text += "There are more. Ask for a shorter time.\n";
             }
         } else {
-            text += "This chat belongs to no class, so you see only the holidays.\n";
+            text +=
+                "This chat belongs to no class, so of the calendar you see only the holidays.\n";
         }
         let _ = writeln!(text, "\nHolidays and days off from {from} to {to}:");
         match &all.holidays {
@@ -247,9 +252,9 @@ impl Agent {
         })
     }
 
-    /// What every request says: the next dates and lessons of the class of this chat, what the chat prepares, the lesson before
+    /// What every request says: the next dates and lessons of the class of this chat, what the teacher has to do for it, what the chat prepares, the lesson before
     /// that, how the last lessons went, where the class is in the plan of its school year, and the next holidays. Nothing about other classes.
-    /// An area has only dates.
+    /// An area has only dates and to-dos, and a chat without a class only the to-dos that belong to neither.
     pub(super) async fn next_events(&self, chat: &Chat) -> Result<String, Problem> {
         let class = chat.class;
         let read = async {
@@ -271,6 +276,11 @@ impl Agent {
             }
             text += "\n";
         }
+        let Some(todos) = unless_broken(self.describe_next_todos(chat))? else {
+            return Ok(UNREADABLE.into());
+        };
+        text += &todos;
+        text += "\n";
         if let Some(class) = chat.teaching_class() {
             // Every exam that is known, however far away it is.
             let read = self.lessons_for(class, &all, day, day);

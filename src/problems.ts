@@ -109,6 +109,12 @@ export function explain(problem: Problem): string {
         "Sieh im Kalender nach.";
     case "eventInvalid":
       return "So geht der Termin nicht. Prüfe den Titel, die Tage und die Uhrzeiten.";
+    case "todoChanged":
+      return "Dieser Eintrag wurde inzwischen geändert oder gelöscht. Es wurde nichts überschrieben. Die Liste " +
+        "zeigt ihn jetzt so, wie er ist.";
+    case "todoInvalid":
+      return "So geht das nicht. Schreib in einer Zeile mit höchstens 200 Zeichen, was zu erledigen ist, und prüfe " +
+        "den Tag und die Stunde.";
     case "lessonGone":
       return "Diese Stunde gibt es im Stundenplan nicht mehr. Es wurde nichts geändert.";
     case "lessonInvalid":

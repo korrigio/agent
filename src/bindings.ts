@@ -188,6 +188,17 @@ export const commands = {
 	canUndoEvent: (change: number, options?: InvokeOptions) => typedError<boolean, Problem>(__TAURI_INVOKE("can_undo_event", { change }, options)),
 	/** Takes back a change of the agent in the calendar. Returns false if somebody has changed the same date since. */
 	undoEvent: (change: number, options?: InvokeOptions) => typedError<boolean, Problem>(__TAURI_INVOKE("undo_event", { change }, options)),
+	/** What the teacher has to do, in all classes and without one. */
+	readTodos: (options?: InvokeOptions) => typedError<Todos_Serialize, Problem>(__TAURI_INVOKE("read_todos", undefined, options)),
+	/** Stores something that the teacher has to do, in place of another one or as a new one. */
+	writeTodo: (replaces: number | null, details: TodoDetails_Deserialize, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("write_todo", { replaces, details }, options)),
+	deleteTodo: (todo: number, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("delete_todo", { todo }, options)),
+	/** The next lessons of this class, to one of which a to-do can belong. */
+	readLessonsAhead: (_class: number, options?: InvokeOptions) => typedError<Occasion_Serialize[], Problem>(__TAURI_INVOKE("read_lessons_ahead", { class: _class }, options)),
+	/** Whether what the agent did with the to-dos in one call can still be taken back. */
+	canUndoTodos: (change: number, options?: InvokeOptions) => typedError<boolean, Problem>(__TAURI_INVOKE("can_undo_todos", { change }, options)),
+	/** Takes that back. Returns false if somebody has changed one of them since. */
+	undoTodos: (change: number, options?: InvokeOptions) => typedError<boolean, Problem>(__TAURI_INVOKE("undo_todos", { change }, options)),
 	/** The lessons from Monday to Sunday in the week of this day, without those in the holidays of this state. */
 	readWeek: (state: FederalState | null, day: string, options?: InvokeOptions) => typedError<MarkedWeek_Serialize, Problem>(__TAURI_INVOKE("read_week", { state, day }, options)),
 	/** Stores a lesson of the normal week, in place of another one or as a new one. */
@@ -918,6 +929,25 @@ export type DrawnPage = {
 	incomplete: boolean,
 };
 
+/**  Until when something has to be done. */
+export type Due = Due_Serialize | Due_Deserialize;
+
+/**  Until when something has to be done. */
+export type Due_Deserialize = {
+	/**  A day like 2027-01-18. With a lesson it is the last one that is known of it. */
+	day: string,
+	/**  The lesson with which it moves. */
+	lesson?: Part | null,
+};
+
+/**  Until when something has to be done. */
+export type Due_Serialize = {
+	/**  A day like 2027-01-18. With a lesson it is the last one that is known of it. */
+	day: string,
+	/**  The lesson with which it moves. */
+	lesson: Part | null,
+};
+
 /**  How thoroughly the model thinks before it answers. */
 export type Effort = "fast" | "balanced" | "thorough";
 
@@ -1327,6 +1357,13 @@ unchecked: string[] }) & { added?: never; after?: never; before?: never; change?
 ({ kind: "eventChange";
 /**  With this number it can be taken back. */
 change: number; before?: CalendarEvent_Deserialize | null; after?: CalendarEvent_Deserialize | null }) & { added?: never; description?: never; file?: never; files?: never; first?: never; free?: never; isPaged?: never; last?: never; moved?: never; name?: never; notes?: never; origin?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } |
+/**
+ *  The agent has changed what the teacher has to do, with one call. Those only in `after` are new, and those only in `before` are
+ *  gone. One that was changed is in both, at the same place, and has another number.
+ */
+({ kind: "todoChange";
+/**  With this number it can be taken back. */
+change: number; before: Todo_Deserialize[]; after: Todo_Deserialize[] }) & { added?: never; description?: never; file?: never; files?: never; first?: never; free?: never; isPaged?: never; last?: never; moved?: never; name?: never; notes?: never; origin?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } |
 /**  A plan for a school year, which waits until the teacher agrees. */
 {
 	kind: "suggestedYear",
@@ -1390,6 +1427,13 @@ unchecked: string[] }) & { added?: never; after?: never; before?: never; change?
 ({ kind: "eventChange";
 /**  With this number it can be taken back. */
 change: number; before: CalendarEvent_Serialize | null; after: CalendarEvent_Serialize | null }) & { added?: never; description?: never; file?: never; files?: never; first?: never; free?: never; isPaged?: never; last?: never; moved?: never; name?: never; notes?: never; origin?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } |
+/**
+ *  The agent has changed what the teacher has to do, with one call. Those only in `after` are new, and those only in `before` are
+ *  gone. One that was changed is in both, at the same place, and has another number.
+ */
+({ kind: "todoChange";
+/**  With this number it can be taken back. */
+change: number; before: Todo_Serialize[]; after: Todo_Serialize[] }) & { added?: never; description?: never; file?: never; files?: never; first?: never; free?: never; isPaged?: never; last?: never; moved?: never; name?: never; notes?: never; origin?: never; places?: never; removed?: never; searchSuggestions?: never; sources?: never; text?: never; texts?: never; title?: never; unchecked?: never; words?: never } |
 /**  A plan for a school year, which waits until the teacher agrees. */
 {
 	kind: "suggestedYear",
@@ -1442,6 +1486,11 @@ export type LessonOfSequence = {
 	/**  So many lessons the sequence has. */
 	lessons: number,
 };
+
+/**  What has become of the lesson of a to-do. */
+export type LessonOfTodo = "takesPlace" | "cancelled" |
+/**  It is not in the timetable any more, or on a day without lessons. */
+"gone";
 
 /**  Why a lesson of a colleague cannot be opened. Nothing of it is there then. */
 export type LessonProblem =
@@ -1533,6 +1582,18 @@ export type ListedFile_Serialize = {
 	/**  The document whose history belongs to the file, if the app has changed it. */
 	document: number | null,
 };
+
+export type ListedTodo = ListedTodo_Serialize | ListedTodo_Deserialize;
+
+export type ListedTodo_Deserialize = {
+	/**  Nothing if it belongs to no lesson. */
+	lesson?: LessonOfTodo | null,
+} & Todo_Deserialize;
+
+export type ListedTodo_Serialize = {
+	/**  Nothing if it belongs to no lesson. */
+	lesson: LessonOfTodo | null,
+} & Todo_Serialize;
 
 /**  The files of a class as the window shows them. */
 export type Listing = Listing_Serialize | Listing_Deserialize;
@@ -2013,6 +2074,10 @@ export type Problem =
 { kind: "eventChanged" } |
 /**  A date with these days and times cannot exist, or its texts are too long. */
 { kind: "eventInvalid" } |
+/**  This to-do was changed or deleted since the window has read it. */
+{ kind: "todoChanged" } |
+/**  A to-do cannot be like this. */
+{ kind: "todoInvalid" } |
 /**  This lesson was changed or deleted since the window has read it. */
 { kind: "lessonGone" } |
 /**  A lesson with these times cannot exist, or there are too many. */
@@ -2560,6 +2625,60 @@ export type TimetableSource_Serialize = {
 	others: number,
 	/**  Those with a lesson from today on, and those for which the teacher has decided something. */
 	kinds: EntryKind_Serialize[],
+};
+
+export type Todo = Todo_Serialize | Todo_Deserialize;
+
+/**  What the teacher or the agent says about a to-do. */
+export type TodoDetails = TodoDetails_Serialize | TodoDetails_Deserialize;
+
+/**  What the teacher or the agent says about a to-do. */
+export type TodoDetails_Deserialize = {
+	class?: number | null,
+	text: string,
+	due?: Due_Deserialize | null,
+	/**  The day on which it was ticked. */
+	done?: string | null,
+};
+
+/**  What the teacher or the agent says about a to-do. */
+export type TodoDetails_Serialize = {
+	class: number | null,
+	text: string,
+	due: Due_Serialize | null,
+	/**  The day on which it was ticked. */
+	done: string | null,
+};
+
+export type Todo_Deserialize = {
+	id: number,
+	details: TodoDetails_Deserialize,
+	/**  Its place among those with the same day. */
+	place: number,
+};
+
+export type Todo_Serialize = {
+	id: number,
+	details: TodoDetails_Serialize,
+	/**  Its place among those with the same day. */
+	place: number,
+};
+
+/**  Everything that is open, and what was done a short time ago. */
+export type Todos = Todos_Serialize | Todos_Deserialize;
+
+/**  Everything that is open, and what was done a short time ago. */
+export type Todos_Deserialize = {
+	today: string,
+	/**  In the order of their days. Those without one come last. */
+	all: ListedTodo_Deserialize[],
+};
+
+/**  Everything that is open, and what was done a short time ago. */
+export type Todos_Serialize = {
+	today: string,
+	/**  In the order of their days. Those without one come last. */
+	all: ListedTodo_Serialize[],
 };
 
 /**  Why something cannot be shown. Its own program may still open it. */

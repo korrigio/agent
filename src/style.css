@@ -1886,6 +1886,74 @@ button.more {
   text-decoration: line-through;
 }
 
+/* What the teacher has to do: a tick, the line itself, and the way to a chat about it. */
+.todos {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  width: 100%;
+}
+
+.new-chat > .todos {
+  margin-top: 0.75rem;
+}
+
+.todos > .head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.todos h2 {
+  font-size: 1.125rem;
+}
+
+.todos h3 {
+  font-size: 0.875rem;
+  color: var(--ink-soft);
+}
+
+.todos h3.overdue,
+.todos small > strong {
+  font-weight: 600;
+  color: var(--danger);
+}
+
+.todos li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0.25rem;
+  align-items: center;
+  padding: 0.125rem 0;
+  border-bottom: 1px solid var(--edge);
+}
+
+.todos li > .plain {
+  display: block;
+  padding: 0.25rem 0.5rem;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.todos li small {
+  display: block;
+  font-size: 0.8125rem;
+  color: var(--ink-soft);
+}
+
+.todos .done .plain > span,
+.calendar .event.done {
+  color: var(--ink-soft);
+  text-decoration: line-through;
+}
+
+.todos > .link {
+  align-self: start;
+}
+
 /* The buttons begin where the text above them does. */
 .prepared {
   display: flex;
@@ -3798,6 +3866,24 @@ progress {
 
 .calendar .event > span:not(.class-dot) {
   margin-right: 0.25rem;
+}
+
+.calendar .event.todo {
+  background: none;
+  border-style: dashed;
+}
+
+.event.todo > .lucide {
+  display: inline;
+  width: 0.875rem;
+  height: 0.875rem;
+  margin-right: 0.25rem;
+  vertical-align: -0.125rem;
+}
+
+/* A day of the month has hardly room for the words. */
+.month-and-next .event.todo > .lucide {
+  display: none;
 }
 
 .next button {

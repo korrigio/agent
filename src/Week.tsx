@@ -32,6 +32,7 @@ import { nameOfHoliday } from "./Holidays.tsx";
 import { LessonDialog } from "./LessonDialog.tsx";
 import { inWords, ReadinessMark, readinessOf, type WaysOfLesson } from "./Prepared.tsx";
 import { SpanHead } from "./SpanHead.tsx";
+import { TodoButton, todosOn, type useTodos } from "./Todos.tsx";
 import { useAction, useChanges, useReading } from "./useAction.ts";
 import { WeeklyForm } from "./WeeklyForm.tsx";
 
@@ -54,6 +55,7 @@ export function Week(
     chats,
     state,
     events,
+    todos,
     marks,
     free,
     news,
@@ -70,6 +72,7 @@ export function Week(
     state: FederalState | null;
     /** All dates. */
     events: CalendarEvent[];
+    todos: ReturnType<typeof useTodos>;
     /** What is prepared for the exams. */
     marks: Mark[];
     /** All holidays. */
@@ -100,6 +103,12 @@ export function Week(
   // Another class can have another name, and one that is gone has no lessons any more. A chat can be gone too.
   const all = useMemo(() => ({ news, classes, chats }), [news, classes, chats]);
   const change = useChanges(action, renew, all);
+  /** To-dos move with their lessons. */
+  const changeLessons: typeof change = (command, onDone = () => {}) =>
+    change(command, () => {
+      onDone();
+      void todos.renew();
+    });
 
   const show = (next: Open | null) => {
     setProblem(null);
@@ -120,7 +129,8 @@ export function Week(
     free: free.filter((one) => isOn(day, one)),
   });
   const days = daysFrom(monday);
-  const isBusy = (day: string) => on(day).events.length + on(day).lessons.length > 0;
+  const isBusy = (day: string) =>
+    on(day).events.length + on(day).lessons.length + todosOn(day, todos).length > 0;
   const shown = days.slice(0, isBusy(days[6]) ? 7 : isBusy(days[5]) ? 6 : 5);
   const times = [...new Set(lessons.map(({ begins }) => begins))].sort();
   /** Those that can have lessons. */
@@ -167,7 +177,8 @@ export function Week(
             type="button"
             title="Gilt ab dieser Woche. Die Wochen davor bleiben, wie sie waren."
             disabled={busy}
-            onClick={() => change(() => commands.setWeekLetter(monday, letter === "a" ? "b" : "a"))}
+            onClick={() =>
+              changeLessons(() => commands.setWeekLetter(monday, letter === "a" ? "b" : "a"))}
           >
             <ArrowLeftRight />In Woche {letter === "a" ? "B" : "A"} ändern
           </button>
@@ -254,6 +265,14 @@ export function Week(
                     onEdit={onEvent}
                   />
                 ))}
+                {todosOn(day, todos).map((todo) => (
+                  <TodoButton
+                    key={todo.id}
+                    todo={todo}
+                    className={nameOfClass(todo.details.class) ?? "Ohne Klasse"}
+                    onEdit={todos.onEdit}
+                  />
+                ))}
               </td>
             ))}
           </tr>
@@ -294,7 +313,10 @@ export function Week(
           onChange={(different) => {
             const { origin } = open.lesson;
             if (origin.kind !== "weekly") return;
-            void change(() => commands.changeLesson(origin.id, origin.day, different), close);
+            void changeLessons(
+              () => commands.changeLesson(origin.id, origin.day, different),
+              close,
+            );
           }}
           onEdit={() => {
             const { origin } = open.lesson;
@@ -313,10 +335,10 @@ export function Week(
           problem={problem}
           busy={busy}
           onSave={(details, onStored) =>
-            void change(() => commands.writeWeekly(open.replaces, details), onStored)}
+            void changeLessons(() => commands.writeWeekly(open.replaces, details), onStored)}
           onDelete={open.replaces === null
             ? null
-            : () => void change(() => commands.deleteWeekly(open.replaces!), close)}
+            : () => void changeLessons(() => commands.deleteWeekly(open.replaces!), close)}
           onClose={close}
         />
       )}

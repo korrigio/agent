@@ -1,5 +1,8 @@
 import type { Occasion_Serialize as Occasion, TabPage } from "./bindings.ts";
 
+/** A teaching sequence of the plan for the school year, or something that the teacher has to do. */
+export type Topic = { kind: "sequence" | "todo"; name: string };
+
 /** What the teacher looks at beside the bar. */
 export type View =
   | { kind: "start" }
@@ -17,8 +20,8 @@ export type View =
     prepares?: Occasion;
     /** A colleague takes this lesson. */
     isSubstitution?: boolean;
-    /** The title of the teaching sequence that a new chat is about. */
-    sequence?: string;
+    /** What else a new chat is about. */
+    about?: Topic;
     /** The class was just made and has only the name of its folder. */
     isNew?: boolean;
   }

@@ -69,6 +69,7 @@ import { useHolidays } from "./useHolidays.ts";
 import { useReading } from "./useReading.ts";
 import { useSpeech } from "./useSpeech.ts";
 import { useTabKeys, useTabs } from "./useTabs.ts";
+import { type OnAboutTodo, TodosOfStart } from "./Todos.tsx";
 import { Upcoming } from "./Upcoming.tsx";
 import { useTimetable } from "./useTimetable.ts";
 import { Unfinished } from "./useUnfinished.ts";
@@ -177,7 +178,7 @@ export function App() {
 
   const files = arranged ?? settings?.files ?? CLOSED;
   const isEmpty = (view: View) => {
-    if (view.kind !== "chat" || view.chat !== null || view.prepares || view.sequence) return false;
+    if (view.kind !== "chat" || view.chat !== null || view.prepares || view.about) return false;
     const place = view.place ?? newIn(view.classId);
     const isWaiting = !view.place && view.classId !== null && handovers.all.has(view.classId);
     return !isWaiting && !drafts.get(place)?.trim() && attached.isEmptyAt(place) &&
@@ -484,11 +485,15 @@ export function App() {
     },
   };
 
+  /** A new chat about something that the teacher has to do. */
+  const aboutTodo: OnAboutTodo = ({ class: classId, text }) =>
+    go({ kind: "chat", classId, chat: null, about: { kind: "todo", name: text } });
+
   const itemsOfChat = said !== null && said.chat === chat ? said.items : NO_ITEMS;
   /** What the teacher took into this class for a new chat. */
   const taken = openId === null ? undefined : handovers.all.get(openId);
-  /** With a lesson or a sequence chosen, the new chat is about that one. The other waits until the class is opened without it. */
-  const isChosen = view.kind === "chat" && (view.prepares || view.sequence || view.place);
+  /** With a lesson or something else chosen, the new chat is about that one. The other waits until the class is opened without it. */
+  const isChosen = view.kind === "chat" && (view.prepares || view.about || view.place);
   const handover = isChosen ? undefined : taken;
   /** The message that the marked places beside this chat go with. */
   const message = chat !== null
@@ -689,7 +694,8 @@ export function App() {
             news={newsOfLessons}
             talk={talkIn(from, classId)}
             onPrepare={(occasion) => prepare(occasion)}
-            onSequence={(sequence) => go({ kind: "chat", classId, chat: null, sequence })}
+            onSequence={(name) =>
+              go({ kind: "chat", classId, chat: null, about: { kind: "sequence", name } })}
             onSettings={openCalendarSettings}
           />
         );
@@ -709,6 +715,7 @@ export function App() {
             onNotes={(classId) => go({ kind: "notes", classId })}
             onSubstitute={(occasion) => prepare(occasion, true)}
             {...ways}
+            onAboutTodo={aboutTodo}
             onSettings={openCalendarSettings}
           />
         );
@@ -780,6 +787,12 @@ export function App() {
             news={newsOfLessons}
             {...ways}
           />
+          <TodosOfStart
+            classes={classes}
+            chats={chats}
+            news={newsOfLessons}
+            onAbout={aboutTodo}
+          />
           <OpenLesson classes={teaching} onReady={takeInto} />
         </NewChat>
       );
@@ -809,7 +822,7 @@ export function App() {
           marked={marked}
           prepares={view.prepares}
           isSubstitution={view.isSubstitution}
-          sequence={view.sequence}
+          about={view.about}
           onForget={() => go({ kind: "chat", classId: openId, chat: null })}
           onBegun={(chat) => {
             // Of a chat that was discarded while it began, only the list says that it is there.

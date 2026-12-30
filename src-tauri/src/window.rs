@@ -22,8 +22,8 @@ use crate::backup::{
     self, BackupProblem, BackupSize, Backups, FoundBackup, RestoreEnd, SavedBackup,
 };
 use crate::calendar::{
-    Day, EventDetails, FederalState, HolidaysProblem, KindChoice, LessonChange, Letter, Part,
-    Remark, TimetableProblem, TimetableSource, WeeklyDetails, YearChange,
+    Day, EventDetails, FederalState, HolidaysProblem, KindChoice, LessonChange, Letter, Occasion,
+    Part, Remark, TimetableProblem, TimetableSource, TodoDetails, Todos, WeeklyDetails, YearChange,
 };
 use crate::copying::Copying;
 use crate::feedback::{self, Feedback, FeedbackProblem};
@@ -953,6 +953,45 @@ pub async fn can_undo_event(agent: TheAgent<'_>, change: u32) -> Result<bool, Pr
 #[tauri::command]
 pub async fn undo_event(agent: TheAgent<'_>, change: u32) -> Result<bool, Problem> {
     agent.undo_event(change).await
+}
+
+/// What the teacher has to do, in all classes and without one.
+#[tauri::command]
+pub async fn read_todos(agent: TheAgent<'_>) -> Result<Todos, Problem> {
+    agent.todos().await
+}
+
+/// Stores something that the teacher has to do, in place of another one or as a new one.
+#[tauri::command]
+pub async fn write_todo(
+    agent: TheAgent<'_>,
+    replaces: Option<u32>,
+    details: TodoDetails,
+) -> Result<(), Problem> {
+    agent.write_todo(replaces, details).await
+}
+
+#[tauri::command]
+pub async fn delete_todo(agent: TheAgent<'_>, todo: u32) -> Result<(), Problem> {
+    agent.delete_todo(todo).await
+}
+
+/// The next lessons of this class, to one of which a to-do can belong.
+#[tauri::command]
+pub async fn read_lessons_ahead(agent: TheAgent<'_>, class: u32) -> Result<Vec<Occasion>, Problem> {
+    agent.lessons_ahead(class).await
+}
+
+/// Whether what the agent did with the to-dos in one call can still be taken back.
+#[tauri::command]
+pub async fn can_undo_todos(agent: TheAgent<'_>, change: u32) -> Result<bool, Problem> {
+    agent.can_undo_todos(change).await
+}
+
+/// Takes that back. Returns false if somebody has changed one of them since.
+#[tauri::command]
+pub async fn undo_todos(agent: TheAgent<'_>, change: u32) -> Result<bool, Problem> {
+    agent.undo_todos(change).await
 }
 
 /// The lessons from Monday to Sunday in the week of this day, without those in the holidays of this state.

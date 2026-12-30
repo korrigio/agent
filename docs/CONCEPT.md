@@ -2,7 +2,7 @@
 
 Status: 30 December 2026. The closed workspace, the app's window with the overview of the classes, the file service with
 history and undo, the connections to ChatGPT and Gemini, the page images, the agent with its tools, many chats at the same
-time, the visible memory, templates of the teacher, the calendar with dates, holidays and the timetable, and the backup with its way to another computer exist, and the agent can tidy the folders of a class and
+time, the visible memory, templates of the teacher, the calendar with dates, holidays and the timetable, the list of what the teacher has to do, and the backup with its way to another computer exist, and the agent can tidy the folders of a class and
 interview the teacher to fill the memory. A lesson can be taken along into another class or given to a colleague as one file, and each class can have its curriculum and a plan for its school year. Beside the classes there are areas for the other tasks of a teacher. On 24 December Felix began the first test with real accounts: ChatGPT and Gemini's free
 plan both read his material and suggested ideas for a lesson. A file made with a real account has not been judged yet. The sections
 "The window" and "Wording" and what is marked with "(planned)" were decided on that day. `tasks/findings.md` says which of it is
@@ -275,6 +275,19 @@ The calendar belongs to the app and needs no account. Without internet it shows 
   sentences of its class, looks up earlier ones when a topic comes again, and builds the next lesson on them. They belong to their lesson and not to the memory, whose
   15 lines say what is true about a class in general. The teacher finds both under "Gedächtnis" and can change and delete them; the agent cannot.
 
+### What the teacher has to do
+
+Besides lessons a teacher has to copy worksheets, book rooms, hand in proposals and follow the steps of long projects. The list "Zu erledigen" is for that.
+
+- **One line each**, for a class, an area or neither. It can have a day, or belong to a lesson and then move with it. There are no priorities, labels, subtasks, repetitions and messages of the computer.
+- **By the agent:** the teacher says in the chat what they have to do, and the agent enters it at once; for a long project it enters all steps with their days. It also changes, ticks and deletes, never asks before,
+  says it in one line, and each of these can be undone. It ticks something only when the teacher says that it is done or when it has done exactly this work itself. Every change goes back to words of the teacher in this chat.
+- **By hand and without an AI** the same is possible on the start page and in the calendar. The start page shows what is overdue, today and in the next seven days; the rest is folded away. In the calendar each stands on its day too.
+- **When the lesson is cancelled or not in the timetable any more,** the entry stays on the last known day and says so. Only the teacher knows whether the copies are needed for the next lesson.
+- **What is done** stays in its place until the next day, so that a wrong click is easily taken back, and can be found for 30 days.
+- **From an entry to a chat:** one click begins a chat about it, in its class.
+- **What the agent knows:** the next 15 open entries of the class or area of its chat with every message, and all of them when it looks. A chat without a class has those that belong to neither.
+
 The link to a timetable is like a password: whoever has it can read the timetable. The app keeps it like the access to the AI, never shows it to the
 agent and does not take it into a backup.
 
@@ -414,10 +427,10 @@ This is for two classes at the same time. For a lesson that is used again now an
 Many teachers have another task at their school, for example as Oberstufenkoordinator, Koordinator für Berufliche Orientierung or Fachbetreuer, with much paperwork. For this they make a "Bereich" beside
 their classes, as they make a class: with a folder, a name and a colour.
 
-- **Its own things:** chats, folders, memory, dates and projects. The panel with the files, undoing, templates, the search and the backup work as in a class.
+- **Its own things:** chats, folders, memory, dates, what there is to do, and projects. The panel with the files, undoing, templates, the search and the backup work as in a class.
 - **Without what only teaching has:** no lessons and exams, no timetable, curriculum, subject, "Mein Schuljahr" and no sentences about how a lesson went. The app does not show them there, and refuses them.
 - **Another way to help:** in an area the agent has instructions of its own for letters, schedules, concepts, minutes and long projects. It mostly makes a good first version instead of asking for goals, leaves a marked space where a fact is
-  missing, and looks up the rules of the state with their source instead of saying them from memory. The state of a project stands in the memory, so that a new chat after weeks knows how far it is.
+  missing, and looks up the rules of the state with their source instead of saying them from memory. The steps of a project stand in "Zu erledigen" and what was decided in the memory, so that a new chat after weeks knows how far it is.
 - **Separate from the classes:** a chat of an area knows what the memory says about the teacher and nothing about the classes, and a chat of a class nothing about the areas. Only when the teacher has put the same folder into both, each learns
   the name of the other one, because a change to a file there counts for both.
 - **The talk to get to know each other** exists for an area too.
@@ -428,7 +441,7 @@ What is a class and what is an area is decided when it is made and does not chan
 ## Backup and a new computer
 
 Everything that the app has learned is on one computer. The settings therefore have the point "Sicherung": one click saves the
-classes, areas, chats, memory, templates, curricula, dates, lessons, plans for the school year, settings and the older versions of the files into one file where the teacher wants it. Before that the
+classes, areas, chats, memory, templates, curricula, dates, lessons, what there is to do, plans for the school year, settings and the older versions of the files into one file where the teacher wants it. Before that the
 app says how large it will be, and the teacher can leave out the older versions. Chats go on meanwhile. The file is read again
 after writing, and only then it gets its name.
 

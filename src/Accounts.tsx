@@ -379,8 +379,8 @@ export function Notice({ service, free, own, onRead, onCancel }: {
       <p>
         Was der Agent für eine Aufgabe braucht, geht an {receiver[service]}:{" "}
         {free || service === "own"
-          ? "deine Nachrichten, die Inhalte der Dateien, die er dafür öffnet, was er sich über dich und die Klasse oder den Bereich gemerkt hat, die Termine daraus und die Stunden der Klasse aus deinem Kalender mit dem, was du über sie schreibst, und dein Plan für ihr Schuljahr."
-          : "deine Nachrichten, die Inhalte der Dateien, die er dafür öffnet, was er sich über dich und die Klasse oder den Bereich gemerkt hat, die Termine daraus und die Stunden der Klasse aus deinem Kalender mit dem, was du über sie schreibst, dein Plan für ihr Schuljahr und seine Suchanfragen im Internet."}
+          ? "deine Nachrichten, die Inhalte der Dateien, die er dafür öffnet, was er sich über dich und die Klasse oder den Bereich gemerkt hat, die Termine daraus, was du dafür zu erledigen hast, die Stunden der Klasse aus deinem Kalender mit dem, was du über sie schreibst, und dein Plan für ihr Schuljahr."
+          : "deine Nachrichten, die Inhalte der Dateien, die er dafür öffnet, was er sich über dich und die Klasse oder den Bereich gemerkt hat, die Termine daraus, was du dafür zu erledigen hast, die Stunden der Klasse aus deinem Kalender mit dem, was du über sie schreibst, dein Plan für ihr Schuljahr und seine Suchanfragen im Internet."}
       </p>
       {free
         ? (

@@ -134,6 +134,10 @@ pub enum Problem {
     EventChanged,
     /// A date with these days and times cannot exist, or its texts are too long.
     EventInvalid,
+    /// This to-do was changed or deleted since the window has read it.
+    TodoChanged,
+    /// A to-do cannot be like this.
+    TodoInvalid,
     /// This lesson was changed or deleted since the window has read it.
     LessonGone,
     /// A lesson with these times cannot exist, or there are too many.

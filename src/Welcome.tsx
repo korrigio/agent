@@ -21,7 +21,7 @@ export const WHERE_CONTENT_GOES =
   "Die KI läuft bei OpenAI (ChatGPT), bei Google (Gemini) oder auf dem Server, den du für ein eigenes Modell einträgst. " +
   "Sie bekommt alles, was der Agent für seine Arbeit braucht. " +
   "Dazu gehören deine Nachrichten, die Dateien und Fotos, die er ansieht, kurze Stellen aus deinen Dateien, wenn er darin sucht, was er sich über dich und die Klasse oder den Bereich gemerkt hat, " +
-  "die Termine daraus und die Stunden der Klasse mit dem, was du über sie schreibst, dein Plan für ihr Schuljahr, " +
+  "die Termine daraus, was du dafür zu erledigen hast, die Stunden der Klasse mit dem, was du über sie schreibst, dein Plan für ihr Schuljahr, " +
   "der Name einer anderen Klasse oder eines Bereichs mit demselben Ordner, und seine Suchanfragen im Internet.";
 
 export type Fact = { icon: LucideIcon; title: string; text: string };

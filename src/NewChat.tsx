@@ -1,4 +1,4 @@
-import { CalendarCheck, CalendarRange, type LucideIcon, X } from "lucide-react";
+import { CalendarCheck, CalendarRange, ListTodo, type LucideIcon, X } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import type {
   Choice,
@@ -15,6 +15,7 @@ import { MessageField, PlanInUse } from "./MessageField.tsx";
 import { ModelMenu, useChosen } from "./ModelMenu.tsx";
 import { serviceOf, startingChoice } from "./models.ts";
 import { useBegin } from "./useBegin.ts";
+import type { Topic } from "./tabs.ts";
 import type { Handover } from "./useHandovers.ts";
 
 /** The place of the message on the start page. */
@@ -37,6 +38,12 @@ const aboutSequence = (title: string): Task => ({
     label: "Unterrichtssequenz planen",
     text: `Plane mit mir die Unterrichtssequenz „${title}“.`,
   },
+});
+
+/** Something that the teacher has to do. */
+const aboutTodo = (text: string): Task => ({
+  opening: `Ich habe zu erledigen: „${text}“.`,
+  suggestion: { label: "Dabei helfen lassen", text: `Hilf mir dabei: „${text}“` },
 });
 
 const SUBSTITUTE: Task = {
@@ -96,7 +103,7 @@ export function NewChat(
     marked,
     prepares,
     isSubstitution = false,
-    sequence,
+    about,
     onForget,
     from,
     onBegun,
@@ -116,8 +123,8 @@ export function NewChat(
     prepares?: Occasion;
     /** It prepares this lesson for a colleague who takes it. */
     isSubstitution?: boolean;
-    /** The title of the teaching sequence that the chat will be about. */
-    sequence?: string;
+    /** What else the chat will be about. */
+    about?: Topic;
     /** It shall not be about this any more. */
     onForget?: () => void;
     /** What the teacher took along from another class or got from a colleague. */
@@ -155,7 +162,11 @@ export function NewChat(
   });
 
   const problem = linkProblem ?? unsentProblem;
-  const task = isSubstitution ? SUBSTITUTE : sequence ? aboutSequence(sequence) : null;
+  const task = isSubstitution
+    ? SUBSTITUTE
+    : about
+    ? (about.kind === "todo" ? aboutTodo : aboutSequence)(about.name)
+    : null;
   return (
     <div className="page new-chat">
       <Heading>{from ? "Für diese Klasse anpassen" : ABOUT[kind].heading}</Heading>
@@ -167,13 +178,18 @@ export function NewChat(
           {prepares.title !== null && ` „${prepares.title}“`}: <strong>{whenOf(prepares)}</strong>
         </About>
       )}
-      {sequence && (
+      {about?.kind === "todo" && (
+        <About icon={ListTodo} label="Nicht dafür" onForget={onForget}>
+          Zu erledigen: <strong>„{about.name}“</strong>
+        </About>
+      )}
+      {about?.kind === "sequence" && (
         <About
           icon={CalendarRange}
           label="Nicht für diese Unterrichtssequenz"
           onForget={onForget}
         >
-          Für die Unterrichtssequenz <strong>„{sequence}“</strong>
+          Für die Unterrichtssequenz <strong>„{about.name}“</strong>
         </About>
       )}
       {from && <FromElsewhere {...from} />}
@@ -187,7 +203,9 @@ export function NewChat(
         marked={marked}
         placeholder={isSubstitution
           ? "Sie üben gerade Längengrade. Das Buch haben alle dabei."
-          : sequence
+          : about?.kind === "todo"
+          ? "Was brauche ich dafür?"
+          : about
           ? "Sie sollen viel selbst ausprobieren. Was schlägst du vor?"
           : prepares
           ? "Das Thema ist Kapitel 1.8. Was schlägst du vor?"

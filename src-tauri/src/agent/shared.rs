@@ -369,11 +369,12 @@ impl Agent {
                     | Item::Forgotten { .. }
                     | Item::StoredNotes
                     | Item::EventChange { .. }
+                    | Item::TodoChange { .. }
                     | Item::StoredYear
             );
             shared.tell(chat.id, Progress::Item(item));
             if is_seen_elsewhere {
-                // The files of the class, the memory, the calendar and the plan of the year are shown beside other chats too.
+                // The files of the class, the memory, the calendar, what there is to do and the plan of the year are shown beside other chats too.
                 shared.tell_list();
             }
         }

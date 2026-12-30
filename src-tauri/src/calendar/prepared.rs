@@ -49,8 +49,8 @@ COMMIT;
 
 /// In the place of a chat: the teacher says that it is finished.
 const FINISHED: &str = "";
-/// The tables whose rows go along with their lesson or exam.
-const PREPARATIONS: [&str; 2] = ["prepared", "chosen"];
+/// The tables whose rows go along with their lesson or exam. A to-do can only belong to a lesson, and those without one stay as they are.
+const PREPARATIONS: [&str; 3] = ["prepared", "chosen", "todos"];
 /// Characters. The window knows it too, see `src/Remarks.tsx`.
 const MAX_REMARK: usize = 300;
 /// Minutes between two lessons that are one double lesson.
@@ -172,7 +172,7 @@ impl From<&Origin> for Part {
 
 impl Part {
     /// How it is stored: its kind, number and day.
-    fn key(&self) -> (&'static str, u32, &str) {
+    pub(super) fn key(&self) -> (&'static str, u32, &str) {
         match self {
             Self::Weekly { id, day } => ("weekly", *id, day),
             Self::Program { id } => ("program", *id, ""),
@@ -180,7 +180,7 @@ impl Part {
         }
     }
 
-    fn read(kind: &str, id: u32, day: String) -> Option<Self> {
+    pub(super) fn read(kind: &str, id: u32, day: String) -> Option<Self> {
         match kind {
             "weekly" => Some(Self::Weekly { id, day }),
             "program" => Some(Self::Program { id }),

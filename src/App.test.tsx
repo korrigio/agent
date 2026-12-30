@@ -149,6 +149,7 @@ type Command =
   | "add_curriculum"
   | "read_year"
   | "read_calendar"
+  | "read_todos"
   | "renew_holidays"
   | "read_week"
   | "timetable_source"
@@ -276,6 +277,7 @@ beforeEach(() => {
     add_curriculum: () => null,
     read_year: fail({ kind: "calendarUnavailable" }),
     read_calendar: () => ({ events: [], holidays: null }),
+    read_todos: () => ({ today: "2027-01-11", all: [] }),
     renew_holidays: () => null,
     read_week: () => ({ lessons: [], letter: null, weekly: [] }),
     timetable_source: () => null,
@@ -493,7 +495,7 @@ test("the first start explains the app and leads to the first class", async () =
     const fact of [
       /Dort und in den Unterordnern liest .* Andere Ordner kann er nicht öffnen\. Klassenlisten, Noten und Schülerarbeiten gehören deshalb nicht/,
       /400 Tage/,
-      /bei OpenAI .* bei Google .* die Termine daraus und die Stunden der Klasse mit dem, was du über sie schreibst/,
+      /bei OpenAI .* bei Google .* die Termine daraus, was du dafür zu erledigen hast, die Stunden der Klasse mit dem, was du über sie schreibst/,
     ]
   ) {
     expect(page()).toMatch(fact);
@@ -817,6 +819,63 @@ test("the calendar stands in the bar and needs no AI", async () => {
   chats = [chat(1)];
   act(() => tellChats());
   await vi.waitFor(() => expect(called("read_calendar").length).toBeGreaterThan(before));
+});
+
+const todo = (id: number, text: string, classId: number | null) => ({
+  id,
+  place: id,
+  details: { class: classId, text, due: null, done: null },
+  lesson: null,
+});
+
+test("what the agent enters stands on the start page and in the calendar at once", async () => {
+  await start();
+  toStart();
+  for (const text of ["Raum buchen", "Kopieren"]) {
+    if (text === "Kopieren") await click("Kalender");
+    const list = within(await screen.findByRole("region", { name: "Zu erledigen" }));
+    answers.read_todos = () => ({ today: "2027-01-11", all: [todo(1, text, 7)] });
+    // The agent works in another chat, and only the list of the chats is told.
+    chats = [...chats];
+    act(() => tellChats());
+    fireEvent.click(await list.findByRole("button", { name: "1 weiteren Eintrag anzeigen" }));
+    await list.findByRole("button", { name: `Ändern: ${text}` });
+    answers.read_todos = () => ({ today: "2027-01-11", all: [] });
+  }
+});
+
+test("a chat begins about something that the teacher has to do", async () => {
+  answers.read_todos = () => ({
+    today: "2027-01-11",
+    all: [todo(1, "Kopieren", 7), todo(2, "Fahrtkosten", null)],
+  });
+  await start();
+  toStart();
+  const texts = () =>
+    called("begin_chat").map(([, input]) => {
+      const { class: classId, text } = input as { class: number | null; text: string };
+      return [classId, text];
+    });
+  answers.begin_chat = fail({ kind: "failed" });
+  await click("2 weitere Einträge anzeigen");
+  await click("Chat beginnen: Kopieren");
+  screen.getByText(/^Zu erledigen:/);
+  await click("Dabei helfen lassen");
+  await vi.waitFor(() => expect(texts()).toEqual([[7, "Hilf mir dabei: „Kopieren“"]]));
+  await screen.findByRole("alert");
+  toStart();
+  await click("2 weitere Einträge anzeigen");
+  await click("Chat beginnen: Fahrtkosten");
+  fireEvent.change(screen.getByRole("textbox", { name: "Nachricht" }), {
+    target: { value: "Wo ist das Formular?" },
+  });
+  await click("Senden");
+  await vi.waitFor(() =>
+    expect(texts()[1]).toEqual([
+      null,
+      "Ich habe zu erledigen: „Fahrtkosten“.\nWo ist das Formular?",
+    ])
+  );
 });
 
 test("the holidays of the chosen state are renewed at the start and with every choice", async () => {
@@ -1753,7 +1812,9 @@ test("removes a class only after a question", async () => {
   await start();
   await click("Klasse bearbeiten");
   await click("Klasse entfernen …");
-  expect(alert()).toMatch(/ihre Termine und Stunden verschwinden aus dem Kalender/);
+  expect(alert()).toMatch(
+    /ihre Termine und Stunden und was für sie zu erledigen ist, verschwinden aus dem Kalender/,
+  );
   expect(alert()).toMatch(
     /was du über ihre Stunden geschrieben hast und welche Chats und Dateien zu/,
   );

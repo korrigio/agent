@@ -157,6 +157,7 @@ function Page({ only = classes }: { only?: Class[] }) {
       onSpan={setSpan}
       onSettings={onSettings}
       onNotes={() => {}}
+      onAboutTodo={() => {}}
       onPrepare={() => {}}
       onSubstitute={() => {}}
       onOpenChat={() => {}}
@@ -310,6 +311,33 @@ test("cancels, moves and takes back a single lesson", async () => {
     change: { kind: "moved", day: "2027-01-15", begins: "09:00", ends: "09:45", room: "" },
   });
   expect(screen.getByLabelText<HTMLInputElement>("Neuer Tag").value).toBe("2027-01-15");
+});
+
+test("what belongs to a lesson is read again when the lesson changes", async () => {
+  answers.read_todos = {
+    today: "2027-01-13",
+    all: [{
+      id: 1,
+      place: 1,
+      details: {
+        class: 7,
+        text: "Kopieren",
+        due: { day: "2027-01-16", lesson: { kind: "program", id: 1 } },
+        done: null,
+      },
+      lesson: "cancelled",
+    }],
+  };
+  week.lessons = [lesson("2027-01-11", "08:00")];
+  await showWeek();
+  // It alone makes the Saturday a day of the week.
+  await screen.findByRole("columnheader", { name: /^Sa/ });
+  button("Ändern: Kopieren, 8b Geografie, zu erledigen, Stunde fällt aus");
+  const before = called("read_todos").length;
+  click(/^8b Geografie, Montag/);
+  click("Fällt aus");
+  await waitFor(() => expect(called("change_lesson").length).toBe(1));
+  await waitFor(() => expect(called("read_todos").length).toBeGreaterThan(before));
 });
 
 test("a moved lesson comes to its new day and goes back", async () => {

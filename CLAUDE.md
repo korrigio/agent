@@ -120,6 +120,10 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
   gives a date a new number, so an old number is refused and nobody overwrites what they have not seen. A chat sees and changes only
   the dates of its class (`src-tauri/src/agent/events.rs`), with words of the teacher, and its change can be taken back as long as the
   date is as the agent left it. Days are texts like 2027-01-18 and times what the clock says: never calculate with a time zone there.
+- What the teacher has to do ("Zu erledigen", in the code a to-do) is in `src-tauri/src/calendar/todos.rs`. As for dates, every change gives a new number. One with a lesson has the day that the lesson has when the list is read, which is
+  no change of it; when the lesson is cancelled or gone, it stays with the last known day and says so. It is never ticked, moved or deleted by itself. One call of the agent (`src-tauri/src/agent/todos.rs`) is done completely or not
+  at all and undone as a whole, and needs words of the teacher, also for a tick. A chat reaches only those of its class or area, and without one those that belong to neither. In the window a page reads them once with
+  `useTodos` (`src/Todos.tsx`). Never call one "Aufgabe" to the teacher: that is what pupils get.
 - Lessons by hand are in `src-tauri/src/calendar/timetable.rs`: stored once with their weekday, and their days are calculated each time without the holidays and the dates of the kind `NoLessons`. Those of the
   timetable program are in `import.rs`: each single lesson is stored with a number that stays the same as long as it is the same lesson (`compare`). What is missing in an answer is
   cancelled only when the answer is complete and covers its day.

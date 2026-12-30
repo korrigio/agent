@@ -993,8 +993,7 @@ fn a_calendar_without_plans_gets_a_place_for_them() {
     drop(calendar);
     let file = data.path().join("calendar.db");
     let store = Connection::open(&file).unwrap();
-    let old =
-        "DROP TABLE plans; DROP TABLE sequences; DROP TABLE plan_calls; PRAGMA user_version = 5;";
+    let old = "DROP TABLE plans; DROP TABLE sequences; DROP TABLE plan_calls; DROP TABLE todos; DROP TABLE todo_changes; PRAGMA user_version = 5;";
     store.execute_batch(old).unwrap();
     drop(store);
     let store = super::super::open(&file, &classes(&[1, 2])).unwrap();

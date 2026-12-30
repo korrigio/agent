@@ -117,6 +117,7 @@ function Page(
       onSpan={() => {}}
       onSettings={() => {}}
       onNotes={() => {}}
+      onAboutTodo={() => {}}
       onPrepare={() => {}}
       onSubstitute={() => {}}
       onOpenChat={() => {}}
@@ -360,6 +361,32 @@ test("a calendar that cannot be opened says so", async () => {
   await show();
   await screen.findByText(/Der Kalender lässt sich gerade nicht öffnen/);
   expect(screen.queryByText(/Noch nichts eingetragen/)).toBeNull();
+});
+
+test("what has to be done stands on its day and opens there", async () => {
+  const todo = (id: number, text: string, day: string | null, done: string | null = null) => ({
+    id,
+    place: id,
+    details: { class: 7, text, due: day && { day, lesson: null }, done },
+    lesson: null,
+  });
+  answers.read_todos = {
+    today: "2027-01-13",
+    all: [
+      todo(1, "Kopieren", "2027-01-18"),
+      todo(2, "Brief", "2027-01-18", "2027-01-12"),
+      todo(3, "Ordnen", null),
+    ],
+  };
+  await show();
+  const on = within(day("18. Januar 2027"));
+  await on.findByRole("button", { name: "Ändern: Brief, 8b Geografie, erledigt" });
+  fireEvent.click(on.getByRole("button", { name: "Ändern: Kopieren, 8b Geografie, zu erledigen" }));
+  within(screen.getByRole("dialog", { name: "Zu erledigen" })).getByDisplayValue("Kopieren");
+  fireEvent.click(button("Abbrechen"));
+  // Those without a day are here too, also without an AI.
+  fireEvent.click(button("2 weitere Einträge anzeigen"));
+  button("Ändern: Ordnen");
 });
 
 const globe = event(3, "Globus");

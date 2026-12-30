@@ -21,6 +21,7 @@ import {
   Images,
   LayoutTemplate,
   ListChecks,
+  ListTodo,
   type LucideIcon,
   MessageSquareQuote,
   NotebookPen,
@@ -43,7 +44,7 @@ import {
   type Source,
 } from "./bindings.ts";
 import { copied } from "./copyAnswer.ts";
-import { EventStep } from "./EventStep.tsx";
+import { EventStep, TodoStep } from "./EventStep.tsx";
 import { FileIcon } from "./FileIcon.tsx";
 import { nameOf, OpenButton } from "./Files.tsx";
 import { Formula } from "./Formula.tsx";
@@ -86,6 +87,7 @@ const STEPS: Record<Step["kind"], LucideIcon> = {
   suggestedNotes: MessageSquareQuote,
   storedNotes: Brain,
   eventChange: CalendarCheck,
+  todoChange: ListTodo,
   suggestedYear: CalendarRange,
   storedYear: CalendarRange,
   searchOff: GlobeOff,
@@ -386,6 +388,8 @@ function StepText({ step, kind, onOpenFile, onOpenOutside }: {
       return "Gemerkt, wie du es bestätigt hast.";
     case "eventChange":
       return <EventStep {...step} />;
+    case "todoChange":
+      return <TodoStep {...step} />;
     case "suggestedYear":
       return <SuggestedYear suggestion={step} />;
     case "storedYear":

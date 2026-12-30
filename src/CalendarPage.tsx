@@ -9,6 +9,7 @@ import {
   type EventDetails_Serialize as EventDetails,
   type EventKind,
   type Holiday_Serialize as Holiday,
+  type ListedTodo_Serialize as ListedTodo,
   type Mark,
 } from "./bindings.ts";
 import { ClassDot } from "./ClassDot.tsx";
@@ -30,6 +31,7 @@ import { Holidays, type HolidaysProps, nameOfHoliday } from "./Holidays.tsx";
 import type { WaysOfLesson } from "./Prepared.tsx";
 import { SpanHead } from "./SpanHead.tsx";
 import { isUndecided, TimetableFailed } from "./Timetable.tsx";
+import { type OnAboutTodo, TodoButton, Todos, todosOn, useTodos } from "./Todos.tsx";
 import { useAction, useChanges, useReading } from "./useAction.ts";
 import { useMinute } from "./useMinute.ts";
 import type { Timetable } from "./useTimetable.ts";
@@ -53,7 +55,19 @@ const SPANS: Record<CalendarSpan, string> = { month: "Monat", week: "Woche" };
 
 /** A month with all dates and holidays, and the dates that come next, or a week with the lessons too. */
 export function CalendarPage(
-  { classes, chats, holidays, timetable, span, onSpan, onSettings, onNotes, onSubstitute, ...ways }:
+  {
+    classes,
+    chats,
+    holidays,
+    timetable,
+    span,
+    onSpan,
+    onSettings,
+    onNotes,
+    onSubstitute,
+    onAboutTodo,
+    ...ways
+  }:
     & {
       classes: Class[];
       /** A new list can mean that the agent has entered something. */
@@ -67,6 +81,7 @@ export function CalendarPage(
       onSettings: () => void;
       /** Goes to everything that the agent remembers about a class. */
       onNotes: (classId: number) => void;
+      onAboutTodo: OnAboutTodo;
     }
     & WaysOfLesson,
 ) {
@@ -94,6 +109,9 @@ export function CalendarPage(
     [renewed, timetable.renewed, noLessons, minute],
   );
   const change = useChanges(action, renew, news);
+  /** The days of some of them are those of their lessons. */
+  const newsOfTodos = useMemo(() => ({ news, newsForWeek }), [news, newsForWeek]);
+  const todos = useTodos(newsOfTodos);
 
   const now = today();
   const known = overview?.holidays ?? null;
@@ -135,10 +153,10 @@ export function CalendarPage(
       <h1>Kalender</h1>
       <p>
         Der Agent kennt die Ferien, die Termine der Klasse oder des Bereichs, zu dem ein Chat
-        gehört, die Stunden der Klasse und was du nach den Stunden schreibst. Bereitet ein Chat eine
-        Stunde vor, kennt er auch die Stunde davor mit dem Namen ihres Chats und ihren Dateien. Mit
-        deinen Nachrichten geht das an OpenAI oder Google. Sagst du ihm im Chat einen Termin, trägt
-        er ihn hier ein.
+        gehört, was du dafür zu erledigen hast, die Stunden der Klasse und was du nach den Stunden
+        schreibst. Bereitet ein Chat eine Stunde vor, kennt er auch die Stunde davor mit dem Namen
+        ihres Chats und ihren Dateien. Mit deinen Nachrichten geht das an OpenAI oder Google. Sagst
+        du ihm im Chat einen Termin oder was du noch erledigen musst, trägt er es hier ein.
       </p>
       {message && <p role="alert">{message}</p>}
       <TimetableFailed timetable={timetable} onSettings={onSettings} />
@@ -179,6 +197,7 @@ export function CalendarPage(
           news={newsForWeek}
           hasProgram={timetable.source !== null}
           onEvent={edit}
+          todos={todos}
           onEnter={enter}
           onSettings={onSettings}
         />
@@ -216,6 +235,8 @@ export function CalendarPage(
                       isToday={day === now}
                       free={known?.days.filter((one) => isOn(day, one)) ?? []}
                       events={events.filter(({ details }) => isOn(day, details))}
+                      todos={todosOn(day, todos)}
+                      onTodo={todos.onEdit}
                       nameOfClass={nameOfClass}
                       marks={marks}
                       onEnter={enter}
@@ -264,6 +285,7 @@ export function CalendarPage(
           </ul>
         </section>
       </div>
+      <Todos todos={todos} classes={classes} onAbout={onAboutTodo} />
       {hasState && choice}
       {draft && (
         <EventForm
@@ -290,7 +312,20 @@ export function CalendarPage(
 
 /** One day of the month. A click beside the dates enters a new one. */
 function Day(
-  { day, isMonday, isOutside, isToday, free, events, marks, nameOfClass, onEnter, onEdit }: {
+  {
+    day,
+    isMonday,
+    isOutside,
+    isToday,
+    free,
+    events,
+    todos,
+    marks,
+    nameOfClass,
+    onEnter,
+    onEdit,
+    onTodo,
+  }: {
     day: string;
     isMonday: boolean;
     /** It belongs to the month before or after. */
@@ -299,10 +334,13 @@ function Day(
     /** The holidays on this day. */
     free: Holiday[];
     events: CalendarEvent[];
+    /** What has to be done until this day. */
+    todos: ListedTodo[];
     marks: Mark[];
     nameOfClass: (id: number | null) => string;
     onEnter: (day: string) => void;
     onEdit: (event: CalendarEvent) => void;
+    onTodo: (todo: ListedTodo) => void;
   },
 ) {
   // In every week once is enough to read. The others say it to screen readers.
@@ -332,6 +370,14 @@ function Day(
           className={nameOfClass(event.details.class)}
           marks={marks}
           onEdit={onEdit}
+        />
+      ))}
+      {todos.map((todo) => (
+        <TodoButton
+          key={todo.id}
+          todo={todo}
+          className={nameOfClass(todo.details.class)}
+          onEdit={onTodo}
         />
       ))}
     </td>
