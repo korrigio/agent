@@ -11754,6 +11754,7 @@ fn search_files(words: &str) -> Reply {
 /// Invented material.
 const MATERIAL: &str = r#"
 import os
+import shutil
 from docx import Document
 from pptx import Presentation
 os.makedirs("8b/Alt")
@@ -11761,7 +11762,8 @@ sheet = Document()
 sheet.add_heading("Flächeninhalte")
 sheet.add_paragraph("Berechne die Integrale mit der Stammfunktion.")
 sheet.save("8b/Alt/AB 7.docx")
-sheet.save("8b/Kopie.docx")
+# Saved a second time it would have another time in it.
+shutil.copyfile("8b/Alt/AB 7.docx", "8b/Kopie.docx")
 deck = Presentation()
 for title in ["Einstieg", "Die Integralrechnung im Alltag"]:
     deck.slides.add_slide(deck.slide_layouts[5]).shapes.title.text = title
