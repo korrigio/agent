@@ -8447,7 +8447,8 @@ async fn the_agent_knows_the_holidays_of_the_chosen_state() {
     let dates = world.dates();
     assert!(!dates.contains("this class"), "{dates}");
     // The day within the holidays is no news, and what is over is none either. Holidays of a part of the state hide nothing.
-    let names: Vec<&str> = dates
+    let (_, holidays) = dates.split_once("The next holidays").unwrap();
+    let names: Vec<&str> = holidays
         .lines()
         .skip(1)
         .map(|it| it.split(": ").nth(1).unwrap())
