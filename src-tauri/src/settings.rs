@@ -25,6 +25,8 @@ pub struct Settings {
     pub noticed: Vec<Service>,
     pub wording: Wording,
     pub files: FilesPanel,
+    /// The bar on the left is hidden, on every page.
+    pub bar_hidden: bool,
     /// The computer does not say when a chat has ended.
     pub silent: bool,
     pub reading: ReadingAloud,
@@ -203,6 +205,7 @@ mod tests {
                 open: true,
                 width: 700,
             },
+            bar_hidden: true,
             silent: true,
             reading: ReadingAloud {
                 automatic: true,

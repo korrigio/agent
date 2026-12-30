@@ -328,6 +328,15 @@ small {
   height: 100vh;
 }
 
+/* The bar is hidden and the sheet has its room. */
+.app.without-bar {
+  --bar: 0rem;
+}
+
+.app.without-bar > .sheet {
+  border-left: 0;
+}
+
 /* The row at the top takes the place of the system's title bar. It has the colour of the bar and of the files, and a line
    sets it apart from them. The open tab belongs to the sheet: the line goes around it, and its lower edge has the colour of
    the sheet. As a shadow the line lies under the tabs, so that the open one covers it. */
@@ -417,6 +426,24 @@ small {
   inset: -0.4375rem 0 auto;
   content: "";
   border-top: 1px solid var(--edge);
+}
+
+.bar-switch {
+  position: relative;
+  flex: none;
+  margin-right: 0.25rem;
+}
+
+/* Something is new that can be seen only in the bar. */
+.news-dot {
+  position: absolute;
+  top: 0.125rem;
+  right: 0.125rem;
+  width: 0.5rem;
+  height: 0.5rem;
+  pointer-events: none;
+  background: var(--teal);
+  border-radius: 50%;
 }
 
 /* They get narrower down to a limit. Then the row scrolls, and beside it is a list of all. */
@@ -945,10 +972,12 @@ button.more {
   color: var(--ink-soft);
 }
 
-/* The files of the class. The chat keeps at least 22rem, and in a small window the panel lies over it. */
+/* The files of the class. The chat keeps at least 22rem. In a small window the panel lies over it, but not without the bar: then
+   there is room for both in the smallest window, see `minWidth` in `src-tauri/tauri.conf.json`. */
 .files-panel {
   --surface: var(--page);
   --raised: var(--sheet);
+  grid-area: 2 / 3;
   position: relative;
   width: min(var(--width), 100vw - var(--bar) - 22rem);
   min-height: 0;
@@ -957,7 +986,7 @@ button.more {
 }
 
 @media (max-width: 1040px) {
-  .files-panel {
+  .app:not(.without-bar) > .files-panel {
     position: fixed;
     inset: var(--row) 0 0 auto;
     z-index: 1;
@@ -1611,6 +1640,8 @@ button.more {
 /* The sheet with the page: a chat, the start, the settings or the memory. */
 .sheet {
   --surface: var(--sheet);
+  /* Also when nothing stands before it. */
+  grid-area: 2 / 2;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -1625,6 +1656,12 @@ button.more {
   flex: 1;
   flex-direction: column;
   min-height: 0;
+}
+
+/* What went wrong, above the page. */
+.sheet > [role="tabpanel"] > [role="alert"] {
+  flex: none;
+  margin-bottom: 0.75rem;
 }
 
 .chat-head {

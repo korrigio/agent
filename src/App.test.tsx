@@ -95,6 +95,7 @@ const SETTINGS: Settings = {
   hiddenInYear: [],
   tabs: [],
   openTab: null,
+  barHidden: false,
   tabsExplained: true,
 };
 const FIRST_START: Settings = { ...SETTINGS, introduced: false, noticed: [] };

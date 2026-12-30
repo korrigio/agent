@@ -13,6 +13,7 @@ import {
   MessageSquare,
   MessageSquarePlus,
   Minus,
+  PanelLeft,
   Plus,
   Power,
   Settings,
@@ -49,6 +50,9 @@ import { useTip } from "./useTip.tsx";
 /** The page of the open tab, for screen readers. */
 export const PANEL = "page";
 export const elementOf = (tab: number) => `tab-${tab}`;
+
+/** The button that hides the bar and shows it again. */
+export const BAR_BUTTON = "bar-button";
 
 /** The mouse has to move so far, in pixels, until it takes the tab with it. Below that it is a click. */
 const DRAG = 5;
@@ -111,8 +115,8 @@ function useWindowShape(): WindowShape {
   return answer ?? { maximized: false, fullscreen: false };
 }
 
-/** The row at the top of the window, which is also its title bar: the menu, the tabs and the buttons of the window. */
-export function TabRow({ tabs, open, chats, classNames, canReopen, ...actions }: {
+/** The row at the top of the window, which is also its title bar: the menu, the button for the bar, the tabs and the buttons of the window. */
+export function TabRow({ tabs, open, chats, classNames, canReopen, bar, ...actions }: {
   tabs: Tab[];
   /** The number of the open one. */
   open: number;
@@ -120,12 +124,17 @@ export function TabRow({ tabs, open, chats, classNames, canReopen, ...actions }:
   classNames: Map<number, string>;
   /** There is a tab that was closed. */
   canReopen: boolean;
+  /** Whether the bar on the left is hidden, and what the teacher does not see because of that. */
+  bar: { isHidden: boolean; news: string[] };
+  /** Hides the bar or shows it again. */
+  onBar: () => void;
   onShow: (tab: number) => void;
   onClose: (tab: number) => void;
   /** `to` is its new place in the row. */
   onMove: (tab: number, to: number) => void;
   onNew: () => void;
   onReopen: () => void;
+  onCalendar: () => void;
   onSettings: () => void;
   onHelp: () => void;
   onAbout: () => void;
@@ -235,6 +244,8 @@ export function TabRow({ tabs, open, chats, classNames, canReopen, ...actions }:
 
   const key = (letter: string) => mac ? `⌘${letter}` : `Strg+${letter}`;
   const keyWithShift = (letter: string) => mac ? `⇧⌘${letter}` : `Strg+Umschalt+${letter}`;
+  const barAction = bar.isHidden ? "Seitenleiste einblenden" : "Seitenleiste ausblenden";
+  const news = bar.isHidden ? bar.news : [];
   return (
     <header
       className={`tab-row ${mac && !fullscreen ? "mac" : ""}`}
@@ -260,10 +271,16 @@ export function TabRow({ tabs, open, chats, classNames, canReopen, ...actions }:
             onChoose: onReopen,
           },
           {
+            key: "calendar",
+            icon: CalendarDays,
+            name: "Kalender",
+            isApart: true,
+            onChoose: actions.onCalendar,
+          },
+          {
             key: "settings",
             icon: Settings,
             name: "Einstellungen",
-            isApart: true,
             onChoose: actions.onSettings,
           },
           {
@@ -285,6 +302,17 @@ export function TabRow({ tabs, open, chats, classNames, canReopen, ...actions }:
         <img src={icon} alt="" />
         <ChevronDown />
       </ActionMenu>
+      <div className="bar-switch">
+        <IconButton
+          id={BAR_BUTTON}
+          icon={PanelLeft}
+          name={[`${barAction} (${key("B")})`, ...news].join(" · ")}
+          label={[barAction, ...news].join(", ")}
+          aria-keyshortcuts={mac ? "Meta+B" : "Control+B"}
+          onClick={actions.onBar}
+        />
+        {news.length > 0 && <span className="news-dot" />}
+      </div>
       <div className="tabs" role="tablist" aria-label="Offene Tabs" ref={list}>
         {faces.map((face) => (
           <div

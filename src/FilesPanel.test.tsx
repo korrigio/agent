@@ -51,6 +51,7 @@ const SETTINGS: Settings = {
   hiddenInYear: [],
   tabs: [],
   openTab: null,
+  barHidden: false,
   tabsExplained: true,
 };
 const PLAN = `${ROOT}/Plan.docx`;

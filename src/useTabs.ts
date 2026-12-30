@@ -87,12 +87,14 @@ export function useTabs({ isEmpty, isUnfinished, filesOpen }: {
 /** On macOS the keys are pressed with Cmd. */
 export const isMac = () => navigator.userAgent.includes("Mac");
 
-/** The keys of a browser, on every page. While a dialog is open they do nothing, because the page below it has to stay. */
+/** The keys of a browser and the one for the bar, on every page. While a dialog is open they do nothing, because the page below it has to stay. */
 export function useTabKeys(does: {
   onNew: () => void;
   onClose: () => void;
   onReopen: () => void;
   onStep: (by: 1 | -1) => void;
+  /** Hides the bar or shows it again. */
+  onBar: () => void;
 }) {
   const latest = useRef(does);
   latest.current = does;
@@ -101,13 +103,14 @@ export function useTabKeys(does: {
       const { ctrlKey, metaKey, shiftKey, altKey, repeat } = event;
       const key = event.key.toLowerCase();
       if (altKey || document.querySelector("dialog[open]")) return;
-      const { onNew, onClose, onReopen, onStep } = latest.current;
+      const { onNew, onClose, onReopen, onStep, onBar } = latest.current;
       const action = () => {
         // Cmd+Tab belongs to macOS.
         if (key === "tab") return ctrlKey && !metaKey ? () => onStep(shiftKey ? -1 : 1) : null;
         if (!(isMac() ? metaKey && !ctrlKey : ctrlKey && !metaKey)) return null;
         if (key === "t") return shiftKey ? onReopen : onNew;
-        return key === "w" && !shiftKey ? onClose : null;
+        if (shiftKey) return null;
+        return key === "w" ? onClose : key === "b" ? onBar : null;
       };
       const wanted = action();
       if (!wanted) return;

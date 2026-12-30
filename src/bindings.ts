@@ -2412,6 +2412,8 @@ export type Settings_Deserialize = {
 	noticed?: Service[],
 	wording?: Wording,
 	files?: FilesPanel_Deserialize,
+	/**  The bar on the left is hidden, on every page. */
+	barHidden?: boolean,
 	/**  The computer does not say when a chat has ended. */
 	silent?: boolean,
 	reading?: ReadingAloud_Deserialize,
@@ -2439,6 +2441,8 @@ export type Settings_Serialize = {
 	noticed: Service[],
 	wording: Wording,
 	files: FilesPanel_Serialize,
+	/**  The bar on the left is hidden, on every page. */
+	barHidden: boolean,
 	/**  The computer does not say when a chat has ended. */
 	silent: boolean,
 	reading: ReadingAloud_Serialize,

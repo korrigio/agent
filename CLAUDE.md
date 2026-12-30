@@ -232,7 +232,8 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
   not a `useAction`, says so itself with `useUnfinished`.
 - The row is also the title bar (`src-tauri/src/title_row.rs`): Tauri moves the window at `data-tauri-drag-region`, and `src-tauri/capabilities/main.json` allows only that. Everything else goes
   through the app's own commands, as always. On macOS the app has its own menu bar, because the usual one closes the window with Cmd+W.
-- The bar on the left is the same on every page (`src/Bar.tsx`); `src/App.tsx` decides which page stands beside it. A chat
+- The bar on the left is the same on every page (`src/Bar.tsx`); `src/App.tsx` decides which page stands beside it. The teacher can hide it (`barHidden` in the settings). So whatever only the bar says needs another place
+  meanwhile: a problem in `BarProblems`, something new in `newsInBar`. A chat
   and a new one use the same message field (`src/MessageField.tsx`).
 - The colour of a class is stored with it (`Colour` in `src-tauri/src/files/classes.rs`). It is shown only as a `ClassDot` (`src/ClassDot.tsx`), which gets the colours from the context
   `ClassColours`, never without the name of the class: beside it, or in the calendar and in a tab in the name of the button. The app gives a class one that no other class has, as long as there is one, and the teacher can choose any.

@@ -12,7 +12,7 @@ import {
 } from "react";
 import { Connect, NoAccountsYet, Notice, useAccounts } from "./Accounts.tsx";
 import { AllAttached, forget } from "./Attached.tsx";
-import { Bar } from "./Bar.tsx";
+import { Bar, BarProblems, newsInBar } from "./Bar.tsx";
 import { CalendarPage } from "./CalendarPage.tsx";
 import {
   type CalendarSpan,
@@ -51,7 +51,7 @@ import type { Ways } from "./Prepared.tsx";
 import { ask, explain } from "./problems.ts";
 import type { ReadingPosition } from "./readingPosition.ts";
 import { type Point, SettingsPage } from "./SettingsPage.tsx";
-import { elementOf, PANEL, TabRow } from "./TabRow.tsx";
+import { BAR_BUTTON, elementOf, PANEL, TabRow } from "./TabRow.tsx";
 import {
   isOfClass,
   newIn,
@@ -96,7 +96,7 @@ const aboutRestore = (end: RestoreEnd) =>
 
 /** What the teacher reads when they close the tab of a chat for the first time. */
 const ABOUT_CLOSING =
-  "Der Tab ist zu, aber es ist nichts verloren. Den Chat findest du links in der Liste, und der " +
+  "Der Tab ist zu, aber es ist nichts verloren. Den Chat findest du in der Seitenleiste, und der " +
   "Agent arbeitet dort weiter. Im Menü am Logo öffnest du den Tab wieder.";
 
 /** Says something once, above the page. */
@@ -159,6 +159,8 @@ export function App() {
   const [isIntroduced, setIsIntroduced] = useState(false);
   /** How the teacher has arranged the panel with the files since the app was started. It counts also when it cannot be stored. */
   const [arranged, setArranged] = useState<FilesSettings | null>(null);
+  /** Whether the bar is hidden, as the teacher has left it since the app was started. It counts also when it cannot be stored. */
+  const [hiddenNow, setHiddenNow] = useState<boolean | null>(null);
   /** Where the teacher was in the documents beside the chats, by tab and path. */
   const [documentPlaces] = useState(() => new Map<string, DocumentPlace>());
   /** Marked places that were not sent yet, like `drafts`. */
@@ -179,6 +181,7 @@ export function App() {
   const { busy, problem, setProblem, run } = useAction();
 
   const files = arranged ?? settings?.files ?? CLOSED;
+  const isBarHidden = hiddenNow ?? settings?.barHidden ?? false;
   const isEmpty = (view: View) => {
     if (view.kind !== "chat" || view.chat !== null || view.prepares || view.about) return false;
     const place = view.place ?? newIn(view.classId);
@@ -450,6 +453,15 @@ export function App() {
     const only = classes?.length === 1 ? classes[0].id : null;
     row.openNew(openId ?? only);
   };
+  const switchBar = () => {
+    const barHidden = !isBarHidden;
+    // The keyboard would lose its place with the bar.
+    if (document.querySelector(".bar")?.contains(document.activeElement)) {
+      document.getElementById(BAR_BUTTON)?.focus();
+    }
+    setHiddenNow(barHidden);
+    void change(() => ({ barHidden }));
+  };
   useTabKeys({
     onNew: newChat,
     onClose: () => closeTab(tabs.open),
@@ -459,6 +471,7 @@ export function App() {
       leaveNotices();
       row.step(by);
     },
+    onBar: switchBar,
   });
 
   /** What the teacher does with the panel counts for this tab and for those that are opened from now on. */
@@ -879,47 +892,60 @@ export function App() {
     );
   };
 
+  const barProblems = {
+    problem: problem ?? settingsProblem ?? (classes && listProblem),
+    chatsProblem,
+  };
   return (
     <ClassColours value={colours}>
-      <div className="app">
+      <div className={isBarHidden ? "app without-bar" : "app"}>
         <TabRow
           tabs={tabs.all}
           open={tabs.open}
           chats={chats ?? NO_CHATS}
           classNames={classNames}
           canReopen={tabs.closed.length > 0}
+          bar={{
+            isHidden: isBarHidden,
+            news: newsInBar(chats ?? NO_CHATS, inTabs, update),
+          }}
+          onBar={switchBar}
           onShow={showTab}
           onClose={closeTab}
           onMove={row.move}
           onNew={newChat}
           onReopen={reopenTab}
+          onCalendar={() => go({ kind: "calendar" })}
           onSettings={() => go({ kind: "settings" })}
           onHelp={() => go({ kind: "help" })}
           onAbout={() => openSettings("about")}
           onFeedback={feedback.open}
           onProblem={setProblem}
         />
-        <Bar
-          view={view}
-          classes={classes}
-          chats={chats ?? NO_CHATS}
-          inTabs={inTabs}
-          open={hasOpen ? { classId: openId, contents: openContents() } : null}
-          classNames={classNames}
-          problem={problem ?? settingsProblem ?? (classes && listProblem)}
-          chatsProblem={chatsProblem}
-          busy={busy}
-          update={update}
-          onGo={go}
-          onOpenChat={openChat}
-          onDeleted={onDeleted}
-          onCreate={async (kind) => {
-            if (await advise(kind)) await create(kind);
-          }}
-        />
+        {/* Hidden, it keeps the words of the search and what is half written at a class. */}
+        <Activity mode={isBarHidden ? "hidden" : "visible"}>
+          <Bar
+            view={view}
+            classes={classes}
+            chats={chats ?? NO_CHATS}
+            inTabs={inTabs}
+            open={hasOpen ? { classId: openId, contents: openContents() } : null}
+            classNames={classNames}
+            {...barProblems}
+            busy={busy}
+            update={update}
+            onGo={go}
+            onOpenChat={openChat}
+            onDeleted={onDeleted}
+            onCreate={async (kind) => {
+              if (await advise(kind)) await create(kind);
+            }}
+          />
+        </Activity>
         <main className="sheet">
           <div role="tabpanel" id={PANEL} aria-labelledby={elementOf(tab.id)}>
             {filed && !tab.filesOpen && <FilesButton onOpen={() => arrange({ open: true })} />}
+            {isBarHidden && <BarProblems {...barProblems} />}
             {restoreEnd && (
               <Hint onRead={() => setRestoreEnd(null)}>{aboutRestore(restoreEnd)}</Hint>
             )}

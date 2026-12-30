@@ -99,6 +99,7 @@ const answers: Record<string, (given: Record<string, unknown>) => unknown> = {
     calendarSpan: null,
     tabs: [],
     openTab: null,
+    barHidden: false,
     tabsExplained: true,
   }),
   watch_chats: (given) => {

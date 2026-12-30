@@ -39,6 +39,7 @@ const SETTINGS: Settings = {
   hiddenInYear: [],
   tabs: [],
   openTab: null,
+  barHidden: false,
   tabsExplained: true,
 };
 
@@ -766,6 +767,7 @@ test("the menu at the logo leads everywhere and closes the app", async () => {
   expect(screen.getAllByRole("menuitem").map(({ textContent }) => textContent)).toEqual([
     "Neuer ChatStrg+T",
     "Geschlossenen Tab wieder öffnenStrg+Umschalt+T",
+    "Kalender",
     "Einstellungen",
     "So funktioniert's",
     "Über die App",
@@ -784,7 +786,9 @@ test("the menu at the logo leads everywhere and closes the app", async () => {
   await screen.findByRole("heading", { name: "So funktioniert's" });
   choose(/^Über die App/);
   await screen.findByRole("heading", { name: "Über die App" });
-  expect(tabs()).toEqual(["Startseite", "So funktioniert's", "Einstellungen"]);
+  choose(/^Kalender/);
+  expect(isOpen()).toBe("Kalender");
+  expect(tabs()).toEqual(["Startseite", "So funktioniert's", "Einstellungen", "Kalender"]);
   choose(/^Beenden/);
   await settle();
   expect(called("change_window").map(([, given]) => given)).toEqual([{ change: "close" }]);
@@ -872,4 +876,93 @@ test("the mouse moves a tab and closes it with the middle button", async () => {
   expect(settings.tabs.map((page) => page.kind === "chat" && page.chat)).toEqual([2, 1, 3]);
   fireEvent(tab(/^Chat 2/), new MouseEvent("auxclick", { bubbles: true, button: 1 }));
   expect(names()).toEqual(["Startseite", "Chat 1", "Chat 3"]);
+});
+
+const HIDE = "Seitenleiste ausblenden";
+const SHOW = "Seitenleiste einblenden";
+const searchOfChats = () =>
+  screen.queryByRole<HTMLInputElement>("searchbox", { name: "Chats durchsuchen" });
+
+test("the bar can be hidden on every page, keeps what was written and stays hidden after a restart", async () => {
+  await show();
+  await openChat(1);
+  fireEvent.change(searchOfChats()!, { target: { value: "Vulkan" } });
+  searchOfChats()!.focus();
+  press("b", WITH);
+  await settle();
+  expect(searchOfChats()).toBeNull();
+  expect(screen.getByText("Gesagt in Chat 1")).toBeTruthy();
+  // The keyboard does not get lost with the bar.
+  expect(document.activeElement).toBe(button(SHOW));
+  expect(settings.barHidden).toBe(true);
+  fireEvent.click(tab("Startseite"));
+  expect(searchOfChats()).toBeNull();
+  fireEvent.click(button(SHOW));
+  await settle();
+  expect(searchOfChats()?.value).toBe("Vulkan");
+  expect(settings.barHidden).toBe(false);
+  // Whoever writes stays where they are.
+  field().focus();
+  press("b", WITH);
+  await settle();
+  expect(document.activeElement).toBe(field());
+  cleanup();
+  await show();
+  expect(searchOfChats()).toBeNull();
+  expect(button(SHOW)).toBeTruthy();
+});
+
+test("the bar stays hidden when that cannot be stored", async () => {
+  answers.write_settings = refuse({ kind: "failed" });
+  await show();
+  fireEvent.click(button(HIDE));
+  await settle();
+  expect(searchOfChats()).toBeNull();
+});
+
+test("the button of the hidden bar says what the teacher would see only there", async () => {
+  chats = [
+    chat(1, { state: "asks", isNew: true }),
+    chat(2, { isNew: true }),
+    chat(3, { state: "working" }),
+    chat(4, { state: "asks" }),
+  ];
+  settings = { ...SETTINGS, tabs: [{ kind: "chat", chat: 4 }] };
+  await show();
+  const dot = () => document.querySelector(".news-dot");
+  expect(dot()).toBeNull();
+  fireEvent.click(button(HIDE));
+  // The tab of the fourth one shows by itself that it waits.
+  expect(button(`${SHOW}, Ein Chat wartet auf dich, Neues in einem Chat`)).toBeTruthy();
+  expect(dot()).not.toBeNull();
+  chats = [1, 2, 3, 4, 5].map((id) =>
+    chat(id, { isNew: true, state: id < 3 ? "asks" : "finished" })
+  );
+  act(() => tellChats());
+  expect(button(`${SHOW}, 2 Chats warten auf dich, Neues in 2 Chats`)).toBeTruthy();
+  chats = [chat(1), chat(2), chat(3, { state: "working" }), chat(4, { state: "asks" })];
+  act(() => tellChats());
+  expect(button(SHOW)).toBeTruthy();
+  expect(dot()).toBeNull();
+});
+
+test("a new version can be noticed without the bar", async () => {
+  settings = { ...SETTINGS, barHidden: true };
+  answers.find_update = () => ({ version: "9.0.0", notes: null });
+  await show();
+  expect(button(`${SHOW}, Neue Version verfügbar`)).toBeTruthy();
+});
+
+test("what went wrong stands above the page while the bar is hidden", async () => {
+  settings = { ...SETTINGS, barHidden: true };
+  answers.change_window = refuse({ kind: "failed" });
+  await show();
+  expect(screen.queryByRole("alert")).toBeNull();
+  fireEvent.click(button("Minimieren"));
+  const alert = await screen.findByRole("alert");
+  expect(screen.getByRole("tabpanel").contains(alert)).toBe(true);
+  // In one place only, wherever the bar is.
+  fireEvent.click(button(SHOW));
+  await settle();
+  expect(screen.getByRole("alert").closest(".bar")).not.toBeNull();
 });

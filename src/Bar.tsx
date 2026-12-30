@@ -11,7 +11,7 @@ import type {
   Class_Serialize as Class,
   ClassKind,
 } from "./bindings.ts";
-import { LatestChats } from "./ChatList.tsx";
+import { hasNews, LatestChats } from "./ChatList.tsx";
 import { ClassDot } from "./ClassDot.tsx";
 import { ofKind, WORDS } from "./classKind.ts";
 import { FoundChats, useChatSearch } from "./ChatSearch.tsx";
@@ -19,6 +19,32 @@ import { NewVersion } from "./NewVersion.tsx";
 import { SearchField } from "./SearchField.tsx";
 import type { View } from "./tabs.ts";
 import type { NewVersion as Update } from "./useUpdate.ts";
+
+/** What went wrong, in the bar or, while it is hidden, above the page. */
+export function BarProblems({ problem, chatsProblem }: {
+  problem: string | null;
+  chatsProblem: string | null;
+}) {
+  return (
+    <>
+      {problem && <p role="alert">{problem}</p>}
+      {chatsProblem && <p role="alert">Deine Chats fehlen hier. {chatsProblem}</p>}
+    </>
+  );
+}
+
+/** What the teacher would see only in the bar while it is hidden. A chat with a tab shows there what it has. */
+export function newsInBar(chats: ChatEntry[], inTabs: ReadonlySet<number>, update: Update) {
+  const news = chats.filter((chat) => hasNews(chat) && !inTabs.has(chat.id));
+  const waiting = news.filter(({ state }) => state === "asks").length;
+  const others = news.length - waiting;
+  return [
+    waiting > 0 &&
+    (waiting === 1 ? "Ein Chat wartet auf dich" : `${waiting} Chats warten auf dich`),
+    others > 0 && (others === 1 ? "Neues in einem Chat" : `Neues in ${others} Chats`),
+    update.found !== null && "Neue Version verfügbar",
+  ].filter((one) => one !== false);
+}
 
 /** The left side of every page: the latest chats of all classes, then the classes and the areas, and below the open one its chats. */
 export function Bar(
@@ -92,8 +118,7 @@ export function Bar(
         onSearch={setWords}
       />
       <div className="bar-list">
-        {problem && <p role="alert">{problem}</p>}
-        {chatsProblem && <p role="alert">Deine Chats fehlen hier. {chatsProblem}</p>}
+        <BarProblems problem={problem} chatsProblem={chatsProblem} />
         {isSearching && !chatsProblem && (
           <FoundChats
             {...search}

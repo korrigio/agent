@@ -132,7 +132,10 @@ function ChatRow({ chat, isOpen, isInTab, classNames, onOpen }: {
 }
 
 /** It works, waits for the teacher or has something new, so it stays in reach on every page. */
-const isActive = ({ isNew, state }: ChatEntry) => isNew || state === "working" || state === "asks";
+const isActive = (chat: ChatEntry) => hasNews(chat) || chat.state === "working";
+
+/** It has something for the teacher: a question, or what they have not seen yet. */
+export const hasNews = ({ isNew, state }: ChatEntry) => isNew || state === "asks";
 
 /** The latest of all chats, those that wait for the teacher first, and after them the older active ones. */
 export function latestOf(chats: ChatEntry[]): ChatEntry[] {
