@@ -1960,7 +1960,7 @@ it and `drain-findings.sh` works through it.
 ## 2026-12-30 — filed through the inbox spool
 
 ### 2026-12-30 — Areas beside the classes for the other tasks of a teacher
-* **ID:** f-20261230-01 · **Status:** open · **Area:** app · **Root:** - · **Entry:** build · **Blocked:** none
+* **ID:** f-20261230-01 · **Status:** handled · **Area:** app · **Root:** - · **Entry:** build · **Blocked:** none
 
 * **Defect:** many teachers have tasks beside their classes, for example as Oberstufenkoordinator, Koordinator für Berufliche Orientierung or Fachbetreuer, with much paperwork. The app only knows classes: a class with such a name works, but `instructions.md` tells the agent that it prepares teaching for a class, and curriculum, school year and timetable do not fit.
 * **Where:** `src-tauri/src/files/classes.rs` (`Class`), `src-tauri/src/agent/instructions.md`, `teaching.md`, `notes.rs` (`Place`), `src/Bar.tsx`, `src/EditClass.tsx`, `src/ClassMenu.tsx`, `src-tauri/src/backup/`.
@@ -1970,6 +1970,13 @@ it and `drain-findings.sh` works through it.
 * **Open question:** is an area a class with a kind, so that everything that names a class works for it, or a type of its own, and how does each place that is only for classes refuse an area?
 * **Found by:** Felix, 2026-12-30
 * **Impact class:** behaviour
+* **Handled (2026-12-30, commit 1190754, d-20261230-01):** an area is a row of `classes` with the kind `area`, given when it is made and never changed. So chats, folders, files, undoing, memory, dates, colour, tabs, search and backup work for it without a second implementation. `teaches` in `src-tauri/src/files/classes.rs` is the one place that refuses it for lessons, exams, timetable, curriculum, subject, year plan, sentences about lessons and handing over; the tools for these are not offered in an area, and a call all the same is a result that the model can correct.
+  * **The agent:** `instructions.md` has what holds everywhere, `class.md` and `teaching.md` what is only for classes, `area.md` the work of an area: letters, schedules, concepts, minutes, long projects, rules of the state, and the talk to get to know it. What a series is for a class is a "Projekt" there.
+  * **Separation:** tests in both directions. The one exception is the one that two classes have (d-20261229-09): with the same folder in both, each learns the name of the other one. An area is no parallel class, so it does not change where the exams of a class go.
+  * **Looked at** in the built app in a nested desktop with invented data, a stand-in for the key store and an invented model: the bar, the step before a new area, its page, its memory with a project, a chat that enters a date, the calendar, dark and light. The captured request had nothing of the two classes. Found there: a long name of one word broke in the middle.
+  * **Rejected:** a type and tables of its own; changing a class into an area later. A teacher who has made a class for such a task makes an area and gives it the chats of the removed class.
+  * **Not proven:** how a real model works with `area.md`, noted in f-20261223-06. The choice of a folder in the dialog of the system was not clicked in the real window, only tested.
+<!-- ledger-meta {"command":"close","effect_lines":6,"effect_sha256":"7715ff3ebf668fc4a2de84528929bfea1788bce74640ea37a041bf2d297f5c86","header_sha256":"33e1833df0f67b1b3d73cb81e3466557f08e5cb090e86e217aba9c04cfdc752e","header_status":"handled","input_sha256":"62e75ba6d89a477e74d0ba181f3905cee294c51387536fa19edaae17f4dcab34","kind":"mutation-receipt","operation":"dd55b2e3dbd5dfd79e857e90cb51e080ee278162a7827a75c68eb474ead3a7ca","options":{"section":null},"request_id_sha256":null,"results":["f-20261230-01"],"target":"f-20261230-01","v":1} -->
 
 ---
 
