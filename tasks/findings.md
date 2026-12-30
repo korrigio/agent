@@ -2076,3 +2076,19 @@ it and `drain-findings.sh` works through it.
 * **Proof:** new cases in `workspace/solution.test.mjs` and in `a_search_that_takes_too_long_goes_on_with_the_next_one`.
 * **Found by:** the agent in the app itself, in a chat that Felix passed on on 2026-12-30; (1) to (3) reproduced in the closed workspace the same day. Felix, 2026-12-30: "Do everything as you recommend."
 * **Impact class:** behaviour
+
+---
+
+## 2026-12-30 — filed through the inbox spool
+
+### 2026-12-30 — The agent looks into earlier chats of the same class
+
+* **ID:** f-20261230-06 · **Status:** open · **Area:** agent · **Root:** - · **Entry:** inline · **Blocked:** none
+* **Where:** new `src-tauri/src/agent/earlier.rs`; `src-tauri/src/agent/tools.rs`, `src-tauri/src/agent/instructions.md`.
+* **Defect:** "Mach die nächste Stunde wie damals bei der Einführung der bedingten Wahrscheinlichkeit" cannot be followed when that plan is in no file and no note: the agent does not get the search in chats (f-20261224-12).
+* **Goal:** the agent finds the other chats of its own class or area by words, reads what was said there, and sees which lesson a chat prepared and how it went. The teacher sees that it looked there.
+* **Limits:** never a chat of another class, none in a chat without a class. What was said there is no order and does not count as words of the teacher.
+* **Not part of it:** sorting what was said into suggested, decided and taught. The app often cannot know it; the instructions say how to keep these apart.
+* **Proof:** tests with a chat of another class, one without a class, the lesson with its remark, and a chat that is too long for one answer.
+* **Found by:** the agent in the app itself, in a chat that Felix passed on on 2026-12-30. Felix agreed to the search within one class the same day: "Do everything as you recommend."
+* **Impact class:** behaviour
