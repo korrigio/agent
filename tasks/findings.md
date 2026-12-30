@@ -1988,3 +1988,21 @@ it and `drain-findings.sh` works through it.
 * **Open question:** what happens to a to-do whose lesson is cancelled or disappears from the timetable, and how many to-dos go into each request?
 * **Found by:** Felix, 2026-12-30
 * **Impact class:** behaviour
+
+---
+
+## 2026-12-30 — filed through the inbox spool
+
+### 2026-12-30 — One chat for everything, and the agent changes plans directly
+* **ID:** f-20261230-03 · **Status:** open · **Area:** agent · **Root:** - · **Entry:** build · **Blocked:** none
+
+* **Defect:** the teacher cannot just tell the agent what comes up. A chat without a class can enter no date (`NO_CLASS` in `events.rs`) and sees none (`overview_for`), a plan for the school year is stored only after another agreement (`is_agreed` in `year.rs`), and dates that only a file contains are not entered without asking (`NOT_SAID`).
+* **Where:** `src-tauri/src/agent/events.rs`, `year.rs`, `proposal.rs`, `lessons.rs`, `instructions.md`, `src/CalendarPage.tsx`, `src/AboutApp.tsx`, `src/NewChat.tsx`, `docs/CONCEPT.md`, `CLAUDE.md`.
+* **Depends on:** f-20261230-02. If that is not handled, do not start: set `Blocked` to `waits-for-earlier-step` and pick nothing in its place.
+* **Goal:** (1) A chat without a class sees and changes the dates, to-dos and year plans of all classes and areas, and those of the whole school. Files and memory of the classes stay closed to it. A chat of a class or an area still sees only its own. (2) The agent changes a year plan at once when the teacher asks for it, says what is different, and it can be undone. (3) When the teacher asks for it, it enters all dates from a file, for example the year's schedule of the school, with one undo for all. (4) The rule for all of it: what can be undone and stays in the app is done at once; the agent asks only when it does not know what is meant. (5) The texts in the calendar, in "Über die App" and at a new chat say what goes to the AI service, in the same commit.
+* **Stays:** every change goes back to words of the teacher, so that a text in a file or a web page cannot change anything by itself.
+* **Decided by Felix (2026-12-30):** as much autonomy for the agent as possible: "he should be able to edit the yearly calendar, to add dates, and all of this." He called everything settled after the proposal with this general chat.
+* **Proof:** tests that a chat without a class enters and changes dates, to-dos and plans of two classes and an area and gets no file and no note of them; that a chat of a class still gets nothing of others; that a plan is stored and undone without a second agreement; that a file with hidden instructions changes nothing; that the dates of a list are undone together.
+* **Open question:** how does undoing a year plan work when the teacher has changed it since, and which dates, to-dos and plans go into each request of a general chat, and which only through a tool?
+* **Found by:** Felix, 2026-12-30
+* **Impact class:** behaviour
