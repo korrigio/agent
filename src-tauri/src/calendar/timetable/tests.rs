@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use tempfile::TempDir;
 
+use super::super::changes::AS_FORMAT_7;
 use super::*;
 use crate::calendar::FORMAT;
 use crate::files::{Class, ClassKind, Colour};
@@ -442,6 +443,7 @@ fn a_calendar_of_format_3_gets_the_next_format_and_goes_on() {
     drop(calendar);
     let store = Connection::open(data.path().join("calendar.db")).unwrap();
     assert_eq!(format_of(&store), FORMAT);
+    store.execute_batch(AS_FORMAT_7).unwrap();
     store
         .execute_batch("DROP TABLE chosen; DROP TABLE plans; DROP TABLE sequences; DROP TABLE plan_calls; DROP TABLE todos; DROP TABLE todo_changes; PRAGMA user_version = 3;")
         .unwrap();

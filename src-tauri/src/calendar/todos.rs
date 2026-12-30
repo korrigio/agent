@@ -6,15 +6,14 @@
 
 use std::collections::HashMap;
 
-use rusqlite::types::Type as Column;
 use rusqlite::{Connection, OptionalExtension, Row, params};
-use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
+use super::changes::{self, Change, Numbered, Recorded};
 use super::prepared::Part;
 use super::timetable::{self, Lesson, LessonState};
-use super::{Calendar, Day, FederalState};
+use super::{AgentCall, Calendar, Day, FederalState};
 use crate::files::Problem;
 use crate::one_line;
 
@@ -99,16 +98,17 @@ pub struct Todos {
     pub all: Vec<ListedTodo>,
 }
 
-/// One thing that the agent wants to do with the to-dos of its chat.
+/// One thing that the agent wants to do with the to-dos that it reaches.
 #[derive(Clone, Debug)]
 pub enum TodoWish {
     /// Enters one, or puts it in place of another one.
     Write {
         replaces: Option<u32>,
+        class: Option<u32>,
         text: String,
         day: Option<String>,
         /// It belongs to the first lesson of the class on this day, or to none. If the agent does not say it, one that is changed
-        /// keeps its lesson as long as its day stays.
+        /// keeps its lesson as long as its day and its class stay.
         with_lesson: Option<bool>,
     },
     Tick {
@@ -120,19 +120,11 @@ pub enum TodoWish {
     },
 }
 
-/// What the agent has changed with one call.
-#[derive(Clone, Debug, PartialEq)]
-pub struct TodoChange {
-    pub id: u32,
-    pub before: Vec<Todo>,
-    pub after: Vec<Todo>,
-}
-
 /// Why the agent has changed nothing at all.
 #[derive(Debug, PartialEq)]
 pub enum TodosNotChanged {
     Wrong(String),
-    /// The chat has none with this number, or not any more.
+    /// The agent reaches none with this number, or not any more.
     Gone(u32),
     /// It is there like this already.
     Known(Box<Todo>),
@@ -236,25 +228,21 @@ impl Calendar {
         })
     }
 
-    /// Does everything that the agent wants with one call, or nothing. It reaches only the to-dos of the class of its chat, and in a
-    /// chat without a class those that have none. Done again after a crash, it changes nothing more.
+    /// Does everything that the agent wants with one call, or nothing. Done again after a crash, it changes nothing more.
     pub fn change_todos(
         &self,
-        (chat, call): (&str, &str),
-        class: Option<u32>,
+        by: &AgentCall,
         state: Option<FederalState>,
         wishes: &[TodoWish],
-    ) -> Result<Result<TodoChange, TodosNotChanged>, Problem> {
+    ) -> Result<Result<Change<Todo>, TodosNotChanged>, Problem> {
         self.with(|store| {
-            let change = store.transaction()?;
-            let known = "SELECT id, before, after FROM todo_changes WHERE chat = ? AND call = ?";
-            let known = change.query_row(known, [chat, call], recorded);
-            if let Some(known) = known.optional()? {
-                return Ok(Ok(known));
+            let store = store.transaction()?;
+            if let Some(done) = changes::done(&store, by)? {
+                return Ok(Ok(done));
             }
             let (mut before, mut after) = (Vec::new(), Vec::new());
             for wish in wishes {
-                match fulfil(&change, class, state, wish)? {
+                match fulfil(&store, by, state, wish)? {
                     Ok((old, new)) => {
                         before.extend(old);
                         after.extend(new);
@@ -263,11 +251,9 @@ impl Calendar {
                     Err(reason) => return Ok(Err(reason)),
                 }
             }
-            let query = "INSERT INTO todo_changes (chat, call, class, before, after) VALUES (?, ?, ?, ?, ?) RETURNING id";
-            let values = params![chat, call, class, to_json(&before), to_json(&after)];
-            let id = change.query_row(query, values, |row| row.get(0))?;
-            change.commit()?;
-            Ok(Ok(TodoChange { id, before, after }))
+            let change = changes::note(&store, by, before, after)?;
+            store.commit()?;
+            Ok(Ok(change))
         })
     }
 
@@ -289,7 +275,7 @@ impl Calendar {
             for before in undone.before {
                 insert(&change, before.details, before.place)?;
             }
-            change.execute("DELETE FROM todo_changes WHERE id = ?", [id])?;
+            changes::remove::<Todo>(&change, id)?;
             change.commit()?;
             Ok(true)
         })
@@ -301,12 +287,12 @@ type Fulfilled = (Option<Todo>, Option<Todo>);
 
 fn fulfil(
     store: &Connection,
-    class: Option<u32>,
+    by: &AgentCall,
     state: Option<FederalState>,
     wish: &TodoWish,
 ) -> Result<Result<Fulfilled, TodosNotChanged>, Problem> {
     let own = |id: u32| {
-        let known = todo(store, id)?.filter(|known| known.details.class == class);
+        let known = todo(store, id)?.filter(|known| by.reaches(known.details.class));
         Ok::<_, Problem>(known.ok_or(TodosNotChanged::Gone(id)))
     };
     let (known, details) = match wish {
@@ -338,6 +324,7 @@ fn fulfil(
         }
         TodoWish::Write {
             replaces,
+            class,
             text,
             day,
             with_lesson,
@@ -347,6 +334,7 @@ fn fulfil(
                 Some(Ok(known)) => Some(known),
                 None => None,
             };
+            let class = *class;
             let details = TodoDetails {
                 class,
                 text: text.clone(),
@@ -357,7 +345,10 @@ fn fulfil(
                 Ok(details) => details,
                 Err(wrong) => return Ok(Err(TodosNotChanged::Wrong(wrong))),
             };
-            let before = known.as_ref().and_then(|known| known.details.due.clone());
+            let before = known
+                .as_ref()
+                .filter(|known| known.details.class == class)
+                .and_then(|known| known.details.due.clone());
             if let (None, Some(due), Some(before)) = (with_lesson, &mut details.due, before)
                 && due.day == before.day
             {
@@ -527,62 +518,40 @@ fn remove(store: &Connection, id: u32) -> Result<bool, Problem> {
     Ok(store.execute("DELETE FROM todos WHERE id = ?", [id])? > 0)
 }
 
-fn to_json(todos: &[Todo]) -> String {
-    serde_json::to_string(todos).expect("a to-do can always be written")
+/// The change, if the to-dos are still as the agent left them with it.
+fn undoable(store: &Connection, id: u32) -> Result<Option<Change<Todo>>, Problem> {
+    changes::undoable(store, id, todos(store)?)
 }
 
-fn recorded(row: &Row) -> rusqlite::Result<TodoChange> {
-    fn list<T: DeserializeOwned>(row: &Row, column: usize) -> rusqlite::Result<T> {
-        let text: String = row.get(column)?;
-        serde_json::from_str(&text).map_err(|error| {
-            rusqlite::Error::FromSqlConversionFailure(column, Column::Text, Box::new(error))
-        })
+impl Recorded for Todo {
+    const TABLE: &'static str = "todo_changes";
+
+    fn is_right(change: &Change<Self>) -> bool {
+        change.before.iter().chain(&change.after).all(is_right)
     }
-    Ok(TodoChange {
-        id: row.get(0)?,
-        before: list(row, 1)?,
-        after: list(row, 2)?,
-    })
 }
 
-/// The change, if everything that came from it is unchanged and nobody has entered again what would come back.
-fn undoable(store: &Connection, id: u32) -> Result<Option<TodoChange>, Problem> {
-    let query = "SELECT id, before, after FROM todo_changes WHERE id = ?";
-    let change = store.query_row(query, [id], recorded).optional()?;
-    let Some(change) = change else {
-        return Ok(None);
-    };
-    let all = todos(store)?;
-    let is_after = |todo: &Todo| change.after.iter().any(|after| after.id == todo.id);
-    let (left, others): (Vec<_>, Vec<_>) = all.into_iter().partition(is_after);
-    let is_there_again =
-        |before: &Todo| (others.iter()).any(|other| other.details.is_double(&before.details));
-    let is_possible = left.len() == change.after.len() && !change.before.iter().any(is_there_again);
-    Ok(is_possible.then_some(change))
+impl Numbered for Todo {
+    fn number(&self) -> u32 {
+        self.id
+    }
+
+    fn is_double(&self, other: &Self) -> bool {
+        self.details.is_double(&other.details)
+    }
 }
 
-/// What belongs to the class beside its to-dos, which go with its preparations, see `prepared::forget`.
-pub(super) fn forget(store: &Connection, class: u32) -> Result<(), Problem> {
-    store.execute("DELETE FROM todo_changes WHERE class = ?", [class])?;
-    Ok(())
-}
-
-pub(super) fn forget_chat(store: &Connection, chat: &str) -> Result<(), Problem> {
-    store.execute("DELETE FROM todo_changes WHERE chat = ?", [chat])?;
-    Ok(())
+/// Whether the app would have stored it like this.
+fn is_right(todo: &Todo) -> bool {
+    todo.details.clone().checked().as_ref() == Ok(&todo.details)
 }
 
 /// Fails if there is something that the app would not have stored like this.
 pub(super) fn check(store: &Connection) -> Result<(), Problem> {
-    let is_right = |todo: &Todo| todo.details.clone().checked().as_ref() == Ok(&todo.details);
     // One whose lesson the app does not understand looks like one without a lesson.
     let unknown = "SELECT count(*) FROM todos WHERE kind NOT IN ('weekly', 'program')";
     let unknown: u32 = store.query_row(unknown, [], |row| row.get(0))?;
-    let mut changes = store.prepare("SELECT id, before, after FROM todo_changes")?;
-    let changes = changes.query_map([], recorded)?;
-    let changes: Vec<TodoChange> = changes.collect::<Result<_, _>>()?;
-    let recorded = (changes.iter()).flat_map(|change| change.before.iter().chain(&change.after));
-    match unknown == 0 && todos(store)?.iter().chain(recorded).all(is_right) {
+    match unknown == 0 && todos(store)?.iter().all(is_right) {
         true => Ok(()),
         false => Err(Problem::CalendarUnavailable),
     }

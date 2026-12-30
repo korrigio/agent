@@ -496,6 +496,7 @@ test("the first start explains the app and leads to the first class", async () =
       /Dort und in den Unterordnern liest .* Andere Ordner kann er nicht öffnen\. Klassenlisten, Noten und Schülerarbeiten gehören deshalb nicht/,
       /400 Tage/,
       /bei OpenAI .* bei Google .* die Termine daraus, was du dafür zu erledigen hast, die Stunden der Klasse mit dem, was du über sie schreibst/,
+      /In einem Chat ohne Klasse gehören dazu die Namen, Termine, Stunden und Schuljahrespläne aller deiner Klassen und Bereiche/,
     ]
   ) {
     expect(page()).toMatch(fact);
@@ -986,9 +987,11 @@ test("the start page begins a chat in the chosen class or in none", async () => 
   expect(document.querySelector("select")).toBeNull();
   // With several classes the app does not guess.
   expect(classMenu().ariaLabel).toBe("Klasse: Ohne Klasse");
-  screen.getByText(/^Ohne Klasse kommt der Agent nur an Dateien, die du hier hinzufügst/);
+  screen.getByText(
+    /^Ohne Klasse kümmert sich der Agent um alle Klassen und Bereiche.*Dafür geht an die KI, was davon in der App steht, auch deine Stunden\. An Dateien kommt er nur/,
+  );
   chooseClass("10c Mathe");
-  expect(screen.queryByText(/^Ohne Klasse kommt/)).toBeNull();
+  expect(screen.queryByText(/^Ohne Klasse kümmert/)).toBeNull();
   fireEvent.change(screen.getByLabelText("Nachricht"), { target: { value: "Los." } });
   // Both stay while the teacher looks at something else.
   await click("Einstellungen");
@@ -1015,6 +1018,7 @@ test("the start page begins a chat in the chosen class or in none", async () => 
   await click("Senden");
   await screen.findByText("Gesagt in Chat 2");
   expect(heading()).toBe("Ohne Klasse");
+  screen.getByText(/^Hier kümmert sich der Agent um Termine, Schuljahrespläne/);
   expect(called("begin_chat")[1][1]).toMatchObject({ class: null });
 });
 
@@ -2344,6 +2348,7 @@ test("a class can be removed from a chat that got it while it was open", async (
   await vi.waitFor(() => expect(names()).toEqual(["10c Mathe", "Ohne Klasse"]));
   // The chat goes on without a class, so its tab stays.
   expect(heading()).toBe("Ohne Klasse");
+  screen.getByText(/^Hier kümmert sich der Agent um Termine, Schuljahrespläne/);
   screen.getByText("Gesagt in Chat 5");
 });
 

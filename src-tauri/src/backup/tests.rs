@@ -796,6 +796,16 @@ fn refuses_a_database_that_the_app_has_not_written() {
             CALENDAR,
             "INSERT INTO todo_changes (chat, call, before, after) VALUES ('a', 'b', '[]', '{}')".into(),
         ),
+        (
+            CALENDAR,
+            "INSERT INTO changes (chat, call, before, after) VALUES ('a', 'b', '[]',
+                 '[{\"id\":1,\"details\":{\"class\":1,\"kind\":\"exam\",\"title\":\"a\",\"first\":\"bald\",\"last\":\"bald\",\"note\":\"\"}}]')"
+                .into(),
+        ),
+        (
+            CALENDAR,
+            "INSERT INTO plan_changes (chat, call, before, after) VALUES ('a', 'b', '[]', '[]')".into(),
+        ),
         (CALENDAR, "UPDATE sequences SET lessons = 0".into()),
         (CALENDAR, "UPDATE plans SET begins = 'bald'".into()),
     ];
@@ -890,6 +900,9 @@ fn reads_what_older_versions_have_written() {
         )
         .unwrap();
     // There were no lessons yet, and nothing about them.
+    desk.database(CALENDAR)
+        .execute_batch(crate::calendar::AS_FORMAT_7)
+        .unwrap();
     desk.database(CALENDAR)
         .execute_batch(
             "DROP TABLE weekly; DROP TABLE singles; DROP TABLE letters; DROP TABLE source; DROP TABLE kinds;

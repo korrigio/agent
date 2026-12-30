@@ -13,6 +13,7 @@ import type {
 } from "./bindings.ts";
 import { CalendarPage } from "./CalendarPage.tsx";
 import { EventStep } from "./EventStep.tsx";
+import type { NamesInChat } from "./Items.tsx";
 import { useHolidays } from "./useHolidays.ts";
 import type { Timetable } from "./useTimetable.ts";
 
@@ -185,11 +186,11 @@ test("enters a date with a click on its day", async () => {
   fireEvent.click(day("20. Januar 2027").querySelector("button")!);
   const form = screen.getByRole("dialog", { name: "Neuer Termin" });
   expect(field("Tag").value).toBe("2027-01-20");
-  expect(within(form).getByText(/ohne Klasse sieht der Agent nicht/)).toBeTruthy();
+  expect(within(form).getByText(/kennt der Agent nur in einem Chat ohne Klasse/)).toBeTruthy();
   type("Titel", "Schulaufgabe Globus");
   fireEvent.click(screen.getByRole("combobox", { name: "Klasse: Ohne Klasse" }));
   fireEvent.click(screen.getByRole("option", { name: "8b Geografie" }));
-  expect(within(form).queryByText(/ohne Klasse sieht der Agent nicht/)).toBeNull();
+  expect(within(form).queryByText(/kennt der Agent nur in einem Chat ohne Klasse/)).toBeNull();
   type("Beginn, wenn du magst", "08:00");
   type("Ende, wenn du magst", "08:45");
   type("Notiz", "Kapitel 1.7");
@@ -391,23 +392,56 @@ test("what has to be done stands on its day and opens there", async () => {
 
 const globe = event(3, "Globus");
 const moved = event(4, "Globus", { first: "2027-01-20" });
-const step = (before: CalendarEvent | null, after: CalendarEvent | null) =>
-  render(<EventStep kind="eventChange" change={9} before={before} after={after} />).container;
+const step = (before: CalendarEvent[], after: CalendarEvent[], names: NamesInChat = null) => {
+  const ways = { kind: "eventChange" as const, change: 9, before, after, names };
+  return render(<EventStep {...ways} />).container;
+};
 const UNDO = "Rückgängig machen";
 
 test("the chat says what the agent has changed in the calendar", () => {
-  expect(step(null, globe).textContent)
-    .toContain("In den Kalender eingetragen: „Globus“, Mo., 18. Jan. 2027");
-  expect(step(globe, moved).textContent).toContain(
-    "Im Kalender geändert: „Globus“, Mi., 20. Jan. 2027 (vorher: „Globus“, Mo., 18. Jan. 2027)",
+  expect(step([], [globe]).textContent)
+    .toContain("Kalender. Eingetragen: „Globus“, Mo., 18. Jan. 2027");
+  expect(step([globe], [moved]).textContent).toContain(
+    "Kalender. Geändert: „Globus“, Mi., 20. Jan. 2027 (vorher: „Globus“, Mo., 18. Jan. 2027)",
   );
-  expect(step(globe, null).textContent)
-    .toContain("Aus dem Kalender gelöscht: „Globus“, Mo., 18. Jan. 2027");
+  expect(step([globe], []).textContent)
+    .toContain("Kalender. Gelöscht: „Globus“, Mo., 18. Jan. 2027");
+});
+
+test("a long list is folded, and what was changed stands first", async () => {
+  answers = { can_undo_event: true };
+  const others = [1, 2, 3, 4, 5, 6].map((id) => event(10 + id, `Termin ${id}`));
+  const container = step([globe], [moved, ...others]);
+  const lines = () => within(container).getAllByRole("listitem").map((one) => one.textContent);
+  expect(lines()).toHaveLength(5);
+  expect(lines()[0]).toMatch(/^Geändert: „Globus“, Mi/);
+  expect(lines()[1]).toMatch(/^Eingetragen: „Termin 1“/);
+  fireEvent.click(screen.getByRole("button", { name: "2 weitere Einträge anzeigen" }));
+  expect(lines()).toHaveLength(7);
+  fireEvent.click(screen.getByRole("button", { name: "Weniger anzeigen" }));
+  expect(lines()).toHaveLength(5);
+  // One button for all of them.
+  expect(await screen.findAllByRole("button", { name: UNDO })).toHaveLength(1);
+});
+
+test("in a chat without a class each date says to what it belongs", () => {
+  const names = new Map([[7, "8b Geografie"]]);
+  const lines = step([], [globe, event(5, "Konferenz", { class: null })], names).textContent;
+  expect(lines).toContain("„Globus“ für 8b Geografie, Mo.");
+  expect(lines).toContain("„Konferenz“ ohne Klasse, Mo.");
+});
+
+test("the page says what the agent knows and that it goes to the AI", async () => {
+  await show();
+  const text = screen.getByText(/^Der Agent kennt die Ferien/).textContent;
+  expect(text).toMatch(
+    /In einem Chat ohne Klasse kennt er die Termine, die Stunden und die Schuljahrespläne aller Klassen und Bereiche und alles, was du zu erledigen hast\. Mit deinen Nachrichten geht das an die KI/,
+  );
 });
 
 test("a change of the agent is taken back once", async () => {
   answers = { can_undo_event: true, undo_event: true };
-  step(null, globe);
+  step([], [globe]);
   fireEvent.click(await screen.findByRole("button", { name: UNDO }));
   await screen.findByText("Rückgängig gemacht.");
   expect(called("undo_event")).toEqual([{ change: 9 }]);
@@ -416,13 +450,13 @@ test("a change of the agent is taken back once", async () => {
 
 test("what somebody has changed since is not taken back", async () => {
   answers = { can_undo_event: false };
-  step(null, globe);
+  step([], [globe]);
   await screen.findByText("Im Kalender steht das inzwischen anders.");
   expect(screen.queryByRole("button")).toBeNull();
   cleanup();
   // The teacher or another chat was faster than the click.
   answers = { can_undo_event: true, undo_event: false };
-  step(null, globe);
+  step([], [globe]);
   fireEvent.click(await screen.findByRole("button", { name: UNDO }));
   await screen.findByText("Im Kalender steht das inzwischen anders.");
 });
@@ -432,7 +466,7 @@ test("a broken calendar is not a change by somebody else", async () => {
     can_undo_event: { kind: "calendarUnavailable" },
     undo_event: { kind: "calendarUnavailable" },
   };
-  step(null, globe);
+  step([], [globe]);
   fireEvent.click(await screen.findByRole("button", { name: UNDO }));
   await screen.findByText(/Der Kalender lässt sich gerade nicht öffnen/);
   expect(screen.queryByText(/inzwischen anders/)).toBeNull();

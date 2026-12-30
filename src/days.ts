@@ -122,6 +122,8 @@ export function nameOfYear(year: string): string {
   return `${begin}/${`${(begin + 1) % 100}`.padStart(2, "0")}`;
 }
 
+/** From the lessons in two weeks. */
+export const lessonsPerWeek = (rate: number) => `${rate / 2}`.replace(".", ",");
 export const lessonsInWords = (count: number) => count === 1 ? "1 Stunde" : `${count} Stunden`;
 
 /** 8:00 */

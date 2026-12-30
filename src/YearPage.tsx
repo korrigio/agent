@@ -24,7 +24,15 @@ import {
   type YearChange_Serialize as YearChange,
   type YearPlan_Serialize as YearPlan,
 } from "./bindings.ts";
-import { dayAndMonth, inWords, lessonsInWords, nameOfYear, shortDay, today } from "./days.ts";
+import {
+  dayAndMonth,
+  inWords,
+  lessonsInWords,
+  lessonsPerWeek,
+  nameOfYear,
+  shortDay,
+  today,
+} from "./days.ts";
 import { DeleteQuestion } from "./DeleteQuestion.tsx";
 import { Wrong } from "./Dialog.tsx";
 import { nameOf } from "./Files.tsx";
@@ -39,9 +47,6 @@ import { YearBand } from "./YearBand.tsx";
 
 /** Lessons in two weeks, see `src-tauri/src/calendar/year.rs`. */
 const MAX_RATE = 40;
-
-/** 2,5 for five lessons in two weeks. */
-const perWeek = (rate: number) => `${rate / 2}`.replace(".", ",");
 
 /** Lessons in two weeks for what the teacher wrote about one. Nothing if it is no whole or half number. */
 function rateFrom(text: string): number | null {
@@ -294,12 +299,15 @@ export function YearPage(
             </p>
           )}
           {begin(
-            "Neuen Vorschlag holen",
-            `Mach mir einen neuen Vorschlag für das Schuljahr ${nameOfYear(year)}.`,
+            "Plan überarbeiten lassen",
+            `Überarbeite meinen Plan für das Schuljahr ${
+              nameOfYear(year)
+            }, damit alles in die Stunden passt.`,
           )}
           <p className="hint">
-            Der Agent kennt diesen Plan in jedem Chat der Klasse. Er ändert ihn nur, wenn du seinem
-            Vorschlag zustimmst.
+            Der Agent kennt diesen Plan in jedem Chat der Klasse und in jedem Chat ohne Klasse. Sag
+            ihm dort, was anders sein soll, und er ändert ihn sofort. Im Chat kannst du das
+            rückgängig machen.
           </p>
           {discarded === plan.number
             ? (
@@ -385,7 +393,7 @@ function Basis({ plan, busy, onRate, onSettings }: {
   onSettings: () => void;
 }) {
   const { hasGap, knownUntil, usual, rate, counted, knowsHolidays } = plan;
-  const known = usual === null ? "" : perWeek(usual);
+  const known = usual === null ? "" : lessonsPerWeek(usual);
   const [text, setText] = useState(known);
   const [isWrong, setIsWrong] = useState(false);
   const isWriting = text.trim() !== known;

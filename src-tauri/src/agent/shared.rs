@@ -370,7 +370,7 @@ impl Agent {
                     | Item::StoredNotes
                     | Item::EventChange { .. }
                     | Item::TodoChange { .. }
-                    | Item::StoredYear
+                    | Item::ChangedYear { .. }
             );
             shared.tell(chat.id, Progress::Item(item));
             if is_seen_elsewhere {

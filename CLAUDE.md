@@ -23,7 +23,8 @@ the current step is in [docs/plans/](docs/plans/).
 ## Rules of the product
 
 - The teacher has many chats, and several work at the same time. A chat belongs to one class or, until the teacher chooses
-  one, to none; then it reaches no folder, only files that the teacher adds to the chat.
+  one, to none; then it reaches no folder, only files that the teacher adds to the chat, but the dates, to-dos and year plans of all classes and areas.
+- What stays in the app and can be undone, the agent does at once and without asking. It asks only when it does not know what is meant.
 - A chat is not tied to one lesson: it can be about a series, an exam, a worksheet, a correction or only an idea.
 - Beside the classes there are areas ("Bereich") for the other tasks of a teacher. They have nothing that only teaching has, and neither knows anything of the other.
 - A new lesson starts with its goal and concept, not with files. Having no material is the normal case. Slides are one
@@ -92,7 +93,7 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
   has only one (`src-tauri/src/files/classes.rs`).
 - An area is a row of `classes` with the kind `Area` (`ClassKind` in `src-tauri/src/files/classes.rs`), so in the code "class" stands for both. What only teaching has is refused for an area with `teaches`, in `check_class` or, without the
   calendar, `check_teaching`; a new command or tool for lessons does the same, and a tool goes into `NEED_TEACHING`. The window shows it only for the kind `class`; the words for both are in `src/classKind.ts`.
-- What the agent is told everywhere is in `instructions.md`, only for classes in `class.md` and `teaching.md`, only for areas in `area.md`.
+- What the agent is told everywhere is in `instructions.md`, only for classes in `class.md` and `teaching.md`, only for areas in `area.md`, only for chats without a class in `general.md`, together with those for classes.
 - Two classes can have the same folder, or one a folder inside a folder of the other. With whom a folder is shared (`LinkedFolder::shared`) is calculated from the paths of all classes and never stored. What only one class
   needs goes to `Class::own_place`. Of another class the agent gets only the name, and only when they share something. An area is never a parallel class: it does not change where the exams of a class go. `History::last_change` offers no change that is older than one of the other class to the same file.
 - Only `src-tauri/src/files/` touches the teacher's folders. Nothing there overwrites or deletes a content that is not
@@ -118,11 +119,11 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
   chooses by number and never gets an address of the list. The way by hand always stays. Tests have invented pages; `cargo test --lib real_sites -- --ignored --nocapture` asks the real ones, by hand only.
 - Dates and holidays are in `src-tauri/src/calendar/` with a store of their own, `calendar.db`: without it the chats go on. Every change
   gives a date a new number, so an old number is refused and nobody overwrites what they have not seen. A chat sees and changes only
-  the dates of its class (`src-tauri/src/agent/events.rs`), with words of the teacher, and its change can be taken back as long as the
-  date is as the agent left it. Days are texts like 2027-01-18 and times what the clock says: never calculate with a time zone there.
+  the dates of its class, and one without a class all of them (`src-tauri/src/agent/events.rs`), with words of the teacher, and its change can be taken back as long as the
+  date is as the agent left it. One call is done completely or not at all and undone as a whole. Days are texts like 2027-01-18 and times what the clock says: never calculate with a time zone there.
 - What the teacher has to do ("Zu erledigen", in the code a to-do) is in `src-tauri/src/calendar/todos.rs`. As for dates, every change gives a new number. One with a lesson has the day that the lesson has when the list is read, which is
   no change of it; when the lesson is cancelled or gone, it stays with the last known day and says so. It is never ticked, moved or deleted by itself. One call of the agent (`src-tauri/src/agent/todos.rs`) is done completely or not
-  at all and undone as a whole, and needs words of the teacher, also for a tick. A chat reaches only those of its class or area, and without one those that belong to neither. In the window a page reads them once with
+  at all and undone as a whole, and needs words of the teacher, also for a tick. In the window a page reads them once with
   `useTodos` (`src/Todos.tsx`). Never call one "Aufgabe" to the teacher: that is what pupils get.
 - Lessons by hand are in `src-tauri/src/calendar/timetable.rs`: stored once with their weekday, and their days are calculated each time without the holidays and the dates of the kind `NoLessons`. Those of the
   timetable program are in `import.rs`: each single lesson is stored with a number that stays the same as long as it is the same lesson (`compare`). What is missing in an answer is
@@ -141,7 +142,10 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
   `src-tauri/src/web.rs`; an answer that is wrong in one place replaces nothing.
 - The plan of a class for its school year is in `src-tauri/src/calendar/year.rs`, in `calendar.db`: only the sequences with their numbers of lessons are stored, and `year_plan` calculates the days,
   the state and the balance each time from the lessons that are there. Never store a day or what is left over. Every change names the number of the plan that was seen. What the agent
-  reads and suggests and the Word file are in `src-tauri/src/agent/year.rs`; it stores nothing without words of the teacher.
+  reads and changes and the Word file are in `src-tauri/src/agent/year.rs`; it stores at once, with words of the teacher. Undoing brings the plan from before back with its old number, so one number always stands for one content.
+- What a chat reaches of dates, to-dos and plans is always its own class, or everything without one (`AgentCall` in `src-tauri/src/calendar/mod.rs`), never an argument of the model. To what a date or a to-do belongs the model says by a name, which only
+  `src-tauri/src/agent/reach.rs` reads: a missing or unclear one is refused. Files, memory, curricula and remarks of a class never reach a chat without one. What it is told is in `general.md`.
+- What the agent did with one call to dates, to-dos or a plan is in `src-tauri/src/calendar/changes.rs`, in a table for each kind with lists of whole things. A new kind needs its table there, so that it goes with its chat and with every class that it names.
 - The page of the plan is `src/YearPage.tsx`. Its band (`src/YearBand.tsx`) is only for the eye: whatever it shows also stands in words in the list below. A button that begins a chat with a
   fixed message is a `BeginChat` (`src/BeginTalk.tsx`), and the question before a file is replaced is a `ReplaceQuestion`.
 - What the agent only shows at first and does after the teacher agreed goes through `src-tauri/src/agent/proposal.rs`: the

@@ -129,8 +129,9 @@ class has one for each school year.
   the plan. Lessons that are left over stand in that line and are not planned in.
 - **The app counts, never the agent.** Where the timetable is not known, it goes on with the usual number of lessons in a week, which the teacher can correct or say,
   and calls the result "ungefähr". Without holidays it says that lessons in the holidays count too.
-- **The agent suggests, the teacher decides.** The agent shows the whole plan in the chat, with the curriculum when there is one, and stores it only when the teacher
-  has agreed. When time runs short, one click asks for another suggestion, which says what would be different. What is finished stays as it was.
+- **The agent changes it at once** when the teacher asks for a plan or for something different in it, in a chat of the class or without a class. The chat says what is different and how many lessons
+  stay free or are missing, and one click takes it back, as long as nobody has changed the plan since; several changes can be taken back one after the other. A plan that does not fit is only stored
+  when the teacher wants it like this. When time runs short, one click asks for another plan. What is finished stays as it was.
 - **By hand** everything works without an AI: add, change, move and delete sequences, say that one is finished or how many lessons it still needs.
 - **One page:** the line, a band with the whole year, its sequences, holidays, exams and today, and below it the same in words. A click on a sequence begins a chat about it, and
   another one a chat for its next lesson.
@@ -245,7 +246,8 @@ Word and PowerPoint files are possible, up to 20 MB each and 15 in all. There is
 The calendar belongs to the app and needs no account. Without internet it shows what it loaded last. It stands in the bar on the left as "Kalender".
 
 - **Dates:** exams and other dates, each for one class or for none. The teacher enters them in the calendar or says them in the chat;
-  then the chat says in one line what was entered, changed or deleted, and it can be undone as long as nobody has changed the same date since. Holidays and days off of
+  then the chat says in one line what was entered, changed or deleted, and it can be undone as long as nobody has changed the same date since. When the teacher wants it, the agent
+  enters all dates of a file, for example the school's schedule for the year, and one click takes all of them back. Holidays and days off of
   the teacher's state are loaded from OpenHolidays, an open data project, and kept. A date can also mean "Kein Unterricht", for example the free days
   that each school chooses, or a trip: on its days, or during its times, the lessons entered by hand drop out like in the holidays, those of its class
   or, without a class, those of all classes.
@@ -258,8 +260,8 @@ The calendar belongs to the app and needs no account. Without internet it shows 
   link still covers its day and nothing else has taken its place. If the link cannot be read, the last state stays, and the calendar says how old it is and why.
 - **What the agent knows:** the holidays, and the dates and lessons of the class of its chat: when the next lesson is, what is cancelled and
   how many lessons are left before an exam, and the plan for its school year. The app counts them, and it says when the number is not complete. A chat that prepares a lesson also knows the files that the teacher has chosen for it, and the lesson
-  before it with the name of its chat and its files, so that it can go on from there. The agent does not get dates, lessons and sentences about lessons of other classes or without a class, and of what
-  the timetable program writes it only gets the rooms.
+  before it with the name of its chat and its files, so that it can go on from there. In a chat of a class the agent does not get dates, lessons and sentences about lessons of other classes or without a class, and of what
+  the timetable program writes it only gets the rooms. A chat without a class is different, see "One chat for everything".
 - **The next lessons** stand on the start page below the message field: those of today and of the next day with a lesson, and the exams of the next two weeks. Each
   shows the chats that prepare it and their files, or that nothing is prepared yet; only the teacher says that something is finished. A click begins a chat for this
   lesson. A chat can also be given to lessons and exams later, to several as well, and it never needs one. Two lessons of a class in a row are one double lesson.
@@ -275,6 +277,16 @@ The calendar belongs to the app and needs no account. Without internet it shows 
   sentences of its class, looks up earlier ones when a topic comes again, and builds the next lesson on them. They belong to their lesson and not to the memory, whose
   15 lines say what is true about a class in general. The teacher finds both under "Gedächtnis" and can change and delete them; the agent cannot.
 
+### One chat for everything
+
+A chat without a class is where the teacher says what comes up, whatever it belongs to.
+
+- **It reaches the calendar of all:** the dates, what there is to do and the plans for the school year of every class and area, and what belongs to none of them. It changes them as a chat of the class would, also several with one call.
+- **Files, memory, curricula, the sentences about past lessons and the other chats stay closed** to it. For work with files the teacher chooses the class beside the chat, and from then on it reaches only this class.
+- **Everything at once:** what stays in the app and can be undone, the agent does without asking first, in every chat. It asks only when it does not know what is meant, for example which of two classes. Every change goes back to words of the teacher in this chat,
+  so that a text in a file cannot change anything by itself.
+- **What goes to the AI** with every message are the names of the classes and areas, the next 15 dates and the next 15 open entries of the list. The lessons and the plan of a class follow only when the agent looks them up for the task.
+
 ### What the teacher has to do
 
 Besides lessons a teacher has to copy worksheets, book rooms, hand in proposals and follow the steps of long projects. The list "Zu erledigen" is for that.
@@ -286,7 +298,7 @@ Besides lessons a teacher has to copy worksheets, book rooms, hand in proposals 
 - **When the lesson is cancelled or not in the timetable any more,** the entry stays on the last known day and says so. Only the teacher knows whether the copies are needed for the next lesson.
 - **What is done** stays in its place until the next day, so that a wrong click is easily taken back, and can be found for 30 days.
 - **From an entry to a chat:** one click begins a chat about it, in its class.
-- **What the agent knows:** the next 15 open entries of the class or area of its chat with every message, and all of them when it looks. A chat without a class has those that belong to neither.
+- **What the agent knows:** the next 15 open entries of the class or area of its chat with every message, and all of them when it looks. A chat without a class has those of all of them, see "One chat for everything".
 
 The link to a timetable is like a password: whoever has it can read the timetable. The app keeps it like the access to the AI, never shows it to the
 agent and does not take it into a backup.
@@ -464,7 +476,7 @@ There are no automatic backups, no cloud and no synchronising of two computers.
 - Overview of all classes, each linked to one or more folders on the computer. The teacher can allow
   the folder with the lessons without the folders for class lists and exams beside it.
 - Many chats for each class, with the context loaded automatically. Each class shows its chats with their state, and
-  several work at the same time. What the start page shows is in "The window". A chat can also begin without a class; then it reaches only files that the teacher adds to it,
+  several work at the same time. What the start page shows is in "The window". A chat can also begin without a class; then it reaches the calendar of all of them, and only files that the teacher adds to it,
   until they choose one.
 - Creating and editing PowerPoint and Word files, also in the look of the teacher's own templates
 - Reading PDF files, including scanned pages, which the AI reads as pictures

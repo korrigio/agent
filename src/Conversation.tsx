@@ -151,6 +151,7 @@ export function Conversation(
     positions,
     onItems,
     classId,
+    classNames,
     kind,
     onOpenFile,
     feedback,
@@ -165,6 +166,8 @@ export function Conversation(
     onItems: (chat: number, items: Item[]) => void;
     /** The class whose files these are. */
     classId: number | null;
+    /** Those of all classes and areas. */
+    classNames: ReadonlyMap<number, string>;
     /** What this class is. */
     kind?: ClassKind;
     onOpenFile: OpenFile;
@@ -374,6 +377,7 @@ export function Conversation(
           items={items ?? []}
           isWorking={Boolean(live)}
           kind={kind}
+          names={classId === null ? classNames : null}
           feedback={{ chat, ...feedback }}
           readsAloud={{
             item: heard?.item ?? null,

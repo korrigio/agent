@@ -21,6 +21,7 @@ mod passages;
 mod pdfs;
 mod places;
 mod proposal;
+mod reach;
 mod report;
 mod save;
 mod search;
@@ -79,13 +80,14 @@ pub use show::{Comparison, Content, Document, Drawing, DrawnPage, Unshown};
 pub(crate) use store::FORMAT as CHATS_FORMAT;
 use store::{Chat, Contents, Enclosed, Step, WorkFile, short_name};
 pub use templates::{ENDINGS as TEMPLATE_ENDINGS, Template, TemplateKind, TemplateProblem};
+use tools::BelongsTo;
 pub use upcoming::{
     ChosenFile, Mark, MarkedDates, MarkedWeek, Preparation, Readiness, SavedFile, Situation,
     Upcoming,
 };
-pub use year::{BeforeSuggestion, SavedYear, SchoolYear, SuggestedSequence, YearSuggestion};
+pub use year::{ChangedSequence, SavedYear, SchoolYear, SequenceBefore, YearDifference};
 
-/// For a class and for a chat without one. Always complete: the model has to know how to plan before its first answer, and also after a long chat was shortened.
+/// For a class. Always complete: the model has to know how to plan before its first answer, and also after a long chat was shortened.
 /// What it needs only for making documents is in `workspace/office/` and is read before the first file.
 const INSTRUCTIONS: &str = concat!(
     include_str!("instructions.md"),
@@ -101,6 +103,17 @@ const INSTRUCTIONS_FOR_AREA: &str = concat!(
     include_str!("area.md")
 );
 
+/// For a chat without a class: how to teach, and what it reaches of all classes and areas.
+const INSTRUCTIONS_WITHOUT_CLASS: &str = concat!(
+    include_str!("instructions.md"),
+    "\n",
+    include_str!("class.md"),
+    "\n",
+    include_str!("teaching.md"),
+    "\n",
+    include_str!("general.md")
+);
+
 /// A longer text of the teacher becomes a file in the working folder, so that it never has to be shortened.
 const MAX_MESSAGE_CHARS: usize = 20_000;
 
@@ -114,10 +127,8 @@ const CUT_OFF: &str = "Your last answer was too long and is lost. Work in smalle
 and texts in several parts.";
 const SEARCH_OFF: &str = "Web search is not available with the teacher's account. Go on without it, and say so \
 where it matters. Do not guess what you would have looked up.";
-const WITHOUT_CLASS: &str = "It belongs to no class yet, so there is no folder of the teacher: you can neither list \
-nor open their files nor save nor enter dates in their calendar. What they have to do and what belongs to no class you can enter with `enter_todos`. Everything else works: talking, planning, the web, pictures, Python, your working \
-folder and the files that the teacher adds to the chat. When a task needs a file of the teacher, or when they want to have a file, tell them to choose the class or the area on the \
-left beside this chat. Do not ask for a class otherwise.";
+const WITHOUT_CLASS: &str =
+    "It belongs to no class and no area, see \"This chat belongs to no class\".";
 /// For the chat and for documents. What the teacher has chosen comes before it.
 const WORDING: &str = "This is for your messages and for every document. When the teacher wants another form in this \
 chat, use that one. Existing texts and quotes keep their wording when you work on such a file. Do not talk about this \
@@ -273,12 +284,13 @@ pub enum Item {
     },
     /// The last suggestion is in the memory now.
     StoredNotes,
-    /// The agent has changed the calendar: a date without `before` is new, and one without `after` is gone.
+    /// The agent has changed the calendar with one call. Each date in `before` was replaced by the one at the same place in `after`, or is
+    /// gone if there is none. The others in `after` are new.
     EventChange {
         /// With this number it can be taken back.
         change: u32,
-        before: Option<Box<CalendarEvent>>,
-        after: Option<Box<CalendarEvent>>,
+        before: Vec<CalendarEvent>,
+        after: Vec<CalendarEvent>,
     },
     /// The agent has changed what the teacher has to do, with one call. Those only in `after` are new, and those only in `before` are
     /// gone. One that was changed is in both, at the same place, and has another number.
@@ -288,9 +300,16 @@ pub enum Item {
         before: Vec<Todo>,
         after: Vec<Todo>,
     },
-    /// A plan for a school year, which waits until the teacher agrees.
-    SuggestedYear(YearSuggestion),
-    /// The last suggestion is the plan now.
+    /// The agent has changed the plan of this class for a school year.
+    ChangedYear {
+        /// With this number it can be taken back.
+        change: u32,
+        class: u32,
+        difference: YearDifference,
+    },
+    /// Only in chats from before version 1.4: a plan that waited until the teacher agreed.
+    SuggestedYear(YearDifference),
+    /// Only there too: it became the plan.
     StoredYear,
     /// The agent makes a document in the look of this template.
     UsedTemplate {
@@ -861,7 +880,7 @@ impl Agent {
     }
 
     /// What is the same in every chat, and then what the agent has to know about this one. Nothing from another class, except the name of
-    /// one that shares a folder with this one.
+    /// one that shares a folder with this one. A chat without a class learns the names of all.
     async fn instructions(&self, chat: &Chat, class: Option<&Class>) -> Result<String, Pause> {
         let about = match class {
             Some(class) => {
@@ -888,7 +907,10 @@ impl Agent {
                     folders.join(", ")
                 )
             }
-            None => WITHOUT_CLASS.into(),
+            None => {
+                let classes = self.files.with(|files| files.classes()).await?;
+                format!("{WITHOUT_CLASS} {}", reach::all_names(&classes))
+            }
         };
         let state = self.settings().state;
         let (today, notes, curricula, templates) = self.store(|store| {
@@ -908,9 +930,10 @@ impl Agent {
         let notes = notes::describe(&notes);
         let wording = self.wording();
         let events = self.next_events(chat).await?;
-        let general = match chat.is_area {
-            true => INSTRUCTIONS_FOR_AREA,
-            false => INSTRUCTIONS,
+        let general = match chat.belongs_to() {
+            BelongsTo::Class => INSTRUCTIONS,
+            BelongsTo::Area => INSTRUCTIONS_FOR_AREA,
+            BelongsTo::Nothing => INSTRUCTIONS_WITHOUT_CLASS,
         };
         Ok(format!(
             "{general}\n# This chat\n\nToday is {today}. {about}\n\n# Groups of people\n\n{wording}\n\n# The calendar when this work began\n\n{events}\n\n# Your notes when this work began\n\n{notes}{curricula}{templates}"
@@ -975,7 +998,7 @@ impl Agent {
         stop: &CancellationToken,
     ) -> Result<Round, Pause> {
         let tools = match request {
-            None => tools::tools(chat.is_area),
+            None => tools::tools(chat.belongs_to()),
             Some(_) => Vec::new(),
         };
         let mut waits = self.limits.waits.iter();

@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use super::store::{Chat, Work};
-use super::tools::{Done, tools};
+use super::tools::{BelongsTo, Done, tools};
 use super::{Agent, Item, Pause};
 use crate::ai::{Choice, Message, ToolResult};
 use crate::feedback::{Feedback, FeedbackKind, FeedbackProblem, MAX_MESSAGE, Sender};
@@ -165,8 +165,8 @@ fn facts(choice: Choice, work: &Work, steps: &[String]) -> String {
 /// The names of the last tools, the oldest first, and in brackets what went wrong. Nothing of their results, which can have names
 /// and texts in them.
 fn last_steps(messages: &[Message]) -> Vec<String> {
-    // All that there are: an area only gets some of them.
-    let known = tools(false);
+    // All that there are: an area only gets some of them. Their names are the same everywhere.
+    let known = tools(BelongsTo::Class);
     let results = messages.iter().rev().filter_map(|message| match message {
         Message::ToolResult(result) => Some(result),
         _ => None,
@@ -273,7 +273,7 @@ mod tests {
         let work = DOCUMENTS
             .iter()
             .map(|ending| (format!("a.{ending}"), WorkFile::new(String::new(), 0, None)));
-        let longest = tools(false)
+        let longest = tools(BelongsTo::Class)
             .into_iter()
             .map(|tool| tool.name)
             .max_by_key(String::len);

@@ -65,19 +65,53 @@ fn titles(calendar: &Calendar) -> Vec<String> {
     events.map(|event| event.details.title).collect()
 }
 
-/// What the agent does with a call in the chat "chat".
+/// A change of a single date.
+#[derive(Clone, Debug, PartialEq)]
+struct EventChange {
+    id: u32,
+    before: Option<CalendarEvent>,
+    after: Option<CalendarEvent>,
+}
+
+/// What the agent does with a call in a chat of the class: it enters a date, changes one, or deletes one.
 fn agent(
     calendar: &Calendar,
     call: &str,
     replaces: Option<u32>,
     details: Option<EventDetails>,
 ) -> Result<EventChange, NotChanged> {
-    let by = AgentCall {
-        chat: "chat",
-        call,
-        class: CLASS,
+    one(calendar, by("chat", call, Some(CLASS)), replaces, details)
+}
+
+fn by<'a>(chat: &'a str, call: &'a str, class: Option<u32>) -> AgentCall<'a> {
+    AgentCall { chat, call, class }
+}
+
+fn one(
+    calendar: &Calendar,
+    by: AgentCall,
+    replaces: Option<u32>,
+    details: Option<EventDetails>,
+) -> Result<EventChange, NotChanged> {
+    let change = match details {
+        Some(details) => {
+            let wish = DateWish { replaces, details };
+            calendar.enter(&by, vec![wish]).unwrap()?.change
+        }
+        None => {
+            let dates = replaces.into_iter().collect();
+            calendar.delete_all(&by, &dates).unwrap()?
+        }
     };
-    calendar.change(&by, replaces, details).unwrap()
+    let only = |list: Vec<CalendarEvent>| {
+        assert!(list.len() < 2);
+        list.into_iter().next()
+    };
+    Ok(EventChange {
+        id: change.id,
+        before: only(change.before),
+        after: only(change.after),
+    })
 }
 
 #[test]
@@ -187,7 +221,7 @@ fn nobody_overwrites_a_change_that_they_have_not_seen() {
     assert_eq!(calendar.delete(first), Err(Problem::EventChanged));
     assert_eq!(
         agent(&calendar, "1", Some(first), None),
-        Err(NotChanged::Gone(now.clone()))
+        Err(NotChanged::Gone(first, now.clone()))
     );
     assert_eq!(
         calendar.write(None, details("", "2027-01-18")),
@@ -292,12 +326,8 @@ fn a_call_that_is_done_again_changes_nothing_more() {
     assert_eq!(all(&calendar), []);
 
     // The same number of a call in another chat is another call.
-    let by = AgentCall {
-        chat: "another",
-        call: "1",
-        class: CLASS,
-    };
-    let other = calendar.change(&by, None, Some(exam())).unwrap();
+    let other = by("another", "1", Some(CLASS));
+    let other = one(&calendar, other, None, Some(exam()));
     assert_ne!(other.unwrap().id, entered.id);
     assert_eq!(all(&calendar).len(), 1);
 }
@@ -311,7 +341,7 @@ fn the_agent_enters_nothing_twice() {
         note: "Noch einmal".into(),
         ..details("globus", "2027-01-18")
     };
-    let refused = Err(NotChanged::Known(Box::new(known.clone())));
+    let refused = Err(NotChanged::Known(vec![known.clone()]));
     assert_eq!(agent(&calendar, "1", None, Some(double)), refused);
     assert_eq!(agent(&calendar, "2", Some(known.id), Some(exam())), refused);
     // At another time it is something else.
@@ -323,7 +353,7 @@ fn the_agent_enters_nothing_twice() {
     // A date must not become the double of another one either.
     assert_eq!(
         agent(&calendar, "4", Some(known.id), Some(later.clone())),
-        Err(NotChanged::Known(Box::new(all(&calendar)[1].clone())))
+        Err(NotChanged::Known(vec![all(&calendar)[1].clone()]))
     );
     assert_eq!(all(&calendar).len(), 2);
 }
@@ -344,10 +374,113 @@ fn the_agent_reaches_only_the_dates_of_its_class() {
     for event in &foreign {
         for details in [None, Some(exam())] {
             let refused = agent(&calendar, "1", Some(event.id), details);
-            assert_eq!(refused, Err(NotChanged::Gone(vec![own.clone()])));
+            assert_eq!(refused, Err(NotChanged::Gone(event.id, vec![own.clone()])));
         }
     }
     assert_eq!(all(&calendar), before);
+}
+
+/// What a chat without a class does.
+#[test]
+fn without_a_class_the_agent_reaches_all_dates() {
+    let (_data, calendar) = calendar();
+    let of = |class, title: &str| EventDetails {
+        class,
+        ..details(title, "2027-01-18")
+    };
+    for (class, title) in [
+        (Some(CLASS), "Eins"),
+        (Some(OTHER), "Zwei"),
+        (None, "Keins"),
+    ] {
+        calendar.write(None, of(class, title)).unwrap();
+    }
+    let ids: Vec<u32> = all(&calendar).iter().map(|event| event.id).collect();
+    let general = |call, replaces, details| one(&calendar, by("c", call, None), replaces, details);
+    // To another class, and from one to none.
+    general("1", Some(ids[0]), Some(of(Some(OTHER), "Eins"))).unwrap();
+    let moved = general("2", Some(ids[1]), Some(of(None, "Zwei"))).unwrap();
+    general("3", Some(ids[2]), None).unwrap();
+    let now = || -> Vec<_> {
+        let events = all(&calendar).into_iter();
+        events
+            .map(|it| (it.details.class, it.details.title))
+            .collect()
+    };
+    let expected = [(Some(OTHER), "Eins".into()), (None, "Zwei".into())];
+    assert_eq!(now(), expected);
+    assert_eq!(calendar.undo(moved.id), Ok(true));
+    assert_eq!(now()[1], (Some(OTHER), "Zwei".into()));
+}
+
+#[test]
+fn a_list_is_entered_and_taken_back_as_a_whole() {
+    let (_data, calendar) = calendar();
+    calendar.write(None, exam()).unwrap();
+    calendar.write(None, details("Alt", "2027-02-01")).unwrap();
+    let before = titles(&calendar);
+    let [known, old] = all(&calendar).try_into().unwrap();
+    let new = |title: &str, day: &str| DateWish {
+        replaces: None,
+        details: details(title, day),
+    };
+    let replacing = |id, title: &str| DateWish {
+        replaces: Some(id),
+        ..new(title, "2027-02-02")
+    };
+    let enter = |call, wishes| calendar.enter(&by("c", call, Some(CLASS)), wishes).unwrap();
+
+    // A number that is gone refuses everything, also when it was used up by the same call.
+    let gone = enter("1", vec![new("A", "2027-03-01"), replacing(4711, "B")]);
+    let both = vec![known.clone(), old.clone()];
+    assert_eq!(gone, Err(NotChanged::Gone(4711, both)));
+    let twice = enter("1", vec![replacing(old.id, "B"), replacing(old.id, "C")]);
+    assert!(matches!(twice, Err(NotChanged::Gone(id, _)) if id == old.id));
+    assert_eq!(titles(&calendar), before);
+
+    let wishes = vec![
+        new("globus", "2027-01-18"),
+        new("A", "2027-03-01"),
+        replacing(old.id, "Neu"),
+        // It stands twice in the file.
+        new("A", "2027-03-01"),
+    ];
+    let entered = enter("1", wishes).unwrap();
+    assert_eq!(titles(&calendar), ["Globus", "Neu", "A"]);
+    let change = &entered.change;
+    // The one that takes the place of another one comes first.
+    let titles_of = |events: &[CalendarEvent]| -> Vec<String> {
+        events.iter().map(|it| it.details.title.clone()).collect()
+    };
+    assert_eq!(titles_of(&change.before), ["Alt"]);
+    assert_eq!(titles_of(&change.after), ["Neu", "A"]);
+    assert_eq!(titles_of(&entered.known), ["Globus", "A"]);
+    assert_eq!(calendar.undo(change.id), Ok(true));
+    assert_eq!(titles(&calendar), before);
+
+    // What the teacher has changed in one of them keeps all of them.
+    let wishes = vec![new("A", "2027-03-01"), new("B", "2027-03-02")];
+    let change = enter("2", wishes).unwrap().change;
+    calendar
+        .write(Some(change.after[1].id), details("B", "2027-03-03"))
+        .unwrap();
+    assert_eq!(calendar.can_undo(change.id), Ok(false));
+    assert_eq!(calendar.undo(change.id), Ok(false));
+    assert_eq!(titles(&calendar), ["Globus", "Alt", "A", "B"]);
+
+    let ids: BTreeSet<u32> = all(&calendar).iter().map(|event| event.id).collect();
+    let delete = |call, ids: &BTreeSet<u32>| {
+        let change = calendar.delete_all(&by("c", call, Some(CLASS)), ids);
+        change.unwrap()
+    };
+    let more = ids.iter().copied().chain([4711]).collect();
+    assert!(matches!(delete("3", &more), Err(NotChanged::Gone(4711, _))));
+    assert_eq!(all(&calendar).len(), 4);
+    let deleted = delete("3", &ids).unwrap();
+    assert_eq!(all(&calendar), []);
+    assert_eq!(delete("3", &ids).unwrap(), deleted, "done again");
+    assert_eq!(calendar.undo(deleted.id), Ok(true));
+    assert_eq!(all(&calendar).len(), 4);
 }
 
 #[test]

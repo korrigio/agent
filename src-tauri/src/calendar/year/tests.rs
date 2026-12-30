@@ -1,6 +1,7 @@
 //! The plan of a school year: how the lessons are counted, how the class goes through its sequences, and what nobody changes.
 
 use super::super::EventDetails;
+use super::super::changes::AS_FORMAT_7;
 use super::super::timetable::tests::{add, calendar, classes, free, monday};
 use super::super::timetable::{LessonChange, WeeklyDetails, Weeks};
 use super::*;
@@ -860,18 +861,23 @@ fn new_year(sequences: &[(&str, u16, bool)], rate: Option<u8>) -> NewYear {
 }
 
 #[test]
-fn a_suggestion_keeps_what_is_finished_and_is_stored_once() {
+fn the_agent_keeps_what_is_finished_and_stores_a_plan_once() {
     let (_data, calendar) = mondays();
     let now = at("2027-01-11", "07:00");
     let store = |call: &str, seen: Option<u32>, new: &NewYear, now: &Now| {
         let by = AgentCall {
             chat: "chat",
             call,
-            class: 1,
+            class: Some(1),
         };
-        calendar
-            .store_year(&by, now.day, STATE, now, seen, new)
-            .unwrap()
+        match calendar.planned_by(&by).unwrap() {
+            Some(done) => Some(done),
+            None => {
+                let stored = calendar.store_year(&by, (1, now.day), STATE, now, seen, new);
+                stored.unwrap()
+            }
+        }
+        .is_some()
     };
     // The class has done the first one before there was a plan. Its lessons are not those that still come.
     let first = new_year(
@@ -942,7 +948,7 @@ fn a_suggestion_keeps_what_is_finished_and_is_stored_once() {
     calendar.forget_chat("chat").unwrap();
     let left = calendar.with(|store| {
         Ok(
-            store.query_row("SELECT count(*) FROM plan_calls", [], |row| {
+            store.query_row("SELECT count(*) FROM plan_changes", [], |row| {
                 row.get::<_, u32>(0)
             })?,
         )
@@ -951,7 +957,89 @@ fn a_suggestion_keeps_what_is_finished_and_is_stored_once() {
 }
 
 #[test]
-fn refuses_a_suggestion_that_cannot_be_a_plan() {
+fn a_plan_of_the_agent_is_taken_back_until_somebody_changes_it() {
+    let (_data, calendar) = mondays();
+    let now = at("2027-01-11", "07:00");
+    let later = at("2027-01-25", "12:00");
+    // Another class has one too, and nothing here touches it.
+    let foreign = change_of(&calendar, 2, &now, added("Fremd", 7));
+    let store = |call: &str, seen: Option<u32>, new: &NewYear, now: &Now| {
+        let by = AgentCall {
+            chat: "chat",
+            call,
+            class: None,
+        };
+        let stored = calendar.store_year(&by, (1, now.day), STATE, now, seen, new);
+        stored.unwrap().unwrap()
+    };
+    let whole = || {
+        calendar
+            .with(|store| read(store, 1, day("2026-08-01")))
+            .unwrap()
+    };
+    let undo = |change: &Change<RecordedPlan>| {
+        let can = calendar.can_undo_year(change.id).unwrap();
+        assert_eq!(calendar.undo_year(change.id), Ok(can));
+        can
+    };
+
+    // The first plan goes as a whole.
+    let first = new_year(&[("A", 2, false), ("B", 9, false)], Some(3));
+    let entered = store("1", None, &first, &now);
+    assert!(entered.before.is_empty());
+    assert_eq!(entered.new_rate(), Some(3));
+    assert!(undo(&entered));
+    assert_eq!(whole(), None);
+    assert!(!undo(&entered), "only once");
+
+    // Several changes in a row, back to the plan as it was, with what was finished and when.
+    change(&calendar, &now, added("A", 2)).unwrap();
+    change(&calendar, &now, added("B", 9)).unwrap();
+    change(&calendar, &later, YearChange::Finish { position: 0 }).unwrap();
+    let start = whole().unwrap();
+    assert_eq!(start.sequences[0].taken, Some(3));
+    let second = new_year(&[("B", 12, false), ("C", 4, false)], Some(4));
+    let one = store("2", start.number, &second, &later);
+    assert_eq!(one.unfinished().0, [details("B", 9)]);
+    let third = new_year(&[("C", 4, true), ("B", 12, false)], None);
+    let two = store("3", one.outcome().plan.number, &third, &later);
+    assert_eq!(two.new_rate(), None);
+    let over: Vec<bool> = two.unfinished().1.iter().map(|one| one.is_over).collect();
+    assert_eq!(over, [true, false]);
+    assert!(!undo(&one), "the later one comes first");
+    assert!(undo(&two));
+    assert!(undo(&one));
+    assert_eq!(whole(), Some(start.clone()));
+
+    // What the teacher does later stays, also when it is only one word, or nothing at all.
+    let one = store("4", start.number, &second, &later);
+    let noted = SequenceDetails {
+        note: "Buch".into(),
+        ..details("C", 4)
+    };
+    let edit = YearChange::Edit {
+        position: 2,
+        details: noted,
+    };
+    change(&calendar, &later, edit).unwrap();
+    let edited = whole();
+    assert!(!undo(&one));
+    assert_eq!(whole(), edited);
+    let two = store("5", edited.unwrap().number, &third, &later);
+    change(&calendar, &later, YearChange::Discard).unwrap();
+    assert!(!undo(&two));
+    assert_eq!(whole(), None);
+    assert_eq!(plan_of(&calendar, 2, &now), foreign);
+}
+
+fn change_of(calendar: &Calendar, class: u32, now: &Now, wanted: YearChange) -> YearPlan {
+    let changed = calendar.change_year(class, now.day, STATE, now, None, wanted);
+    changed.unwrap();
+    plan_of(calendar, class, now)
+}
+
+#[test]
+fn refuses_a_wish_that_cannot_be_a_plan() {
     let many: Vec<_> = (0..41).map(|_| ("A", 1, false)).collect();
     for (sequences, rate, reason) in [
         (vec![], None, "1 to 40 sequences"),
@@ -994,6 +1082,7 @@ fn a_calendar_without_plans_gets_a_place_for_them() {
     let file = data.path().join("calendar.db");
     let store = Connection::open(&file).unwrap();
     let old = "DROP TABLE plans; DROP TABLE sequences; DROP TABLE plan_calls; DROP TABLE todos; DROP TABLE todo_changes; PRAGMA user_version = 5;";
+    store.execute_batch(AS_FORMAT_7).unwrap();
     store.execute_batch(old).unwrap();
     drop(store);
     let store = super::super::open(&file, &classes(&[1, 2])).unwrap();

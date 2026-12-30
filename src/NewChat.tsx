@@ -240,10 +240,14 @@ export function NewChat(
       <div className="about">
         {classChoice && classId === null && (
           <p>
-            Ohne Klasse kommt der Agent nur an Dateien, die du hier hinzufügst.{" "}
             {classChoice.classes.length > 0
-              ? "Du kannst ihn später zuordnen."
-              : "Mit „Neue Klasse“ wählst du einen Ordner für ihn aus."}
+              ? "Ohne Klasse kümmert sich der Agent um alle Klassen und Bereiche: Sag ihm, was ansteht, " +
+                "und er ändert Termine, Schuljahrespläne und was zu erledigen ist. Dafür geht an die KI, " +
+                "was davon in der App steht, auch deine Stunden. An Dateien kommt er nur, wenn du sie " +
+                "hier hinzufügst. Du kannst den Chat später zuordnen."
+              : "Der Agent trägt ein, welche Termine du hast und was zu erledigen ist. An Dateien kommt " +
+                "er nur, wenn du sie hier hinzufügst. Mit „Neue Klasse“ wählst du einen Ordner für ihn " +
+                "aus."}
           </p>
         )}
         <PlanInUse

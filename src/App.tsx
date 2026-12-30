@@ -847,6 +847,7 @@ export function App() {
         chat={chat}
         reading={reading}
         entry={entry}
+        classNames={classNames}
         place={view}
         positions={positions}
         handOver={{

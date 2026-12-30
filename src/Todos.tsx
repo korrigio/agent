@@ -11,6 +11,7 @@ import {
 import { ClassDot } from "./ClassDot.tsx";
 import { plusDays, shortDay } from "./days.ts";
 import { IconButton } from "./IconButton.tsx";
+import { MoreEntries } from "./MoreEntries.tsx";
 import { explain } from "./problems.ts";
 import { TodoForm } from "./TodoForm.tsx";
 import { useAction, useChanges, useReading } from "./useAction.ts";
@@ -150,20 +151,7 @@ export function Todos({ todos, classes, onAbout }: {
           </section>
         );
       })}
-      {folded > 0 && (
-        <button
-          type="button"
-          className="link"
-          aria-expanded={showsAll}
-          onClick={() => setShowsAll(!showsAll)}
-        >
-          {showsAll
-            ? "Weniger anzeigen"
-            : folded === 1
-            ? "1 weiteren Eintrag anzeigen"
-            : `${folded} weitere Einträge anzeigen`}
-        </button>
-      )}
+      <MoreEntries folded={folded} showsAll={showsAll} onShowAll={setShowsAll} />
       {draft && today !== null && (
         <TodoForm
           isNew={draft.replaces === null}

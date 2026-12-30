@@ -57,7 +57,7 @@ import { ask, NOT_COPIED } from "./problems.ts";
 import { remarkFormulas } from "./remarkFormulas.ts";
 import { type FeedbackOfChat, SuggestedFeedback } from "./SuggestedFeedback.tsx";
 import { SuggestedNotes } from "./SuggestedNotes.tsx";
-import { SuggestedYear } from "./SuggestedYear.tsx";
+import { SuggestedYear, YearStep } from "./YearStep.tsx";
 
 type OpenLink = (address: string) => void;
 /** Nothing in a chat without a class: the app does not know any more where the files are. */
@@ -88,6 +88,7 @@ const STEPS: Record<Step["kind"], LucideIcon> = {
   storedNotes: Brain,
   eventChange: CalendarCheck,
   todoChange: ListTodo,
+  changedYear: CalendarRange,
   suggestedYear: CalendarRange,
   storedYear: CalendarRange,
   searchOff: GlobeOff,
@@ -106,9 +107,13 @@ export type ReadsAloud = {
   onStop: () => void;
 };
 
+/** The names of all classes and areas in a chat that reaches the calendar of all of them, and nothing in all others. */
+export type NamesInChat = ReadonlyMap<number, string> | null;
+
 /** Everything said and done in a chat. */
 export function Items({
   items,
+  names = null,
   isWorking = false,
   kind = "class",
   readsAloud,
@@ -118,6 +123,7 @@ export function Items({
   onOpenLink,
 }: {
   items: Item[];
+  names?: NamesInChat;
   /** The agent has not finished its last answer. */
   isWorking?: boolean;
   /** What the chat belongs to. */
@@ -152,6 +158,7 @@ export function Items({
                   <StepText
                     step={step}
                     kind={kind}
+                    names={names}
                     onOpenFile={onOpenFile}
                     onOpenOutside={onOpenOutside}
                   />
@@ -331,9 +338,10 @@ function withoutRepeats(steps: Step[]): Step[] {
   return steps.filter((step, index) => !same(step, steps[index - 1]));
 }
 
-function StepText({ step, kind, onOpenFile, onOpenOutside }: {
+function StepText({ step, kind, names: ofClasses, onOpenFile, onOpenOutside }: {
   step: Step;
   kind: ClassKind;
+  names: NamesInChat;
   onOpenFile: OpenFile;
   onOpenOutside: OpenOutside;
 }) {
@@ -387,9 +395,11 @@ function StepText({ step, kind, onOpenFile, onOpenOutside }: {
     case "storedNotes":
       return "Gemerkt, wie du es bestätigt hast.";
     case "eventChange":
-      return <EventStep {...step} />;
+      return <EventStep {...step} names={ofClasses} />;
     case "todoChange":
-      return <TodoStep {...step} />;
+      return <TodoStep {...step} names={ofClasses} />;
+    case "changedYear":
+      return <YearStep {...step} names={ofClasses} />;
     case "suggestedYear":
       return <SuggestedYear suggestion={step} />;
     case "storedYear":

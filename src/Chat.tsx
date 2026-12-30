@@ -24,6 +24,7 @@ export function Chat({ chat, entry, kind, handOver, onDeleted, ...conversation }
   positions: Map<number, ReadingPosition>;
   onItems: (chat: number, items: Item[]) => void;
   classId: number | null;
+  classNames: ReadonlyMap<number, string>;
   /** What this class is. An area has no lessons to prepare or to hand over. */
   kind: ClassKind;
   onOpenFile: OpenFile;

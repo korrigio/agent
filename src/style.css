@@ -2551,7 +2551,7 @@ label.finished {
 }
 
 /* What the agent proposes is read like a page, not like a step in passing. A plan can be about several hundred files. */
-:is(.plan-to-tidy, .suggested-notes, .suggested-year) {
+:is(.plan-to-tidy, .suggested-notes, .changed-year) {
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
@@ -2560,15 +2560,15 @@ label.finished {
   color: var(--ink);
 }
 
-:is(.plan-to-tidy, .suggested-notes, .suggested-year) :is(h3, h4) {
+:is(.plan-to-tidy, .suggested-notes, .changed-year) :is(h3, h4) {
   font-size: 1rem;
 }
 
-:is(.plan-to-tidy, .suggested-notes, .suggested-year) h3 {
+:is(.plan-to-tidy, .suggested-notes, .changed-year) h3 {
   line-height: 1.4;
 }
 
-:is(.plan-to-tidy, .suggested-notes, .suggested-year) ul {
+:is(.plan-to-tidy, .suggested-notes, .changed-year) ul {
   padding-left: 1.25rem;
   list-style: disc;
 }
@@ -2589,16 +2589,17 @@ label.finished {
   color: var(--ink-soft);
 }
 
-:is(.plan-to-tidy, .suggested-notes, .suggested-year) small {
+:is(.plan-to-tidy, .suggested-notes, .changed-year) small {
   display: block;
 }
 
-.suggested-year ol {
+.changed-year ol {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  /* What is different stands on the right in up to a few words, which must not push the title together. */
+  grid-template-columns: minmax(0, 1fr) fit-content(45%);
 }
 
-.suggested-year li {
+.changed-year li {
   display: grid;
   grid-template-columns: subgrid;
   grid-column: 1 / -1;
@@ -2607,7 +2608,7 @@ label.finished {
   border-bottom: 1px solid var(--edge);
 }
 
-.suggested-year .amount {
+.changed-year .amount {
   text-align: right;
 }
 

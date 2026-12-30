@@ -169,7 +169,9 @@ export function EventForm(
             sie dort stehen.
           </small>
         )}
-        {draft.class === null && <small>Einen Termin ohne Klasse sieht der Agent nicht.</small>}
+        {draft.class === null && (
+          <small>Einen Termin ohne Klasse kennt der Agent nur in einem Chat ohne Klasse.</small>
+        )}
         <div className="fields">
           <label>
             Tag

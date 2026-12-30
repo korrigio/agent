@@ -111,6 +111,7 @@ test("asks for an AI first and says once where the content goes", async () => {
     /geht an Google: deine Nachrichten.*die Klasse oder den Bereich.*die Termine daraus, was du dafür zu erledigen hast, die Stunden der Klasse/,
   );
   expect(notice).toContain("Suchanfragen im Internet");
+  expect(notice).toContain("Schuljahrespläne aller deiner Klassen und Bereiche");
   expect(notice).toContain("Google berechnet dir");
 
   click("Verstanden");
@@ -137,6 +138,7 @@ test("says what the free plan of Google cannot do", async () => {
   for (
     const part of [
       "die Termine daraus, was du dafür zu erledigen hast, die Stunden der Klasse",
+      "In einem Chat ohne Klasse gehören dazu die Namen, Termine, Stunden",
       "nicht im Internet suchen",
       "Tageslimit",
       "ganze Unterrichtsstunde",

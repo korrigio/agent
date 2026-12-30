@@ -26,7 +26,9 @@ export function LooseChats({ classes, ...props }: { classes: Class[] } & OpenPro
         <NewChatButton classId={null} isHere={chat === null} onGo={onGo} />
       </div>
       <p>
-        Hier kommt der Agent nur an Dateien, die du im Chat hinzufügst, und kann keine speichern.
+        Hier kümmert sich der Agent um Termine, Schuljahrespläne und was zu erledigen ist, für alle
+        Klassen und Bereiche. An Dateien kommt er nur, wenn du sie im Chat hinzufügst, und er kann
+        keine speichern.
       </p>
       {open && <Assign key={open.id} chat={open} classes={classes} />}
       {loose.length > 0 && (

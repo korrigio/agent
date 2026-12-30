@@ -243,6 +243,8 @@ fn commands() -> Builder<tauri::Wry> {
             window::renew_holidays,
             window::can_undo_event,
             window::undo_event,
+            window::can_undo_year,
+            window::undo_year,
             window::read_todos,
             window::write_todo,
             window::delete_todo,

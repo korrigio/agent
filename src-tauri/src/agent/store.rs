@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::report::{FeedbackAnswer, SuggestedFeedback};
-use super::tools::EARLIER;
+use super::tools::{BelongsTo, EARLIER};
 use super::{
     ChatOrigin, Item, MarkedPlace, SEARCH_OFF, SavedFile, SentFile, curricula, notes, search,
     templates, tidy,
@@ -26,7 +26,7 @@ use crate::files::{Class, Problem, Version, is_version, now, version_of, write_w
 use crate::one_line;
 
 /// What `Store::open` makes and converts to.
-pub(crate) const FORMAT: i32 = 13;
+pub(crate) const FORMAT: i32 = 14;
 
 /// Format 1. The current one is made from it step by step, also for a new database.
 const TABLES: &str = "
@@ -158,6 +158,14 @@ impl Chat {
             messages: Vec::new(),
             steps: Vec::new(),
             work: Work::new(),
+        }
+    }
+
+    pub fn belongs_to(&self) -> BelongsTo {
+        match (self.class, self.is_area) {
+            (None, _) => BelongsTo::Nothing,
+            (_, true) => BelongsTo::Area,
+            (_, false) => BelongsTo::Class,
         }
     }
 
@@ -338,6 +346,9 @@ impl Store {
         if format < 13 {
             // Since then a chat can have a message to Felix that the agent suggests. An older app could not read it.
             database.pragma_update(None, "user_version", 13)?;
+        }
+        if format < 14 {
+            database.execute_batch(LISTS_OF_DATES)?;
         }
         let mut store = Self {
             database,
@@ -884,6 +895,19 @@ fn to_format_6(database: &mut Connection) -> Result<(), Problem> {
     change.execute_batch("ALTER TABLE chats DROP COLUMN service; PRAGMA user_version = 6;")?;
     Ok(change.commit()?)
 }
+
+/// Until format 13 a change of the calendar had one date or none on each side. An older app could not read the lists, nor a change of a
+/// plan for the school year.
+const LISTS_OF_DATES: &str = "
+BEGIN;
+UPDATE steps SET item = json_set(
+    item,
+    '$.before', json(iif(json_type(item, '$.before') = 'object', json_array(json_extract(item, '$.before')), '[]')),
+    '$.after', json(iif(json_type(item, '$.after') = 'object', json_array(json_extract(item, '$.after')), '[]'))
+) WHERE json_extract(item, '$.kind') = 'eventChange';
+PRAGMA user_version = 14;
+COMMIT;
+";
 
 /// Until format 11 the marks of ChatGPT for its sources were stored with an answer.
 fn to_format_12(database: &mut Connection) -> Result<(), Problem> {

@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 use time::Weekday;
 
+use super::changes::{self, Change, Recorded};
 use super::prepared::{Now, Part};
 use super::timetable::{self, Free, Lesson, LessonState};
 use super::{AgentCall, Calendar, CalendarEvent, Day, EventKind, FederalState, Holiday, MAX_TITLE};
@@ -48,7 +49,7 @@ CREATE TABLE sequences (
     plan INTEGER NOT NULL, position INTEGER NOT NULL, title TEXT NOT NULL, lessons INTEGER NOT NULL, section TEXT NOT NULL,
     note TEXT NOT NULL, ended TEXT, taken INTEGER, PRIMARY KEY (plan, position)
 );
--- The calls with which the agent has stored a plan, so that doing one again changes nothing.
+-- The calls with which the agent has stored a plan. Since format 8 `plan_changes` has them, see `changes.rs`.
 CREATE TABLE plan_calls (chat TEXT NOT NULL, call TEXT NOT NULL, PRIMARY KEY (chat, call));
 PRAGMA user_version = 6;
 COMMIT;
@@ -95,7 +96,7 @@ pub struct PlannedSequence {
 }
 
 /// Whether everything fits.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Type)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Balance {
     /// Lessons that still come in this school year, without those in which an exam is written.
@@ -199,7 +200,7 @@ pub enum YearChange {
     Discard,
 }
 
-/// What the agent suggests for everything that is not finished yet.
+/// What the agent wants for everything that is not finished yet.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct NewYear {
     pub sequences: Vec<NewSequence>,
@@ -214,7 +215,7 @@ pub struct NewSequence {
 }
 
 /// A plan as it is stored.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct Plan {
     /// Nothing until it is stored.
     number: Option<u32>,
@@ -223,7 +224,16 @@ struct Plan {
     sequences: Vec<Sequence>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+/// A plan as it was before a change of the agent or after it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RecordedPlan {
+    pub class: u32,
+    /// The first day of its school year.
+    pub year: String,
+    plan: Plan,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct Sequence {
     details: SequenceDetails,
     ended: Option<String>,
@@ -263,6 +273,40 @@ struct Following {
     /// So many lessons since then are over, and so many have begun.
     over: usize,
     begun: usize,
+}
+
+impl Change<RecordedPlan> {
+    /// What this change was about: a plan always stands after it.
+    pub fn outcome(&self) -> &RecordedPlan {
+        &self.after[0]
+    }
+
+    /// What was not finished before the change, and what the agent has put in its place.
+    pub fn unfinished(&self) -> (Vec<SequenceDetails>, Vec<NewSequence>) {
+        let before = self.before.first().map(|before| &before.plan);
+        let done = before.map_or(0, Plan::done);
+        let before = before.iter().flat_map(|plan| &plan.sequences[done..]);
+        let after = &self.outcome().plan;
+        let over = after.done();
+        let new = after.sequences.iter().enumerate().skip(done);
+        let new = new.map(|(place, one)| NewSequence {
+            details: one.details.clone(),
+            is_over: place < over,
+        });
+        (
+            before.map(|one| one.details.clone()).collect(),
+            new.collect(),
+        )
+    }
+
+    /// How many lessons in two weeks the plan counts with since this change, if that is new.
+    pub fn new_rate(&self) -> Option<u8> {
+        let before = self.before.first().and_then(|before| before.plan.rate);
+        self.outcome()
+            .plan
+            .rate
+            .filter(|rate| Some(*rate) != before)
+    }
 }
 
 impl SequenceDetails {
@@ -510,6 +554,26 @@ fn saturated(count: usize) -> u16 {
 }
 
 impl Plan {
+    /// Whether the app would have stored it like this.
+    fn is_right(&self) -> bool {
+        let is_moment = |text: &str| {
+            let (day, clock) = text.split_once(' ').unwrap_or((text, "00:00"));
+            Day::parse(day).is_some()
+                && time(Some(clock.into())).is_ok_and(|it| it.as_deref() == Some(clock))
+        };
+        let is_right = |one: &Sequence| {
+            one.details.clone().checked().as_ref() == Ok(&one.details)
+                && one.ended.as_deref().is_none_or(is_moment)
+                && one
+                    .taken
+                    .is_none_or(|taken| (1..=MAX_LESSONS).contains(&taken))
+        };
+        is_moment(&self.begins)
+            && is_rate(self.rate)
+            && self.sequences.len() <= MAX_SEQUENCES
+            && self.sequences.iter().all(is_right)
+    }
+
     /// Lessons count from now on, or from the first day of a school year that has not begun.
     fn new((first, _): (Day, Day), now: &Now) -> Self {
         Self {
@@ -601,7 +665,7 @@ impl Plan {
         }
     }
 
-    /// The same plan with everything that is not finished as the agent suggests it.
+    /// The same plan with everything that is not finished as the agent wants it.
     fn renewed(&self, new: &NewYear, lessons: &Lessons, now: &Now) -> Result<Self, Problem> {
         let mut plan = self.clone();
         plan.rate = new.rate.or(plan.rate);
@@ -874,12 +938,12 @@ impl Calendar {
             let lessons = Lessons::read(&change, class, year, state, plan.rate, now.day)?;
             let of_class = |class| read(&change, class, year.0);
             plan.change(wanted, &lessons, now, of_class)?;
-            write(&change, class, year.0, &plan)?;
+            write(&change, class, year.0, &plan, None)?;
             Ok(change.commit()?)
         })
     }
 
-    /// What the plan would be like with this suggestion. Nothing is stored. The number stays that of the present plan.
+    /// What the plan would be like with this wish of the agent. Nothing is stored. The number stays that of the present plan.
     pub fn try_year(
         &self,
         class: u32,
@@ -896,37 +960,102 @@ impl Calendar {
         })
     }
 
-    /// Stores what the agent has suggested when the plan had the number `seen`. Returns false if somebody has changed it since. Done
-    /// again after a crash, the same call changes nothing more.
+    /// What this call has done with a plan, if it was done already.
+    pub fn planned_by(&self, by: &AgentCall) -> Result<Option<Change<RecordedPlan>>, Problem> {
+        self.with(|store| changes::done(store, by))
+    }
+
+    /// Stores what the agent wants in the plan of this class, which had the number `seen`. Returns nothing if somebody has changed it
+    /// since. The caller has asked `planned_by` before.
     pub fn store_year(
         &self,
         by: &AgentCall,
-        day: Day,
+        (class, day): (u32, Day),
         state: Option<FederalState>,
         now: &Now,
         seen: Option<u32>,
         new: &NewYear,
-    ) -> Result<bool, Problem> {
+    ) -> Result<Option<Change<RecordedPlan>>, Problem> {
         let year = day.school_year();
         self.with(|store| {
-            let change = store.transaction()?;
-            let query = "INSERT OR IGNORE INTO plan_calls (chat, call) VALUES (?, ?)";
-            if change.execute(query, [by.chat, by.call])? == 0 {
-                return Ok(true);
-            }
-            let known = read(&change, by.class, year.0)?;
+            let store = store.transaction()?;
+            let known = read(&store, class, year.0)?;
             if known.as_ref().and_then(|plan| plan.number) != seen {
-                return Ok(false);
+                return Ok(None);
             }
-            let (plan, _) = renew(&change, by.class, year, state, now, known, new)?;
-            write(&change, by.class, year.0, &plan)?;
-            change.commit()?;
+            let recorded = |plan: Plan| RecordedPlan {
+                class,
+                year: year.0.to_string(),
+                plan,
+            };
+            let before = known.clone().map(recorded);
+            let (mut plan, _) = renew(&store, class, year, state, now, known, new)?;
+            plan.number = Some(write(&store, class, year.0, &plan, None)?);
+            let before = before.into_iter().collect();
+            let change = changes::note(&store, by, before, vec![recorded(plan)])?;
+            store.commit()?;
+            Ok(Some(change))
+        })
+    }
+
+    /// Whether the plan is still as the agent left it with this change.
+    pub fn can_undo_year(&self, id: u32) -> Result<bool, Problem> {
+        self.with(|store| Ok(undoable(store, id)?.is_some()))
+    }
+
+    /// Brings back the plan from before this change of the agent, or none if there was none. Returns false if somebody has changed
+    /// the plan since.
+    pub fn undo_year(&self, id: u32) -> Result<bool, Problem> {
+        self.with(|store| {
+            let store = store.transaction()?;
+            let Some((undone, first)) = undoable(&store, id)? else {
+                return Ok(false);
+            };
+            let class = undone.outcome().class;
+            match undone.before.first() {
+                // With its old number, which still stands for the same content. So the change before this one can be taken back too.
+                Some(RecordedPlan { plan, .. }) => {
+                    write(&store, class, first, plan, plan.number)?;
+                }
+                None => remove(&store, class, first)?,
+            }
+            changes::remove::<RecordedPlan>(&store, id)?;
+            store.commit()?;
             Ok(true)
         })
     }
 }
 
-/// The plan after this suggestion, and the lessons with which it was calculated.
+/// The change with the first day of its school year, if the plan still has the number that it got by it.
+fn undoable(store: &Connection, id: u32) -> Result<Option<(Change<RecordedPlan>, Day)>, Problem> {
+    let Some(change) = changes::find::<RecordedPlan>(store, id)? else {
+        return Ok(None);
+    };
+    let RecordedPlan { class, year, plan } = change.outcome();
+    let first = Day::parse(year).ok_or(Problem::CalendarUnavailable)?;
+    let now = read(store, *class, first)?;
+    let is_same = now.is_some_and(|now| now.number == plan.number);
+    Ok(is_same.then_some((change, first)))
+}
+
+impl Recorded for RecordedPlan {
+    const TABLE: &'static str = "plan_changes";
+
+    fn is_right(Change { before, after, .. }: &Change<Self>) -> bool {
+        let is_whole = |one: &Self| {
+            one.plan.number.is_some()
+                && school_year_from(&one.year).is_some()
+                && one.plan.is_right()
+        };
+        let is_same = |one: &Self| (one.class, &one.year) == (after[0].class, &after[0].year);
+        after.len() == 1
+            && before.len() <= 1
+            && before.iter().all(is_same)
+            && before.iter().chain(after).all(is_whole)
+    }
+}
+
+/// The plan after this wish of the agent, and the lessons with which it was calculated.
 fn renew(
     store: &Connection,
     class: u32,
@@ -982,11 +1111,18 @@ fn remove(store: &Connection, class: u32, year: Day) -> Result<(), Problem> {
     Ok(())
 }
 
-/// Puts the plan in the place of the one that is there. It gets a new number.
-fn write(store: &Connection, class: u32, year: Day, plan: &Plan) -> Result<(), Problem> {
+/// Puts the plan in the place of the one that is there. Without a number it gets a new one, which is returned.
+fn write(
+    store: &Connection,
+    class: u32,
+    year: Day,
+    plan: &Plan,
+    number: Option<u32>,
+) -> Result<u32, Problem> {
     remove(store, class, year)?;
-    let query = "INSERT INTO plans (class, year, begins, rate) VALUES (?, ?, ?, ?) RETURNING id";
-    let values = params![class, year.to_string(), plan.begins, plan.rate];
+    let query =
+        "INSERT INTO plans (id, class, year, begins, rate) VALUES (?, ?, ?, ?, ?) RETURNING id";
+    let values = params![number, class, year.to_string(), plan.begins, plan.rate];
     let number: u32 = store.query_row(query, values, |row| row.get(0))?;
     for (position, one) in plan.sequences.iter().enumerate() {
         let query =
@@ -1004,7 +1140,12 @@ fn write(store: &Connection, class: u32, year: Day, plan: &Plan) -> Result<(), P
         ];
         store.execute(query, values)?;
     }
-    Ok(())
+    Ok(number)
+}
+
+/// The day, if a school year begins on it.
+fn school_year_from(year: &str) -> Option<Day> {
+    Day::parse(year).filter(|day| day.school_year().0 == *day)
 }
 
 /// Refuses what the app itself would not have stored, because the store can come from a file.
@@ -1012,28 +1153,14 @@ pub(super) fn check(store: &Connection) -> Result<(), Problem> {
     let mut query = store.prepare("SELECT class, year FROM plans")?;
     let plans = query.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
     let plans: Vec<(u32, String)> = plans.collect::<Result<_, _>>()?;
-    let is_moment = |text: &str| {
-        let (day, clock) = text.split_once(' ').unwrap_or((text, "00:00"));
-        Day::parse(day).is_some()
-            && time(Some(clock.into())).is_ok_and(|it| it.as_deref() == Some(clock))
-    };
-    let is_right = |one: &Sequence| {
-        one.details.clone().checked().as_ref() == Ok(&one.details)
-            && one.ended.as_deref().is_none_or(is_moment)
-            && one
-                .taken
-                .is_none_or(|taken| (1..=MAX_LESSONS).contains(&taken))
-    };
     let mut count = 0;
     for (class, year) in plans {
-        let first = Day::parse(&year).filter(|day| day.school_year().0 == *day);
-        let plan = first.map(|first| read(store, class, first)).transpose()?;
+        let plan = school_year_from(&year)
+            .map(|first| read(store, class, first))
+            .transpose()?;
         let is_whole = plan.flatten().is_some_and(|plan| {
             count += plan.sequences.len();
-            is_moment(&plan.begins)
-                && is_rate(plan.rate)
-                && plan.sequences.len() <= MAX_SEQUENCES
-                && plan.sequences.iter().all(is_right)
+            plan.is_right()
         });
         if !is_whole {
             eprintln!("a plan of a school year in the calendar is damaged");
@@ -1051,11 +1178,6 @@ pub(super) fn forget(store: &Connection, class: u32) -> Result<(), Problem> {
     let query = "DELETE FROM sequences WHERE plan IN (SELECT id FROM plans WHERE class = ?)";
     store.execute(query, [class])?;
     store.execute("DELETE FROM plans WHERE class = ?", [class])?;
-    Ok(())
-}
-
-pub(super) fn forget_chat(store: &Connection, chat: &str) -> Result<(), Problem> {
-    store.execute("DELETE FROM plan_calls WHERE chat = ?", [chat])?;
     Ok(())
 }
 

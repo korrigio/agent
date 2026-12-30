@@ -20,6 +20,11 @@ export const NAMES: Record<Service, string> = {
   own: "Eigenes Modell",
 };
 
+/** What goes to the AI service in a chat that belongs to no class. */
+export const FROM_ALL_CLASSES =
+  "In einem Chat ohne Klasse gehören dazu die Namen, Termine, Stunden und Schuljahrespläne aller deiner Klassen und Bereiche und " +
+  "alles, was du zu erledigen hast, aber keine Dateien daraus und nichts, was er sich über sie gemerkt hat.";
+
 /** The same after "mit". */
 export const WITH: Record<Service, string> = { ...NAMES, own: "deinem eigenen Modell" };
 
@@ -381,6 +386,8 @@ export function Notice({ service, free, own, onRead, onCancel }: {
         {free || service === "own"
           ? "deine Nachrichten, die Inhalte der Dateien, die er dafür öffnet, was er sich über dich und die Klasse oder den Bereich gemerkt hat, die Termine daraus, was du dafür zu erledigen hast, die Stunden der Klasse aus deinem Kalender mit dem, was du über sie schreibst, und dein Plan für ihr Schuljahr."
           : "deine Nachrichten, die Inhalte der Dateien, die er dafür öffnet, was er sich über dich und die Klasse oder den Bereich gemerkt hat, die Termine daraus, was du dafür zu erledigen hast, die Stunden der Klasse aus deinem Kalender mit dem, was du über sie schreibst, dein Plan für ihr Schuljahr und seine Suchanfragen im Internet."}
+        {" "}
+        {FROM_ALL_CLASSES}
       </p>
       {free
         ? (

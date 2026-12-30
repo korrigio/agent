@@ -59,11 +59,10 @@ const NEED_TEACHING: &[&str] = &[
     "search_curriculum",
     "read_curriculum",
     "read_year_plan",
-    "suggest_year_plan",
-    "store_year_plan",
+    "change_year_plan",
 ];
 
-const ONLY_CLASSES: &str = "Nothing was done. This chat belongs to an area, and an area has no curriculum and no plan for a \
+pub(super) const ONLY_CLASSES: &str = "Nothing was done. This is an area, and an area has no curriculum and no plan for a \
 school year. Only classes have them.";
 
 /// What a tool for the teacher's files says in a chat without a class.
@@ -175,8 +174,19 @@ struct FetchPicture {
     file: String,
 }
 
-/// The tools as the model gets them in a chat of an area, or in any other one.
-pub fn tools(is_area: bool) -> Vec<Tool> {
+/// To what a chat belongs, as far as the tools depend on it.
+#[derive(Clone, Copy, PartialEq)]
+pub enum BelongsTo {
+    Class,
+    Area,
+    /// It reaches the dates, the to-dos and the plans of all.
+    Nothing,
+}
+
+/// The tools as the model gets them in such a chat.
+pub fn tools(chat: BelongsTo) -> Vec<Tool> {
+    let is_area = chat == BelongsTo::Area;
+    let is_general = chat == BelongsTo::Nothing;
     let tool = |name: &str, description: &str, properties: Value, required: &[&str]| Tool {
         name: name.into(),
         description: description.into(),
@@ -224,10 +234,34 @@ pub fn tools(is_area: bool) -> Vec<Tool> {
         false => json!({
             "type": "string",
             "enum": ["exam", "other", "noLessons"],
-            "description": "noLessons: this class has no lessons on these days, or between these times, for example on a \
-                            trip. The app then takes out the lessons that the teacher entered by hand, and counts without them.",
+            "description": match is_general {
+                true => "noLessons: there are no lessons on these days, or between these times: for this class, or for all of them if \
+                         it belongs to none. The app then takes out the lessons that the teacher entered by hand, and counts without \
+                         them. An area has only the kind `other`.",
+                false => "noLessons: this class has no lessons on these days, or between these times, for example on a \
+                          trip. The app then takes out the lessons that the teacher entered by hand, and counts without them.",
+            },
         }),
     };
+    let belongs_to = text(
+        "The name of the class or area to which it belongs, as it stands at the end of your instructions. An empty text if it is for \
+         the whole school or belongs to none. Give it also when you change something.",
+    );
+    let class_of_plan =
+        text("The name of the class, as it stands at the end of your instructions.");
+    let mut date = json!({
+        "kind": kind_of_date,
+        "title": text("What it is, in a few German words, for example \"Schulaufgabe Globus\". At most 100 characters."),
+        "first": text("The day, like 2027-01-18, or the first one of several."),
+        "last": text("Only for several days: the last one."),
+        "begins": text("When it begins on the first day, like 08:00, if it is known."),
+        "ends": text("When it ends on the last day, if it is known."),
+        "note": text("Only what else is known about it, for example the topics of an exam. At most 500 characters."),
+        "changes": {
+            "type": "integer",
+            "description": "The number of the date that this one replaces. Give all values, also those that stay the same.",
+        },
+    });
     let mut todo = json!({
         "text": text("What has to be done, in a few German words, for example \"Arbeitsblätter kopieren\". At most 200 characters."),
         "day": text("Until when, like 2027-01-18. Leave it out if there is no day."),
@@ -241,6 +275,27 @@ pub fn tools(is_area: bool) -> Vec<Tool> {
             "type": "boolean",
             "description": "true: it is for the lesson of this class on `day` and moves with it. If left out, one that you change keeps its lesson as long as its day stays.",
         });
+    }
+    let mut required_for_date = vec!["kind", "title", "first"];
+    let mut required_for_todo = vec!["text"];
+    if is_general {
+        date["class"] = belongs_to.clone();
+        required_for_date.push("class");
+        todo["class"] = belongs_to;
+        required_for_todo.push("class");
+    }
+    let mut calendar = json!({
+        "first": text("First day, like 2027-01-18. Today if left out."),
+        "last": text("Last day. A year after the first one if left out."),
+    });
+    let mut plan_to_read = json!({ "school_year": school_year });
+    let mut required_for_plan = vec!["sequences", "teacher_words"];
+    if is_general {
+        calendar["class"] = text(
+            "Only what belongs to this class or area, by its name, for a class with its lessons. Everything if left out.",
+        );
+        plan_to_read["class"] = class_of_plan.clone();
+        required_for_plan.push("class");
     }
     let numbers = json!({ "type": "array", "items": { "type": "integer" }, "description": "Their numbers, 1 to 30." });
     let needed_for_note: &[&str] = &["about", "teacher_words"];
@@ -398,52 +453,51 @@ pub fn tools(is_area: bool) -> Vec<Tool> {
                 true => {
                     "Shows all dates of this area with their numbers and notes, what the teacher has to do for it, and the holidays and days off of the teacher's state."
                 }
+                false if is_general => {
+                    "Shows all dates of all classes and areas and those that belong to none, with their numbers and notes, what the teacher has to do, and the holidays and days off of the teacher's state. For one class also its lessons with those that are cancelled and how many are left before each exam."
+                }
                 false => {
                     "Shows all dates of this class with their numbers and notes, what the teacher has to do for it, its lessons with those that are cancelled and how many are left before each exam, what the teacher said about how past lessons went, and the holidays and days off of the teacher's state."
                 }
             },
-            json!({
-                "first": text("First day, like 2027-01-18. Today if left out."),
-                "last": text("Last day. A year after the first one if left out."),
-            }),
+            calendar,
             &[],
         ),
         tool(
-            "enter_date",
+            "enter_dates",
             match is_area {
                 true => {
-                    "Enters a date of this area in the teacher's calendar, for example a meeting or the end of a time limit, or \
-                         changes one. The teacher sees it and can undo it with one click."
+                    "Enters dates of this area in the teacher's calendar, for example a meeting or the end of a time limit, or \
+                         changes some. All of it or nothing. The teacher sees it and can undo the whole call with one click."
                 }
                 false => {
-                    "Enters a date of this class in the teacher's calendar, for example an exam or a trip, or changes one. The \
-                          teacher sees it and can undo it with one click."
+                    "Enters dates in the teacher's calendar, for example an exam or a trip, or changes some. All of it or nothing: \
+                          enter all dates of a list in one call. The teacher sees it and can undo the whole call with one click."
                 }
             },
             json!({
-                "kind": kind_of_date,
-                "title": text("What it is, in a few German words, for example \"Schulaufgabe Globus\". At most 100 characters."),
-                "first": text("The day, like 2027-01-18, or the first one of several."),
-                "last": text("Only for several days: the last one."),
-                "begins": text("When it begins on the first day, like 08:00, if the teacher said it."),
-                "ends": text("When it ends on the last day, if the teacher said it."),
-                "note": text("Only what else the teacher said about it, for example the topics of an exam. At most 500 characters."),
-                "changes": {
-                    "type": "integer",
-                    "description": "The number of the date that this one replaces. Give all values, also those that stay the same.",
+                "dates": {
+                    "type": "array",
+                    "description": "1 to 200. What is in the calendar like this already is left out by the app.",
+                    "items": {
+                        "type": "object",
+                        "properties": date,
+                        "required": required_for_date,
+                        "additionalProperties": false,
+                    },
                 },
-                "teacher_words": text("The words of the teacher in this chat that show it, copied exactly from their message."),
+                "teacher_words": text("The words of the teacher in this chat that show it, or with which they asked you to enter the dates of a file, copied exactly from their message."),
             }),
-            &["kind", "title", "first", "teacher_words"],
+            &["dates", "teacher_words"],
         ),
         tool(
-            "delete_date",
-            "Deletes a date of this class from the teacher's calendar. They can undo it with one click.",
+            "delete_dates",
+            "Deletes dates from the teacher's calendar, all of them or none. They can undo the whole call with one click.",
             json!({
-                "date": { "type": "integer", "description": "The number of the date." },
+                "dates": { "type": "array", "items": { "type": "integer" }, "description": "Their numbers, 1 to 200." },
                 "teacher_words": text("The words of the teacher in this chat that show it, copied exactly from their message."),
             }),
-            &["date", "teacher_words"],
+            &["dates", "teacher_words"],
         ),
         tool(
             "enter_todos",
@@ -456,7 +510,7 @@ pub fn tools(is_area: bool) -> Vec<Tool> {
                     "items": {
                         "type": "object",
                         "properties": todo,
-                        "required": ["text"],
+                        "required": required_for_todo,
                         "additionalProperties": false,
                     },
                 },
@@ -487,51 +541,63 @@ pub fn tools(is_area: bool) -> Vec<Tool> {
         ),
         tool(
             "read_year_plan",
-            "Shows the plan of this class for a school year (\"Mein Schuljahr\"): its teaching sequences with what is over, how many \
+            "Shows the plan of a class for a school year (\"Mein Schuljahr\"): its number, its teaching sequences with what is over, how many \
              lessons still come, in each month and in all, and whether everything fits. The app has counted. Works without a plan too.",
-            json!({ "school_year": school_year }),
-            &[],
+            plan_to_read,
+            if is_general { &["class"] } else { &[] },
         ),
         tool(
-            "suggest_year_plan",
-            "Shows the teacher a plan for the school year of this class. It stores nothing. The app adds up the lessons, refuses a \
-             plan that does not fit, and says how many stay free. A new suggestion replaces the last one.",
-            json!({
-                "school_year": school_year,
-                "sequences": {
-                    "type": "array",
-                    "description": "All teaching sequences in their order, without those that the present plan calls finished: they \
-                                    always stay. At most 40 together with those.",
-                    "items": {
-                        "type": "object",
-                        "properties": {
-                            "title": text("A short German title, at most 100 characters. Keep that of a sequence that stays."),
-                            "lessons": number("How many lessons it needs in all, with those that the class has already had for it."),
-                            "section": text("Where it is in the curriculum, for example \"2.3 Mechanik, Seite 24\". Only what you have read there."),
-                            "note": text("One short German sentence, only if it helps, for example the chapter of the book. At most 300 characters."),
-                            "is_over": {
-                                "type": "boolean",
-                                "description": "The teacher has said that the class has already done it. Only at the beginning of the \
-                                                list. The next lesson then begins the sequence after it.",
-                            },
-                        },
-                        "required": ["title", "lessons"],
-                        "additionalProperties": false,
+            "change_year_plan",
+            "Stores the plan of a class for a school year, as a new one or in place of the present one. The app adds up the lessons \
+             and says how many stay free. The teacher sees what is different and can undo it with one click. Look at the present \
+             plan with read_year_plan before.",
+            {
+                let mut properties = json!({
+                    "school_year": school_year,
+                    "plan": {
+                        "type": "integer",
+                        "description": "The number of the present plan, as read_year_plan shows it now. Leave it out only if there is no plan yet.",
                     },
-                },
-                "lessons_per_week": {
-                    "type": "number",
-                    "description": "Only when the teacher has said it: for the time that the timetable does not know. 2.5 for two \
-                                    and three in turn.",
-                },
-            }),
-            &["sequences"],
-        ),
-        tool(
-            "store_year_plan",
-            "Stores your last suggestion in this chat as the plan for the school year. Only after the teacher has seen it and agreed.",
-            json!({ "teacher_words": text("The words with which the teacher agreed, copied exactly from a message after the suggestion.") }),
-            &["teacher_words"],
+                    "sequences": {
+                        "type": "array",
+                        "description": "All teaching sequences in their order, also those that stay as they are, without those that the \
+                                        present plan calls finished: they always stay. What you leave out is taken out of the plan. \
+                                        At most 40 together with the finished ones.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "title": text("A short German title, at most 100 characters. Keep that of a sequence that stays."),
+                                "lessons": number("How many lessons it needs in all, with those that the class has already had for it."),
+                                "section": text("Where it is in the curriculum, for example \"2.3 Mechanik, Seite 24\". Only what you have read there. If left out, a sequence that keeps its title keeps it; an empty text takes it away."),
+                                "note": text("One short German sentence, only if it helps, for example the chapter of the book. At most 300 characters. If left out, it stays as `section` does."),
+                                "is_over": {
+                                    "type": "boolean",
+                                    "description": "The teacher has said that the class has already done it. Only at the beginning of the \
+                                                    list. The next lesson then begins the sequence after it.",
+                                },
+                            },
+                            "required": ["title", "lessons"],
+                            "additionalProperties": false,
+                        },
+                    },
+                    "lessons_per_week": {
+                        "type": "number",
+                        "description": "Only when the teacher has said it: for the time that the timetable does not know. 2.5 for two \
+                                        and three in turn.",
+                    },
+                    "although_too_many": {
+                        "type": "boolean",
+                        "description": "true: the teacher wants it like this although it needs more lessons than come. Without it such a \
+                                        plan is refused.",
+                    },
+                    "teacher_words": text("The words with which the teacher asked for this plan or this change, copied exactly from their message."),
+                });
+                if is_general {
+                    properties["class"] = class_of_plan;
+                }
+                properties
+            },
+            &required_for_plan,
         ),
         tool(
             "find_copies",
@@ -752,15 +818,14 @@ impl Agent {
             "suggest_notes" => with!(arguments => async { self.suggest_notes(chat, &arguments) }),
             "store_notes" => with!(arguments => async { self.store_notes(chat, &arguments) }),
             "read_calendar" => with!(arguments => self.read_calendar(chat, arguments)),
-            "enter_date" => with!(arguments => self.enter_date(chat, &call.id, arguments)),
-            "delete_date" => with!(arguments => self.delete_date(chat, &call.id, arguments)),
+            "enter_dates" => with!(arguments => self.enter_dates(chat, &call.id, arguments)),
+            "delete_dates" => with!(arguments => self.delete_dates(chat, &call.id, arguments)),
             "enter_todos" => with!(arguments => self.enter_todos(chat, &call.id, arguments)),
             "tick_todos" => with!(arguments => self.tick_todos(chat, &call.id, arguments)),
             "delete_todos" => with!(arguments => self.delete_todos(chat, &call.id, arguments)),
             "read_year_plan" => with!(arguments => self.read_year_plan(chat, arguments)),
-            "suggest_year_plan" => with!(arguments => self.suggest_year_plan(chat, arguments)),
-            "store_year_plan" => {
-                with!(arguments => self.store_year_plan(chat, &call.id, arguments))
+            "change_year_plan" => {
+                with!(arguments => self.change_year_plan(chat, &call.id, arguments))
             }
             "suggest_feedback" => {
                 with!(arguments => async { self.suggest_feedback(chat, arguments) })

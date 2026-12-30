@@ -4,6 +4,7 @@
 //! Every change gives a date a new number. Whoever names an old one has not seen the change and is refused, so that neither
 //! the teacher nor a chat overwrites something unnoticed.
 
+mod changes;
 mod day;
 mod holidays;
 mod ics;
@@ -15,6 +16,7 @@ mod timetable;
 mod todos;
 mod year;
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -28,6 +30,10 @@ use crate::key_store::{KeyStore, Keys};
 use crate::one_line;
 use crate::web::Web;
 
+#[cfg(test)]
+pub(crate) use changes::AS_FORMAT_7;
+pub use changes::Change;
+use changes::{Numbered, Recorded};
 pub use day::Day;
 pub use holidays::{FederalState, Holiday, Holidays, HolidaysProblem};
 use import::Tries;
@@ -44,8 +50,8 @@ pub use todos::{
     Due, LessonOfTodo, ListedTodo, Todo, TodoDetails, TodoWish, Todos, TodosNotChanged,
 };
 pub use year::{
-    Balance, LessonOfSequence, NewSequence, NewYear, PlannedSequence, SequenceDetails,
-    SequenceState, YearChange, YearPlan,
+    Balance, LessonOfSequence, NewSequence, NewYear, PlannedSequence, RecordedPlan,
+    SequenceDetails, SequenceState, YearChange, YearPlan,
 };
 
 /// Characters. The window knows both too, see `src/EventForm.tsx`.
@@ -55,13 +61,13 @@ const MAX_NOTE: usize = 500;
 const MAX_DAYS: i64 = 366;
 
 /// What `open` makes.
-pub(crate) const FORMAT: i32 = 7;
+pub(crate) const FORMAT: i32 = 8;
 
 /// The tables are the same as in format 3. A version of the app that knows only that one would count the lessons on days without
 /// lessons.
 const NO_LESSONS: &str = "PRAGMA user_version = 4;";
 
-/// `before` and `after` are whole dates with their numbers.
+/// What `changes` has became lists in format 8, see `changes.rs`.
 const TABLES: &str = "
 BEGIN;
 CREATE TABLE events (
@@ -158,24 +164,39 @@ pub struct Overview {
 pub struct AgentCall<'a> {
     pub chat: &'a str,
     pub call: &'a str,
-    pub class: u32,
+    /// The only class or area that it reaches. Nothing if it reaches all of them and what belongs to none.
+    pub class: Option<u32>,
 }
 
-/// What the agent has changed: a date without `before` is new, and one without `after` is gone.
+impl AgentCall<'_> {
+    fn reaches(&self, class: Option<u32>) -> bool {
+        self.class.is_none() || self.class == class
+    }
+}
+
+/// A date that the agent wants to enter. The details are checked already.
+#[derive(Clone, Debug)]
+pub struct DateWish {
+    /// The number of the one in whose place it comes.
+    pub replaces: Option<u32>,
+    pub details: EventDetails,
+}
+
+/// What the agent has entered, and what it wanted to enter but is in the calendar like this already.
 #[derive(Clone, Debug, PartialEq)]
-pub struct EventChange {
-    pub id: u32,
-    pub before: Option<CalendarEvent>,
-    pub after: Option<CalendarEvent>,
+pub struct Entered {
+    /// The dates that take the place of others come first, so each one in `before` belongs to the one at the same place in `after`.
+    pub change: Change<CalendarEvent>,
+    pub known: Vec<CalendarEvent>,
 }
 
-/// Why the agent has changed nothing.
+/// Why the agent has changed nothing at all.
 #[derive(Debug, PartialEq)]
 pub enum NotChanged {
-    /// The class has no date with this number, or not any more. These are the ones that it has.
-    Gone(Vec<CalendarEvent>),
-    /// The class has this date already.
-    Known(Box<CalendarEvent>),
+    /// It reaches no date with this number, or not any more. These are the ones that it reaches.
+    Gone(u32, Vec<CalendarEvent>),
+    /// All of it is there already.
+    Known(Vec<CalendarEvent>),
 }
 
 impl EventDetails {
@@ -391,62 +412,82 @@ impl Calendar {
         })
     }
 
-    /// Does what the agent wants in the class of its chat: enters a date, puts it in place of another one, or only deletes
-    /// that. The details are checked already.
-    pub fn change(
+    /// Enters all dates that the agent wants, as new ones or in place of others, or none. What is there already is left out.
+    pub fn enter(
         &self,
         by: &AgentCall,
-        replaces: Option<u32>,
-        details: Option<EventDetails>,
-    ) -> Result<Result<EventChange, NotChanged>, Problem> {
+        wishes: Vec<DateWish>,
+    ) -> Result<Result<Entered, NotChanged>, Problem> {
         self.with(|store| {
-            let change = store.transaction()?;
-            let known = "SELECT id, before, after FROM changes WHERE chat = ? AND call = ?";
-            let known = change.query_row(known, [by.chat, by.call], recorded);
-            if let Some(known) = known.optional()? {
-                return Ok(Ok(known));
+            let store = store.transaction()?;
+            if let Some(change) = changes::done(&store, by)? {
+                let known = Vec::new();
+                return Ok(Ok(Entered { change, known }));
             }
-            let own = events_of(&change, by.class)?;
-            let before = match replaces {
-                Some(id) => match own.iter().find(|event| event.id == id) {
-                    Some(event) => Some(event.clone()),
-                    None => return Ok(Err(NotChanged::Gone(own))),
-                },
-                None => None,
-            };
-            if let Some(details) = &details {
+            let mut all = events(&store)?;
+            let (mut before, mut after, mut known) = (Vec::new(), Vec::new(), Vec::new());
+            let (replacing, new): (Vec<_>, Vec<_>) =
+                (wishes.into_iter()).partition(|wish| wish.replaces.is_some());
+            for DateWish { replaces, details } in replacing.into_iter().chain(new) {
+                if let Some(id) = replaces
+                    && !(all.iter()).any(|one| one.id == id && by.reaches(one.details.class))
+                {
+                    all.retain(|one| by.reaches(one.details.class));
+                    return Ok(Err(NotChanged::Gone(id, all)));
+                }
                 let is_known = |event: &&CalendarEvent| match Some(event.id) == replaces {
-                    true => event.details == *details,
-                    false => event.details.is_double(details),
+                    true => event.details == details,
+                    false => event.details.is_double(&details),
                 };
-                if let Some(known) = own.iter().find(is_known) {
-                    return Ok(Err(NotChanged::Known(Box::new(known.clone()))));
+                if let Some(there) = all.iter().find(is_known) {
+                    if !known.contains(there) {
+                        known.push(there.clone());
+                    }
+                    continue;
                 }
-            }
-            if let Some(before) = &before {
-                remove(&change, before.id)?;
-            }
-            let after = details.map(|details| {
-                let id = insert(&change, &details)?;
-                if let Some(before) = &before {
-                    prepared::renumber(&change, before.id, id)?;
+                let id = insert(&store, &details)?;
+                if let Some(old) = replaces {
+                    remove(&store, old)?;
+                    prepared::renumber(&store, old, id)?;
+                    before.extend(all.extract_if(.., |one| one.id == old));
                 }
-                Ok::<_, Problem>(CalendarEvent { id, details })
-            });
-            let after = after.transpose()?;
-            let query =
-                "INSERT INTO changes (chat, call, class, before, after) VALUES (?, ?, ?, ?, ?)
-                         RETURNING id";
-            let values = params![
-                by.chat,
-                by.call,
-                by.class,
-                before.as_ref().map(to_json),
-                after.as_ref().map(to_json)
-            ];
-            let id = change.query_row(query, values, |row| row.get(0))?;
-            change.commit()?;
-            Ok(Ok(EventChange { id, before, after }))
+                let event = CalendarEvent { id, details };
+                all.push(event.clone());
+                after.push(event);
+            }
+            if after.is_empty() {
+                // Without a commit nothing was changed.
+                return Ok(Err(NotChanged::Known(known)));
+            }
+            let change = changes::note(&store, by, before, after)?;
+            store.commit()?;
+            Ok(Ok(Entered { change, known }))
+        })
+    }
+
+    /// Deletes all dates that the agent wants to delete, or none.
+    pub fn delete_all(
+        &self,
+        by: &AgentCall,
+        dates: &BTreeSet<u32>,
+    ) -> Result<Result<Change<CalendarEvent>, NotChanged>, Problem> {
+        self.with(|store| {
+            let store = store.transaction()?;
+            if let Some(change) = changes::done(&store, by)? {
+                return Ok(Ok(change));
+            }
+            let mut all = events(&store)?;
+            all.retain(|one| by.reaches(one.details.class));
+            if let Some(gone) = (dates.iter()).find(|id| !all.iter().any(|one| one.id == **id)) {
+                return Ok(Err(NotChanged::Gone(*gone, all)));
+            }
+            all.retain(|one| dates.contains(&one.id));
+            for one in &all {
+                remove(&store, one.id)?;
+            }
+            let change = changes::note(&store, by, all, Vec::new())?;
+            store.commit()?;
+            Ok(Ok(change))
         })
     }
 
@@ -458,20 +499,20 @@ impl Calendar {
     /// Takes back one change of the agent, and nothing that anybody did later. Returns false if that is not possible any more.
     pub fn undo(&self, id: u32) -> Result<bool, Problem> {
         self.with(|store| {
-            let change = store.transaction()?;
-            let Some(undone) = undoable(&change, id)? else {
+            let store = store.transaction()?;
+            let Some(undone) = undoable(&store, id)? else {
                 return Ok(false);
             };
-            if let Some(after) = &undone.after {
-                remove(&change, after.id)?;
+            for after in &undone.after {
+                remove(&store, after.id)?;
             }
-            if let Some(before) = &undone.before {
-                let new = insert(&change, &before.details)?;
-                let last = undone.after.as_ref().unwrap_or(before).id;
-                prepared::renumber(&change, last, new)?;
+            for (place, before) in undone.before.iter().enumerate() {
+                let new = insert(&store, &before.details)?;
+                let last = undone.after.get(place).unwrap_or(before).id;
+                prepared::renumber(&store, last, new)?;
             }
-            change.execute("DELETE FROM changes WHERE id = ?", [id])?;
-            change.commit()?;
+            changes::remove::<CalendarEvent>(&store, id)?;
+            store.commit()?;
             Ok(true)
         })
     }
@@ -489,10 +530,8 @@ impl Calendar {
     pub fn forget_chat(&self, chat: &str) -> Result<(), Problem> {
         self.with(|store| {
             let change = store.transaction()?;
-            change.execute("DELETE FROM changes WHERE chat = ?", [chat])?;
+            changes::forget_chat(&change, chat)?;
             prepared::forget_chat(&change, chat)?;
-            year::forget_chat(&change, chat)?;
-            todos::forget_chat(&change, chat)?;
             Ok(change.commit()?)
         })
     }
@@ -511,6 +550,7 @@ pub(crate) fn try_open(data: &Path, classes: &[Class]) -> Result<usize, Problem>
     let store = open(&data.join("calendar.db"), classes)?;
     year::check(&store)?;
     todos::check(&store)?;
+    changes::check(&store)?;
     Ok(events(&store)?.len())
 }
 
@@ -543,16 +583,19 @@ fn open(file: &Path, classes: &[Class]) -> Result<Connection, Problem> {
     if format < 7 {
         database.execute_batch(todos::TABLES)?;
     }
+    if format < 8 {
+        database.execute_batch(changes::TABLES)?;
+    }
     let change = database.transaction()?;
-    let query = "SELECT class FROM events WHERE class IS NOT NULL UNION SELECT class FROM changes
+    let query = "SELECT class FROM events WHERE class IS NOT NULL
                  UNION SELECT class FROM weekly UNION SELECT class FROM kinds WHERE class IS NOT NULL
                  UNION SELECT class FROM prepared UNION SELECT class FROM chosen
                  UNION SELECT class FROM remarks UNION SELECT class FROM plans
-                 UNION SELECT class FROM todos WHERE class IS NOT NULL
-                 UNION SELECT class FROM todo_changes WHERE class IS NOT NULL";
-    let named: Vec<u32> = (change.prepare(query)?)
+                 UNION SELECT class FROM todos WHERE class IS NOT NULL";
+    let mut named: Vec<u32> = (change.prepare(query)?)
         .query_map([], |row| row.get(0))?
         .collect::<Result<_, _>>()?;
+    named.extend(changes::classes(&change)?);
     for class in named {
         if !classes.iter().any(|known| known.id == class) {
             forget(&change, class)?;
@@ -564,11 +607,10 @@ fn open(file: &Path, classes: &[Class]) -> Result<Connection, Problem> {
 
 fn forget(change: &Connection, class: u32) -> Result<(), Problem> {
     change.execute("DELETE FROM events WHERE class = ?", [class])?;
-    change.execute("DELETE FROM changes WHERE class = ?", [class])?;
+    changes::forget_class(change, class)?;
     timetable::forget(change, class)?;
     prepared::forget(change, class)?;
     year::forget(change, class)?;
-    todos::forget(change, class)?;
     import::forget(change, class)
 }
 
@@ -641,52 +683,30 @@ fn remove(store: &Connection, id: u32) -> Result<bool, Problem> {
     Ok(store.execute("DELETE FROM events WHERE id = ?", [id])? > 0)
 }
 
-fn to_json(event: &CalendarEvent) -> String {
-    serde_json::to_string(event).expect("a date can always be written")
+/// The change, if the calendar is still as the agent left it with it.
+fn undoable(store: &Connection, id: u32) -> Result<Option<Change<CalendarEvent>>, Problem> {
+    changes::undoable(store, id, events(store)?)
 }
 
-fn recorded(row: &Row) -> rusqlite::Result<EventChange> {
-    let event = |column| -> rusqlite::Result<Option<CalendarEvent>> {
-        let text: Option<String> = row.get(column)?;
-        let event = text.map(|text| serde_json::from_str(&text)).transpose();
-        event.map_err(|error| {
-            rusqlite::Error::FromSqlConversionFailure(
-                column,
-                rusqlite::types::Type::Text,
-                Box::new(error),
-            )
-        })
-    };
-    Ok(EventChange {
-        id: row.get(0)?,
-        before: event(1)?,
-        after: event(2)?,
-    })
+impl Recorded for CalendarEvent {
+    const TABLE: &'static str = "changes";
+
+    fn is_right(change: &Change<Self>) -> bool {
+        let Change { before, after, .. } = change;
+        let is_checked = |one: &Self| one.details.clone().checked().as_ref() == Ok(&one.details);
+        (after.is_empty() || before.len() <= after.len())
+            && before.iter().chain(after).all(is_checked)
+    }
 }
 
-/// The change, if the calendar is still as the agent left it with it: what came from it is unchanged, and nobody has entered
-/// again what would come back.
-fn undoable(store: &Connection, id: u32) -> Result<Option<EventChange>, Problem> {
-    let query = "SELECT id, before, after FROM changes WHERE id = ?";
-    let change = store.query_row(query, [id], recorded).optional()?;
-    let Some(change) = change else {
-        return Ok(None);
-    };
-    let after = change.after.as_ref().map(|after| after.id);
-    if let Some(after) = after
-        && event(store, after)?.is_none()
-    {
-        return Ok(None);
+impl Numbered for CalendarEvent {
+    fn number(&self) -> u32 {
+        self.id
     }
-    if let Some(before) = &change.before {
-        let is_double = |event: &CalendarEvent| {
-            Some(event.id) != after && event.details.is_double(&before.details)
-        };
-        if events(store)?.iter().any(is_double) {
-            return Ok(None);
-        }
+
+    fn is_double(&self, other: &Self) -> bool {
+        self.details.is_double(&other.details)
     }
-    Ok(Some(change))
 }
 
 #[cfg(test)]

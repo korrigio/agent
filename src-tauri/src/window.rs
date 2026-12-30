@@ -955,6 +955,18 @@ pub async fn undo_event(agent: TheAgent<'_>, change: u32) -> Result<bool, Proble
     agent.undo_event(change).await
 }
 
+/// Whether a change of the agent in the plan of a school year can still be taken back.
+#[tauri::command]
+pub async fn can_undo_year(agent: TheAgent<'_>, change: u32) -> Result<bool, Problem> {
+    agent.can_undo_year(change).await
+}
+
+/// Takes that back. Returns false if somebody has changed the plan since.
+#[tauri::command]
+pub async fn undo_year(agent: TheAgent<'_>, change: u32) -> Result<bool, Problem> {
+    agent.undo_year(change).await
+}
+
 /// What the teacher has to do, in all classes and without one.
 #[tauri::command]
 pub async fn read_todos(agent: TheAgent<'_>) -> Result<Todos, Problem> {

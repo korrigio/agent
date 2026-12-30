@@ -2,9 +2,10 @@
 
 use std::sync::Arc;
 
+use super::super::changes::AS_FORMAT_7;
 use super::super::timetable::tests::{add, calendar, classes, free, monday};
 use super::super::{
-    AgentCall, EventDetails, GoesTo, KindChoice, LessonChange, WeeklyDetails, Weeks,
+    AgentCall, DateWish, EventDetails, GoesTo, KindChoice, LessonChange, WeeklyDetails, Weeks,
 };
 use super::*;
 use crate::key_store::Memory;
@@ -440,29 +441,31 @@ fn what_is_prepared_for_an_exam_goes_along_with_every_change() {
     let by = |call| AgentCall {
         chat: "other",
         call,
-        class: 1,
+        class: Some(1),
     };
-    let known = only_event(&calendar);
-    let details = Some(exam("Karte", "2027-01-20"));
-    let change = calendar
-        .change(&by("1"), Some(known), details)
-        .unwrap()
-        .unwrap();
+    let new = |title: &str, day: &str| DateWish {
+        replaces: None,
+        details: exam(title, day),
+    };
+    let changed = DateWish {
+        replaces: Some(only_event(&calendar)),
+        ..new("Karte", "2027-01-20")
+    };
+    // Also when the same call enters another one.
+    let wishes = vec![new("Test", "2027-03-21"), changed];
+    let change = calendar.enter(&by("1"), wishes).unwrap().unwrap().change;
     assert!(is_kept());
     assert!(calendar.undo(change.id).unwrap());
     assert!(is_kept());
     // The agent deletes it, and that is undone.
-    let known = only_event(&calendar);
-    let change = calendar
-        .change(&by("2"), Some(known), None)
-        .unwrap()
-        .unwrap();
+    let known = [only_event(&calendar)].into();
+    let change = calendar.delete_all(&by("2"), &known).unwrap().unwrap();
     assert!(coming(&calendar, MONDAY, "07:00").exams.is_empty());
     assert!(calendar.undo(change.id).unwrap());
     assert!(is_kept());
     // A new one that is undone takes nothing from it.
-    let details = Some(exam("Test", "2027-01-21"));
-    let change = calendar.change(&by("3"), None, details).unwrap().unwrap();
+    let wishes = vec![new("Test", "2027-01-21")];
+    let change = calendar.enter(&by("3"), wishes).unwrap().unwrap().change;
     assert!(calendar.undo(change.id).unwrap());
     assert!(is_kept());
 }
@@ -569,6 +572,7 @@ fn a_calendar_of_format_2_goes_on() {
     let (data, calendar) = calendar();
     let id = add(&calendar, &monday());
     let old = calendar.with(|store| {
+        store.execute_batch(AS_FORMAT_7)?;
         store.execute_batch(
             "DROP TABLE prepared; DROP TABLE remarks; DROP TABLE chosen; DROP TABLE plans; DROP TABLE sequences; DROP TABLE plan_calls; DROP TABLE todos; DROP TABLE todo_changes; PRAGMA user_version = 2;",
         )?;
@@ -807,6 +811,7 @@ fn a_calendar_of_format_4_goes_on() {
     let lesson = [weekly(id, MONDAY)];
     calendar.prepare(1, &lesson, "chat", true).unwrap();
     let old = calendar.with(|store| {
+        store.execute_batch(AS_FORMAT_7)?;
         store.execute_batch("DROP TABLE chosen; DROP TABLE plans; DROP TABLE sequences; DROP TABLE plan_calls; DROP TABLE todos; DROP TABLE todo_changes; PRAGMA user_version = 4;")?;
         Ok(())
     });

@@ -155,8 +155,11 @@ export function CalendarPage(
         Der Agent kennt die Ferien, die Termine der Klasse oder des Bereichs, zu dem ein Chat
         gehört, was du dafür zu erledigen hast, die Stunden der Klasse und was du nach den Stunden
         schreibst. Bereitet ein Chat eine Stunde vor, kennt er auch die Stunde davor mit dem Namen
-        ihres Chats und ihren Dateien. Mit deinen Nachrichten geht das an OpenAI oder Google. Sagst
-        du ihm im Chat einen Termin oder was du noch erledigen musst, trägt er es hier ein.
+        ihres Chats und ihren Dateien. In einem Chat ohne Klasse kennt er die Termine, die Stunden
+        und die Schuljahrespläne aller Klassen und Bereiche und alles, was du zu erledigen hast. Mit
+        deinen Nachrichten geht das an die KI, die du verbunden hast. Sagst du ihm im Chat einen
+        Termin oder was du noch erledigen musst, trägt er es hier ein, auch alle Termine aus einer
+        Datei.
       </p>
       {message && <p role="alert">{message}</p>}
       <TimetableFailed timetable={timetable} onSettings={onSettings} />

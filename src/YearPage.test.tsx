@@ -535,11 +535,12 @@ test("lessons that drop out change the line, and the plan stays as it is", async
 
 test("the agent is asked for a plan or another one, but only with an AI", async () => {
   await show();
-  await click("Neuen Vorschlag holen");
+  screen.getByText(/in jedem Chat ohne Klasse\. Sag ihm dort, .* und er ändert ihn sofort\./);
+  await click("Plan überarbeiten lassen");
   await vi.waitFor(() => expect(onBegun).toHaveBeenCalledWith(1));
   expect(called("begin_chat")[0]).toMatchObject({
     class: 7,
-    text: "Mach mir einen neuen Vorschlag für das Schuljahr 2026/27.",
+    text: "Überarbeite meinen Plan für das Schuljahr 2026/27, damit alles in die Stunden passt.",
   });
   cleanup();
   await show({ sequences: [], number: null, balance: null });
@@ -550,12 +551,12 @@ test("the agent is asked for a plan or another one, but only with an AI", async 
   });
   cleanup();
   await show({}, false);
-  expect(has("Neuen Vorschlag holen")).toBe(false);
+  expect(has("Plan überarbeiten lassen")).toBe(false);
   cleanup();
   // The agent does not plan a year that is over.
   const over = { first: "2025-09-16", last: "2026-07-31" };
   await show(over);
-  expect(has("Neuen Vorschlag holen")).toBe(false);
+  expect(has("Plan überarbeiten lassen")).toBe(false);
   cleanup();
   await show({ ...over, sequences: [], balance: null });
   expect(has("Mit dem Agenten planen")).toBe(false);
@@ -647,7 +648,7 @@ test("says what would be lost with the page", async () => {
   await click("Behalten");
   expect(unfinished.size).toBe(0);
   // A chat that begins would otherwise come to the front of another page.
-  fireEvent.click(button("Neuen Vorschlag holen"));
+  fireEvent.click(button("Plan überarbeiten lassen"));
   expect(unfinished.size).toBe(1);
   await vi.waitFor(() => expect(unfinished.size).toBe(0));
 });

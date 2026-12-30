@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use super::super::changes::AS_FORMAT_7;
 use super::super::timetable::tests::{add_in, calendar, classes, free, monday};
 use super::super::{LessonChange, WeeklyDetails};
 use super::*;
@@ -66,6 +67,7 @@ fn id(calendar: &Calendar, text: &str) -> u32 {
 fn write(text: &str, day: Option<&str>) -> TodoWish {
     TodoWish::Write {
         replaces: None,
+        class: Some(1),
         text: text.into(),
         day: day.map(str::to_owned),
         with_lesson: Some(false),
@@ -75,6 +77,7 @@ fn write(text: &str, day: Option<&str>) -> TodoWish {
 fn for_lesson(text: &str, day: &str) -> TodoWish {
     TodoWish::Write {
         replaces: None,
+        class: Some(1),
         text: text.into(),
         day: Some(day.into()),
         with_lesson: Some(true),
@@ -85,9 +88,13 @@ fn agent(
     calendar: &Calendar,
     call: &str,
     wishes: &[TodoWish],
-) -> Result<TodoChange, TodosNotChanged> {
-    let changed = calendar.change_todos(("chat", call), Some(1), STATE, wishes);
-    changed.unwrap()
+) -> Result<Change<Todo>, TodosNotChanged> {
+    let by = AgentCall {
+        chat: "chat",
+        call,
+        class: Some(1),
+    };
+    calendar.change_todos(&by, STATE, wishes).unwrap()
 }
 
 fn change_lesson(calendar: &Calendar, lesson: u32, day: &str, change: Option<LessonChange>) {
@@ -289,7 +296,7 @@ fn the_agent_takes_the_first_lesson_of_the_day_that_takes_place() {
     });
     let late = u32::try_from(added.unwrap()).unwrap();
     let monday = day(&calendar, 1, 0);
-    let lesson = |change: TodoChange| change.after[0].details.due.clone().unwrap().lesson;
+    let lesson = |change: Change<Todo>| change.after[0].details.due.clone().unwrap().lesson;
     let part = |id| Part::Weekly {
         id,
         day: monday.clone(),
@@ -305,6 +312,7 @@ fn the_agent_takes_the_first_lesson_of_the_day_that_takes_place() {
     assert_eq!(none, Err(TodosNotChanged::NoLesson(tuesday)));
     let no_day = TodoWish::Write {
         replaces: None,
+        class: Some(1),
         text: "c".into(),
         day: None,
         with_lesson: Some(true),
@@ -326,6 +334,7 @@ fn another_wording_keeps_the_lesson_and_another_day_does_not() {
     let change = |call: &str, text: &str, day: &str, with_lesson| {
         let wish = TodoWish::Write {
             replaces: Some(all(&calendar)[0].todo.id),
+            class: Some(1),
             text: text.into(),
             day: Some(day.into()),
             with_lesson,
@@ -370,6 +379,7 @@ fn one_call_does_everything_or_nothing_and_only_once() {
     let tick = |id, is_done| TodoWish::Tick { id, is_done };
     let replace = |replaces, text: &str| TodoWish::Write {
         replaces: Some(replaces),
+        class: Some(1),
         text: text.into(),
         day: None,
         with_lesson: Some(false),
@@ -418,7 +428,7 @@ fn each_call_of_the_agent_is_taken_back_as_a_whole() {
     ];
     let entered = agent(&calendar, "1", &steps).unwrap();
     let start = shown(&calendar);
-    let undo = |change: &TodoChange| calendar.undo_todos(change.id);
+    let undo = |change: &Change<Todo>| calendar.undo_todos(change.id);
 
     let tick = ["Eins", "Drei"].map(|text| TodoWish::Tick {
         id: id(&calendar, text),
@@ -434,6 +444,7 @@ fn each_call_of_the_agent_is_taken_back_as_a_whole() {
 
     let change = TodoWish::Write {
         replaces: Some(id(&calendar, "Eins")),
+        class: Some(1),
         text: "Erstens".into(),
         day: Some(soon.clone()),
         with_lesson: Some(false),
@@ -457,29 +468,62 @@ fn each_call_of_the_agent_is_taken_back_as_a_whole() {
     assert_eq!(shown(&calendar), start);
 }
 
-/// Without a class a chat has only what belongs to neither a class nor an area.
+/// A chat without a class reaches those of all classes and areas and those that belong to none.
 #[test]
-fn a_chat_without_a_class_has_its_own() {
+fn a_chat_without_a_class_reaches_all_and_the_others_only_their_own() {
     let (_data, calendar) = calendar();
+    mondays(&calendar);
     let change = |call: &str, wish: TodoWish| {
-        let changed = calendar.change_todos(("chat", call), None, STATE, &[wish]);
-        changed.unwrap()
+        let by = AgentCall {
+            chat: "general",
+            call,
+            class: None,
+        };
+        calendar.change_todos(&by, STATE, &[wish]).unwrap()
     };
-    change("1", write("Fahrtkosten", None)).unwrap();
-    assert_eq!(all(&calendar)[0].todo.details.class, None);
-    calendar
-        .write_todo(None, details("Kopieren", None))
-        .unwrap();
-    let of_class = id(&calendar, "Kopieren");
-    assert_eq!(
-        change("2", TodoWish::Delete { id: of_class }),
-        Err(TodosNotChanged::Gone(of_class))
-    );
+    let to = |replaces, class, text: &str, day: Option<&str>, with_lesson| TodoWish::Write {
+        replaces,
+        class,
+        text: text.into(),
+        day: day.map(str::to_owned),
+        with_lesson,
+    };
+    change("1", to(None, None, "Fahrtkosten", None, None)).unwrap();
     let own = id(&calendar, "Fahrtkosten");
-    assert_eq!(
-        agent(&calendar, "3", &[TodoWish::Delete { id: own }]),
-        Err(TodosNotChanged::Gone(own))
-    );
+    let refused = agent(&calendar, "2", &[TodoWish::Delete { id: own }]);
+    assert_eq!(refused, Err(TodosNotChanged::Gone(own)));
+
+    let monday = day(&calendar, 1, 0);
+    change(
+        "3",
+        to(None, Some(1), "Kopieren", Some(&monday), Some(true)),
+    )
+    .unwrap();
+    let of_class = |text: &str| {
+        let all = all(&calendar).into_iter();
+        let mut all = all.map(|one| one.todo.details);
+        let one = all.find(|one| one.text == text).unwrap();
+        (one.class, one.due.is_some_and(|due| due.lesson.is_some()))
+    };
+    assert_eq!(of_class("Kopieren"), (Some(1), true));
+    // The lesson is one of the class, so it does not come along to another one.
+    let known = Some(id(&calendar, "Kopieren"));
+    let moved = change("4", to(known, Some(2), "Kopieren", Some(&monday), None)).unwrap();
+    assert_eq!(of_class("Kopieren"), (Some(2), false));
+    assert_eq!(calendar.undo_todos(moved.id), Ok(true));
+    assert_eq!(of_class("Kopieren"), (Some(1), true));
+    let copied = id(&calendar, "Kopieren");
+    change(
+        "5",
+        TodoWish::Tick {
+            id: copied,
+            is_done: true,
+        },
+    )
+    .unwrap();
+    let copied = id(&calendar, "Kopieren");
+    change("6", TodoWish::Delete { id: copied }).unwrap();
+    assert_eq!(shown(&calendar), ["Fahrtkosten"]);
 }
 
 #[test]
@@ -514,6 +558,7 @@ fn a_calendar_of_format_6_goes_on() {
     let (data, calendar) = calendar();
     mondays(&calendar);
     let old = calendar.with(|store| {
+        store.execute_batch(AS_FORMAT_7)?;
         let query = "DROP TABLE todos; DROP TABLE todo_changes; PRAGMA user_version = 6;";
         Ok(store.execute_batch(query)?)
     });

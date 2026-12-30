@@ -11,6 +11,7 @@ import type {
   TodoDetails_Serialize as TodoDetails,
 } from "./bindings.ts";
 import { TodoStep } from "./EventStep.tsx";
+import type { NamesInChat } from "./Items.tsx";
 import { TodosOfStart } from "./Todos.tsx";
 
 const TODAY = "2027-01-13";
@@ -316,8 +317,10 @@ test("a list that cannot be read does not look like an empty one", async () => {
 });
 
 const UNDO = "Rückgängig machen";
-const step = (before: ListedTodo[], after: ListedTodo[]) =>
-  render(<TodoStep kind="todoChange" change={3} before={before} after={after} />).container;
+const step = (before: ListedTodo[], after: ListedTodo[], names: NamesInChat = null) => {
+  const ways = { kind: "todoChange" as const, change: 3, before, after, names };
+  return render(<TodoStep {...ways} />).container;
+};
 
 test("the chat says in one line what the agent has done", () => {
   const open = todo(1, "Kopieren", { due: onDay("2027-01-18") });
@@ -330,6 +333,13 @@ test("the chat says in one line what the agent has done", () => {
   expect(step([open], []).textContent).toContain(`Gelöscht: ${name}`);
   expect(step([open], [other]).textContent)
     .toContain(`Geändert: „Drucken“, bis Mo., 18. Jan. 2027 (vorher: ${name})`);
+});
+
+test("in a chat without a class it says to what it belongs", () => {
+  const names = new Map([[7, "8b Geografie"]]);
+  const open = todo(1, "Kopieren", { due: onDay("2027-01-18") });
+  expect(step([], [open], names).textContent)
+    .toContain("Eingetragen: „Kopieren“ für 8b Geografie, bis Mo., 18. Jan. 2027");
 });
 
 test("several steps are one change and are taken back together", async () => {

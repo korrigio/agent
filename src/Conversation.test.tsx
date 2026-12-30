@@ -61,6 +61,7 @@ const marked = {
   onSent: vi.fn(),
   onReturned: vi.fn(),
 };
+const NAMES = new Map([[7, "8b Geografie"]]);
 let choices: Map<string, Choice>;
 /** The services whose notice the teacher has read. */
 let noticed: Service[];
@@ -129,6 +130,7 @@ async function show(
   connected: Service[] = ["chatGpt"],
   freeGemini = false,
   wanted: Choice | null = null,
+  classId: number | null = 7,
 ) {
   const props = talking(connected, freeGemini);
   if (!stored) {
@@ -158,7 +160,8 @@ async function show(
           positions={new Map()}
           marked={marked}
           onItems={events.onItems}
-          classId={7}
+          classId={classId}
+          classNames={NAMES}
           onOpenFile={events.onOpenFile}
           feedback={events}
         />
@@ -236,10 +239,34 @@ test("shows what the agent would like to remember and that it was stored", async
   screen.getByText("Gemerkt, wie du es bestätigt hast.");
 });
 
-test("shows a suggested plan for the school year and that it was stored", async () => {
+test("only a chat without a class says to which class each change belongs", async () => {
+  const date = {
+    class: 7,
+    kind: "exam" as const,
+    title: "Globus",
+    first: "2027-01-18",
+    last: "2027-01-18",
+    begins: null,
+    ends: null,
+    note: "",
+  };
+  const plan = { year: "2026-08-01", rate: null, sequences: [], gone: [], balance: null };
+  stored = talk([
+    { kind: "eventChange", change: 1, before: [], after: [{ id: 3, details: date }] },
+    { kind: "changedYear", change: 2, class: 7, difference: plan },
+  ]);
+  await show(undefined, undefined, undefined, null);
+  screen.getByText(/„Globus“ für 8b Geografie/);
+  screen.getByRole("heading", { name: /^Neuer Plan für 8b Geografie/ });
+  cleanup();
+  await show();
+  screen.getByText(/„Globus“, Mo\./);
+  expect(screen.queryByText(/für 8b/)).toBeNull();
+});
+
+test("shows a plan for the school year that an older version suggested and stored", async () => {
   const suggestion = {
     year: "2026-08-01",
-    replaces: null,
     rate: null,
     sequences: [{
       details: { title: "Globus", lessons: 8, section: "", note: "" },
@@ -247,12 +274,11 @@ test("shows a suggested plan for the school year and that it was stored", async 
       before: null,
     }],
     gone: [],
-    free: 6,
-    isEstimate: false,
+    balance: null,
   };
   stored = talk([{ kind: "suggestedYear", ...suggestion }, { kind: "storedYear" }]);
   await show();
-  const shown = within(screen.getByRole("region", { name: "Vorschlag für das Schuljahr" }));
+  const shown = within(screen.getByRole("region", { name: "Vorschlag für das Schuljahr 2026/27" }));
   expect(shown.getByRole("listitem").textContent).toMatch(/^Globus/);
   screen.getByText("Der Plan steht jetzt unter „Mein Schuljahr“, wie du ihn bestätigt hast.");
 });
@@ -621,6 +647,7 @@ test("says why a chat cannot be shown", async () => {
           positions={new Map()}
           onItems={events.onItems}
           classId={7}
+          classNames={NAMES}
           onOpenFile={events.onOpenFile}
           feedback={events}
         />
@@ -930,6 +957,7 @@ test("names saved files without a link when their class is gone", async () => {
           positions={new Map()}
           onItems={events.onItems}
           classId={null}
+          classNames={NAMES}
           onOpenFile={null}
           feedback={events}
         />
