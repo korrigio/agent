@@ -9,6 +9,8 @@ Was in jeder Version neu ist, für Lehrkräfte geschrieben. Der Abschnitt einer 
 - **Ein Chat für alle Klassen:** In einem Chat ohne Klasse kümmert sich der Agent um die Termine aller Klassen und Bereiche, um alles, was zu erledigen ist, und um die Schuljahrespläne deiner Klassen. Gib ihm zum Beispiel die Terminliste deiner Schule, und er trägt alle Termine auf einmal ein.
 - **Das ganze Schuljahr auf einen Blick:** Der Kalender hat jetzt neben Monat und Woche auch die Ansicht „Jahr“. Sie zeigt dir für alle Klassen und Bereiche die Ferien, Unterrichtssequenzen, Prüfungen und Termine.
 - **Frühere Chats:** Wenn du von etwas sprichst, das ihr schon einmal besprochen habt, sieht der Agent in den anderen Chats derselben Klasse oder desselben Bereichs nach.
+- **Mehr Platz für den Chat:** Mit dem Knopf neben dem Logo blendest du die Seitenleiste aus und wieder ein. So passen auch in ein kleines Fenster Chat und Dateien nebeneinander.
+- **Neuer Ordner von der App:** Hast du für eine neue Klasse oder einen neuen Bereich noch keinen Ordner, gib einfach den Namen ein und klicke auf „Neuen Ordner anlegen“. Die App legt dann in deinen Dokumenten unter „Korrigio Agent“ einen leeren Ordner an.
 - Deinen Schuljahresplan ändert der Agent jetzt sofort, wenn du es ihm sagst. Du siehst, was anders ist, und kannst es zurücknehmen.
 - Die erste Suche in den Dateien einer Klasse liest jetzt bis zu fünf Minuten lang statt nur eine. So findet der Agent auch in großen Ordnern mehr.
 - Lösungen zu Arbeitsblättern ordnen die Antworten noch genauer den Aufgaben zu, auch wenn eine Aufgabe nur aus einem Bild besteht.
