@@ -86,7 +86,8 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
 - What was said is stored a second time for the teacher's search, in the table `said` (`src-tauri/src/agent/search.rs`). The
   agent does not get this search: a chat loads nothing from other classes.
 - The texts of the teacher's files are in `src-tauri/src/agent/texts.rs`, in a store of their own, `texts.db`, by the hash of the content. Everything in it can be made again: it is in no backup, a damaged one
-  is deleted, and a change of how `report_for_search` in `workspace/office/read_text.py` reads needs a higher `READER`. Files are read only while the agent searches, in small runs, so that others get the memory in between.
+  is deleted, and a change of how `report_for_search` in `workspace/office/read_text.py` reads needs a higher `READER`. Files are read only while the agent searches, in small runs, so that others get the memory in between. One search
+  goes on for at most five minutes (`Limits::reading`), and one that is not finished says so first.
   A search asks only for the contents of the files that the folders of its class have at this moment, and says what it did not search.
 - Every program that needs much memory waits for its share with `Agent::memory`: all chats together use at most 2 GB.
 - Every operation on files names its class. Paths begin with the name of a folder of that class, also when it
@@ -106,7 +107,7 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
 - The language in which a document is checked is in `workspace/office/language.py`. `workspace/runner.mjs` calls it after the agent's program for every Word and PowerPoint file that is new or changed, and it sets
   German only in those that began as the empty document of `python-docx` or `python-pptx`. A template gets it in `template.py`, by its text. Other files of the teacher keep theirs.
 - The solution of a sheet is the sheet itself, filled in by `workspace/office/solution.py`. Nothing on the sheet moves by that: an answer that does not fit is refused. The lines that it fills are
-  made by its `add_lines`. When there is a solution and how it reads is in `src-tauri/src/agent/teaching.md`.
+  made by its `add_lines`. A task is named by its whole text, so that an old answer is refused when the task has changed. Never accept a part of it. When there is a solution and how it reads is in `src-tauri/src/agent/teaching.md`.
 - Curricula are in `src-tauri/src/agent/curricula.rs`, in the store of the chats, with the text of every page, which `workspace/office/curriculum.py` reads once when the teacher adds one. The
   agent gets them only through its two tools and never as a file: a tool uses the one that counts at this moment and limits what comes into the chat. Which one counts only the
   teacher says (`curricula_in_use`), never the app. How words are found in the pages is in `passages.rs`. No real curriculum is committed; the tests make theirs with

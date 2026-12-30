@@ -386,7 +386,7 @@ document, and the app shows where it is and what happened to it.
   and close it, and then continues. It does not save a second copy.
 - **The agent finds material whose name says nothing.** It searches in the texts of all Word, PowerPoint, PDF and other documents
   of the class, in shared folders too, and gets short passages with the page or slide where that is known. The app takes the text out of each
-  file once, when the agent searches, on the teacher's computer. The first search in several hundred files takes up to a minute, later ones less than a second. Scans
+  file once, when the agent searches, on the teacher's computer. The first search in several hundred files can take some minutes, later ones less than a second. Scans
   and pictures have no text to be found, and the agent knows which files were not searched.
 - **Every lesson has its place.** The app shows each lesson with its files and opens them with one
   click. The agent's working files never appear in the class folder. Only a hidden file needed to

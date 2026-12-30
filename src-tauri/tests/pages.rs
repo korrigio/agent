@@ -300,9 +300,9 @@ ImageDraw.Draw(picture).rectangle((100, 50, 300, 150), fill="#C00000")
 picture.save("neu.png")
 filled = solution.load("Blatt.docx")
 for number in range(1, 5):
-    filled.lines(f"Berechne die Kraft {{number}}", ("F = ", frac("W", "s")), " ist die Kraft, die den Wagen auf dem ganzen Weg nach vorn zieht, bis er am Ende steht.")
-    filled.gaps(f"Der Ort {{number}}", "30° nördlicher")
-    filled.tick(f"Stimmt es {{number}}", "nein")
+    filled.lines(f"Berechne die Kraft {{number}}.", ("F = ", frac("W", "s")), " ist die Kraft, die den Wagen auf dem ganzen Weg nach vorn zieht, bis er am Ende steht.")
+    filled.gaps(f"Der Ort {{number}} liegt bei ____ Breite.", "30° nördlicher")
+    filled.tick(f"Stimmt es {{number}}? ☐ ja ☐ nein", "nein")
     filled.write(filled.table(f"Oslo {{number}}").cell(1, 1), ("x = ", sub("x", "0")))
 filled.picture("alt.png", "neu.png")
 {more}

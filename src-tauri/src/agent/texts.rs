@@ -156,8 +156,8 @@ struct Next {
 struct Gathered {
     /// The paths of the files by their content.
     known: BTreeMap<String, Vec<String>>,
-    /// For the next call.
-    unread: Vec<String>,
+    /// So many files wait for the next call.
+    unread: usize,
     closed: Vec<String>,
     given_up: Vec<String>,
 }
@@ -423,9 +423,23 @@ fn files(count: usize) -> String {
     }
 }
 
-fn describe(words: &str, searched: &Searched) -> String {
+/// `unread` files wait for the next call.
+fn describe(words: &str, searched: &Searched, unread: usize) -> String {
     let with_hit: usize = searched.found.iter().map(|one| one.paths.len()).sum();
-    let mut text = match with_hit {
+    let mut text = String::new();
+    if unread > 0 {
+        let _ = writeln!(
+            text,
+            "This search is not finished: the app has not read {} yet. It reads each one only once: search again with the same \
+             words to go on, before you say what there is.",
+            files(unread)
+        );
+    }
+    text += &match with_hit {
+        0 if unread > 0 => format!(
+            "So far \"{words}\" is in none of the {} that were searched.\n",
+            files(searched.files)
+        ),
         0 => format!(
             "\"{words}\" is in none of the {} that were searched. Try other words that would stand in the material.\n",
             files(searched.files)
@@ -542,16 +556,8 @@ impl Agent {
         let searched = self
             .with_texts(move |database| search(database, known, &wanted))
             .await?;
-        let mut text = describe(words, &searched);
+        let mut text = describe(words, &searched, unread);
         let mut missing = String::new();
-        if !unread.is_empty() {
-            let _ = writeln!(
-                missing,
-                "- {} that the app has not read yet. It reads each one only once: search again to go on, best with the \
-                 same words.",
-                files(unread.len())
-            );
-        }
         for (reason, mut paths) in [
             (
                 "without text that can be read, mostly scans and pictures",
@@ -631,8 +637,8 @@ impl Agent {
         // Also when the store has failed: the agent goes on without the search.
         self.tell(chat.id, Progress::Waiting(None));
         done?;
-        gathered.unread = waiting.into_iter().map(|file| file.path).collect();
-        if gathered.unread.is_empty() {
+        gathered.unread = waiting.len();
+        if gathered.unread == 0 {
             // Not before: a file that was moved still needs its text.
             self.with_texts(forget_unused).await?;
         }

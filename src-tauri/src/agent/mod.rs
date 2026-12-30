@@ -195,7 +195,7 @@ impl Default for Limits {
             rounds: 100,
             tokens: 200_000,
             worth_removing: 50_000,
-            reading: Duration::from_secs(60),
+            reading: Duration::from_secs(300),
             python: workspace::Limits {
                 time: Duration::from_secs(120),
                 ..workspace::Limits::default()

@@ -100,16 +100,20 @@ table.rows[1].height = Mm(9)
 sheet.save("Feld Arbeitsblatt.docx")
 
 filled = solution.load("Feld Arbeitsblatt.docx")  # title="Erwartungshorizont" for another word at the top
-filled.lines("Berechne die Feldstärke", ("E = ", frac("U", "d")), " mit U = 20 V")  # a formula is a tuple
-filled.gaps("Kairo liegt bei", "30° Nord")        # one answer for each gap
-filled.tick("Kairo liegt in Asien", "falsch")
+filled.lines("1. Berechne die Feldstärke.", ("E = ", frac("U", "d")), " mit U = 20 V")  # a formula is a tuple
+filled.gaps("2. Kairo liegt bei ____ Breite.", "30° Nord")  # one answer for each gap
+filled.tick("3. Kairo liegt in Asien. ☐ wahr ☐ falsch", "falsch")
 filled.write(filled.table("Oslo").cell(1, 1), "Norwegen")
 filled.save("Feld Lösung.docx")                   # names what is still empty
 ```
 
-- Make lines only with `add_lines`, and gaps within a text with underscores. A task is found by some
-  of its words. For `lines` take the last words before the lines: with other text between them the
-  answer is refused, because the lines could belong to another task.
+- Make lines only with `add_lines`, and gaps within a text with underscores. A task is named by its
+  whole text as `read_text` prints it, with its numbers and formulas; how long a gap is does not
+  matter. In a table that is the text of one cell without the "|".
+- For `lines` give everything from the task to its lines, also over several paragraphs with "\n" and
+  with "[picture]" where a picture is. With another text or a picture between them the answer is
+  refused, because the lines could belong to another task. Look at such a picture before you name
+  it: it can be a task of its own.
 - An empty answer is refused. What stays empty is left out, and `save` names it.
 - An answer that does not fit is refused. Then shorten it, or make more room on the sheet and begin
   the solution again.
@@ -121,9 +125,10 @@ filled.save("Feld Lösung.docx")                   # names what is still empty
   begin on a new page at the end: `add_heading(…).paragraph_format.page_break_before = True`.
 - Keep the program for the solution as a file in your working folder. When the sheet has changed,
   also by the teacher, first read the sheet as it is now, solve every changed task again and correct
-  its answer in the program: other numbers in a task are never refused, and the old answer would
-  stand below them. Then run it and correct what it refuses. If the teacher has changed the solution
-  itself, change only the place in it that is meant.
+  its answer in the program together with the text of the task. The program is refused where the
+  text of a task has changed, but not where only a picture, another cell of a table or a text that
+  you did not name is different. Never put in a new text without solving the task again. Then run
+  it. If the teacher has changed the solution itself, change only the place in it that is meant.
 - On a sheet of the teacher, rows of underscores or dots are filled as well. Where they have other
   lines, write as well as it goes, look whether something has moved, and say what you could not fill
   in.

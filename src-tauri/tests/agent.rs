@@ -11982,12 +11982,13 @@ async fn a_search_that_takes_too_long_goes_on_with_the_next_one() {
         }
     }
     let result = world.searched("Vulkan").await;
+    let unfinished = "This search is not finished: the app has not read 1 file yet.";
+    assert!(result.starts_with(unfinished), "{result}");
     assert!(result.contains("in 40 of 40 files"), "{result}");
-    assert!(result.contains("- 1 file that the app has not read yet."));
     assert!(result.contains("More words would show"), "{result}");
     let result = world.searched("7").await;
     assert!(result.contains("in 1 of 41 files"), "{result}");
-    assert!(result.contains("8b/7.txt") && !result.contains("not read yet"));
+    assert!(result.contains("8b/7.txt") && !result.contains("not finished"));
 
     // A file that was moved still has its text when its turn comes only in the second search.
     let mark = "UPDATE parts SET text = 'Marke' WHERE text = 'Vulkan 7'";
@@ -11999,7 +12000,7 @@ async fn a_search_that_takes_too_long_goes_on_with_the_next_one() {
     }
     let result = world.searched("Marke").await;
     assert!(result.contains("in none of the 80 files"), "{result}");
-    assert!(result.contains("- 1 file that the app has not read yet."));
+    assert!(result.starts_with(unfinished) && !result.contains("Try other words"));
     let result = world.searched("Marke").await;
     assert!(result.contains("in 1 of 81 files") && result.contains("8b/alt.txt"));
 }

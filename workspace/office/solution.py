@@ -4,10 +4,11 @@
     solution.add_lines(sheet, 3)                                 # while the sheet is made: lines for an answer
 
     filled = solution.load("8b/Blatt.docx")
-    filled.lines("Nenne einen Grund", "Die Erde dreht sich.")    # on the lines after this task
-    filled.gaps("Kairo liegt", "30° Nord", "31° Ost")            # one answer for each gap
+    filled.lines("1. Nenne einen Grund.", "Die Erde dreht sich.")           # on the lines after this task
+    filled.gaps("2. Kairo liegt bei ____ und ____.", "30° Nord", "31° Ost")  # one answer for each gap
     filled.save("8b/Blatt Lösung.docx")                          # says what is still empty
 
+A task is named by its whole text, as `read_text` prints it. So a program with old answers is refused when a task has changed.
 An answer consists of texts and formulas; a formula is a tuple of the parts that `add_formula` takes. Nothing on the sheet moves:
 an answer that does not fit into its room is refused, because then it is too long or the room is too small.
 """
@@ -89,10 +90,13 @@ class Solution:
         self.document = Document(path)
         # The rooms with an answer, and the words that stood there before it.
         self._done = {}
+        # What each paragraph says on the sheet, before anything is filled in.
+        self._given = [(p, _key(read_text.text_of(p))) for p in self.document.element.body.iter(W + "p")
+                       if next(p.iterancestors("{*}Fallback"), None) is None]
         self._mark(title)
 
     def lines(self, task, *pieces):
-        """Writes one answer on the lines directly after these words: those of `add_lines`, or rows of underscores or dots. "\\n" begins a
+        """Writes one answer on the lines directly after this task: those of `add_lines`, or rows of underscores or dots. "\\n" begins a
         new one."""
         _check_visible(pieces)
         room = self._room_after(task)
@@ -150,7 +154,7 @@ class Solution:
             cell._tc.remove(spare)
 
     def table(self, text):
-        """The table in which this text stands."""
+        """The table in which a paragraph with this whole text stands."""
         table = next(self._find(text).iterancestors(W + "tbl"), None)
         if table is None:
             raise ValueError(f"„{text}“ is not in a table")
@@ -211,21 +215,29 @@ class Solution:
             print("Still empty, which is right only for the name, the date and the like:", *dict.fromkeys(empty), sep="\n")
 
     def _find(self, target):
-        """The paragraph with this text, that of a cell, or this one."""
+        """The paragraph with this whole text, the last one when the text goes over several, that of a cell, or this one."""
         if hasattr(target, "_tc"):
             paragraphs = target._tc.findall(W + "p")
             return next((p for p in paragraphs if _text(p).strip()), paragraphs[0])
         if not isinstance(target, str):
             return target._p
-        words = " ".join(target.split())
-        found = [p for p in self.document.element.body.iter(W + "p")
-                 if words in " ".join(read_text.text_of(p).split()) and next(p.iterancestors("{*}Fallback"), None) is None]
-        if len(found) != 1:
-            raise ValueError(f"„{target}“ stands {len(found)} times on the sheet and has to be there once: take more words of it")
-        return found[0]
+        wanted = _key(target)
+        given = [(p, text) for p, text in self._given if text]
+        # The text of a sheet can be copied with the words in its drawings and without them.
+        beside = [(p, text) for p, text in given if next(p.iterancestors(W + "txbxContent"), None) is None]
+        found = list(dict.fromkeys([*_ends(given, wanted), *_ends(beside, wanted)]))
+        if len(found) == 1:
+            return found[0]
+        if found:
+            raise ValueError(f"„{target}“ stands {len(found)} times on the sheet: take the text before it as well")
+        whole = [text for _, text in given if wanted and wanted in text]
+        if whole:
+            raise ValueError(f"„{target}“ is only a part of „{whole[0]}“: give the whole text, and check that the answer is right for it")
+        raise ValueError(f"„{target}“ does not stand on the sheet like this. Read the sheet as it is now: if the task has changed, "
+                         "solve it again, and then give its whole text")
 
     def _room_after(self, task):
-        """The lines or the first row directly after these words. With other text between them they could belong to another task."""
+        """The lines or the first row directly after this task. With a text or a picture between them they could belong to another one."""
         p = self._find(task)
         if not isinstance(task, str):
             # A cell or a paragraph, which the errors name by what stands there.
@@ -253,8 +265,8 @@ class Solution:
                                      "give the cell with the lines instead of words")
                 return block
             if words:
-                raise ValueError(f"between „{task}“ and the next lines stands „{words}“: name the words directly before the lines, "
-                                 "or give that paragraph. If this task has no lines, make them on the sheet")
+                raise ValueError(f"between „{task}“ and the next lines stands „{words}“, which can be a task of its own. If it belongs to "
+                                 "this one, give the text of both. If this task has no lines, make them on the sheet")
         raise ValueError(f"after „{task}“ there are no lines")
 
     def _plan(self, places, pieces):
@@ -402,12 +414,29 @@ def _text(p):
 
 
 def _words(block):
-    """What a paragraph says, also in formulas, without gaps and pictures."""
+    """What a paragraph says without its gaps, also in formulas and with the marks for its pictures."""
     if block.tag != W + "p":
         return ""
-    text = read_text.text_of(block).replace(read_text.PICTURE, "").replace(read_text.CHART, "")
-    words = " ".join(GAP.sub(" ", text).split())
+    words = " ".join(GAP.sub(" ", read_text.text_of(block)).split())
     return words if _is_visible(words) else ""
+
+
+def _key(text):
+    """A text as it is compared: every gap has the same length, and spaces, invisible signs and the marks of headings do not count."""
+    text = "".join(sign for sign in text if unicodedata.category(sign) != "Cf")
+    return " ".join(GAP.sub("___", re.sub(r"^#+ ", "", text, flags=re.MULTILINE)).split())
+
+
+def _ends(given, wanted):
+    """The last paragraph of each place where paragraphs in a row have together exactly this text."""
+    for first in range(len(given)):
+        rest = wanted
+        for p, text in given[first:]:
+            if rest == text:
+                yield p
+            if not rest.startswith(text + " "):
+                break
+            rest = rest[len(text) + 1:]
 
 
 def _is_visible(text):
