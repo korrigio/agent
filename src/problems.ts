@@ -72,7 +72,7 @@ export function explain(problem: Problem): string {
     case "noSpace":
       return "Dafür ist auf dem Laufwerk nicht genug Platz. Lösche etwas und versuche es noch einmal.";
     case "unfinished":
-      return "Eine Änderung ist noch nicht abgeschlossen. Schließe die Dateien dieser Klasse in " +
+      return "Eine Änderung ist noch nicht abgeschlossen. Schließe deine Dateien in " +
         "anderen Programmen. Fehlt ein Laufwerk, dann verbinde es wieder. Versuche es danach noch " +
         "einmal.";
     case "folderUnreadable":
@@ -80,7 +80,7 @@ export function explain(problem: Problem): string {
         `nicht öffnen: ${names(problem.files)}. Schließe ein fehlendes Laufwerk an ` +
         "und versuche es noch einmal.";
     case "folderOverlaps":
-      return `Dieser Ordner überschneidet sich mit ${names(problem.files)} aus dieser Klasse. ` +
+      return `Dieser Ordner überschneidet sich mit ${names(problem.files)}. ` +
         "Wähle einen anderen Ordner.";
     case "otherFolder":
       return `In diesem Ordner liegt keine der Dateien, die der Agent in ${names(problem.files)} ` +
@@ -364,7 +364,7 @@ export function explainBackup(problem: BackupProblem): string {
     case "badPlace":
       return problem.detail === null
         ? "Das ist der eigene Ordner der App. Wähle einen anderen Ort für die Sicherung."
-        : `Dieser Ordner gehört zur Klasse „${problem.detail}“. Dort könnten der Agent und alle, die den ` +
+        : `Dieser Ordner gehört zu „${problem.detail}“. Dort könnten der Agent und alle, die den ` +
           "Ordner mitbenutzen, deine Chats lesen. Wähle einen anderen Ort für die Sicherung.";
     case "foreign":
       return "Diese Datei ist keine Sicherung von Korrigio Agent. Der Name einer Sicherung endet auf " +

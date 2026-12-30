@@ -80,7 +80,7 @@ afterEach(async () => {
 /** What the app needs to show two chats. */
 const answers: Record<string, (given: Record<string, unknown>) => unknown> = {
   missing_folders: () => [],
-  list_classes: () => [{ id: 7, name: "8b", colour: "blue", folders: [] }],
+  list_classes: () => [{ id: 7, name: "8b", kind: "class" as const, colour: "blue", folders: [] }],
   ai_accounts: () => ({
     chatGpt: { state: "connected", email: null, free: false },
     gemini: { state: "notConnected" },

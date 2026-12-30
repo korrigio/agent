@@ -124,7 +124,7 @@ pub(super) fn open(data: &Path, lock: Arc<Lock>) -> Result<(Vec<Class>, Amount),
     let classes = Files::open_locked(data, lock)?.classes()?;
     let chats = agent::try_open_chats(data, &classes)?;
     let events = calendar::try_open(data, &classes)?;
-    let holds = Amount::new(classes.len(), chats, events);
+    let holds = Amount::new(&classes, chats, events);
     Ok((classes, holds))
 }
 

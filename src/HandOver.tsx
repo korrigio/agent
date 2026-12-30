@@ -29,7 +29,7 @@ type Taking = {
   onReady: (classId: number, taken: Taken) => void;
 };
 
-/** With all classes, also the one of the chat. */
+/** With all classes, also the one of the chat, but without the areas. */
 export type HandOverProps = Taking & { classes: Class[] };
 
 /** What the dialog says for each way. */

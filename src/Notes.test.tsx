@@ -46,8 +46,9 @@ afterEach(() => {
 async function show(
   classId: number | null = 7,
   names = new Map([[7, "8b Geografie"], [2, "10c Mathe"]]),
+  areas: ReadonlySet<number> = new Set(),
 ) {
-  render(<Notes classId={classId} classNames={names} chats={[]} talk={null} />);
+  render(<Notes classId={classId} classNames={names} areas={areas} chats={[]} talk={null} />);
   await screen.findByRole("region", { name: "Über dich" });
 }
 
@@ -342,7 +343,7 @@ test("says which lines and sentences would be lost with the page", async () => {
   const unfinished = new Set<string>();
   render(
     <Unfinished value={unfinished}>
-      <Notes classId={7} classNames={new Map()} chats={[]} talk={null} />
+      <Notes classId={7} classNames={new Map()} areas={new Set()} chats={[]} talk={null} />
     </Unfinished>,
   );
   fireEvent.click(await screen.findByRole("button", { name: "Zeile ergänzen: Über dich" }));
@@ -362,4 +363,32 @@ test("says which lines and sentences would be lost with the page", async () => {
   expect(unfinished.size).toBe(1);
   cleanup();
   expect(unfinished.size).toBe(0);
+});
+
+/** Another task of the teacher, with one project. */
+const ofArea = (id: number): Section[] => [
+  { place: { kind: "class", class: id }, notes: [] },
+  { place: { kind: "series", class: id, name: "Kurswahl" }, notes: [line(90, "Briefe sind raus")] },
+];
+
+test("an area has projects, but no subject and no lessons", async () => {
+  sections = [{ place: { kind: "teacher" }, notes: [line(3, "Gymnasium")] }, ...ofArea(9)];
+  await show(9, new Map([[9, "Oberstufe"]]), new Set([9]));
+  expect(titles()).toEqual(["Über dich", "Oberstufe", "Projekt „Kurswahl“"]);
+  expect(section("Oberstufe").getByText(/^Zum Beispiel was zu dieser Aufgabe gehört/)).toBeTruthy();
+  expect(screen.getByText(/in jedem Chat dieses Bereichs/)).toBeTruthy();
+  expect(screen.queryByText("Welches Fach hat die Klasse?")).toBeNull();
+  expect(field()).toBeNull();
+});
+
+test("the settings have the areas apart from the classes", async () => {
+  sections = [
+    { place: { kind: "teacher" }, notes: [] },
+    { place: { kind: "class", class: 7 }, notes: [line(1, "Laut")] },
+    ...ofArea(9),
+  ];
+  await show(null, new Map([[7, "8b Geografie"], [9, "Oberstufe"]]), new Set([9]));
+  expect(titles()).toEqual(["Über dich", "Klassen", "Bereiche"]);
+  expect(section("Bereiche").getByText("1 Projekt")).toBeTruthy();
+  expect(rows().map(([name]) => name)).toEqual(["8b Geografie", "Oberstufe"]);
 });

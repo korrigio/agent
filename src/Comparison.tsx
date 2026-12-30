@@ -169,8 +169,8 @@ export function Comparison({ classId, path, name, change, canUndo, busy, zoom, o
         )}
         {canUndo === false && (
           <p>
-            Diese Änderung ist nicht die letzte in dieser Klasse. Die frühere Fassung der Datei
-            findest du in der Liste der Dateien unter „Verlauf“.
+            Diese Änderung ist nicht die letzte. Die frühere Fassung der Datei findest du in der
+            Liste der Dateien unter „Verlauf“.
           </p>
         )}
       </section>

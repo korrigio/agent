@@ -154,7 +154,7 @@ impl Desk {
             desk.write(path, text);
         }
         let mut service = Files::open(desk.data.path()).unwrap();
-        let class = service.create_class(&desk.folder.path().join(folders[0]));
+        let class = service.create_class(&desk.folder.path().join(folders[0]), ClassKind::Class);
         let class = class.unwrap().id;
         for folder in &folders[1..] {
             let folder = desk.folder.path().join(folder);
@@ -689,7 +689,7 @@ fn keeps_its_own_data_out_of_reach() {
     let folder = tempfile::tempdir().unwrap();
     let data = folder.path().join("data");
     let mut files = Files::open(&data).unwrap();
-    let class = files.create_class(folder.path()).unwrap();
+    let class = files.create_class(folder.path(), ClassKind::Class).unwrap();
     let mut files = Lessons::new(files, &class);
     let opened = files.open_file("data/history.db");
     assert!(matches!(opened, Err(Problem::NotAllowed(_))), "{opened:?}");
@@ -1665,7 +1665,12 @@ impl School {
 
     /// A class with these folders.
     fn class(&mut self, folders: &[&str]) -> u32 {
-        let id = self.files.create_class(&self.path(folders[0])).unwrap().id;
+        self.of_kind(ClassKind::Class, folders)
+    }
+
+    fn of_kind(&mut self, kind: ClassKind, folders: &[&str]) -> u32 {
+        let made = self.files.create_class(&self.path(folders[0]), kind);
+        let id = made.unwrap().id;
         for folder in &folders[1..] {
             self.files.link_folder(id, &self.path(folder)).unwrap();
         }
@@ -2349,10 +2354,62 @@ fn every_class_has_a_colour_of_its_own_that_the_teacher_can_change() {
 #[test]
 fn gives_colours_to_the_classes_from_before() {
     let school = with_classes(&["a", "b", "c"]);
-    let back = "ALTER TABLE classes DROP COLUMN colour; PRAGMA user_version = 3;";
+    let back = "ALTER TABLE classes DROP COLUMN kind; ALTER TABLE classes DROP COLUMN colour; PRAGMA user_version = 3;";
     school.files.history.database.execute_batch(back).unwrap();
     let expected = [Colour::Blue, Colour::Orange, Colour::Pink];
     assert_eq!(colours(&school.restart()), expected);
+}
+
+#[test]
+fn what_was_there_before_the_areas_are_classes() {
+    let mut school = with_classes(&["8b", "Oberstufe"]);
+    let back = "ALTER TABLE classes DROP COLUMN kind; PRAGMA user_version = 4;";
+    school.files.history.database.execute_batch(back).unwrap();
+    school = school.restart();
+    let area = school.of_kind(ClassKind::Area, &["Oberstufe"]);
+    let school = school.restart();
+    let classes = school.files.classes().unwrap();
+    let kinds: Vec<_> = classes.iter().map(|class| class.kind).collect();
+    use ClassKind::*;
+    assert_eq!(kinds, [Class, Class, Area]);
+    assert_eq!(teaches(&classes, classes[0].id), Ok(()));
+    for refused in [area, 99] {
+        assert_eq!(teaches(&classes, refused), Err(Problem::Unknown));
+    }
+}
+
+/// An area for the whole school has the folders of the classes in it. Their exams stay where they always were.
+#[test]
+fn an_area_is_no_parallel_class() {
+    let mut school = School::new(&[("Schule/8b/a", ""), ("Schule/9c/a", "")]);
+    let class = school.class(&["Schule/8b"]);
+    let area = school.of_kind(ClassKind::Area, &["Schule"]);
+    let shared = |school: &School, id| {
+        let folders = school.files.class(id).unwrap().folders;
+        let shared = folders.into_iter().flat_map(|folder| folder.shared);
+        let shared = shared.map(|with| (with.name, with.kind, with.part));
+        shared.collect::<Vec<_>>()
+    };
+    assert_eq!(
+        shared(&school, class),
+        [("Schule".to_owned(), ClassKind::Area, None)]
+    );
+    let part = Some("8b".to_owned());
+    assert_eq!(
+        shared(&school, area),
+        [("8b".to_owned(), ClassKind::Class, part)]
+    );
+    let place = |school: &School| school.files.class(class).unwrap().own_place().unwrap();
+    assert_eq!(place(&school), "8b");
+    let other = school.class(&["Schule/9c"]);
+    for (class, with) in [(class, area), (area, class)] {
+        let shared = school.files.share_folder(class, "Schule", with);
+        assert_eq!(shared, Err(Problem::Unknown));
+        let made = school.files.make_shared_folder(class, with);
+        assert_eq!(made, Err(Problem::Unknown));
+    }
+    school.files.share_folder(class, "8b", other).unwrap();
+    assert_eq!(place(&school), "8b/Nur 8b");
 }
 
 /// As the first version of the app left it: with one chosen folder, and answers that name their folder.
@@ -3221,7 +3278,7 @@ fn converts_the_history_from_before_the_pdfs() {
     save(&mut files, vec![edit("a.docx", "1", "2")]).unwrap();
     drop(files);
     let database = rusqlite::Connection::open(desk.data.path().join("history.db")).unwrap();
-    let back = "DROP TABLE pdfs; ALTER TABLE classes DROP COLUMN colour; PRAGMA user_version = 2;";
+    let back = "DROP TABLE pdfs; ALTER TABLE classes DROP COLUMN kind; ALTER TABLE classes DROP COLUMN colour; PRAGMA user_version = 2;";
     database.execute_batch(back).unwrap();
     drop(database);
     let mut files = desk.open().unwrap();

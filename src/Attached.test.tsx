@@ -28,6 +28,7 @@ const SHEET: WaitingFile = { id: 2, name: "Blatt.docx", preview: null };
 const CLASS = {
   id: 7,
   name: "8b",
+  kind: "class" as const,
   colour: "blue",
   folders: [{ name: "8b", location: "/home/ada/8b", shared: [] }],
 };

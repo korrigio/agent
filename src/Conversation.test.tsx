@@ -286,7 +286,9 @@ test("shows the steps while the agent works and then the answer", async () => {
   );
   tell({ kind: "waiting", value: "reading" });
   await vi.waitFor(() =>
-    expect(screen.getByRole("status").textContent).toMatch(/liest die Dateien der Klasse/)
+    expect(screen.getByRole("status").textContent).toMatch(
+      /liest deine Dateien, um darin zu suchen/,
+    )
   );
   tell({ kind: "waiting", value: null });
   await vi.waitFor(() =>

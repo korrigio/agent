@@ -17,7 +17,7 @@ use specta::Type;
 use super::classes::{self, Class};
 use super::{Problem, disk, pdfs};
 
-/// Format 1. `classes::convert`, `pdfs::TABLE` and `classes::convert_to_colours` make the current one from it, also for a new database.
+/// Format 1. `classes::convert`, `pdfs::TABLE`, `classes::convert_to_colours` and `classes::KINDS` make the current one from it, also for a new database.
 const TABLES: &str = "
 BEGIN;
 CREATE TABLE folder (path TEXT NOT NULL);
@@ -47,7 +47,7 @@ COMMIT;
 const KEPT_SECONDS: u32 = 400 * 24 * 60 * 60;
 
 /// What `History::open` makes and converts to.
-pub const FORMAT: i32 = 4;
+pub const FORMAT: i32 = 5;
 
 pub struct History {
     pub(super) database: Connection,
@@ -297,6 +297,9 @@ impl History {
         }
         if format < 4 {
             classes::convert_to_colours(&mut database)?;
+        }
+        if format < 5 {
+            database.execute_batch(classes::KINDS)?;
         }
         Ok(Self { database, versions })
     }

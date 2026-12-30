@@ -28,7 +28,8 @@ use crate::calendar::{
 use crate::copying::Copying;
 use crate::feedback::{self, Feedback, FeedbackProblem};
 use crate::files::{
-    Class, Colour, Entry, FileService, Listing, MissingFolder, Problem, Version, find_missing,
+    Class, ClassKind, Colour, Entry, FileService, Listing, MissingFolder, Problem, Version,
+    find_missing,
 };
 use crate::intake::{self, Drag, Drops, FileSource};
 use crate::messages::Clicks;
@@ -86,17 +87,18 @@ pub async fn list_classes(agent: TheAgent<'_>) -> Result<Vec<Class>, Problem> {
     agent.classes().await
 }
 
-/// Makes a class with a folder that the teacher chooses. Returns nothing when they cancel.
+/// Makes a class or an area with a folder that the teacher chooses. Returns nothing when they cancel.
 #[tauri::command]
 pub async fn create_class(
     window: tauri::Window,
     files: Service<'_>,
+    kind: ClassKind,
 ) -> Result<Option<Class>, Problem> {
     let Some(folder) = choose_folder(window).await? else {
         return Ok(None);
     };
     files
-        .with(move |files| files.create_class(&folder).map(Some))
+        .with(move |files| files.create_class(&folder, kind).map(Some))
         .await
 }
 

@@ -29,6 +29,7 @@ const ROOT = "Unterricht 8b";
 const geography: Class = {
   id: 7,
   name: "8b Geografie",
+  kind: "class" as const,
   colour: "blue",
   folders: [{ name: ROOT, location: "/home/ada/Unterricht 8b", shared: [] }],
 };
@@ -1188,7 +1189,7 @@ test("undoes nothing that would take back something else", async () => {
   compared = DIFFERENT;
   await compare({}, { ...LAST, answer: 13 });
   const change = screen.getByRole("region", { name: "Änderung des Agenten" });
-  await within(change).findByText(/^Diese Änderung ist nicht die letzte in dieser Klasse/);
+  await within(change).findByText(/^Diese Änderung ist nicht die letzte\./);
   expect(within(change).queryByRole("button")).toBeNull();
 });
 

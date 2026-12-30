@@ -11,7 +11,7 @@ use crate::calendar::{
     CalendarEvent, ClassLessons, Day, EventKind, GoesTo, KindChoice, Lesson, LessonChange,
     LessonState, Letter, Now, Overview, TimetableProblem, TimetableSource, WeeklyDetails,
 };
-use crate::files::Problem;
+use crate::files::{Problem, teaches};
 
 /// In the instructions of every request.
 const NEXT: usize = 5;
@@ -94,12 +94,9 @@ impl Agent {
         self.calendar.write_weekly(replaces, details)
     }
 
+    /// The calendar is open, and this is a class and no area.
     pub(super) async fn check_class(&self, class: u32) -> Result<(), Problem> {
-        let classes = self.enter_calendar().await?;
-        match classes.iter().any(|known| known.id == class) {
-            true => Ok(()),
-            false => Err(Problem::Unknown),
-        }
+        teaches(&self.enter_calendar().await?, class)
     }
 
     pub async fn delete_weekly(&self, lesson: u32) -> Result<(), Problem> {
@@ -154,7 +151,7 @@ impl Agent {
     pub async fn assign_kinds(&self, choices: &[KindChoice]) -> Result<(), Problem> {
         let classes = self.enter_calendar().await?;
         let is_known = |choice: &KindChoice| match choice.goes_to {
-            GoesTo::Class(class) => classes.iter().any(|known| known.id == class),
+            GoesTo::Class(class) => teaches(&classes, class).is_ok(),
             GoesTo::Open | GoesTo::Nowhere => true,
         };
         match choices.iter().all(is_known) {

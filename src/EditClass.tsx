@@ -1,6 +1,6 @@
 import { Check, Folder, FolderPlus, FolderSymlink, Trash2 } from "lucide-react";
 import { useId, useState } from "react";
-import type { Colour, LinkedFolder_Serialize as LinkedFolder } from "./bindings.ts";
+import type { ClassKind, Colour, LinkedFolder_Serialize as LinkedFolder } from "./bindings.ts";
 import { COLOURS, Dot } from "./ClassDot.tsx";
 import { DeleteQuestion } from "./DeleteQuestion.tsx";
 import { FolderAdvice } from "./FolderAdvice.tsx";
@@ -9,8 +9,49 @@ import { isWhollyShared, sharing } from "./Files.tsx";
 /** The app cuts off a longer name, see `MAX_NAME` in `src-tauri/src/files/classes.rs`. */
 const MAX_NAME = 100;
 
+/** Whole sentences and their parts, because the article changes with the word. */
+const TEXTS: Record<ClassKind, {
+  whichName: string;
+  name: string;
+  example: string;
+  colour: string;
+  folders: string;
+  unlink: (folder: string) => string;
+  remove: string;
+  removed: string;
+}> = {
+  class: {
+    whichName: "Wie heißt die Klasse?",
+    name: "Name der Klasse",
+    example: "8b Geografie",
+    colour: "Farbe der Klasse",
+    folders: "Ordner dieser Klasse",
+    unlink: (folder) => `Ordner ${folder} aus der Klasse nehmen`,
+    remove: "Klasse entfernen",
+    removed:
+      "Die Klasse verschwindet aus der App, ihre Termine und Stunden verschwinden aus dem Kalender, " +
+      "und der Agent vergisst, was er sich zu ihr gemerkt hat. Auch weg sind ihre Pläne für das " +
+      "Schuljahr, was du über ihre Stunden geschrieben hast und welche Chats und Dateien zu welcher " +
+      "Stunde gehören. Ihre Chats findest du dann unter „Ohne Klasse“. Deine Dateien bleiben, wo sie sind.",
+  },
+  area: {
+    whichName: "Wie heißt der Bereich?",
+    name: "Name des Bereichs",
+    example: "Oberstufenkoordination",
+    colour: "Farbe des Bereichs",
+    folders: "Ordner dieses Bereichs",
+    unlink: (folder) => `Ordner ${folder} aus dem Bereich nehmen`,
+    remove: "Bereich entfernen",
+    removed:
+      "Der Bereich verschwindet aus der App, seine Termine verschwinden aus dem Kalender, und der " +
+      "Agent vergisst, was er sich zu ihm gemerkt hat. Seine Chats findest du dann unter „Ohne " +
+      "Klasse“. Deine Dateien bleiben, wo sie sind.",
+  },
+};
+
 /** The name, the colour and the folders of a class. A new class is only asked for its name. */
-export function EditClass({ name, colour, folders, naming, busy, onShare, ...actions }: {
+export function EditClass({ kind, name, colour, folders, naming, busy, onShare, ...actions }: {
+  kind: ClassKind;
   name: string;
   colour: Colour;
   folders: LinkedFolder[];
@@ -24,6 +65,7 @@ export function EditClass({ name, colour, folders, naming, busy, onShare, ...act
   onUnlink: (folder: string) => void;
   onRemove: () => void;
 }) {
+  const texts = TEXTS[kind];
   const { onRename, onColour, onLink, onUnlink, onRemove } = actions;
   const [draft, setDraft] = useState(name);
   const group = useId();
@@ -37,10 +79,10 @@ export function EditClass({ name, colour, folders, naming, busy, onShare, ...act
         }}
       >
         <label>
-          {naming ? "Wie heißt die Klasse?" : "Name der Klasse"}
+          {naming ? texts.whichName : texts.name}
           <input
             value={draft}
-            placeholder="8b Geografie"
+            placeholder={texts.example}
             maxLength={MAX_NAME}
             autoFocus={naming}
             onFocus={(event) => event.target.select()}
@@ -54,7 +96,7 @@ export function EditClass({ name, colour, folders, naming, busy, onShare, ...act
       {!naming && (
         <>
           <fieldset className="colours">
-            <legend>Farbe der Klasse: {COLOURS[colour]}</legend>
+            <legend>{texts.colour}: {COLOURS[colour]}</legend>
             {(Object.keys(COLOURS) as Colour[]).map((one) => (
               <label key={one} title={COLOURS[one]}>
                 <input
@@ -69,7 +111,7 @@ export function EditClass({ name, colour, folders, naming, busy, onShare, ...act
             ))}
           </fieldset>
           <section aria-label="Ordner">
-            <h2>Ordner dieser Klasse</h2>
+            <h2>{texts.folders}</h2>
             <p>Der Agent arbeitet nur in diesen Ordnern.</p>
             <ul>
               {folders.map((folder) => (
@@ -83,7 +125,7 @@ export function EditClass({ name, colour, folders, naming, busy, onShare, ...act
                   {folders.length > 1 && (
                     <button
                       type="button"
-                      aria-label={`Ordner ${folder.name} aus der Klasse nehmen`}
+                      aria-label={texts.unlink(folder.name)}
                       title="Die Dateien bleiben, wo sie sind."
                       onClick={() => onUnlink(folder.name)}
                       disabled={busy}
@@ -94,7 +136,7 @@ export function EditClass({ name, colour, folders, naming, busy, onShare, ...act
                 </li>
               ))}
             </ul>
-            {folders.every(isWhollyShared) && (
+            {kind === "class" && folders.every(isWhollyShared) && (
               <p>
                 Diese Klasse hat keinen Ordner für sich allein. Was nur für sie ist, zum Beispiel
                 eine Prüfung, legt der Agent in einen Unterordner mit ihrem Namen. Du kannst ihr
@@ -105,35 +147,36 @@ export function EditClass({ name, colour, folders, naming, busy, onShare, ...act
             <button type="button" onClick={onLink} disabled={busy}>
               <FolderPlus />Ordner hinzufügen
             </button>
-            <h2>Parallelklasse</h2>
-            <p>
-              Zwei Klassen können dasselbe Material benutzen.
-              {!onShare && " Lege dafür zuerst die andere Klasse an."}
-            </p>
-            {onShare && (
-              <button type="button" onClick={onShare} disabled={busy}>
-                <FolderSymlink />Mit Parallelklasse teilen
-              </button>
+            {kind === "class" && (
+              <>
+                <h2>Parallelklasse</h2>
+                <p>
+                  Zwei Klassen können dasselbe Material benutzen.
+                  {!onShare && " Lege dafür zuerst die andere Klasse an."}
+                </p>
+                {onShare && (
+                  <button type="button" onClick={onShare} disabled={busy}>
+                    <FolderSymlink />Mit Parallelklasse teilen
+                  </button>
+                )}
+              </>
             )}
           </section>
           {removing
             ? (
               <DeleteQuestion
-                name="Klasse entfernen"
+                name={texts.remove}
                 busy={busy}
                 onDelete={onRemove}
                 onKeep={() => setRemoving(false)}
               >
-                Die Klasse verschwindet aus der App, ihre Termine und Stunden verschwinden aus dem
-                Kalender, und der Agent vergisst, was er sich zu ihr gemerkt hat. Auch weg sind ihre
-                Pläne für das Schuljahr, was du über ihre Stunden geschrieben hast und welche Chats
-                und Dateien zu welcher Stunde gehören. Ihre Chats findest du dann unter „Ohne
-                Klasse“. Deine Dateien bleiben, wo sie sind.
+                {texts.removed}
               </DeleteQuestion>
             )
             : (
               <button type="button" onClick={() => setRemoving(true)} disabled={busy}>
-                <Trash2 />Klasse entfernen …
+                <Trash2 />
+                {texts.remove} …
               </button>
             )}
         </>

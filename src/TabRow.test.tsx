@@ -12,8 +12,20 @@ import type {
 } from "./bindings.ts";
 import { talk } from "./testChat.ts";
 
-const geography: Class = { id: 7, name: "8b Geografie", colour: "blue", folders: [] };
-const maths: Class = { id: 2, name: "10c Mathe", colour: "orange", folders: [] };
+const geography: Class = {
+  id: 7,
+  name: "8b Geografie",
+  kind: "class" as const,
+  colour: "blue",
+  folders: [],
+};
+const maths: Class = {
+  id: 2,
+  name: "10c Mathe",
+  kind: "class" as const,
+  colour: "orange",
+  folders: [],
+};
 const SETTINGS: Settings = {
   introduced: true,
   newChats: null,

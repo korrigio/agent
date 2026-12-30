@@ -165,7 +165,8 @@ fn facts(choice: Choice, work: &Work, steps: &[String]) -> String {
 /// The names of the last tools, the oldest first, and in brackets what went wrong. Nothing of their results, which can have names
 /// and texts in them.
 fn last_steps(messages: &[Message]) -> Vec<String> {
-    let known = tools();
+    // All that there are: an area only gets some of them.
+    let known = tools(false);
     let results = messages.iter().rev().filter_map(|message| match message {
         Message::ToolResult(result) => Some(result),
         _ => None,
@@ -272,7 +273,7 @@ mod tests {
         let work = DOCUMENTS
             .iter()
             .map(|ending| (format!("a.{ending}"), WorkFile::new(String::new(), 0, None)));
-        let longest = tools()
+        let longest = tools(false)
             .into_iter()
             .map(|tool| tool.name)
             .max_by_key(String::len);

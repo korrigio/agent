@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type {
   CalendarEvent_Serialize as CalendarEvent,
   CalendarSpan,
+  Class_Serialize as Class,
   EntryKind_Serialize as EntryKind,
   GoesTo,
   Holiday_Serialize as Holiday,
@@ -20,8 +21,8 @@ import { TimetablePoint } from "./Timetable.tsx";
 import { useTimetable } from "./useTimetable.ts";
 
 const classes = [
-  { id: 7, name: "8b Geografie", colour: "blue" as const, folders: [] },
-  { id: 2, name: "10c Mathe", colour: "orange" as const, folders: [] },
+  { id: 7, name: "8b Geografie", kind: "class" as const, colour: "blue" as const, folders: [] },
+  { id: 2, name: "10c Mathe", kind: "class" as const, colour: "orange" as const, folders: [] },
 ];
 const READ = Date.UTC(2027, 0, 13, 7, 12) / 1000;
 
@@ -138,7 +139,7 @@ const free = (name: string) => waitFor(() => expect(button(name).disabled).toBe(
 const onSettings = vi.fn();
 
 /** The calendar as the app shows it. */
-function Page({ only = classes }: { only?: typeof classes }) {
+function Page({ only = classes }: { only?: Class[] }) {
   const [span, setSpan] = useState<CalendarSpan | null>("month");
   const timetable = useTimetable();
   return (
@@ -164,7 +165,7 @@ function Page({ only = classes }: { only?: typeof classes }) {
   );
 }
 
-async function showWeek(only = classes) {
+async function showWeek(only: Class[] = classes) {
   render(<Page only={only} />);
   click("Woche");
   await waitFor(() => expect(called("read_week").length).toBeGreaterThan(0));
@@ -762,7 +763,15 @@ test("the teacher confirms the suggested classes and corrects the others", async
   choose(/^M 10c:/, "Neue Klasse anlegen …");
   await waitFor(() => expect(shown(/^M 10c:/)).toBe("Klasse wählen"));
   rerender(
-    <Point only={[...classes, { id: 12, name: "M 10c neu", colour: "blue", folders: [] }]} />,
+    <Point
+      only={[...classes, {
+        id: 12,
+        name: "M 10c neu",
+        kind: "class" as const,
+        colour: "blue",
+        folders: [],
+      }]}
+    />,
   );
   expect(shown(/^M 10c:/)).toBe("M 10c neu");
   refusals.assign_kinds = { kind: "unknown" };
@@ -805,4 +814,16 @@ test("asks every ten minutes and when the teacher comes back whether it is time 
   await act(() => Promise.resolve(void globalThis.dispatchEvent(new Event("focus"))));
   await waitFor(() => expect(called("renew_timetable").length).toBe(3));
   expect(called("renew_timetable")[2]).toEqual({ isWanted: false });
+});
+
+test("an area has no lessons, so none can be entered for it", async () => {
+  const area: Class = { ...classes[0], id: 9, name: "Oberstufe", kind: "area" };
+  await showWeek([area]);
+  expect(button("Neue Stunde").disabled).toBe(true);
+  cleanup();
+  await showWeek([...classes, area]);
+  click("Neue Stunde");
+  fireEvent.click(await screen.findByRole("combobox", { name: /^Klasse:/ }));
+  const names = screen.getAllByRole("option").map((one) => one.textContent);
+  expect(names).toEqual(classes.map(({ name }) => name));
 });

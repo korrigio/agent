@@ -16,7 +16,7 @@ use super::templates::finished;
 use super::tidy::some_of;
 use super::{Agent, Item, Pause, report, shorten, unless_stopped};
 use crate::ai::{Picture, PictureFormat, Tool, ToolCall};
-use crate::files::{Class, Files, LinkedFolder, Problem, SharedWith, version_of};
+use crate::files::{Class, ClassKind, Files, LinkedFolder, Problem, SharedWith, version_of};
 use crate::frames::is_plain_path;
 use crate::pages::{PAGES_AT_ONCE, PagesError, Seen};
 use crate::workspace::{self, File, Outcome, WorkspaceError};
@@ -54,9 +54,21 @@ const NEED_CLASS: &[&str] = &[
     "tidy_up",
 ];
 
+/// The tools for what only a class has.
+const NEED_TEACHING: &[&str] = &[
+    "search_curriculum",
+    "read_curriculum",
+    "read_year_plan",
+    "suggest_year_plan",
+    "store_year_plan",
+];
+
+const ONLY_CLASSES: &str = "Nothing was done. This chat belongs to an area, and an area has no curriculum and no plan for a \
+school year. Only classes have them.";
+
 /// What a tool for the teacher's files says in a chat without a class.
 const NO_CLASS: &str = "This chat belongs to no class, so there are no folders of the teacher. Nothing was done. Tell the \
-teacher to choose the class on the left beside this chat if the task needs their files or if they want to have a file.";
+teacher to choose the class or the area on the left beside this chat if the task needs their files or if they want to have a file.";
 
 /// What a tool did.
 pub struct Done {
@@ -163,8 +175,8 @@ struct FetchPicture {
     file: String,
 }
 
-/// The tools as the model gets them.
-pub fn tools() -> Vec<Tool> {
+/// The tools as the model gets them in a chat of an area, or in any other one.
+pub fn tools(is_area: bool) -> Vec<Tool> {
     let tool = |name: &str, description: &str, properties: Value, required: &[&str]| Tool {
         name: name.into(),
         description: description.into(),
@@ -178,7 +190,10 @@ pub fn tools() -> Vec<Tool> {
     let note = json!({
         "about": {
             "type": "string",
-            "enum": ["teacher", "subject", "class", "series"],
+            "enum": match is_area {
+                true => json!(["teacher", "class", "series"]),
+                false => json!(["teacher", "subject", "class", "series"]),
+            },
             "description": "What the note is about.",
         },
         "name": text("The name of the series, for example Globus. Or the subject, if the class has none yet."),
@@ -204,8 +219,17 @@ pub fn tools() -> Vec<Tool> {
         "enum": ["this", "next"],
         "description": "Which school year. This one if left out.",
     });
+    let kind_of_date = match is_area {
+        true => json!({ "type": "string", "enum": ["other"] }),
+        false => json!({
+            "type": "string",
+            "enum": ["exam", "other", "noLessons"],
+            "description": "noLessons: this class has no lessons on these days, or between these times, for example on a \
+                            trip. The app then takes out the lessons that the teacher entered by hand, and counts without them.",
+        }),
+    };
     let needed_for_note: &[&str] = &["about", "teacher_words"];
-    vec![
+    let mut tools = vec![
         tool(
             "list_files",
             "Lists the folders of this class and all files in them, and the files in your working folder. Knows only their names: \
@@ -355,7 +379,14 @@ pub fn tools() -> Vec<Tool> {
         ),
         tool(
             "read_calendar",
-            "Shows all dates of this class with their numbers and notes, its lessons with those that are cancelled and how many are left before each exam, what the teacher said about how past lessons went, and the holidays and days off of the teacher's state.",
+            match is_area {
+                true => {
+                    "Shows all dates of this area with their numbers and notes, and the holidays and days off of the teacher's state."
+                }
+                false => {
+                    "Shows all dates of this class with their numbers and notes, its lessons with those that are cancelled and how many are left before each exam, what the teacher said about how past lessons went, and the holidays and days off of the teacher's state."
+                }
+            },
             json!({
                 "first": text("First day, like 2027-01-18. Today if left out."),
                 "last": text("Last day. A year after the first one if left out."),
@@ -364,15 +395,18 @@ pub fn tools() -> Vec<Tool> {
         ),
         tool(
             "enter_date",
-            "Enters a date of this class in the teacher's calendar, for example an exam or a trip, or changes one. The teacher \
-             sees it and can undo it with one click.",
+            match is_area {
+                true => {
+                    "Enters a date of this area in the teacher's calendar, for example a meeting or the end of a time limit, or \
+                         changes one. The teacher sees it and can undo it with one click."
+                }
+                false => {
+                    "Enters a date of this class in the teacher's calendar, for example an exam or a trip, or changes one. The \
+                          teacher sees it and can undo it with one click."
+                }
+            },
             json!({
-                "kind": {
-                    "type": "string",
-                    "enum": ["exam", "other", "noLessons"],
-                    "description": "noLessons: this class has no lessons on these days, or between these times, for example on a \
-                                    trip. The app then takes out the lessons that the teacher entered by hand, and counts without them.",
-                },
+                "kind": kind_of_date,
                 "title": text("What it is, in a few German words, for example \"Schulaufgabe Globus\". At most 100 characters."),
                 "first": text("The day, like 2027-01-18, or the first one of several."),
                 "last": text("Only for several days: the last one."),
@@ -516,7 +550,9 @@ pub fn tools() -> Vec<Tool> {
             }),
             &["about", "text", "details"],
         ),
-    ]
+    ];
+    tools.retain(|tool| !is_area || !NEED_TEACHING.contains(&tool.name.as_str()));
+    tools
 }
 
 /// The arguments, or what is wrong with them.
@@ -525,16 +561,18 @@ fn read<T: DeserializeOwned>(call: &ToolCall) -> Result<T, String> {
         .map_err(|error| format!("The arguments are wrong: {error}. Nothing was done."))
 }
 
-/// The classes with which something is shared, for the model. Of them it only ever learns the names.
-fn classes_of(shared: &[&SharedWith]) -> String {
-    let names: Vec<_> = shared
-        .iter()
-        .map(|with| format!("{:?}", with.name))
-        .collect();
-    match names.len() {
-        1 => format!("the class {}", names[0]),
-        _ => format!("the classes {}", names.join(", ")),
+/// A class or an area by its name, for the model.
+pub fn named(kind: ClassKind, name: &str) -> String {
+    match kind {
+        ClassKind::Class => format!("the class {name:?}"),
+        ClassKind::Area => format!("the area {name:?}"),
     }
+}
+
+/// With what something is shared, for the model. It only ever learns the names.
+fn classes_of(shared: &[&SharedWith]) -> String {
+    let names = shared.iter().map(|with| named(with.kind, &with.name));
+    names.collect::<Vec<_>>().join(", ")
 }
 
 /// Stands behind the name of a folder. Nothing if only this class uses it.
@@ -630,6 +668,10 @@ impl Agent {
         if chat.class.is_none() && NEED_CLASS.contains(&call.name.as_str()) {
             return Ok(Done::only(NO_CLASS));
         }
+        // The chat can have used them before it got its area.
+        if chat.is_area && NEED_TEACHING.contains(&call.name.as_str()) {
+            return Ok(Done::only(ONLY_CLASSES));
+        }
         match call.name.as_str() {
             "list_files" => with!(arguments => self.list_files(chat, arguments)),
             "search_files" => with!(arguments => self.search_files(chat, arguments, stop)),
@@ -680,8 +722,8 @@ impl Agent {
         let mut paths: Vec<String> = (found.files.iter()).map(|file| file.path()).collect();
         paths.sort();
         let mut text = format!(
-            "The class \"{}\" has these folders of the teacher:\n",
-            class.name
+            "These folders of the teacher belong to {}:\n",
+            named(class.kind, &class.name)
         );
         for folder in &class.folders {
             let state = match found.missing.contains(&folder.name) {
@@ -1210,6 +1252,10 @@ mod tests {
         let with = |name: &str, part: Option<&str>| SharedWith {
             class: 1,
             name: name.into(),
+            kind: match name {
+                "Oberstufe" => ClassKind::Area,
+                _ => ClassKind::Class,
+            },
             part: part.map(Into::into),
         };
         let described = |shared: Vec<SharedWith>| {
@@ -1223,11 +1269,11 @@ mod tests {
         let several = vec![
             with("8a", None),
             with("9a", Some("Alt/9")),
-            with("8c", None),
+            with("Oberstufe", None),
         ];
         assert_eq!(
             described(several),
-            r#" (shared with the classes "8a", "8c"; `Mathe/Alt/9/` in it is shared with the class "9a")"#
+            r#" (shared with the class "8a", the area "Oberstufe"; `Mathe/Alt/9/` in it is shared with the class "9a")"#
         );
     }
 

@@ -5,6 +5,7 @@ import { NAMES, WITH } from "./Accounts.tsx";
 import { type AllAttached, forget } from "./Attached.tsx";
 import {
   type Choice,
+  type ClassKind,
   commands,
   type Conversation_Serialize as Talk,
   type Item_Serialize as Item,
@@ -76,8 +77,7 @@ const WAITING: Record<Waiting, string> = {
     "Ein anderer Chat rechnet gerade. Der Agent macht hier weiter, sobald dein Computer genug " +
     "Speicher frei hat.",
   reading:
-    "Der Agent liest die Dateien der Klasse, um darin zu suchen. Beim ersten Mal dauert das " +
-    "etwas länger.",
+    "Der Agent liest deine Dateien, um darin zu suchen. Beim ersten Mal dauert das etwas länger.",
 };
 
 /** What every place needs where the teacher talks with the agent. */
@@ -151,6 +151,7 @@ export function Conversation(
     positions,
     onItems,
     classId,
+    kind,
     onOpenFile,
     feedback,
   }: {
@@ -164,6 +165,8 @@ export function Conversation(
     onItems: (chat: number, items: Item[]) => void;
     /** The class whose files these are. */
     classId: number | null;
+    /** What this class is. */
+    kind?: ClassKind;
     onOpenFile: OpenFile;
     feedback: Omit<FeedbackOfChat, "chat">;
   } & Talking,
@@ -370,6 +373,7 @@ export function Conversation(
         <Items
           items={items ?? []}
           isWorking={Boolean(live)}
+          kind={kind}
           feedback={{ chat, ...feedback }}
           readsAloud={{
             item: heard?.item ?? null,

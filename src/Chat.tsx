@@ -1,4 +1,8 @@
-import type { ChatEntry_Serialize as ChatEntry, Item_Serialize as Item } from "./bindings.ts";
+import type {
+  ChatEntry_Serialize as ChatEntry,
+  ClassKind,
+  Item_Serialize as Item,
+} from "./bindings.ts";
 import { ChatActions } from "./ChatActions.tsx";
 import { Conversation, type Talking } from "./Conversation.tsx";
 import { HandOver, type HandOverProps } from "./HandOver.tsx";
@@ -9,7 +13,7 @@ import type { FeedbackOfChat } from "./SuggestedFeedback.tsx";
 import type { Reading } from "./useReading.ts";
 
 /** The open chat below its name. */
-export function Chat({ chat, entry, handOver, onDeleted, ...conversation }: {
+export function Chat({ chat, entry, kind, handOver, onDeleted, ...conversation }: {
   chat: number;
   reading: Reading;
   /** Nothing until the list of the chats has it. */
@@ -20,6 +24,8 @@ export function Chat({ chat, entry, handOver, onDeleted, ...conversation }: {
   positions: Map<number, ReadingPosition>;
   onItems: (chat: number, items: Item[]) => void;
   classId: number | null;
+  /** What this class is. An area has no lessons to prepare or to hand over. */
+  kind: ClassKind;
   onOpenFile: OpenFile;
   feedback: Omit<FeedbackOfChat, "chat">;
 } & Talking) {
@@ -29,7 +35,7 @@ export function Chat({ chat, entry, handOver, onDeleted, ...conversation }: {
         <header className="chat-head">
           <ChatActions
             chat={entry}
-            more={entry.class !== null && (
+            more={entry.class !== null && kind === "class" && (
               <>
                 <LessonsOfChat chat={chat} />
                 <HandOver chat={entry} {...handOver} />
@@ -41,7 +47,7 @@ export function Chat({ chat, entry, handOver, onDeleted, ...conversation }: {
           </ChatActions>
         </header>
       )}
-      <Conversation chat={chat} {...conversation} />
+      <Conversation chat={chat} kind={kind} {...conversation} />
     </>
   );
 }

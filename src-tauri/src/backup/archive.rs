@@ -16,7 +16,7 @@ use super::{BackupProblem, CALENDAR, CHATS, HISTORY, SETTINGS, VERSIONS, WORK};
 use crate::files::{disk, is_version};
 
 /// It grows with everything that an older version of the app would not understand or would leave out without a word.
-pub(super) const FORMAT: u32 = 2;
+pub(super) const FORMAT: u32 = 3;
 
 /// The first entry. A backup begins with this name, so one that is cut off is not taken for any other file.
 const FIRST: &str = "korrigio-agent-sicherung";

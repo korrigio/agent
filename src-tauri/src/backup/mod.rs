@@ -23,7 +23,7 @@ use specta::Type;
 use tokio::sync::Mutex;
 
 use crate::agent::Agent;
-use crate::files::{Class, FileService, Files, Problem, disk, now, numbered};
+use crate::files::{Class, ClassKind, FileService, Files, Problem, disk, now, numbered};
 use crate::settings::SettingsFile;
 pub use exchange::Start;
 pub(crate) use exchange::is_marked;
@@ -110,16 +110,20 @@ pub struct SavedBackup {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Type)]
 pub struct Amount {
     pub classes: u32,
+    pub areas: u32,
     pub chats: u32,
     pub events: u32,
 }
 
 impl Amount {
-    fn new(classes: usize, chats: usize, events: usize) -> Self {
-        let [classes, chats, events] =
-            [classes, chats, events].map(|count| count.try_into().unwrap_or(u32::MAX));
+    fn new(all: &[Class], chats: usize, events: usize) -> Self {
+        let of_kind = |kind| all.iter().filter(|class| class.kind == kind).count();
+        let (classes, areas) = (of_kind(ClassKind::Class), of_kind(ClassKind::Area));
+        let [classes, areas, chats, events] =
+            [classes, areas, chats, events].map(|count| count.try_into().unwrap_or(u32::MAX));
         Self {
             classes,
+            areas,
             chats,
             events,
         }
@@ -397,7 +401,7 @@ impl Backups {
     async fn amount(&self) -> Option<Amount> {
         let classes = self.agent.classes().await.ok()?;
         let (chats, events) = self.agent.count().ok()?;
-        Some(Amount::new(classes.len(), chats, events))
+        Some(Amount::new(&classes, chats, events))
     }
 
     /// The teacher does not want the prepared state.

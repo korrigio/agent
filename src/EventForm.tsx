@@ -6,7 +6,8 @@ import type {
   EventDetails_Serialize as EventDetails,
   EventKind,
 } from "./bindings.ts";
-import { ClassMenu } from "./ClassMenu.tsx";
+import { isArea } from "./classKind.ts";
+import { ClassMenu, labelsOf } from "./ClassMenu.tsx";
 import { isDay, plusDays, YEARS } from "./days.ts";
 import { DeleteQuestion } from "./DeleteQuestion.tsx";
 import { Dialog, Wrong } from "./Dialog.tsx";
@@ -24,6 +25,12 @@ const KINDS: Record<EventKind, string> = {
   other: "Anderer Termin",
   noLessons: "Kein Unterricht",
 };
+
+const isInArea = (details: EventDetails, classes: Class[]) =>
+  classes.some((one) => one.id === details.class && isArea(one));
+/** An area has no exams and no lessons, so its dates have only one kind. The app refuses the others. */
+const fitting = (details: EventDetails, classes: Class[]): EventDetails =>
+  isInArea(details, classes) ? { ...details, kind: "other" } : details;
 
 /** What the teacher has to correct, or nothing. */
 function wrongWith({ title, first, last, begins, ends }: EventDetails): string | null {
@@ -81,7 +88,7 @@ export function EventForm(
     news,
     onChanged,
   });
-  const [draft, setDraft] = useState(details);
+  const [draft, setDraft] = useState(() => fitting(details, classes));
   /** The field for the last day is empty as long as it is only one. */
   const [last, setLast] = useState(details.last === details.first ? "" : details.last);
   const [wrong, setWrong] = useState<string | null>(null);
@@ -90,7 +97,7 @@ export function EventForm(
 
   const change = (changed: Partial<EventDetails>) => {
     setWrong(null);
-    setDraft((now) => ({ ...now, ...changed }));
+    setDraft((now) => fitting({ ...now, ...changed }, classes));
   };
   const save = (event: FormEvent) => {
     event.preventDefault();
@@ -100,6 +107,7 @@ export function EventForm(
     if (reason === null) onSave(complete);
   };
   const message = wrong ?? problem;
+  const hasKinds = !isInArea(draft, classes);
   const isStored = JSON.stringify({ ...draft, last: last || draft.first }) ===
     JSON.stringify(details);
   return (
@@ -123,28 +131,30 @@ export function EventForm(
           Titel
           <input
             value={draft.title}
-            placeholder="Schulaufgabe Globus"
+            placeholder={hasKinds ? "Schulaufgabe Globus" : "Infoabend zur Kurswahl"}
             maxLength={MAX_TITLE}
             autoFocus
             onChange={(event) => change({ title: event.target.value })}
           />
         </label>
-        <div className="options">
-          <fieldset>
-            <legend>Art</legend>
-            {(Object.keys(KINDS) as EventKind[]).map((kind) => (
-              <Option
-                key={kind}
-                group={kinds}
-                name={KINDS[kind]}
-                isChosen={kind === draft.kind}
-                onChoose={() => change({ kind })}
-              />
-            ))}
-          </fieldset>
-        </div>
+        {hasKinds && (
+          <div className="options">
+            <fieldset>
+              <legend>Art</legend>
+              {(Object.keys(KINDS) as EventKind[]).map((kind) => (
+                <Option
+                  key={kind}
+                  group={kinds}
+                  name={KINDS[kind]}
+                  isChosen={kind === draft.kind}
+                  onChoose={() => change({ kind })}
+                />
+              ))}
+            </fieldset>
+          </div>
+        )}
         <ClassMenu
-          label="Klasse:"
+          label={labelsOf(classes).label}
           classes={classes}
           classId={draft.class}
           none="Ohne Klasse"
@@ -203,7 +213,7 @@ export function EventForm(
           Notiz
           <textarea
             value={draft.note}
-            placeholder="Zum Beispiel die Themen der Prüfung"
+            placeholder={hasKinds ? "Zum Beispiel die Themen der Prüfung" : "Zum Beispiel der Raum"}
             maxLength={MAX_NOTE}
             rows={3}
             onChange={(event) => change({ note: event.target.value })}

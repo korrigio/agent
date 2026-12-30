@@ -29,7 +29,8 @@ use korrigio_agent::calendar::{
 };
 use korrigio_agent::feedback::{FeedbackKind, FeedbackProblem, Sender};
 use korrigio_agent::files::{
-    Change, FileChange, FileService, Files, ForeignPdf, Problem, Whereabouts, find_missing,
+    Change, ClassKind, FileChange, FileService, Files, ForeignPdf, Problem, Whereabouts,
+    find_missing,
 };
 use korrigio_agent::key_store::{KeyStore, Refused};
 use korrigio_agent::official::{Official, OfficialProblem, Search};
@@ -521,8 +522,12 @@ fn new_agent(root: &Path, origin: &str, limits: Limits) -> Arc<Agent> {
 
 /// A class with this folder, which is made.
 async fn new_class(agent: &Agent, folder: PathBuf) -> u32 {
+    new_of_kind(agent, folder, ClassKind::Class).await
+}
+
+async fn new_of_kind(agent: &Agent, folder: PathBuf, kind: ClassKind) -> u32 {
     std::fs::create_dir_all(&folder).unwrap();
-    let create = move |files: &mut Files| files.create_class(&folder);
+    let create = move |files: &mut Files| files.create_class(&folder, kind);
     agent.files.with(create).await.unwrap().id
 }
 
@@ -2168,7 +2173,9 @@ async fn a_chat_does_not_reach_the_folder_of_another_class() {
     let first = world.finish("Erste Klasse.").await;
     let listed = &world.results()[0];
     assert!(
-        listed.starts_with("The class \"8b\" has these folders of the teacher:\n8b/\n\n0 files:"),
+        listed.starts_with(
+            "These folders of the teacher belong to the class \"8b\":\n8b/\n\n0 files:"
+        ),
         "{listed}"
     );
     let moves = json!([{ "from": "8b/a.txt", "to": "9c/a.txt" }]);
@@ -8753,6 +8760,7 @@ async fn a_backup_from_the_middle_of_an_answer_goes_on_on_another_computer() {
         found.holds,
         Amount {
             classes: 1,
+            areas: 0,
             chats: 1,
             events: 1
         }
@@ -8761,6 +8769,7 @@ async fn a_backup_from_the_middle_of_an_answer_goes_on_on_another_computer() {
         found.replaces,
         Some(Amount {
             classes: 1,
+            areas: 0,
             chats: 0,
             events: 0
         })
@@ -11631,4 +11640,284 @@ async fn a_damaged_store_of_texts_is_begun_again() {
     world.texts().execute_batch(change).unwrap();
     world.restart();
     assert!(world.searched("Vulkan").await.contains("8b/a.txt"));
+}
+
+/// Another task of the teacher beside their classes.
+async fn new_area(world: &World) -> u32 {
+    let folder = world.root.path().join("Oberstufe");
+    new_of_kind(&world.agent, folder, ClassKind::Area).await
+}
+
+fn date(class: u32, title: &str) -> EventDetails {
+    EventDetails {
+        kind: EventKind::Other,
+        ..exam(Some(class), title, &in_days(3))
+    }
+}
+
+/// A request of an area has what is known about the teacher and about the area, and a request of a class the same of the class.
+#[tokio::test]
+async fn an_area_and_a_class_know_the_teacher_and_nothing_of_each_other() {
+    let world = World::new(vec![]).await;
+    let (agent, class) = (&world.agent, world.class);
+    let area = new_area(&world).await;
+    let series = |class, name: &str| Place::Series {
+        class,
+        name: name.into(),
+    };
+    for (place, text) in [
+        (Place::Teacher, "Gymnasium in Bayern"),
+        (Place::Class { class }, "Laute Gruppe"),
+        (series(class, "Globus"), "Ziel: Orte angeben"),
+        (Place::Class { class: area }, "Seit September zuständig"),
+        (series(area, "Kurswahl"), "Briefe sind verschickt"),
+    ] {
+        agent.write_note(&place, None, text).await.unwrap();
+    }
+    agent.set_subject(class, "Geografie").await.unwrap();
+    enter_lesson(agent, class, &in_days(1), "08:00", "08:45").await;
+    write_remark(agent, class, 1, "Zu wenig Zeit.").await;
+    let test = exam(Some(class), "Globustest", &in_days(3));
+    world.enter_as_teacher(test).await;
+    world.enter_as_teacher(date(area, "Infoabend")).await;
+    let [this, _] = world.school_years().await;
+    let details = sequence("Längengrade", 4);
+    let change = YearChange::Add { details };
+    world.change_year(class, &this, change).await;
+
+    let of_class = [
+        "8b",
+        "Laute Gruppe",
+        "Orte angeben",
+        "Geografie",
+        "Zu wenig Zeit",
+        "Globustest",
+        "Längengrade",
+        "timetable of this class",
+        "next lessons of this class",
+        "plan for this school year",
+        "The curriculum when",
+    ];
+    let of_area = ["Oberstufe", "Seit September", "Briefe sind", "Infoabend"];
+    for (id, own, foreign) in [
+        (area, &of_area[..], &of_class[..]),
+        (class, &of_class[..7], &of_area),
+    ] {
+        world.then(vec![
+            call("list_files", json!({})),
+            call("read_calendar", json!({})),
+            say("Ja."),
+        ]);
+        let (chat, work) = world.begin(Some(id), "Hallo.").await;
+        work.await.unwrap();
+        assert_eq!(world.shown(chat).await.pause, None);
+        let request = world.requests().pop().unwrap();
+        // The general part has examples of its own.
+        let (_, about) = instructions(&request).split_once("# This chat\n").unwrap();
+        let everything = format!("{about}\n{}", world.results().join("\n"));
+        assert!(about.contains("Gymnasium in Bayern"), "{about}");
+        for known in own {
+            assert!(everything.contains(known), "{known}: {everything}");
+        }
+        for unknown in foreign {
+            assert!(!everything.contains(unknown), "{unknown}: {everything}");
+        }
+        let has_lessons = instructions(&request).contains("# Planning a lesson");
+        assert_eq!(has_lessons, id == class);
+        assert_eq!(
+            instructions(&request).contains("# Long projects"),
+            id == area
+        );
+        let tools = request["tools"].to_string();
+        for only_for_classes in [
+            "search_curriculum",
+            "store_year_plan",
+            "noLessons",
+            "\"subject\"",
+            "that are cancelled",
+            "an exam or a trip",
+        ] {
+            assert_eq!(
+                tools.contains(only_for_classes),
+                id == class,
+                "{only_for_classes}"
+            );
+        }
+        assert!(tools.contains("enter_date") && tools.contains("\"series\""));
+    }
+}
+
+/// When the teacher has put a folder into both, a change to it counts for both, and so each has to know the name of the other one.
+#[tokio::test]
+async fn an_area_learns_only_the_name_of_a_class_with_the_same_folder() {
+    let world = World::new(vec![]).await;
+    let area = new_area(&world).await;
+    let folder = world.root.path().join("8b");
+    let link = move |files: &mut Files| files.link_folder(area, &folder);
+    world.agent.files.with(link).await.unwrap();
+    for (id, expected) in [
+        (
+            area,
+            "It belongs to the area \"Oberstufe\" with these folders: `Oberstufe/`, `8b/` (shared with the class \"8b\")\n",
+        ),
+        (
+            world.class,
+            "It belongs to the class \"8b\" with these folders: `8b/` (shared with the area \"Oberstufe\")\n",
+        ),
+    ] {
+        world.then(vec![say("Ja.")]);
+        world.begin(Some(id), "Hallo.").await.1.await.unwrap();
+        let request = world.requests().pop().unwrap();
+        let told = instructions(&request);
+        assert!(told.contains(expected), "{told}");
+    }
+}
+
+/// What the model tries all the same is a result that it can correct, and no reason to stop.
+#[tokio::test]
+async fn an_area_refuses_what_only_a_class_has_and_the_chat_goes_on() {
+    let world = World::new(vec![]).await;
+    let agent = &world.agent;
+    let area = new_area(&world).await;
+    let subject = json!({ "name": "Geografie" });
+    world.then(vec![
+        call("search_curriculum", json!({})),
+        call("read_curriculum", json!({ "first": 1 })),
+        call("read_year_plan", json!({})),
+        suggest_year("this", &[("Globus", 4)], json!({ "lessons_per_week": 2 })),
+        store_year("Hallo"),
+        enter("Abitur", &in_days(4), "Hallo", json!({})),
+        enter(
+            "Abitur",
+            &in_days(4),
+            "Hallo",
+            json!({ "kind": "noLessons" }),
+        ),
+        remember("subject", "Terra 8", "Hallo", subject.clone()),
+        suggest(&[note("subject", "Terra 8", "Hallo", subject)]),
+        enter("Abitur", &in_days(4), "Hallo", json!({ "kind": "other" })),
+        say("Ja."),
+    ]);
+    let (chat, work) = world.begin(Some(area), "Hallo.").await;
+    work.await.unwrap();
+    let shown = world.shown(chat).await;
+    assert_eq!(shown.pause, None);
+    let results = world.results();
+    for (refused, reason) in results.iter().zip(
+        [
+            ["has no curriculum and no plan"; 5].as_slice(),
+            &["kind `other`"; 2],
+            &["has no subject"; 2],
+        ]
+        .concat(),
+    ) {
+        assert!(refused.contains(reason), "{results:#?}");
+    }
+    assert!(results[9].starts_with("Done."), "{results:#?}");
+    assert_eq!(changes_in(&shown).len(), 1);
+    assert_eq!(world.events().await.len(), 1);
+    assert_eq!(world.lines(area).await, Vec::<String>::new());
+    assert_eq!(suggested(&shown).len(), 0);
+
+    // The window offers none of it, and the app does not rely on that.
+    let unknown = Err(Problem::Unknown);
+    let day = in_days(1);
+    for kind in [EventKind::Exam, EventKind::NoLessons] {
+        let details = EventDetails {
+            kind,
+            ..date(area, "Abitur")
+        };
+        assert_eq!(
+            agent.write_event(None, details).await,
+            Err(Problem::EventInvalid)
+        );
+    }
+    assert_eq!(agent.set_subject(area, "Geografie").await, unknown);
+    assert_eq!(
+        agent.describe_class(area, "Gymnasium", Some(8)).await,
+        unknown
+    );
+    assert_eq!(agent.curricula(area).await.map(|_| ()), unknown);
+    assert_eq!(agent.year(area, None).await.map(|_| ()), unknown);
+    assert_eq!(agent.remarks(area).await.map(|_| ()), unknown);
+    assert_eq!(agent.occasions(chat).await.map(|_| ()), unknown);
+    enter_lesson(agent, world.class, &day, "08:00", "08:45").await;
+    let lessons = agent.upcoming().await.unwrap().lessons;
+    let parts = &lessons[0].occasion.parts;
+    assert_eq!(agent.prepare(chat, parts, true).await, unknown);
+    assert_eq!(agent.set_finished(area, parts, true).await, unknown);
+    let kinds = [KindChoice {
+        name: "Geo".into(),
+        goes_to: GoesTo::Class(area),
+    }];
+    assert_eq!(agent.assign_kinds(&kinds).await, unknown);
+    let handed = agent.hand_over(chat, &[], Receiver::OtherClass).await;
+    assert_eq!(handed.map(|_| ()), unknown);
+
+    // Nothing is begun either, also when it could only not be prepared.
+    let origin = ChatOrigin {
+        chat: "Globus".into(),
+        class: Some("8b".into()),
+        summary: String::new(),
+    };
+    let from_elsewhere = Background {
+        prepares: vec![],
+        origin: Some(origin),
+    };
+    for background in [preparing(parts), from_elsewhere] {
+        let begun = agent.begin(Some(area), world.choice, "Los.", vec![], &[], background);
+        assert_eq!(begun.await.map(|_| ()), Err(Problem::Unknown));
+    }
+    assert_eq!(world.list().await.len(), 1);
+}
+
+/// The talk is the same as for a class. A chat that began without one gets its area later.
+#[tokio::test]
+async fn gets_to_know_an_area_and_keeps_the_state_of_its_projects() {
+    let world = World::new(vec![say("Worum geht es?")]).await;
+    let area = new_area(&world).await;
+    let (chat, work) = world.begin(None, "Lern den Bereich kennen.").await;
+    work.await.unwrap();
+    world.agent.assign(chat, area).await.unwrap();
+    *world.chat.lock().unwrap() = Some(chat);
+    world.then(vec![
+        suggest(&[
+            note("class", "Koordiniert die Oberstufe", "Oberstufe", json!({})),
+            note(
+                "series",
+                "Ziel: Wahl bis März",
+                "März",
+                json!({ "name": "Kurswahl" }),
+            ),
+        ]),
+        say("Darf ich mir das so merken?"),
+    ]);
+    world
+        .finish("Ich mache die Oberstufe, die Kurswahl läuft bis März.")
+        .await;
+    world.then(vec![store_notes("ja"), say("Gemerkt.")]);
+    world.finish("Ja!").await;
+    let name = "Kurswahl".into();
+    let places: Vec<Place> = world
+        .notes(area)
+        .await
+        .into_iter()
+        .map(|(place, _)| place)
+        .collect();
+    assert_eq!(
+        places,
+        [
+            Place::Teacher,
+            Place::Class { class: area },
+            Place::Series { class: area, name }
+        ]
+    );
+    assert_eq!(
+        world.lines(area).await,
+        ["Koordiniert die Oberstufe", "Ziel: Wahl bis März"]
+    );
+
+    // It goes like a class: the chat stays, without what was remembered.
+    world.agent.remove_class(area).await.unwrap();
+    assert_eq!(world.list().await[0].class, None);
 }

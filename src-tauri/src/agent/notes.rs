@@ -116,6 +116,12 @@ enum About {
     Series,
 }
 
+impl Remember {
+    fn is_about_subject(&self) -> bool {
+        matches!(self.about, About::Subject)
+    }
+}
+
 /// A line that the agent would like to store, as the teacher sees it. It has gone through every check that storing it has.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -557,6 +563,8 @@ impl Store {
 const DELETE: &str = "UPDATE notes SET deleted = 1 WHERE id = ?";
 const NO_CLASS: &str =
     "This chat belongs to no class, so you can only remember something about the teacher.";
+const NO_SUBJECT: &str = "Nothing was stored or shown. This chat belongs to an area, which has no subject. What is true for all of \
+the teacher's work is about the teacher, everything else about this area (\"class\") or one of its projects (\"series\").";
 const NO_NAME: &str = "The name is missing: which subject, or which series?";
 const DELETED: &str = "The teacher deleted or changed exactly this note. It must not come back. If they want it back, \
 they can write it themselves under \"Gedächtnis\".";
@@ -734,6 +742,9 @@ pub fn describe<'a>(sections: impl IntoIterator<Item = &'a Section>) -> String {
 impl Agent {
     /// The tool with which the agent keeps its memory up to date.
     pub(super) fn remember(&self, chat: &Chat, change: &Remember) -> Result<Done, Pause> {
+        if chat.is_area && change.is_about_subject() {
+            return Ok(Done::only(NO_SUBJECT));
+        }
         let remarks = self.remarks_for(chat)?;
         if !has_said(&chat.messages, &remarks, &change.teacher_words) {
             return Ok(Done::only(NOT_SAID));
@@ -753,6 +764,9 @@ impl Agent {
         chat: &Chat,
         arguments: &SuggestNotes,
     ) -> Result<Done, Pause> {
+        if chat.is_area && arguments.notes.iter().any(Remember::is_about_subject) {
+            return Ok(Done::only(NO_SUBJECT));
+        }
         let remarks = self.remarks_for(chat)?;
         match self.store(|store| Ok(store.try_out(chat, &remarks, &arguments.notes)))? {
             Ok(notes) if notes.is_empty() => Ok(Done::only(NOTHING_NEW)),
@@ -827,7 +841,7 @@ impl Agent {
     }
 
     pub async fn set_subject(&self, class: u32, name: &str) -> Result<(), Problem> {
-        self.check_known(class).await?;
+        self.check_teaching(class).await?;
         self.store(|store| store.set_subject(class, name))
     }
 }

@@ -158,9 +158,9 @@ impl Agent {
     /// The lessons and exams that this chat can prepare, and those that it prepares.
     pub async fn occasions(&self, chat: u32) -> Result<Vec<Preparation>, Problem> {
         self.enter().await?;
-        self.enter_calendar().await?;
         let head = self.store(|store| store.head(chat))?;
         let class = head.class.ok_or(Problem::Unknown)?;
+        self.check_class(class).await?;
         let (state, now) = (self.settings().state, self.calendar.now()?);
         let known = self
             .calendar
@@ -358,9 +358,9 @@ impl Agent {
     /// From now on this chat prepares these lessons or exams of its class, or it does not any more.
     pub async fn prepare(&self, chat: u32, parts: &[Part], is_wanted: bool) -> Result<(), Problem> {
         self.enter().await?;
-        self.enter_calendar().await?;
         let head = self.store(|store| store.head(chat))?;
         let class = head.class.ok_or(Problem::Unknown)?;
+        self.check_class(class).await?;
         self.calendar
             .prepare(class, parts, &head.key.to_string(), is_wanted)
     }

@@ -25,6 +25,7 @@ the current step is in [docs/plans/](docs/plans/).
 - The teacher has many chats, and several work at the same time. A chat belongs to one class or, until the teacher chooses
   one, to none; then it reaches no folder, only files that the teacher adds to the chat.
 - A chat is not tied to one lesson: it can be about a series, an exam, a worksheet, a correction or only an idea.
+- Beside the classes there are areas ("Bereich") for the other tasks of a teacher. They have nothing that only teaching has, and neither knows anything of the other.
 - A new lesson starts with its goal and concept, not with files. Having no material is the normal case. Slides are one
   of many possibilities, never the default.
 - The agent gets wide access. Add a limit only for a concrete reason of safety or law.
@@ -89,8 +90,11 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
 - Every program that needs much memory waits for its share with `Agent::memory`: all chats together use at most 2 GB.
 - Every operation on files names its class. Paths begin with the name of a folder of that class, also when it
   has only one (`src-tauri/src/files/classes.rs`).
+- An area is a row of `classes` with the kind `Area` (`ClassKind` in `src-tauri/src/files/classes.rs`), so in the code "class" stands for both. What only teaching has is refused for an area with `teaches`, in `check_class` or, without the
+  calendar, `check_teaching`; a new command or tool for lessons does the same, and a tool goes into `NEED_TEACHING`. The window shows it only for the kind `class`; the words for both are in `src/classKind.ts`.
+- What the agent is told everywhere is in `instructions.md`, only for classes in `class.md` and `teaching.md`, only for areas in `area.md`.
 - Two classes can have the same folder, or one a folder inside a folder of the other. With whom a folder is shared (`LinkedFolder::shared`) is calculated from the paths of all classes and never stored. What only one class
-  needs goes to `Class::own_place`. Of another class the agent gets only the name, and only when they share something. `History::last_change` offers no change that is older than one of the other class to the same file.
+  needs goes to `Class::own_place`. Of another class the agent gets only the name, and only when they share something. An area is never a parallel class: it does not change where the exams of a class go. `History::last_change` offers no change that is older than one of the other class to the same file.
 - Only `src-tauri/src/files/` touches the teacher's folders. Nothing there overwrites or deletes a content that is not
   in the history, except what the systems make again by themselves in an emptied folder (`disk::remove_left`). A file that
   only moves is not stored, so an entry in the history does not mean that its content is there (`Entry::restorable`). Every change of a file passes `disk::point()`, where the tests end the app and let the teacher

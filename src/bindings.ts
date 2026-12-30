@@ -8,8 +8,8 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 export const commands = {
 	/** The agent answers, because its chats have to be converted before a class can be changed. */
 	listClasses: (options?: InvokeOptions) => typedError<Class_Serialize[], Problem>(__TAURI_INVOKE("list_classes", undefined, options)),
-	/** Makes a class with a folder that the teacher chooses. Returns nothing when they cancel. */
-	createClass: (options?: InvokeOptions) => typedError<Class_Serialize | null, Problem>(__TAURI_INVOKE("create_class", undefined, options)),
+	/** Makes a class or an area with a folder that the teacher chooses. Returns nothing when they cancel. */
+	createClass: (kind: ClassKind, options?: InvokeOptions) => typedError<Class_Serialize | null, Problem>(__TAURI_INVOKE("create_class", { kind }, options)),
 	renameClass: (_class: number, name: string, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("rename_class", { class: _class, name }, options)),
 	colourClass: (_class: number, colour: Colour, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("colour_class", { class: _class, colour }, options)),
 	/**
@@ -437,6 +437,7 @@ export type AiProblem =
 /**  How much there is. */
 export type Amount = {
 	classes: number,
+	areas: number,
 	chats: number,
 	events: number,
 };
@@ -661,9 +662,17 @@ export type ClassCurricula_Serialize = {
 	upperSearch: Search,
 };
 
+/**
+ *  What the teacher has made: one of their classes, or an area for another task beside them, for example as a coordinator. Both
+ *  have folders, chats, notes and dates, so everywhere in the code "class" stands for both. What only teaching has is refused for
+ *  an area with `teaches`. It never changes.
+ */
+export type ClassKind = "class" | "area";
+
 export type Class_Deserialize = {
 	id: number,
 	name: string,
+	kind: ClassKind,
 	colour: Colour,
 	/**  At least one. None of them lies inside another one. */
 	folders: LinkedFolder_Deserialize[],
@@ -672,6 +681,7 @@ export type Class_Deserialize = {
 export type Class_Serialize = {
 	id: number,
 	name: string,
+	kind: ClassKind,
 	colour: Colour,
 	/**  At least one. None of them lies inside another one. */
 	folders: LinkedFolder_Serialize[],
@@ -2312,6 +2322,7 @@ export type SharedWith_Deserialize = {
 	class: number,
 	/**  The name of this class. */
 	name: string,
+	kind: ClassKind,
 	/**  Only this folder below the linked one is shared, with "/" between the parts. Nothing if all of it is. */
 	part?: string | null,
 };
@@ -2321,6 +2332,7 @@ export type SharedWith_Serialize = {
 	class: number,
 	/**  The name of this class. */
 	name: string,
+	kind: ClassKind,
 	/**  Only this folder below the linked one is shared, with "/" between the parts. Nothing if all of it is. */
 	part: string | null,
 };

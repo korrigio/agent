@@ -11,6 +11,7 @@ const SIZE = 671_607_391;
 const CLASS = {
   id: 7,
   name: "8b",
+  kind: "class" as const,
   colour: "blue",
   folders: [{ name: "8b", location: "/home/ada/8b", shared: [] }],
 };

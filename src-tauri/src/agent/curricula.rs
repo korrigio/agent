@@ -795,7 +795,7 @@ impl Store {
 /// What the teacher does on the page "Lehrplan".
 impl Agent {
     pub async fn curricula(&self, class: u32) -> Result<ClassCurricula, Problem> {
-        self.check_known(class).await?;
+        self.check_teaching(class).await?;
         let state = self.settings().state;
         self.store(|store| store.class_curricula(class, state))
     }
@@ -806,12 +806,12 @@ impl Agent {
         school: &str,
         year: Option<u8>,
     ) -> Result<(), Problem> {
-        self.check_known(class).await?;
+        self.check_teaching(class).await?;
         self.store(|store| store.describe_class(class, school, year))
     }
 
     pub async fn confirm_curricula(&self, class: u32) -> Result<(), Problem> {
-        self.check_known(class).await?;
+        self.check_teaching(class).await?;
         self.store(|store| store.confirm_curricula(class))
     }
 
@@ -821,7 +821,7 @@ impl Agent {
         level: Level,
         curriculum: Option<u32>,
     ) -> Result<(), Problem> {
-        self.check_known(class).await?;
+        self.check_teaching(class).await?;
         self.store(|store| store.use_curriculum(class, level, curriculum))
     }
 
@@ -848,7 +848,7 @@ impl Agent {
         level: Level,
         file: PathBuf,
     ) -> Result<u32, CurriculumProblem> {
-        self.check_known(class).await?;
+        self.check_teaching(class).await?;
         let ending = ending_of(&file.file_name().unwrap_or_default().to_string_lossy());
         if !ENDINGS.contains(&ending.as_str()) {
             return Err(CurriculumProblem::WrongKind);
@@ -873,7 +873,7 @@ impl Agent {
 
     /// What the app looks for on the site of the state.
     async fn wanted(&self, class: u32, level: Level) -> Result<Wanted, CurriculumProblem> {
-        self.check_known(class).await?;
+        self.check_teaching(class).await?;
         let state = self.settings().state;
         let (school, year, subject) = self.store(|store| {
             let (school, year) = store.details(class)?;
@@ -946,7 +946,7 @@ impl Agent {
         found_for: Option<&Wanted>,
     ) -> Result<(), CurriculumProblem> {
         match found_for {
-            None => Ok(self.check_known(class).await?),
+            None => Ok(self.check_teaching(class).await?),
             Some(found_for) if self.wanted(class, found_for.level).await? == *found_for => Ok(()),
             Some(_) => Err(OfficialProblem::Outdated.into()),
         }

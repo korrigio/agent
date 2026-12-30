@@ -99,6 +99,7 @@ impl Agent {
         self.enter().await?;
         let chat = self.store(|store| store.chat(chat))?;
         let class = chat.class.ok_or(Problem::Unknown)?;
+        self.check_teaching(class).await?;
         let name = self.store(|store| store.head(chat.id))?.name;
         let class_name = self.files.with(move |files| files.class(class)).await?.name;
         let mut taken = Vec::new();

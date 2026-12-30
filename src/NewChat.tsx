@@ -3,9 +3,10 @@ import { type ReactNode, useState } from "react";
 import type {
   Choice,
   Class_Serialize as Class,
+  ClassKind,
   Occasion_Serialize as Occasion,
 } from "./bindings.ts";
-import { ClassMenu } from "./ClassMenu.tsx";
+import { ClassMenu, labelsOf } from "./ClassMenu.tsx";
 import type { Talking } from "./Conversation.tsx";
 import { FromElsewhere } from "./FromElsewhere.tsx";
 import { whenOf } from "./days.ts";
@@ -43,6 +44,23 @@ const SUBSTITUTE: Task = {
   suggestion: { label: "Vertretung vorbereiten", text: SUBSTITUTION },
 };
 
+/** What stands above the field and in it. */
+const ABOUT: Record<ClassKind, { heading: string; text: string; example: string }> = {
+  class: {
+    heading: "Was möchtest du vorbereiten?",
+    text:
+      "Eine Stunde, eine Unterrichtssequenz, eine Prüfung oder nur ein Arbeitsblatt: Schreib dem " +
+      "Agenten einfach, worum es geht. Ihr könnt auch erst eine Idee besprechen, ganz ohne Dateien.",
+    example: "Nächste Woche beginne ich mit Kapitel 1.8. Was schlägst du vor?",
+  },
+  area: {
+    heading: "Was steht an?",
+    text: "Ein Elternbrief, ein Terminplan, ein Protokoll oder ein Konzept: Schreib dem Agenten " +
+      "einfach, worum es geht. Ein großes Projekt könnt ihr auch erst zusammen planen.",
+    example: "Im März wählen die Schüler ihre Kurse. Was muss ich bis dahin erledigen?",
+  },
+};
+
 /** What the new chat is about, until the teacher takes it away. */
 function About({ icon: Icon, label, onForget, children }: {
   icon: LucideIcon;
@@ -65,6 +83,7 @@ export function NewChat(
   {
     place,
     classId,
+    kind = "class",
     classChoice,
     wanted,
     access,
@@ -87,6 +106,8 @@ export function NewChat(
     place: string;
     /** The class in which it begins. */
     classId: number | null;
+    /** What this class is. */
+    kind?: ClassKind;
     /** The teacher can choose the class here. */
     classChoice?: { classes: Class[]; onChoose: (classId: number | null) => void };
     /** The model and thoroughness that the settings have for new chats. */
@@ -137,14 +158,8 @@ export function NewChat(
   const task = isSubstitution ? SUBSTITUTE : sequence ? aboutSequence(sequence) : null;
   return (
     <div className="page new-chat">
-      <Heading>{from ? "Für diese Klasse anpassen" : "Was möchtest du vorbereiten?"}</Heading>
-      {!from && (
-        <p>
-          Eine Stunde, eine Unterrichtssequenz, eine Prüfung oder nur ein Arbeitsblatt: Schreib dem
-          Agenten einfach, worum es geht. Ihr könnt auch erst eine Idee besprechen, ganz ohne
-          Dateien.
-        </p>
-      )}
+      <Heading>{from ? "Für diese Klasse anpassen" : ABOUT[kind].heading}</Heading>
+      {!from && <p>{ABOUT[kind].text}</p>}
       {notice}
       {prepares && (
         <About icon={CalendarCheck} label={`Nicht für diese ${thing}`} onForget={onForget}>
@@ -176,7 +191,7 @@ export function NewChat(
           ? "Sie sollen viel selbst ausprobieren. Was schlägst du vor?"
           : prepares
           ? "Das Thema ist Kapitel 1.8. Was schlägst du vor?"
-          : "Nächste Woche beginne ich mit Kapitel 1.8. Was schlägst du vor?"}
+          : ABOUT[kind].example}
         suggestion={from ? undefined : task?.suggestion ?? (prepares && {
           label: `Vorschlag für diese ${thing}`,
           text: `Mach mir einen Vorschlag für diese ${thing}.`,
@@ -185,7 +200,7 @@ export function NewChat(
           <>
             {classChoice && classChoice.classes.length > 0 && (
               <ClassMenu
-                label="Klasse:"
+                label={labelsOf(classChoice.classes).label}
                 classes={classChoice.classes}
                 classId={classId}
                 none="Ohne Klasse"
@@ -209,7 +224,7 @@ export function NewChat(
           <p>
             Ohne Klasse kommt der Agent nur an Dateien, die du hier hinzufügst.{" "}
             {classChoice.classes.length > 0
-              ? "Du kannst dem Chat später eine Klasse geben."
+              ? "Du kannst ihn später zuordnen."
               : "Mit „Neue Klasse“ wählst du einen Ordner für ihn aus."}
           </p>
         )}

@@ -172,8 +172,8 @@ export function AboutApp({ onFeedback }: { onFeedback: () => void }) {
       <h3>Was ist mit Schülerdaten?</h3>
       <p>
         Der Agent braucht keine. Auf deinem Computer öffnet er nur die Ordner, die du für deine
-        Klassen ausgewählt hast, mit allen Unterordnern, und was du der App selbst gibst, zum
-        Beispiel Fotos im Chat oder Vorlagen. {WHICH_FOLDER}
+        Klassen und Bereiche ausgewählt hast, mit allen Unterordnern, und was du der App selbst
+        gibst, zum Beispiel Fotos im Chat oder Vorlagen. {WHICH_FOLDER}
       </p>
       <p>
         Namen von Schülern gehören auch nicht in den Chat und nicht in Fotos und Dateien, die du

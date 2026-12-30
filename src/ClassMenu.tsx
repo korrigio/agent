@@ -1,8 +1,15 @@
-import { MessageSquare, Users } from "lucide-react";
+import { MessageSquare } from "lucide-react";
 import type { Class_Serialize as Class } from "./bindings.ts";
+import { ofKind, WORDS } from "./classKind.ts";
 import { type Choosable, ListMenu } from "./ListMenu.tsx";
 
-/** Shows the chosen class. A click opens the list of all. */
+/** What is chosen where both a class and an area are possible, and what the list says without one. */
+export const labelsOf = (classes: Class[]) =>
+  ofKind("area", classes).length > 0
+    ? { label: "Klasse oder Bereich:", choose: "Klasse oder Bereich wählen" }
+    : { label: "Klasse:", choose: "Klasse wählen" };
+
+/** Shows the chosen class. A click opens the list of all, first the classes and then the areas. */
 export function ClassMenu({ label, classes, classId, none, canBeNone = false, onChoose }: {
   /** What is chosen here, for screen readers. The chosen class follows it. */
   label: string;
@@ -14,9 +21,15 @@ export function ClassMenu({ label, classes, classId, none, canBeNone = false, on
   canBeNone?: boolean;
   onChoose: (classId: number | null) => void;
 }) {
-  const icon = canBeNone ? MessageSquare : Users;
+  const icon = canBeNone ? MessageSquare : WORDS.class.icon;
   const without: Choosable<number | null> = { value: null, name: none, icon, isApart: true };
-  const options = classes.map(({ id, name }) => ({ value: id, name, icon: Users }));
+  const line = ({ id, name, kind }: Class) => ({ value: id, name, icon: WORDS[kind].icon });
+  const known = ofKind("class", classes).map(line);
+  const areas = ofKind("area", classes).map((area, index) => ({
+    ...line(area),
+    isApart: index === 0 && known.length > 0,
+  }));
+  const options = [...known, ...areas];
   return (
     <ListMenu
       label={label}

@@ -182,7 +182,7 @@ export function FileList({ listing, ofChat, onShow, onFindFolder, ...rest }:
                 )}
               </section>
             )}
-            <section aria-label="Ordner der Klasse">
+            <section aria-label="Alle Ordner">
               {used.length > 0 && <h3>Ordner</h3>}
               {ofOnly && <p className="shared">{ofOnly}</p>}
               {only === null
@@ -231,7 +231,7 @@ export function Incomplete({ listing }: { listing: Listing }) {
     <>
       {listing.truncated && (
         <p role="status">
-          In dieser Klasse gibt es sehr viele Dateien. Du siehst nur einen Teil davon.
+          In diesen Ordnern liegen sehr viele Dateien. Du siehst nur einen Teil davon.
         </p>
       )}
       {listing.unreadable && (
@@ -464,9 +464,9 @@ export function sharing({ shared }: LinkedFolder): string | null {
   return lines.length === 0 ? null : lines.join(". ");
 }
 
-/** Whether another class uses the whole folder too. */
+/** Whether a parallel class uses the whole folder too. An area does not count, as in `src-tauri/src/files/classes.rs`. */
 export const isWhollyShared = ({ shared }: LinkedFolder) =>
-  shared.some(({ part }) => part === null);
+  shared.some(({ part, kind }) => part === null && kind === "class");
 
 export const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 

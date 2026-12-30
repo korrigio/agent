@@ -28,8 +28,8 @@ const timetable: Timetable = {
   onChanged: () => Promise.resolve(),
 };
 const classes = [
-  { id: 7, name: "8b Geografie", colour: "blue" as const, folders: [] },
-  { id: 2, name: "10c Mathe", colour: "orange" as const, folders: [] },
+  { id: 7, name: "8b Geografie", kind: "class" as const, colour: "blue" as const, folders: [] },
+  { id: 2, name: "10c Mathe", kind: "class" as const, colour: "orange" as const, folders: [] },
 ];
 const DAY = "2027-01-14";
 const lesson = (id: number, begins: string, rest: Partial<Lesson> = {}): Lesson => ({

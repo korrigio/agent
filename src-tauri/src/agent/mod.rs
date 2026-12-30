@@ -47,7 +47,9 @@ use tokio_util::sync::CancellationToken;
 
 use crate::ai::{self, Ai, Choice, Message, Request, Round, Source, ToolResult};
 use crate::calendar::{Calendar, CalendarEvent, Part};
-use crate::files::{Class, FileService, Files, Opened, Problem, Version, version_of};
+use crate::files::{
+    Class, ClassKind, FileService, Files, Opened, Problem, Version, teaches, version_of,
+};
 use crate::official::Official;
 use crate::pages::Pages;
 use crate::settings::{Settings, SettingsFile, Wording};
@@ -82,12 +84,20 @@ pub use upcoming::{
 };
 pub use year::{BeforeSuggestion, SavedYear, SchoolYear, SuggestedSequence, YearSuggestion};
 
-/// Always complete: the model has to know how to plan before its first answer, and also after a long chat was shortened.
+/// For a class and for a chat without one. Always complete: the model has to know how to plan before its first answer, and also after a long chat was shortened.
 /// What it needs only for making documents is in `workspace/office/` and is read before the first file.
 const INSTRUCTIONS: &str = concat!(
     include_str!("instructions.md"),
     "\n",
+    include_str!("class.md"),
+    "\n",
     include_str!("teaching.md")
+);
+/// For an area: what holds everywhere, and how to help with this work instead of how to plan teaching.
+const INSTRUCTIONS_FOR_AREA: &str = concat!(
+    include_str!("instructions.md"),
+    "\n",
+    include_str!("area.md")
 );
 
 /// A longer text of the teacher becomes a file in the working folder, so that it never has to be shortened.
@@ -105,7 +115,7 @@ const SEARCH_OFF: &str = "Web search is not available with the teacher's account
 where it matters. Do not guess what you would have looked up.";
 const WITHOUT_CLASS: &str = "It belongs to no class yet, so there is no folder of the teacher: you can neither list \
 nor open their files nor save nor enter dates in their calendar. Everything else works: talking, planning, the web, pictures, Python, your working \
-folder and the files that the teacher adds to the chat. When a task needs a file of the teacher, or when they want to have a file, tell them to choose the class on the \
+folder and the files that the teacher adds to the chat. When a task needs a file of the teacher, or when they want to have a file, tell them to choose the class or the area on the \
 left beside this chat. Do not ask for a class otherwise.";
 /// For the chat and for documents. What the teacher has chosen comes before it.
 const WORDING: &str = "This is for your messages and for every document. When the teacher wants another form in this \
@@ -494,6 +504,10 @@ impl Agent {
     ) -> Result<(u32, Work), Problem> {
         let Background { prepares, origin } = background;
         match class {
+            // Later it is only logged that the chat does not prepare anything.
+            Some(class) if !prepares.is_empty() || origin.is_some() => {
+                self.check_teaching(class).await?;
+            }
             Some(class) => self.check_known(class).await?,
             None => drop(self.enter().await?),
         }
@@ -620,6 +634,11 @@ impl Agent {
             true => Ok(()),
             false => Err(Problem::Unknown),
         }
+    }
+
+    /// This is a class and no area. Unlike `check_class` it does not need the calendar.
+    async fn check_teaching(&self, class: u32) -> Result<(), Problem> {
+        teaches(&self.enter().await?, class)
     }
 
     /// Every way to a chat begins here. Afterwards the store is open.
@@ -779,7 +798,12 @@ impl Agent {
 
     /// Works until the model has said its last word.
     async fn rounds(&self, chat: &mut Chat, stop: &CancellationToken) -> Result<(), Pause> {
-        let instructions = self.instructions(chat).await?;
+        let class = match chat.class {
+            Some(id) => Some(self.files.with(move |files| files.class(id)).await?),
+            None => None,
+        };
+        chat.is_area = (class.as_ref()).is_some_and(|class| class.kind == ClassKind::Area);
+        let instructions = self.instructions(chat, class.as_ref()).await?;
         let room = self.room(chat).await?;
         let mut is_current = false;
         let mut cut_off = 0;
@@ -829,28 +853,29 @@ impl Agent {
 
     /// What is the same in every chat, and then what the agent has to know about this one. Nothing from another class, except the name of
     /// one that shares a folder with this one.
-    async fn instructions(&self, chat: &Chat) -> Result<String, Pause> {
-        let about = match chat.class {
-            Some(id) => {
-                let class = self.files.with(move |files| files.class(id)).await?;
+    async fn instructions(&self, chat: &Chat, class: Option<&Class>) -> Result<String, Pause> {
+        let about = match class {
+            Some(class) => {
                 let folders = class.folders.iter();
                 let folders =
                     folders.map(|one| format!("`{}/`{}", one.name, tools::describe_sharing(one)));
                 let folders: Vec<_> = folders.collect();
-                let own = match class.folders.iter().all(|one| one.shared.is_empty()) {
-                    true => String::new(),
-                    false => format!(
+                let has_parallel =
+                    (class.folders.iter()).any(|one| one.parallel().next().is_some());
+                let own = match has_parallel && !chat.is_area {
+                    false => String::new(),
+                    true => format!(
                         ". What is only for this class goes into `{}/`",
                         class.own_place()?
                     ),
                 };
-                let offered = match self.store(|store| store.offered_by(id))? {
+                let offered = match self.store(|store| store.offered_by(class.id))? {
                     Some(_) => tidy::OFFERED,
                     None => "",
                 };
                 format!(
-                    "It belongs to the class \"{}\" with these folders: {}{own}{offered}",
-                    class.name,
+                    "It belongs to {} with these folders: {}{own}{offered}",
+                    tools::named(class.kind, &class.name),
                     folders.join(", ")
                 )
             }
@@ -858,7 +883,7 @@ impl Agent {
         };
         let state = self.settings().state;
         let (today, notes, curricula, templates) = self.store(|store| {
-            let curricula = match chat.class {
+            let curricula = match chat.teaching_class() {
                 Some(class) => store.describe_curricula(class, state)?,
                 None => String::new(),
             };
@@ -874,8 +899,12 @@ impl Agent {
         let notes = notes::describe(&notes);
         let wording = self.wording();
         let events = self.next_events(chat).await?;
+        let general = match chat.is_area {
+            true => INSTRUCTIONS_FOR_AREA,
+            false => INSTRUCTIONS,
+        };
         Ok(format!(
-            "{INSTRUCTIONS}\n# This chat\n\nToday is {today}. {about}\n\n# Groups of people\n\n{wording}\n\n# The calendar when this work began\n\n{events}\n\n# Your notes when this work began\n\n{notes}{curricula}{templates}"
+            "{general}\n# This chat\n\nToday is {today}. {about}\n\n# Groups of people\n\n{wording}\n\n# The calendar when this work began\n\n{events}\n\n# Your notes when this work began\n\n{notes}{curricula}{templates}"
         ))
     }
 
@@ -937,7 +966,7 @@ impl Agent {
         stop: &CancellationToken,
     ) -> Result<Round, Pause> {
         let tools = match request {
-            None => tools::tools(),
+            None => tools::tools(chat.is_area),
             Some(_) => Vec::new(),
         };
         let mut waits = self.limits.waits.iter();

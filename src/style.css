@@ -687,6 +687,8 @@ small {
   font-size: 1.0625rem;
   line-height: 1.6;
   overflow-wrap: anywhere;
+  /* Areas often have one long word as their name. */
+  hyphens: auto;
 }
 
 :is(.bar section > h2, .section-head h2, .files-list h3) {

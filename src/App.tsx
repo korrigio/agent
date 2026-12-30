@@ -19,6 +19,7 @@ import {
   type ChatEntry_Serialize as ChatEntry,
   type Choice,
   type Class_Serialize as Class,
+  type ClassKind,
   commands,
   type FilesPanel_Serialize as FilesSettings,
   type Item_Serialize as Item,
@@ -31,6 +32,7 @@ import {
 } from "./bindings.ts";
 import { Chat } from "./Chat.tsx";
 import { ClassColours } from "./ClassDot.tsx";
+import { isArea, ofKind } from "./classKind.ts";
 import { CurriculumPage, NewSchoolYear } from "./CurriculumPage.tsx";
 import { IconButton } from "./IconButton.tsx";
 import { LooseChats } from "./LooseChats.tsx";
@@ -297,6 +299,13 @@ export function App() {
     [classes],
   );
 
+  const areas = useMemo(
+    () => new Set((classes ?? []).filter(isArea).map(({ id }) => id)),
+    [classes],
+  );
+  /** For everything that has to do with lessons. */
+  const teaching = useMemo(() => ofKind("class", classes ?? []), [classes]);
+
   const colours = useMemo(
     () => new Map((classes ?? []).map(({ id, colour }) => [id, colour])),
     [classes],
@@ -387,28 +396,30 @@ export function App() {
   };
 
   /** Takes the answer to the open advice about the folder. Nothing while it is not open. */
-  const [advice, setAdvice] = useState<{ onAnswer: (goesOn: boolean) => void } | null>(null);
+  const [advice, setAdvice] = useState<
+    { kind: ClassKind; onAnswer: (goesOn: boolean) => void } | null
+  >(null);
   /** Says which folder is right. Returns whether the teacher goes on. */
-  const advise = async () => {
-    const goesOn = await new Promise<boolean>((onAnswer) => setAdvice({ onAnswer }));
+  const advise = async (kind: ClassKind) => {
+    const goesOn = await new Promise<boolean>((onAnswer) => setAdvice({ kind, onAnswer }));
     setAdvice(null);
     return goesOn;
   };
   /**
-   * Lets the teacher make a class with its folder. The page stays the same. Whoever calls this or `create` shows the advice
+   * Lets the teacher make a class or an area with its folder. The page stays the same. Whoever calls this or `create` shows the advice
    * about the folder before: with `advise`, or on the page itself.
    */
-  const createClass = async () => {
-    const result = await ask(commands.createClass(), explain);
+  const createClass = async (kind: ClassKind) => {
+    const result = await ask(commands.createClass(kind), explain);
     if ("message" in result) return result;
     const created = result.data;
     // Read again and not added here, because a list that was asked for before or meanwhile can arrive as well.
     if (created) await renew();
     return { data: created?.id ?? null };
   };
-  const create = () =>
+  const create = (kind: ClassKind) =>
     run(async () => {
-      const result = await createClass();
+      const result = await createClass(kind);
       if ("message" in result) return result.message;
       if (result.data !== null) {
         go({ kind: "chat", classId: result.data, chat: null, isNew: true });
@@ -426,6 +437,7 @@ export function App() {
   const known = "classId" in view &&
     classes?.find(({ id }) => id === (entry ? entry.class : view.classId));
   const openId = known ? known.id : null;
+  const kind = known ? known.kind : "class";
 
   /** The class whose files are beside the chat, also beside a new one. */
   const filed = view.kind === "chat" && known && notice === null && !isWelcome ? known : null;
@@ -523,7 +535,7 @@ export function App() {
       <OpenClass
         key={known.id}
         known={known}
-        others={(classes ?? NO_CLASSES).filter(({ id }) => id !== known.id)}
+        others={teaching.filter(({ id }) => id !== known.id)}
         talk={talkIn(tab, known.id)}
         isNew={view.kind === "chat" && (view.isNew ?? false)}
         page={view.kind === "notes" || view.kind === "curriculum" || view.kind === "year"
@@ -599,6 +611,7 @@ export function App() {
       key={classId}
       classId={classId}
       classNames={classNames}
+      areas={areas}
       chats={chats}
       talk={talkIn(from, classId)}
     />
@@ -647,8 +660,8 @@ export function App() {
             notes={notesOf(from, null)}
             holidays={holidays}
             timetable={timetable}
-            classes={classes ?? NO_CLASSES}
-            onNewClass={async () => await advise() ? createClass() : { data: null }}
+            classes={teaching}
+            onNewClass={async () => await advise("class") ? createClass("class") : { data: null }}
             backup={backup}
             onFeedback={feedback.open}
           />
@@ -722,7 +735,7 @@ export function App() {
           connected={connected}
           classes={classes}
           busy={busy}
-          onChooseFolder={create}
+          onChooseFolder={() => void create("class")}
           talk={talkIn(tab, null)}
           backup={backup}
           onDone={() => {
@@ -751,6 +764,7 @@ export function App() {
         <NewChat
           place={START_PLACE}
           classId={classId}
+          kind={classes.find(({ id }) => id === classId)?.kind}
           classChoice={{ classes, onChoose: setStartClass }}
           wanted={newChats}
           {...talking}
@@ -766,7 +780,7 @@ export function App() {
             news={newsOfLessons}
             {...ways}
           />
-          <OpenLesson classes={classes} onReady={takeInto} />
+          <OpenLesson classes={teaching} onReady={takeInto} />
         </NewChat>
       );
     }
@@ -777,6 +791,7 @@ export function App() {
           key={message}
           place={message}
           classId={openId}
+          kind={kind}
           classChoice={view.place === undefined ? undefined : {
             classes,
             onChoose: (classId) => {
@@ -802,7 +817,7 @@ export function App() {
             row.begin(tab.id, { classId: openId, chat });
           }}
         >
-          {openId !== null && (
+          {openId !== null && kind === "class" && (
             <NewSchoolYear
               key={openId}
               classId={openId}
@@ -822,7 +837,7 @@ export function App() {
         place={view}
         positions={positions}
         handOver={{
-          classes,
+          classes: teaching,
           items: itemsOfChat,
           onReady: takeInto,
         }}
@@ -831,7 +846,8 @@ export function App() {
         onConnect={() => openSettings("ai")}
         onDeleted={() => onDeleted(chat)}
         onItems={onItems}
-        classId={known ? known.id : null}
+        classId={openId}
+        kind={kind}
         onOpenFile={known ? (path, page) => showFile(known.id, path, page) : null}
         feedback={{ onEdit: feedback.edit, onAnswered: feedback.forget }}
       />
@@ -872,8 +888,8 @@ export function App() {
           onGo={go}
           onOpenChat={openChat}
           onDeleted={onDeleted}
-          onCreate={async () => {
-            if (await advise()) await create();
+          onCreate={async (kind) => {
+            if (await advise(kind)) await create(kind);
           }}
         />
         <main className="sheet">
@@ -926,6 +942,7 @@ export function App() {
         )}
         {advice && (
           <FolderDialog
+            kind={advice.kind}
             onChoose={() => advice.onAnswer(true)}
             onClose={() => advice.onAnswer(false)}
           />

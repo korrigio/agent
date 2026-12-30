@@ -6,7 +6,8 @@ import {
   commands,
 } from "./bindings.ts";
 import { ChatList } from "./ChatList.tsx";
-import { ClassMenu } from "./ClassMenu.tsx";
+import { ofKind } from "./classKind.ts";
+import { ClassMenu, labelsOf } from "./ClassMenu.tsx";
 import { NewChatButton } from "./NewChatButton.tsx";
 import type { OpenProps } from "./OpenClass.tsx";
 import { ask, explain } from "./problems.ts";
@@ -43,17 +44,22 @@ export function LooseChats({ classes, ...props }: { classes: Class[] } & OpenPro
   );
 }
 
-const WHICH_CLASS = "Zu welcher Klasse gehört dieser Chat?";
-
-/** Gives the open chat a class. The chat then moves to this class in the bar. */
+/** Gives the open chat a class or an area. The chat then moves there in the bar. */
 function Assign({ chat, classes }: { chat: ChatEntry; classes: Class[] }) {
   const [chosen, setChosen] = useState<number | null>(null);
   /** The class can be gone by now. */
   const choice = classes.some(({ id }) => id === chosen) ? chosen : null;
   const { busy, problem, run } = useAction();
   const works = chat.state === "working";
+  const question = ofKind("area", classes).length > 0
+    ? "Zu welcher Klasse oder welchem Bereich gehört dieser Chat?"
+    : "Zu welcher Klasse gehört dieser Chat?";
   if (classes.length === 0) {
-    return <p>Braucht er Dateien? Dann lege mit „Neue Klasse“ eine an.</p>;
+    return (
+      <p>
+        Braucht er Dateien? Dann lege mit „Neue Klasse“ oder „Neuer Bereich“ einen Ort dafür an.
+      </p>
+    );
   }
   return (
     <form
@@ -67,12 +73,12 @@ function Assign({ chat, classes }: { chat: ChatEntry; classes: Class[] }) {
         });
       }}
     >
-      <p>{WHICH_CLASS}</p>
+      <p>{question}</p>
       <ClassMenu
-        label={WHICH_CLASS}
+        label={question}
         classes={classes}
         classId={choice}
-        none="Klasse wählen"
+        none={labelsOf(classes).choose}
         onChoose={setChosen}
       />
       <button type="submit" disabled={busy || works || choice === null}>

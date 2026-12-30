@@ -1,16 +1,18 @@
-import { ChevronRight, type LucideIcon, Pencil, Plus, Trash2 } from "lucide-react";
+import { BookOpen, ChevronRight, type LucideIcon, Pencil, Plus, Trash2 } from "lucide-react";
 import { type ReactNode, useCallback, useState } from "react";
 import { BeginTalk, type TalkProps } from "./BeginTalk.tsx";
 import {
   type ChatEntry_Serialize as ChatEntry,
+  type ClassKind,
   commands,
   type Note,
   type Place,
   type Section,
 } from "./bindings.ts";
+import { WORDS } from "./classKind.ts";
 import { IconButton } from "./IconButton.tsx";
 import { LineEditor } from "./LineEditor.tsx";
-import { ICONS, keyOf, titleOf } from "./notePlaces.ts";
+import { iconOf, keyOf, titleOf } from "./notePlaces.ts";
 import { ask, explain } from "./problems.ts";
 import { Remarks } from "./Remarks.tsx";
 import { useAction, useChanges, useLatest } from "./useAction.ts";
@@ -37,9 +39,16 @@ const HINTS: Record<Place["kind"], string> = {
   series: "Zum Beispiel Ziele und die Stunden bisher.",
 };
 
+const HINTS_IN_AREA: Partial<typeof HINTS> = {
+  class:
+    "Zum Beispiel was zu dieser Aufgabe gehört, mit wem du arbeitest und was jedes Jahr wiederkommt. " +
+    "Termine gehören in den Kalender.",
+  series: "Zum Beispiel das Ziel und was schon erledigt ist.",
+};
+
 type Series = Extract<Place, { kind: "series" }>;
 
-/** A class with its Unterrichtssequenzen, in the order of the bar. */
+/** A class with its Unterrichtssequenzen or an area with its projects, in the order of the bar. */
 type OfClass = { id: number; own: Section | null; series: (Section & { place: Series })[] };
 
 function byClass(sections: Section[], classNames: Map<number, string>): OfClass[] {
@@ -58,10 +67,11 @@ function byClass(sections: Section[], classNames: Map<number, string>): OfClass[
 }
 
 /** How much is in a row, so that a closed one says it as well. */
-function amount(lines: number, series = 0): string {
+function amount(lines: number, series = 0, kind: ClassKind = "class"): string {
+  const { one, many } = WORDS[kind].part;
   const parts = [
     lines > 0 && (lines === 1 ? "1 Zeile" : `${lines} Zeilen`),
-    series > 0 && (series === 1 ? "1 Unterrichtssequenz" : `${series} Unterrichtssequenzen`),
+    series > 0 && (series === 1 ? `1 ${one}` : `${series} ${many}`),
   ];
   return parts.filter((part) => part !== false).join(", ") || "noch leer";
 }
@@ -106,9 +116,11 @@ function Row({ name, amount, isWriting, startsOpen, children }: {
 }
 
 /** What the agent remembers: for one class everything that its chats know, or all there is. */
-export function Notes({ classId, classNames, chats, talk }: {
+export function Notes({ classId, classNames, areas, chats, talk }: {
   classId: number | null;
   classNames: Map<number, string>;
+  /** Which of them are areas. */
+  areas: ReadonlySet<number>;
   /** A new list can mean that the agent has remembered something. */
   chats: ChatEntry[] | null;
   /** Nothing without a connected AI. */
@@ -140,9 +152,13 @@ export function Notes({ classId, classNames, chats, talk }: {
   if (!sections) return message && <p role="alert">{message}</p>;
 
   const nameOf = (id: number) => classNames.get(id) ?? "Klasse";
+  const kindOf = (id: number | null): ClassKind => id !== null && areas.has(id) ? "area" : "class";
+  const kindAt = (place: Place) => kindOf("class" in place ? place.class : null);
+  /** Of the class on this page. */
+  const kind = kindOf(classId);
   const title = (place: Place) => {
     const nameOfClass = "class" in place ? nameOf(place.class) : "";
-    const own = titleOf(place, nameOfClass);
+    const own = titleOf(place, nameOfClass, kindAt(place));
     return classId === null && place.kind === "series" ? `${nameOfClass}: ${own}` : own;
   };
 
@@ -160,18 +176,19 @@ export function Notes({ classId, classNames, chats, talk }: {
     />
   );
   const hasSubject = sections.some(({ place }) => place.kind === "subject");
-  const subjectEditor = classId !== null && (subject !== null || !hasSubject) && (
-    <LineEditor
-      label="Welches Fach hat die Klasse?"
-      text={subject ?? ""}
-      maxLength={MAX_NAME}
-      busy={busy}
-      onChange={setSubject}
-      onSave={() =>
-        change(() => commands.setSubject(classId, subject ?? ""), () => setSubject(null))}
-      onCancel={hasSubject ? () => setSubject(null) : null}
-    />
-  );
+  const subjectEditor = classId !== null && kind === "class" && (subject !== null || !hasSubject) &&
+    (
+      <LineEditor
+        label="Welches Fach hat die Klasse?"
+        text={subject ?? ""}
+        maxLength={MAX_NAME}
+        busy={busy}
+        onChange={setSubject}
+        onSave={() =>
+          change(() => commands.setSubject(classId, subject ?? ""), () => setSubject(null))}
+        onCancel={hasSubject ? () => setSubject(null) : null}
+      />
+    );
 
   // The agent can have deleted what the teacher is just changing. Their text stays all the same.
   const place = draft && keyOf(draft.place);
@@ -185,7 +202,12 @@ export function Notes({ classId, classNames, chats, talk }: {
     const isChange = (note: Note) => isDraftHere && draft?.replaces === note.id;
     return (
       <>
-        {section.notes.length === 0 && <p className="hint">{HINTS[section.place.kind]}</p>}
+        {section.notes.length === 0 && (
+          <p className="hint">
+            {(kindAt(section.place) === "area" && HINTS_IN_AREA[section.place.kind]) ||
+              HINTS[section.place.kind]}
+          </p>
+        )}
         <ul>
           {section.notes.map((note) => (
             <li key={note.id}>
@@ -235,7 +257,7 @@ export function Notes({ classId, classNames, chats, talk }: {
     const isSubject = section.place.kind === "subject";
     return (
       <section key={keyOf(section.place)} aria-label={title(section.place)}>
-        <Head icon={ICONS[section.place.kind]} name={title(section.place)}>
+        <Head icon={iconOf(section.place, kindAt(section.place))} name={title(section.place)}>
           {classId !== null && isSubject && subject === null && (
             <button
               type="button"
@@ -254,15 +276,44 @@ export function Notes({ classId, classNames, chats, talk }: {
   const subjects = shown.flatMap((section) =>
     section.place.kind === "subject" ? [{ name: section.place.name, section }] : []
   );
-  const ofClasses = byClass(shown, classNames);
+  const all = byClass(shown, classNames);
+  /** The classes or the areas in the settings. */
+  const allOf = (kind: ClassKind) => {
+    const { all: name, icon } = WORDS[kind];
+    const rows = all.filter(({ id }) => kindOf(id) === kind);
+    return rows.length > 0 && (
+      <section aria-label={name}>
+        <Head icon={icon} name={name} />
+        {rows.map(({ id, own, series }) => (
+          <Row
+            key={id}
+            name={nameOf(id)}
+            amount={amount(own?.notes.length ?? 0, series.length, kind)}
+            isWriting={[own, ...series].some((one) => one !== null && isDraftIn(one))}
+            startsOpen={rows.length === 1}
+          >
+            {own && linesOf(own)}
+            {series.map((section) => (
+              <section key={section.place.name} aria-label={title(section.place)}>
+                <h4>{titleOf(section.place, nameOf(id), kind)}</h4>
+                {linesOf(section)}
+              </section>
+            ))}
+          </Row>
+        ))}
+      </section>
+    );
+  };
   return (
     <div className="notes">
       {/* In the settings, the heading of the point stands above it. */}
       {classId !== null && <h2>Was sich der Agent merkt</h2>}
       <p>
         {classId === null
-          ? "Jeder Chat kennt, was hier über dich, seine Klasse und ihr Fach steht."
-          : "Das weiß der Agent in jedem Chat dieser Klasse."}{" "}
+          ? areas.size > 0
+            ? "Jeder Chat kennt, was hier über dich steht, und dazu seine Klasse mit ihrem Fach oder seinen Bereich."
+            : "Jeder Chat kennt, was hier über dich, seine Klasse und ihr Fach steht."
+          : `Das weiß der Agent in jedem Chat ${WORDS[kind].ofThis}.`}{" "}
         Er hält es selbst aktuell. Du kannst jede Zeile ändern oder löschen. Zeilen von dir ändert
         er nicht, und was du löschst, merkt er sich nicht wieder.
       </p>
@@ -272,11 +323,11 @@ export function Notes({ classId, classNames, chats, talk }: {
           <p>
             {classId === null
               ? "Du musst das nicht selbst ausfüllen: Der Agent kann dir ein paar kurze Fragen stellen."
-              : "Du musst das nicht selbst ausfüllen: Der Agent kann dir ein paar kurze Fragen zu dieser Klasse stellen."}
-            {" "}
+              : "Du musst das nicht selbst ausfüllen: Der Agent kann dir ein paar kurze Fragen " +
+                (kind === "area" ? "zu diesem Bereich stellen." : "zu dieser Klasse stellen.")}{" "}
             Am Ende zeigt er dir, was er sich merken möchte.
           </p>
-          <BeginTalk classId={classId} {...talk} />
+          <BeginTalk classId={classId} kind={kind} {...talk} />
         </section>
       )}
       {classId !== null ? shown.map(sectionOf) : (
@@ -284,7 +335,7 @@ export function Notes({ classId, classNames, chats, talk }: {
           {shown.filter(({ place }) => place.kind === "teacher").map(sectionOf)}
           {subjects.length > 0 && (
             <section aria-label="Fächer">
-              <Head icon={ICONS.subject} name="Fächer" />
+              <Head icon={BookOpen} name="Fächer" />
               {subjects.map(({ name, section }) => (
                 <Row
                   key={name}
@@ -298,32 +349,12 @@ export function Notes({ classId, classNames, chats, talk }: {
               ))}
             </section>
           )}
-          {ofClasses.length > 0 && (
-            <section aria-label="Klassen">
-              <Head icon={ICONS.class} name="Klassen" />
-              {ofClasses.map(({ id, own, series }) => (
-                <Row
-                  key={id}
-                  name={nameOf(id)}
-                  amount={amount(own?.notes.length ?? 0, series.length)}
-                  isWriting={[own, ...series].some((one) => one !== null && isDraftIn(one))}
-                  startsOpen={ofClasses.length === 1}
-                >
-                  {own && linesOf(own)}
-                  {series.map((section) => (
-                    <section key={section.place.name} aria-label={title(section.place)}>
-                      <h4>{titleOf(section.place, nameOf(id))}</h4>
-                      {linesOf(section)}
-                    </section>
-                  ))}
-                </Row>
-              ))}
-            </section>
-          )}
+          {allOf("class")}
+          {allOf("area")}
         </>
       )}
       {!hasSubject && subjectEditor}
-      {classId !== null && <Remarks classId={classId} />}
+      {classId !== null && kind === "class" && <Remarks classId={classId} />}
     </div>
   );
 }

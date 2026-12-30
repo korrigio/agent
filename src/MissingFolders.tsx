@@ -48,7 +48,7 @@ export function MissingFolders({ classes, onFound }: {
             <button
               type="button"
               disabled={busy}
-              aria-label={`Ordner ${folder.name} der Klasse ${folder.className} auswählen`}
+              aria-label={`Ordner ${folder.name} von ${folder.className} auswählen`}
               onClick={() => change(() => commands.findFolder(folder.class, folder.name))}
             >
               <FolderSearch />Auswählen

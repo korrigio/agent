@@ -6,7 +6,7 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::Duration;
 
-use korrigio_agent::files::{Change, Files, Problem};
+use korrigio_agent::files::{Change, ClassKind, Files, Problem};
 use korrigio_agent::workspace::{File, Finished, Limits, Outcome, Workspace, WorkspaceError};
 use serde::Deserialize;
 use tokio::sync::Semaphore;
@@ -71,7 +71,7 @@ raise ValueError("falsch")
 async fn continues_in_the_file_that_the_teacher_edited() {
     let (folder, data) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let mut files = Files::open(data.path()).unwrap();
-    let class = files.create_class(folder.path()).unwrap();
+    let class = files.create_class(folder.path(), ClassKind::Class).unwrap();
     let path = &format!("{}/Globus/Übung.docx", class.folders[0].name);
     let class = class.id;
     let write = |name: &str, line: &str| {

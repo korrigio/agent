@@ -29,7 +29,7 @@ use specta::Type;
 
 use crate::workspace;
 use classes::paths;
-pub use classes::{Class, Colour, LinkedFolder, SharedWith};
+pub use classes::{Class, ClassKind, Colour, LinkedFolder, SharedWith, teaches};
 pub(crate) use copied::{check, convert, is_version, settle};
 pub(crate) use disk::{Unread, read_chosen, write_whole};
 pub(crate) use history::FORMAT as HISTORY_FORMAT;

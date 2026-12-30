@@ -65,10 +65,33 @@ impl Colour {
 
 stored_as_text!(Colour);
 
+/// What the teacher has made: one of their classes, or an area for another task beside them, for example as a coordinator. Both
+/// have folders, chats, notes and dates, so everywhere in the code "class" stands for both. What only teaching has is refused for
+/// an area with `teaches`. It never changes.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Type)]
+#[cfg_attr(test, derive(Default))]
+#[serde(rename_all = "camelCase")]
+pub enum ClassKind {
+    #[cfg_attr(test, default)]
+    Class,
+    Area,
+}
+
+stored_as_text!(ClassKind);
+
+/// Refuses an area where only a class makes sense: lessons, exams, a curriculum, a plan for the school year.
+pub fn teaches(classes: &[Class], id: u32) -> Result<(), Problem> {
+    match classes.iter().find(|class| class.id == id) {
+        Some(class) if class.kind == ClassKind::Class => Ok(()),
+        _ => Err(Problem::Unknown),
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Type)]
 pub struct Class {
     pub id: u32,
     pub name: String,
+    pub kind: ClassKind,
     pub colour: Colour,
     /// At least one. None of them lies inside another one.
     pub folders: Vec<LinkedFolder>,
@@ -92,6 +115,7 @@ pub struct SharedWith {
     pub class: u32,
     /// The name of this class.
     pub name: String,
+    pub kind: ClassKind,
     /// Only this folder below the linked one is shared, with "/" between the parts. Nothing if all of it is.
     pub part: Option<String>,
 }
@@ -116,9 +140,16 @@ pub fn is_there(folder: &Path) -> bool {
 }
 
 impl LinkedFolder {
-    /// Whether another class uses all of it. A folder in which only a part is shared still belongs to this class.
+    /// The classes among those that use it too. An area does not count: it has no pupils who could see there what is only for this
+    /// class.
+    pub fn parallel(&self) -> impl Iterator<Item = &SharedWith> {
+        let shared = self.shared.iter();
+        shared.filter(|with| with.kind == ClassKind::Class)
+    }
+
+    /// Whether a parallel class uses all of it. A folder in which only a part is shared still belongs to this class.
     fn is_wholly_shared(&self) -> bool {
-        self.shared.iter().any(|with| with.part.is_none())
+        self.parallel().any(|with| with.part.is_none())
     }
 
     /// Where it is, as the teacher knows it.
@@ -174,7 +205,7 @@ impl Class {
         shared.collect()
     }
 
-    /// The first folder that no other class has as a whole, if there is one.
+    /// The first folder that no parallel class has as a whole, if there is one.
     fn own_folder(&self) -> Option<&LinkedFolder> {
         self.folders
             .iter()
@@ -297,11 +328,15 @@ impl Files {
         classes.find(|class| class.id == id).ok_or(Problem::Unknown)
     }
 
-    /// Makes a class with this folder and the name of the folder.
-    pub fn create_class(&mut self, folder: &Path) -> Result<Class, Problem> {
+    /// Makes a class or an area with this folder and the name of the folder.
+    pub fn create_class(&mut self, folder: &Path, kind: ClassKind) -> Result<Class, Problem> {
         let folder = readable(folder)?;
         let change = self.history.database.transaction()?;
         let id = add_class(&change, &folder)?;
+        change.execute(
+            "UPDATE classes SET kind = ? WHERE id = ?",
+            params![kind, id],
+        )?;
         give_colour(&change, id)?;
         change.commit()?;
         self.class(id)
@@ -351,6 +386,7 @@ impl Files {
 
     /// Lets another class use a folder of this one as well.
     pub fn share_folder(&mut self, class: u32, name: &str, with: u32) -> Result<(), Problem> {
+        self.check_parallel(class, with)?;
         let folders = self.class(class)?.folders;
         let folder = folders.into_iter().find(|folder| folder.name == name);
         let folder = folder.ok_or(Problem::Unknown)?;
@@ -358,11 +394,20 @@ impl Files {
         self.link_folder(with, &folder.path)
     }
 
+    /// Only two classes can be parallel ones.
+    fn check_parallel(&self, class: u32, with: u32) -> Result<(), Problem> {
+        let classes = self.classes()?;
+        teaches(&classes, class)?;
+        teaches(&classes, with)?;
+        match class == with {
+            true => Err(Problem::Unknown),
+            false => Ok(()),
+        }
+    }
+
     /// Makes an empty folder for both classes beside a folder of the first one, and returns its path in that class.
     pub fn make_shared_folder(&mut self, class: u32, with: u32) -> Result<String, Problem> {
-        if class == with {
-            return Err(Problem::Unknown);
-        }
+        self.check_parallel(class, with)?;
         let classes = [self.class(class)?, self.class(with)?];
         let beside = classes[0].own_folder().or(classes[0].folders.first());
         let beside = beside.ok_or(Problem::Unknown)?;
@@ -411,14 +456,16 @@ impl History {
     pub(super) fn classes(&self) -> Result<Vec<Class>, Problem> {
         let mut query = self
             .database
-            .prepare("SELECT id, name, colour FROM classes ORDER BY id")?;
-        let classes = query.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+            .prepare("SELECT id, name, kind, colour FROM classes ORDER BY id")?;
+        let classes = query.query_map([], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })?;
         let mut query = self
             .database
             .prepare("SELECT name, path FROM folders WHERE class = ? ORDER BY rowid")?;
         let mut found = Vec::new();
         for class in classes {
-            let (id, name, colour): (u32, String, Colour) = class?;
+            let (id, name, kind, colour): (u32, String, ClassKind, Colour) = class?;
             let folders = query.query_map([id], |row| {
                 Ok(LinkedFolder {
                     name: row.get(0)?,
@@ -429,6 +476,7 @@ impl History {
             found.push(Class {
                 id,
                 name,
+                kind,
                 colour,
                 folders: folders.collect::<Result<_, _>>()?,
             });
@@ -460,6 +508,7 @@ fn sharing_of(own: u32, folder: &Path, all: &[Class]) -> Vec<SharedWith> {
             Some(SharedWith {
                 class: class.id,
                 name: class.name.clone(),
+                kind: class.kind,
                 part,
             })
         })
@@ -530,3 +579,9 @@ pub fn convert_to_colours(database: &mut Connection) -> Result<(), Problem> {
     change.pragma_update(None, "user_version", 4)?;
     Ok(change.commit()?)
 }
+
+/// Until format 5 there were only classes.
+pub const KINDS: &str = "BEGIN;
+ALTER TABLE classes ADD COLUMN kind TEXT NOT NULL DEFAULT 'class';
+PRAGMA user_version = 5;
+COMMIT;";

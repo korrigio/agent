@@ -6,9 +6,10 @@ import type { Backup } from "./useBackup.ts";
 
 const count = (number: number, one: string, many: string) =>
   `${number} ${number === 1 ? one : many}`;
-const inWords = ({ classes, chats, events }: Amount) =>
+const inWords = ({ classes, areas, chats, events }: Amount) =>
   new Intl.ListFormat("de").format([
     count(classes, "Klasse", "Klassen"),
+    ...(areas > 0 ? [count(areas, "Bereich", "Bereiche")] : []),
     count(chats, "Chat", "Chats"),
     count(events, "Termin", "Termine"),
   ]);
@@ -28,10 +29,10 @@ export function BackupPoint({ backup, isShown }: {
   return (
     <>
       <p>
-        Eine Sicherung ist eine einzige Datei mit allen Klassen, Chats, Terminen, Stunden und
-        Schuljahresplänen, dem Gedächtnis, deinen Vorlagen und Lehrplänen, den früheren Fassungen
-        deiner Dateien und deinen Einstellungen. Damit ziehst du auf einen neuen Computer um oder
-        holst alles zurück, wenn etwas kaputtgeht.
+        Eine Sicherung ist eine einzige Datei mit allen Klassen, Bereichen, Chats, Terminen, Stunden
+        und Schuljahresplänen, dem Gedächtnis, deinen Vorlagen und Lehrplänen, den früheren
+        Fassungen deiner Dateien und deinen Einstellungen. Damit ziehst du auf einen neuen Computer
+        um oder holst alles zurück, wenn etwas kaputtgeht.
       </p>
       <p>
         Bewahre die Datei an einem sicheren Ort auf, denn sie enthält alle deine Chats.

@@ -35,6 +35,7 @@ import { NAMES, WITH } from "./Accounts.tsx";
 import { FilesOfMessage } from "./Attached.tsx";
 import {
   type ChatOrigin,
+  type ClassKind,
   commands,
   type Item_Serialize as Item,
   type MarkedPlace,
@@ -107,6 +108,7 @@ export type ReadsAloud = {
 export function Items({
   items,
   isWorking = false,
+  kind = "class",
   readsAloud,
   feedback,
   onOpenFile,
@@ -116,6 +118,8 @@ export function Items({
   items: Item[];
   /** The agent has not finished its last answer. */
   isWorking?: boolean;
+  /** What the chat belongs to. */
+  kind?: ClassKind;
   readsAloud?: ReadsAloud;
   /** Without it, a message to Felix is not offered. */
   feedback?: FeedbackOfChat;
@@ -143,7 +147,12 @@ export function Items({
               <li key={position}>
                 <Icon />
                 <div>
-                  <StepText step={step} onOpenFile={onOpenFile} onOpenOutside={onOpenOutside} />
+                  <StepText
+                    step={step}
+                    kind={kind}
+                    onOpenFile={onOpenFile}
+                    onOpenOutside={onOpenOutside}
+                  />
                 </div>
               </li>
             );
@@ -320,8 +329,9 @@ function withoutRepeats(steps: Step[]): Step[] {
   return steps.filter((step, index) => !same(step, steps[index - 1]));
 }
 
-function StepText({ step, onOpenFile, onOpenOutside }: {
+function StepText({ step, kind, onOpenFile, onOpenOutside }: {
   step: Step;
+  kind: ClassKind;
   onOpenFile: OpenFile;
   onOpenOutside: OpenOutside;
 }) {
@@ -371,7 +381,7 @@ function StepText({ step, onOpenFile, onOpenOutside }: {
     case "forgotten":
       return `Aus dem Gedächtnis gelöscht: ${step.texts.map((text) => `„${text}“`).join(", ")}`;
     case "suggestedNotes":
-      return <SuggestedNotes notes={step.notes} />;
+      return <SuggestedNotes notes={step.notes} kind={kind} />;
     case "storedNotes":
       return "Gemerkt, wie du es bestätigt hast.";
     case "eventChange":

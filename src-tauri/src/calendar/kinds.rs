@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use super::short;
-use crate::files::Class;
+use crate::files::{Class, ClassKind};
 
 /// Characters of a title.
 const MAX_TITLE: usize = 80;
@@ -157,6 +157,7 @@ enum Fit {
 fn best_class(kind: &str, classes: &[Class]) -> Option<(Fit, u32)> {
     let fits = classes
         .iter()
+        .filter(|class| class.kind == ClassKind::Class)
         .filter_map(|class| Some((fit(kind, &class.name)?, class.id)));
     let fits: Vec<(Fit, u32)> = fits.collect();
     let best = fits
@@ -252,13 +253,23 @@ mod tests {
                 .map(|(id, name)| Class {
                     id,
                     name: (*name).into(),
+                    kind: match *name {
+                        "Fachbetreuung Deutsch" => ClassKind::Area,
+                        _ => ClassKind::Class,
+                    },
                     colour: Colour::default(),
                     folders: Vec::new(),
                 })
                 .collect();
             suggest(kinds, &classes)
         };
-        let classes = ["8b Geografie", "8b Mathe", "9c Geografie", "Theater AG"];
+        let classes = [
+            "8b Geografie",
+            "8b Mathe",
+            "9c Geografie",
+            "Theater AG",
+            "Fachbetreuung Deutsch",
+        ];
         for (kind, expected) in [
             ("Geo · 8b", Some(1)),
             ("M 08B", Some(2)),
@@ -268,6 +279,8 @@ mod tests {
             ("Sport 8b", None),
             ("Geo 7a", None),
             ("Konferenz", None),
+            // An area has no lessons.
+            ("Fachbetreuung Deutsch", None),
         ] {
             assert_eq!(suggested(&[kind], &classes), [expected], "{kind}");
         }

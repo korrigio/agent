@@ -98,6 +98,8 @@ pub struct Chat {
     pub key: Uuid,
     /// Without one it reaches no folder of the teacher.
     pub class: Option<u32>,
+    /// That class is an area. It is known as soon as the agent works in the chat.
+    pub is_area: bool,
     pub choice: Choice,
     pub web_search: bool,
     /// What the model gets with the next request.
@@ -150,12 +152,18 @@ impl Chat {
             id: 0,
             key: Uuid::new_v4(),
             class,
+            is_area: false,
             choice,
             web_search: true,
             messages: Vec::new(),
             steps: Vec::new(),
             work: Work::new(),
         }
+    }
+
+    /// Its class if it is one, and nothing for an area.
+    pub fn teaching_class(&self) -> Option<u32> {
+        self.class.filter(|_| !self.is_area)
     }
 
     /// Tool calls of the last round that have no result yet.

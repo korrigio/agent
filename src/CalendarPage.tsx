@@ -134,10 +134,11 @@ export function CalendarPage(
     <div className="calendar">
       <h1>Kalender</h1>
       <p>
-        Der Agent kennt die Ferien und die Termine und Stunden der Klasse, zu der ein Chat gehört,
-        und was du nach den Stunden schreibst. Bereitet ein Chat eine Stunde vor, kennt er auch die
-        Stunde davor mit dem Namen ihres Chats und ihren Dateien. Mit deinen Nachrichten geht das an
-        OpenAI oder Google. Sagst du ihm im Chat einen Termin, trägt er ihn hier ein.
+        Der Agent kennt die Ferien, die Termine der Klasse oder des Bereichs, zu dem ein Chat
+        gehört, die Stunden der Klasse und was du nach den Stunden schreibst. Bereitet ein Chat eine
+        Stunde vor, kennt er auch die Stunde davor mit dem Namen ihres Chats und ihren Dateien. Mit
+        deinen Nachrichten geht das an OpenAI oder Google. Sagst du ihm im Chat einen Termin, trägt
+        er ihn hier ein.
       </p>
       {message && <p role="alert">{message}</p>}
       <TimetableFailed timetable={timetable} onSettings={onSettings} />

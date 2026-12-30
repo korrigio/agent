@@ -20,9 +20,9 @@ import type { Backup } from "./useBackup.ts";
 export const WHERE_CONTENT_GOES =
   "Die KI läuft bei OpenAI (ChatGPT), bei Google (Gemini) oder auf dem Server, den du für ein eigenes Modell einträgst. " +
   "Sie bekommt alles, was der Agent für seine Arbeit braucht. " +
-  "Dazu gehören deine Nachrichten, die Dateien und Fotos, die er ansieht, kurze Stellen aus deinen Dateien, wenn er darin sucht, was er sich über dich und die Klasse gemerkt hat, " +
-  "die Termine und Stunden der Klasse mit dem, was du über sie schreibst, dein Plan für ihr Schuljahr, der Name einer Klasse, " +
-  "mit der sie einen Ordner teilt, und seine Suchanfragen im Internet.";
+  "Dazu gehören deine Nachrichten, die Dateien und Fotos, die er ansieht, kurze Stellen aus deinen Dateien, wenn er darin sucht, was er sich über dich und die Klasse oder den Bereich gemerkt hat, " +
+  "die Termine daraus und die Stunden der Klasse mit dem, was du über sie schreibst, dein Plan für ihr Schuljahr, " +
+  "der Name einer anderen Klasse oder eines Bereichs mit demselben Ordner, und seine Suchanfragen im Internet.";
 
 export type Fact = { icon: LucideIcon; title: string; text: string };
 
@@ -32,7 +32,7 @@ const FACTS: Fact[] = [
     icon: FolderOpen,
     title: "Der Agent arbeitet nur in deinen Ordnern",
     text:
-      "Für jede Klasse wählst du einen Ordner. Dort und in den Unterordnern liest er dein Material, und " +
+      "Für jede Klasse und jeden Bereich wählst du einen Ordner. Dort und in den Unterordnern liest er dein Material, und " +
       "dort speichert er neue Dateien. Andere Ordner kann er nicht öffnen. Klassenlisten, Noten und " +
       "Schülerarbeiten gehören deshalb nicht in diesen Ordner.",
   },

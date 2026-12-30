@@ -4,7 +4,13 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import { ClassMenu } from "./ClassMenu.tsx";
 
 const NAMES = ["8a", "8b Geografie", "8b Mathe", "10c", "11", "12"];
-const classes = NAMES.map((name, id) => ({ id, name, colour: "blue" as const, folders: [] }));
+const classes = NAMES.map((name, id) => ({
+  id,
+  name,
+  kind: "class" as const,
+  colour: "blue" as const,
+  folders: [],
+}));
 
 beforeEach(() => {
   // jsdom has no layout to scroll in. Newer browsers return a promise here.

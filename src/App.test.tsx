@@ -32,12 +32,14 @@ const UNREADABLE_PARTS = /lassen sich nicht öffnen. Sie fehlen hier/;
 const geography: Class = {
   id: 7,
   name: "8b Geografie",
+  kind: "class" as const,
   colour: "blue",
   folders: [{ name: "Unterricht 8b", location: "/home/ada/Schule/Unterricht 8b", shared: [] }],
 };
 const maths: Class = {
   id: 2,
   name: "10c Mathe",
+  kind: "class" as const,
   colour: "orange",
   folders: [
     { name: "Mathe", location: "/home/ada/Mathe", shared: [] },
@@ -491,7 +493,7 @@ test("the first start explains the app and leads to the first class", async () =
     const fact of [
       /Dort und in den Unterordnern liest .* Andere Ordner kann er nicht öffnen\. Klassenlisten, Noten und Schülerarbeiten gehören deshalb nicht/,
       /400 Tage/,
-      /bei OpenAI .* bei Google .* die Termine und Stunden der Klasse mit dem, was du über sie schreibst/,
+      /bei OpenAI .* bei Google .* die Termine daraus und die Stunden der Klasse mit dem, was du über sie schreibst/,
     ]
   ) {
     expect(page()).toMatch(fact);
@@ -774,7 +776,7 @@ test("a menu divides the settings, and only the open point is shown", async () =
     "Sprechen und Vorlesen": /Zum Sprechen lädt die App einmal 672 MB/,
     "Meldungen": /^Wenn du gerade etwas anderes machst/,
     "Kalender": /^Wähle dein Bundesland/,
-    "Sicherung": /^Eine Sicherung ist eine einzige Datei/,
+    "Sicherung": /^Eine Sicherung ist eine einzige Datei mit allen Klassen, Bereichen, Chats/,
     "Über die App": /^Mit dieser App bereitest du/,
   };
   const points = settingsMenu().getAllByRole("button");
@@ -1203,14 +1205,28 @@ test("a new class can keep the name of its folder and be changed later", async (
 const parallel: Class = {
   id: 3,
   name: "8a Geografie",
+  kind: "class" as const,
   colour: "green",
   folders: [
     { name: "8a", location: "/home/ada/Schule/8a", shared: [] },
     { name: "Karten", location: "/home/ada/Schule/Karten", shared: [] },
   ],
 };
+/** A task beside the classes. */
+const upperYears: Class = {
+  id: 9,
+  name: "Abiturkoordination",
+  kind: "area" as const,
+  colour: "teal",
+  folders: [{ name: "Oberstufe", location: "/home/ada/Oberstufe", shared: [] }],
+};
 const BOTH = "8a Geografie und 8b Geografie gemeinsam";
-const sharedWith = ({ id, name }: Class, part: string | null = null) => ({ class: id, name, part });
+const sharedWith = ({ id, name, kind }: Class, part: string | null = null) => ({
+  class: id,
+  name,
+  kind,
+  part,
+});
 const withFolder = (one: Class, other: Class): Class => ({
   ...one,
   folders: [...one.folders, {
@@ -1218,6 +1234,129 @@ const withFolder = (one: Class, other: Class): Class => ({
     location: `/home/ada/Schule/${BOTH}`,
     shared: [sharedWith(other)],
   }],
+});
+
+/** The names in a section of the bar. */
+const namesIn = (section: string) =>
+  within(screen.getByRole("region", { name: section })).queryAllByRole("listitem")
+    .map((one) => (one.querySelector("h1") ?? one).textContent);
+
+test("a new area gets its folder and its name, and stands below the classes", async () => {
+  render(<App />);
+  await screen.findByText(/^Für andere Aufgaben an der Schule/);
+  expect(namesIn("Bereiche")).toEqual([]);
+  answers.create_class = () => {
+    answers.list_classes = () => [upperYears, geography, maths];
+    return upperYears;
+  };
+  fireEvent.click(await screen.findByRole("button", { name: "Neuer Bereich" }));
+  const dialog = within(
+    await screen.findByRole("dialog", { name: "Ordner für den neuen Bereich" }),
+  );
+  // The same words as for a class.
+  dialog.getByText(WHICH_FOLDER);
+  fireEvent.click(dialog.getByRole("button", { name: "Ordner auswählen" }));
+  const field = await screen.findByLabelText<HTMLInputElement>("Wie heißt der Bereich?");
+  expect(called("create_class")).toEqual([["create_class", { kind: "area" }]]);
+  fireEvent.change(field, { target: { value: "Oberstufe" } });
+  await click("Name speichern");
+  expect(called("rename_class")).toEqual([["rename_class", { class: 9, name: "Oberstufe" }]]);
+  expect(heading()).toBe("Abiturkoordination");
+  expect(namesIn("Klassen")).toEqual(["8b Geografie", "10c Mathe"]);
+  expect(screen.queryByText(/^Für andere Aufgaben an der Schule/)).toBeNull();
+});
+
+test("an area has nothing that only lessons need", async () => {
+  answers.list_classes = () => [geography, maths, upperYears];
+  chats = [chat(5, { class: 9, name: "Kurswahl" }), chat(6, { class: 7, name: "Globus" })];
+  render(<App />);
+  await click("Abiturkoordination");
+  await screen.findByRole("heading", { name: "Was steht an?" });
+  expect(screen.getByLabelText<HTMLTextAreaElement>("Nachricht").placeholder).toMatch(/Kurse/);
+  for (const name of ["Lehrplan", "Mein Schuljahr"]) {
+    expect(screen.queryByRole("button", { name })).toBeNull();
+  }
+  expect(called("read_curricula")).toEqual([]);
+  await click("Bereich bearbeiten");
+  await screen.findByRole("heading", { name: "Ordner dieses Bereichs" });
+  expect(screen.queryByText("Parallelklasse")).toBeNull();
+  await click("Bereich entfernen …");
+  screen.getByText(/^Der Bereich verschwindet aus der App, seine Termine/);
+  await click("Bereich bearbeiten");
+
+  await openChat("Kurswahl");
+  await screen.findByRole("heading", { name: "Kurswahl", level: 2 });
+  for (const name of LESSON_BUTTONS) expect(screen.queryByRole("button", { name })).toBeNull();
+  await openChat("Globus");
+  await screen.findByRole("heading", { name: "Globus", level: 2 });
+  for (const name of LESSON_BUTTONS) screen.getByRole("button", { name });
+  // Something of a lesson only goes to a class, and so 10c is the only choice.
+  fireEvent.click(button("Für eine andere Klasse verwenden"));
+  const dialog = within(await screen.findByRole("dialog"));
+  expect(dialog.getByRole("combobox").ariaLabel).toBe("Klasse: 10c Mathe");
+});
+
+test("the lessons of a timetable program can only belong to a class", async () => {
+  answers.list_classes = () => [geography, maths, upperYears];
+  answers.timetable_source = () => timetable;
+  render(<App />);
+  await click("Einstellungen");
+  fireEvent.click(settingsMenu().getByRole("button", { name: "Kalender" }));
+  fireEvent.click(await screen.findByRole("combobox", { name: /^Bio 9a:/ }));
+  expect(screen.getAllByRole("option").map((one) => one.textContent))
+    .toEqual(["8b Geografie", "10c Mathe", "Neue Klasse anlegen …", "Nicht zeigen"]);
+});
+
+const LESSON_BUTTONS = [
+  "Stunden zuordnen",
+  "Für eine andere Klasse verwenden",
+  "An Kollegen weitergeben",
+];
+
+test("the start page and a chat without a class offer the areas after the classes", async () => {
+  answers.list_classes = () => [upperYears, geography, maths];
+  chats = [chat(5, { class: null, name: "Idee" })];
+  render(<App />);
+  await screen.findByRole("heading", START);
+  expect(classMenu().ariaLabel).toBe("Klasse oder Bereich: Ohne Klasse");
+  fireEvent.click(classMenu());
+  expect(screen.getAllByRole("option").map((one) => one.textContent))
+    .toEqual(["Ohne Klasse", "8b Geografie", "10c Mathe", "Abiturkoordination"]);
+  fireEvent.click(screen.getByRole("option", { name: "Abiturkoordination" }));
+  await screen.findByRole("heading", { name: "Was steht an?", level: 1 });
+  fireEvent.change(screen.getByLabelText("Nachricht"), { target: { value: "Los." } });
+  await click("Senden");
+  expect(called("begin_chat")[0][1]).toMatchObject({ class: 9, text: "Los." });
+
+  await openChat("Idee");
+  fireEvent.click(
+    await screen.findByRole("combobox", {
+      name: /^Zu welcher Klasse oder welchem Bereich gehört dieser Chat\?/,
+    }),
+  );
+  fireEvent.click(screen.getByRole("option", { name: "Abiturkoordination" }));
+  await click("Zuordnen");
+  expect(called("assign_chat")).toEqual([["assign_chat", { chat: 5, class: 9 }]]);
+});
+
+test("a folder that a class shares with an area is still one of its own", async () => {
+  const own = "Diese Klasse hat keinen Ordner für sich allein.";
+  const shared = (other: Class): Class => ({
+    ...geography,
+    folders: [{ ...geography.folders[0], shared: [sharedWith(other)] }],
+  });
+  answers.list_classes = () => [shared(upperYears), maths, upperYears];
+  render(<App />);
+  await click("8b Geografie");
+  await click("Klasse bearbeiten");
+  await screen.findByText("Geteilt mit Abiturkoordination", { selector: ".edit *" });
+  expect(screen.queryByText(new RegExp(own))).toBeNull();
+  cleanup();
+  answers.list_classes = () => [shared(maths), maths, upperYears];
+  render(<App />);
+  await click("8b Geografie");
+  await click("Klasse bearbeiten");
+  await screen.findByText(new RegExp(own));
 });
 
 /** Opens the dialog for the parallel class of the open one. */
@@ -1478,7 +1617,7 @@ test("changes the folders of a class", async () => {
   expect(screen.queryByRole("button", { name: /aus der Klasse nehmen/ })).toBeNull();
   answers.link_folder = fail({ kind: "folderOverlaps", files: ["Unterricht 8b"] });
   await click("Ordner hinzufügen");
-  expect(alert()).toMatch(/überschneidet sich mit „Unterricht 8b“ aus dieser Klasse/);
+  expect(alert()).toMatch(/überschneidet sich mit „Unterricht 8b“\./);
   answers.link_folder = () => null;
   answers.list_classes = () => [{ ...geography, folders: maths.folders }];
   answers.list_files = () => ({ ...listing, folders: maths.folders, files: [] });
@@ -3102,7 +3241,7 @@ test("a small backup has nothing to choose, and what is wrong stands beside the 
   await screen.findByText("Die Datei wird höchstens 3 MB groß.");
   expect(screen.queryByRole("checkbox", { name: /Frühere/ })).toBeNull();
   await click("Sicherung speichern");
-  await vi.waitFor(() => expect(alert()).toMatch(/gehört zur Klasse „8b“/));
+  await vi.waitFor(() => expect(alert()).toMatch(/gehört zu „8b“/));
   answers.open_backup = () => Promise.reject({ kind: "newer" });
   await click("Sicherung auswählen");
   await vi.waitFor(() => expect(alert()).toMatch(/neueren Version/));
@@ -3110,12 +3249,12 @@ test("a small backup has nothing to choose, and what is wrong stands beside the 
 
 const FOUND = {
   made: AT,
-  holds: { classes: 2, chats: 41, events: 1 },
+  holds: { classes: 2, areas: 0, chats: 41, events: 1 },
   folders: [
     { className: "8b Geografie", location: "C:\\Schule\\8b", isThere: false },
     { className: "10c Mathe", location: "/home/ada/Mathe", isThere: true },
   ],
-  replaces: { classes: 1, chats: 3, events: 0 } as Amount | null,
+  replaces: { classes: 1, areas: 0, chats: 3, events: 0 } as Amount | null,
 };
 
 test("shows what is in a backup and what it replaces before it comes back", async () => {
@@ -3140,6 +3279,10 @@ test("shows what is in a backup and what it replaces before it comes back", asyn
   expect(called("restore_backup").length).toBe(0);
   expect(screen.queryByText(/Darin sind/)).toBeNull();
 
+  answers.open_backup = () => ({ ...FOUND, holds: { ...FOUND.holds, areas: 1 } });
+  await click("Sicherung auswählen");
+  await screen.findByText("Darin sind 2 Klassen, 1 Bereich, 41 Chats und 1 Termin.");
+  await click("Abbrechen");
   answers.open_backup = () => FOUND;
   await click("Sicherung auswählen");
   await screen.findByText(/Darin sind/);
@@ -3194,7 +3337,7 @@ test("the start page lists folders that are gone until they are found", async ()
   render(<App />);
   await screen.findByRole("heading", { name: "2 Ordner fehlen" });
   expect(screen.getAllByText("Bisher: C:\\Schule\\8b").length).toBe(2);
-  const name = "Ordner 8b der Klasse 8b Geografie auswählen";
+  const name = "Ordner 8b von 8b Geografie auswählen";
   await click(name);
   expect(alert()).toMatch(/liegt keine der Dateien, .* „8b“/);
   answers.find_folder = () => {
@@ -3539,7 +3682,13 @@ test("says when a chat cannot be taken along, and lets the teacher choose the cl
   expect(await reason()).toBe("Dafür brauchst du eine zweite Klasse.");
   cleanup();
 
-  const history: Class = { id: 9, name: "9a Geschichte", colour: "violet", folders: [] };
+  const history: Class = {
+    id: 9,
+    name: "9a Geschichte",
+    kind: "class" as const,
+    colour: "violet",
+    folders: [],
+  };
   answers.list_classes = () => [geography, maths, history];
   await openGlobus();
   await openChoice();

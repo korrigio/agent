@@ -9,6 +9,7 @@ import { BarLink } from "./Bar.tsx";
 import type { TalkProps } from "./BeginTalk.tsx";
 import { ChatList, latestOf } from "./ChatList.tsx";
 import { ClassDot } from "./ClassDot.tsx";
+import { WORDS } from "./classKind.ts";
 import { EditClass } from "./EditClass.tsx";
 import { IconButton } from "./IconButton.tsx";
 import { NewChatButton } from "./NewChatButton.tsx";
@@ -35,7 +36,7 @@ export type OpenProps = {
 export function OpenClass({ known, others, talk, isNew, page, onChanged, onRemoved, ...props }: {
   /** The class as the list of all classes knows it. */
   known: Class;
-  /** All other classes. */
+  /** All other classes, without the areas: they can be parallel to this one. */
   others: Class[];
   /** What a chat needs that begins here. Nothing without a connected service. */
   talk: TalkProps | null;
@@ -47,7 +48,7 @@ export function OpenClass({ known, others, talk, isNew, page, onChanged, onRemov
   onChanged: () => Promise<void>;
   onRemoved: () => void;
 } & OpenProps) {
-  const { id, name, colour, folders } = known;
+  const { id, name, kind, colour, folders } = known;
   const { chats, chat, inTabs, onGo, onOpenChat, onDeleted } = props;
   const [editing, setEditing] = useState(isNew);
   const [naming, setNaming] = useState(isNew);
@@ -86,7 +87,7 @@ export function OpenClass({ known, others, talk, isNew, page, onChanged, onRemov
           )}
           <IconButton
             icon={SquarePen}
-            name="Klasse bearbeiten"
+            name={WORDS[kind].edit}
             aria-expanded={editing}
             onClick={() => {
               setEditing(!editing);
@@ -100,6 +101,7 @@ export function OpenClass({ known, others, talk, isNew, page, onChanged, onRemov
         {editing
           ? (
             <EditClass
+              kind={kind}
               name={name}
               colour={colour}
               folders={folders}
@@ -137,18 +139,22 @@ export function OpenClass({ known, others, talk, isNew, page, onChanged, onRemov
                   isHere={page === "notes"}
                   onClick={() => onGo({ kind: "notes", classId: id })}
                 />
-                <BarLink
-                  icon={<GraduationCap />}
-                  name="Lehrplan"
-                  isHere={page === "curriculum"}
-                  onClick={() => onGo({ kind: "curriculum", classId: id })}
-                />
-                <BarLink
-                  icon={<CalendarRange />}
-                  name="Mein Schuljahr"
-                  isHere={page === "year"}
-                  onClick={() => onGo({ kind: "year", classId: id })}
-                />
+                {kind === "class" && (
+                  <>
+                    <BarLink
+                      icon={<GraduationCap />}
+                      name="Lehrplan"
+                      isHere={page === "curriculum"}
+                      onClick={() => onGo({ kind: "curriculum", classId: id })}
+                    />
+                    <BarLink
+                      icon={<CalendarRange />}
+                      name="Mein Schuljahr"
+                      isHere={page === "year"}
+                      onClick={() => onGo({ kind: "year", classId: id })}
+                    />
+                  </>
+                )}
               </div>
             </>
           )}

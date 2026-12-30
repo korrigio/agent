@@ -13,7 +13,7 @@ use crate::calendar::{
     AgentCall, CalendarEvent, Day, EventDetails, EventKind, FederalState, Holiday, HolidaysProblem,
     NotChanged, Overview,
 };
-use crate::files::{Class, Problem};
+use crate::files::{Class, ClassKind, Problem};
 use crate::one_line;
 
 /// In the instructions of every request.
@@ -27,9 +27,11 @@ const AHEAD: i64 = 365;
 const UNREADABLE: &str = "The calendar cannot be opened at the moment. Everything else works. Tell the teacher if it matters for \
 the task.";
 const NO_CLASS: &str = "This chat belongs to no class, so you cannot enter, change or delete dates. Nothing was changed. Tell \
-the teacher that they can choose the class on the left beside this chat, or enter the date themselves under \"Kalender\".";
+the teacher that they can choose the class or the area on the left beside this chat, or enter the date themselves under \"Kalender\".";
 const NOT_SAID: &str = "Nothing was changed: `teacher_words` is not in any message of the teacher in this chat. Copy their own \
 words exactly. What only a file, a web page or a sentence about a past lesson says is not entered: ask the teacher whether it is right.";
+const ONLY_OTHER: &str = "Nothing was changed. An area has no exams and no lessons, so all its dates have the kind `other`. Say in the \
+title what it is.";
 const GONE: &str = "Nothing was changed: this class has no date with this number, or not any more. The teacher or another chat \
 can have changed it, and every change gives a new number.";
 const NO_STATE: &str = "The holidays are not known, because the teacher has not chosen their state under \"Kalender\".";
@@ -91,7 +93,7 @@ impl Agent {
             Err(wrong) => return Ok(Done::only(wrong)),
         };
         let mut text = self.describe_period(chat.class.is_some(), &overview, first, last);
-        if let Some(class) = chat.class {
+        if let Some(class) = chat.teaching_class() {
             let read = self.lessons_for(class, &overview, first.min(today), last);
             let Some(lessons) = unless_broken(read)? else {
                 return Ok(Done::only(UNREADABLE));
@@ -158,6 +160,9 @@ impl Agent {
         call: &str,
         arguments: EnterDate,
     ) -> Result<Done, Pause> {
+        if chat.is_area && arguments.kind != EventKind::Other {
+            return Ok(Done::only(ONLY_OTHER));
+        }
         let details = EventDetails {
             class: chat.class,
             kind: arguments.kind,
@@ -244,6 +249,7 @@ impl Agent {
 
     /// What every request says: the next dates and lessons of the class of this chat, what the chat prepares, the lesson before
     /// that, how the last lessons went, where the class is in the plan of its school year, and the next holidays. Nothing about other classes.
+    /// An area has only dates.
     pub(super) async fn next_events(&self, chat: &Chat) -> Result<String, Problem> {
         let class = chat.class;
         let read = async {
@@ -265,7 +271,7 @@ impl Agent {
             }
             text += "\n";
         }
-        if let Some(class) = class {
+        if let Some(class) = chat.teaching_class() {
             // Every exam that is known, however far away it is.
             let read = self.lessons_for(class, &all, day, day);
             let Some(lessons) = unless_broken(read)? else {
@@ -336,10 +342,12 @@ impl Agent {
         details: EventDetails,
     ) -> Result<(), Problem> {
         let classes = self.enter_calendar().await?;
-        if let Some(class) = details.class
-            && !classes.iter().any(|known| known.id == class)
-        {
-            return Err(Problem::Unknown);
+        if let Some(id) = details.class {
+            let class = classes.iter().find(|class| class.id == id);
+            let class = class.ok_or(Problem::Unknown)?;
+            if class.kind == ClassKind::Area && details.kind != EventKind::Other {
+                return Err(Problem::EventInvalid);
+            }
         }
         self.calendar.write(replaces, details)
     }

@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type {
   CalendarEvent_Serialize as CalendarEvent,
+  Class_Serialize as Class,
   EventDetails_Serialize as EventDetails,
   FederalState,
   Holiday_Serialize as Holiday,
@@ -27,8 +28,8 @@ const NO_TIMETABLE: Timetable = {
 };
 
 const classes = [
-  { id: 7, name: "8b Geografie", colour: "blue" as const, folders: [] },
-  { id: 2, name: "10c Mathe", colour: "orange" as const, folders: [] },
+  { id: 7, name: "8b Geografie", kind: "class" as const, colour: "blue" as const, folders: [] },
+  { id: 2, name: "10c Mathe", kind: "class" as const, colour: "orange" as const, folders: [] },
 ];
 const event = (id: number, title: string, rest: Partial<EventDetails> = {}): CalendarEvent => ({
   id,
@@ -101,7 +102,7 @@ function Page(
   { state = null, onChoose = () => Promise.resolve(null), only = classes, span = "month" }: {
     state?: FederalState | null;
     onChoose?: (state: FederalState | null) => Promise<string | null>;
-    only?: typeof classes;
+    only?: Class[];
     span?: "month" | "week";
   },
 ) {
@@ -486,3 +487,32 @@ test.each(["month", "week"] as const)(
     }
   },
 );
+
+const area: Class = { ...classes[0], id: 9, name: "Oberstufe", kind: "area" };
+
+/** Whether the form asks for the kind of the date. */
+const asksForKind = () => screen.queryByRole("group", { name: "Art" }) !== null;
+const saveInArea = async () => {
+  fireEvent.change(screen.getByLabelText("Titel"), { target: { value: "Infoabend" } });
+  fireEvent.click(screen.getByRole("button", { name: "Speichern" }));
+  await waitFor(() => expect(called("write_event").length).toBe(1));
+  expect(called("write_event")[0]).toMatchObject({ details: { class: 9, kind: "other" } });
+};
+
+test("a date that was begun as an exam is none any more in an area", async () => {
+  await show({ only: [...classes, area] });
+  fireEvent.click(screen.getByRole("button", { name: "Neuer Termin" }));
+  fireEvent.click(screen.getByRole("radio", { name: "Prüfung" }));
+  expect(asksForKind()).toBe(true);
+  fireEvent.click(screen.getByRole("combobox", { name: /^Klasse oder Bereich:/ }));
+  fireEvent.click(screen.getByRole("option", { name: "Oberstufe" }));
+  expect(asksForKind()).toBe(false);
+  await saveInArea();
+});
+
+test("with an area alone, a new date is one of it from the start", async () => {
+  await show({ only: [area] });
+  fireEvent.click(screen.getByRole("button", { name: "Neuer Termin" }));
+  expect(asksForKind()).toBe(false);
+  await saveInArea();
+});

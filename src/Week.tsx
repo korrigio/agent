@@ -12,6 +12,7 @@ import {
   type Readiness,
   type WeeklyDetails_Serialize as WeeklyDetails,
 } from "./bindings.ts";
+import { ofKind } from "./classKind.ts";
 import { ClassDot } from "./ClassDot.tsx";
 import {
   clock,
@@ -122,6 +123,8 @@ export function Week(
   const isBusy = (day: string) => on(day).events.length + on(day).lessons.length > 0;
   const shown = days.slice(0, isBusy(days[6]) ? 7 : isBusy(days[5]) ? 6 : 5);
   const times = [...new Set(lessons.map(({ begins }) => begins))].sort();
+  /** Those that can have lessons. */
+  const teaching = ofKind("class", classes);
   const nameOfClass = (id: number | null) => classes.find((one) => one.id === id)?.name ?? null;
 
   const enterLesson = () =>
@@ -129,7 +132,7 @@ export function Week(
       kind: "weekly",
       replaces: null,
       details: {
-        class: classes.length === 1 ? classes[0].id : null,
+        class: teaching.length === 1 ? teaching[0].id : null,
         weekday: 1,
         number: null,
         begins: "",
@@ -169,7 +172,7 @@ export function Week(
             <ArrowLeftRight />In Woche {letter === "a" ? "B" : "A"} ändern
           </button>
         )}
-        <button type="button" onClick={enterLesson} disabled={classes.length === 0}>
+        <button type="button" onClick={enterLesson} disabled={teaching.length === 0}>
           <Plus />Neue Stunde
         </button>
         <button
@@ -198,11 +201,11 @@ export function Week(
             <button type="button" onClick={onSettings}>
               <Link2 />Aus WebUntis oder einem anderen Programm
             </button>
-            <button type="button" onClick={enterLesson} disabled={classes.length === 0}>
+            <button type="button" onClick={enterLesson} disabled={teaching.length === 0}>
               <Plus />Selbst eintragen
             </button>
           </div>
-          {classes.length === 0 && <p>Zum Eintragen brauchst du zuerst eine Klasse.</p>}
+          {teaching.length === 0 && <p>Zum Eintragen brauchst du zuerst eine Klasse.</p>}
         </div>
       )}
       <table aria-labelledby="week">
@@ -304,7 +307,7 @@ export function Week(
       {open?.kind === "weekly" && (
         <WeeklyForm
           details={open.details}
-          classes={classes}
+          classes={teaching}
           weekly={weekly}
           week={letter && { monday, letter }}
           problem={problem}

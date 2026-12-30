@@ -19,7 +19,7 @@ use crate::calendar::{
     Calendar, EventDetails, EventKind, FederalState, SequenceDetails, YearChange,
 };
 use crate::files::disk::testing::{crash_at, set_room};
-use crate::files::{Change, version_of};
+use crate::files::{Change, ClassKind, version_of};
 use crate::key_store::Memory;
 use crate::settings::Settings;
 use crate::{agent, files};
@@ -255,7 +255,7 @@ impl Desk {
         fs::create_dir(&class).unwrap();
         fs::write(class.join("Plan.docx"), "eins").unwrap();
         let mut files = Files::open(desk.data()).unwrap();
-        let class = files.create_class(&class).unwrap();
+        let class = files.create_class(&class, ClassKind::Class).unwrap();
         for (before, after) in [("eins", "zwei"), ("zwei", "drei")] {
             let edit = Change::Edit {
                 path: "8b/Plan.docx".into(),
@@ -397,6 +397,7 @@ fn brings_everything_into_an_empty_and_into_a_used_app() {
             found.holds,
             Amount {
                 classes: 1,
+                areas: 0,
                 chats: 1,
                 events: 1
             }
@@ -584,7 +585,7 @@ fn refuses_a_changed_list() {
     }
     let forgeries: [Forgery; 7] = [
         ("newer", BackupProblem::Newer, |_, list| {
-            *list = json!({ "format": 3, "something": "else" });
+            *list = json!({ "format": 4, "something": "else" });
         }),
         ("no format", BackupProblem::Damaged, |_, list| {
             list["format"] = json!(0)
@@ -875,7 +876,7 @@ fn reads_what_older_versions_have_written() {
     let data = tempfile::tempdir().unwrap();
     let file = desk.backup();
     forge(&file, |_, list| {
-        assert_eq!(list["format"], json!(2));
+        assert_eq!(list["format"], json!(3));
         list["format"] = json!(1);
     });
     let found = try_prepare(data.path(), &file).unwrap();
@@ -883,11 +884,37 @@ fn reads_what_older_versions_have_written() {
         found.holds,
         Amount {
             classes: 1,
+            areas: 0,
             chats: 1,
             events: 1
         }
     );
     assert_eq!(found.classes[0].name, "8b");
+}
+
+/// As an app without areas has left it, and then with one.
+#[test]
+fn an_area_comes_back_as_one_and_what_was_there_before_as_classes() {
+    let desk = Desk::new();
+    let back = "ALTER TABLE classes DROP COLUMN kind; PRAGMA user_version = 4;";
+    desk.database(HISTORY).execute_batch(back).unwrap();
+    let old = desk.backup();
+    let data = tempfile::tempdir().unwrap();
+    let found = try_prepare(data.path(), &old).unwrap();
+    assert_eq!((found.holds.classes, found.holds.areas), (1, 0));
+    assert_eq!(found.classes[0].kind, ClassKind::Class);
+
+    let folder = desk.folder.path().join("Oberstufe");
+    fs::create_dir(&folder).unwrap();
+    let mut files = Files::open(desk.data()).unwrap();
+    files.create_class(&folder, ClassKind::Area).unwrap();
+    drop(files);
+    fs::remove_file(&old).unwrap();
+    let new = desk.backup();
+    let data = tempfile::tempdir().unwrap();
+    let found = try_prepare(data.path(), &new).unwrap();
+    assert_eq!((found.holds.classes, found.holds.areas), (1, 1));
+    assert_eq!(found.classes[1].kind, ClassKind::Area);
 }
 
 /// It can have another content with the same size and time, so it is read once.

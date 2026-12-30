@@ -1,9 +1,9 @@
 # Product concept
 
-Status: 28 December 2026. The closed workspace, the app's window with the overview of the classes, the file service with
+Status: 30 December 2026. The closed workspace, the app's window with the overview of the classes, the file service with
 history and undo, the connections to ChatGPT and Gemini, the page images, the agent with its tools, many chats at the same
 time, the visible memory, templates of the teacher, the calendar with dates, holidays and the timetable, and the backup with its way to another computer exist, and the agent can tidy the folders of a class and
-interview the teacher to fill the memory. A lesson can be taken along into another class or given to a colleague as one file, and each class can have its curriculum and a plan for its school year. On 24 December Felix began the first test with real accounts: ChatGPT and Gemini's free
+interview the teacher to fill the memory. A lesson can be taken along into another class or given to a colleague as one file, and each class can have its curriculum and a plan for its school year. Beside the classes there are areas for the other tasks of a teacher. On 24 December Felix began the first test with real accounts: ChatGPT and Gemini's free
 plan both read his material and suggested ideas for a lesson. A file made with a real account has not been judged yet. The sections
 "The window" and "Wording" and what is marked with "(planned)" were decided on that day. `tasks/findings.md` says which of it is
 built. Items under "Still to settle" are open.
@@ -34,6 +34,7 @@ Typical tasks:
 - Turn a folder of old material, including files from colleagues, into one coherent lesson.
 - Find a good exam task or prepare a whole exam.
 - Make a worksheet about the most common mistakes after an exam.
+- Write a letter to parents, plan an information evening or continue the career guidance of last year, see "Areas beside the classes".
 
 ## Planning a lesson
 
@@ -170,7 +171,7 @@ keyboard reaches it.
   same tabs are there. "Feedback" stands on the right.
 - **Left: chats and classes.** Everything there is, while the tabs are what is open now. The same bar on every page, also with the settings and "So funktioniert's". The four latest chats of all
   classes stand at the top, those that wait for the teacher first, so that one click changes between classes. Older chats stay below them
-  while they work, wait for the teacher or have something new. Then come the classes. The open one has all its chats, a "+" for a new one, and
+  while they work, wait for the teacher or have something new. Then come the classes, and below them the areas. The open one has all its chats, a "+" for a new one, and
   below a line its memory, curriculum and school year. The name of a chat has one line, and the rest of it and the date appear with the mouse. A chat is renamed
   and deleted right there. Each class has a colour, a dot beside its name in the bar, on the start page and in the calendar, and in each of its tabs. The app
   chooses one that no other class has, mostly from the colours of Korrigio's website, and the teacher can change it. A search finds words in all chats.
@@ -201,7 +202,7 @@ folder, and, if the teacher likes, a talk with the agent to get to know each oth
 cannot open any other folder, that every change can be undone, and that messages, what the agent reads, the dates and lessons of the class and its web searches go
 to OpenAI or Google. What an AI agent is and how it differs from a chat with an AI is explained there too, in a few sentences and with a picture; on
 the first start this is closed until the teacher wants to know it. The explanation stays available as "So funktioniert's". **Every later start** brings back the tabs of the last time. The
-start page has a message field and a choice of the class.
+start page has a message field and a choice of the class or area.
 With a timetable the next lessons stand below them, see "Calendar and timetable".
 
 **Settings** has everything in one place, divided into points: AI accounts, model and thoroughness, memory, wording, templates, speaking and reading aloud, messages of
@@ -289,6 +290,7 @@ year, see "The school year of a class".
 | Subject | schoolbook; the curriculum has a page of its own, see "Schoolbook and curriculum" |
 | Class and subject, for example "8b Geography" | short description, folder, what has been covered; dates of exams are in the calendar |
 | Teaching sequence (optional) | topic, goals, the lessons so far; its place in the school year is in the plan of the class |
+| Area, for example "Oberstufenkoordination", instead of subject and class | what the task is, with whom the teacher works, what comes back every year; its projects are what a sequence is for a class |
 | Chat | whatever the teacher wants to prepare or discuss: a lesson, a series, an exam, a worksheet, an idea |
 
 The agent keeps this memory up to date. The teacher can read, change and delete all of it at any
@@ -407,10 +409,26 @@ Many teachers have the same subject in 8a and 8b and want the same material in b
 
 This is for two classes at the same time. For a lesson that is used again now and then there is "The same lesson in another class".
 
+## Areas beside the classes
+
+Many teachers have another task at their school, for example as Oberstufenkoordinator, Koordinator für Berufliche Orientierung or Fachbetreuer, with much paperwork. For this they make a "Bereich" beside
+their classes, as they make a class: with a folder, a name and a colour.
+
+- **Its own things:** chats, folders, memory, dates and projects. The panel with the files, undoing, templates, the search and the backup work as in a class.
+- **Without what only teaching has:** no lessons and exams, no timetable, curriculum, subject, "Mein Schuljahr" and no sentences about how a lesson went. The app does not show them there, and refuses them.
+- **Another way to help:** in an area the agent has instructions of its own for letters, schedules, concepts, minutes and long projects. It mostly makes a good first version instead of asking for goals, leaves a marked space where a fact is
+  missing, and looks up the rules of the state with their source instead of saying them from memory. The state of a project stands in the memory, so that a new chat after weeks knows how far it is.
+- **Separate from the classes:** a chat of an area knows what the memory says about the teacher and nothing about the classes, and a chat of a class nothing about the areas. Only when the teacher has put the same folder into both, each learns
+  the name of the other one, because a change to a file there counts for both.
+- **The talk to get to know each other** exists for an area too.
+- Pupils' data are the responsibility of the teacher here as everywhere. The words before a folder is chosen are the same as for a class.
+
+What is a class and what is an area is decided when it is made and does not change. Chats without a class can be given to an area.
+
 ## Backup and a new computer
 
 Everything that the app has learned is on one computer. The settings therefore have the point "Sicherung": one click saves the
-classes, chats, memory, templates, curricula, dates, lessons, plans for the school year, settings and the older versions of the files into one file where the teacher wants it. Before that the
+classes, areas, chats, memory, templates, curricula, dates, lessons, plans for the school year, settings and the older versions of the files into one file where the teacher wants it. Before that the
 app says how large it will be, and the teacher can leave out the older versions. Chats go on meanwhile. The file is read again
 after writing, and only then it gets its name.
 
