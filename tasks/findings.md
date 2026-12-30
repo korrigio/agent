@@ -1954,3 +1954,19 @@ it and `drain-findings.sh` works through it.
 * **Repaired on the way:** a lack of memory while reading a PDF counted as an empty page (17c32cc). The test of the voice failed by chance on macOS, because the voice speaks differently every time (21734c3).
 * **Not proven:** when a real model uses the search on its own, noted in f-20261223-06.
 <!-- ledger-meta {"command":"close","effect_lines":5,"effect_sha256":"d75c9d36b999e126c2e79e1fc19eaec27ce2b13c0ab001ea5511ba170899bab6","header_sha256":"75a8911b783cabb15d3db399d3d16fba9a7d71e5d7b055f4147be5df4b75e587","header_status":"handled","input_sha256":"28bab4578312f7ebc57cf7c6d8200bf4b3e6fbd5697e594774541bc09543e6d3","kind":"mutation-receipt","operation":"88153144c8c96388de8139bc7646a6933ed8da34f5231abd5dd8246177a847b1","options":{"section":null},"request_id_sha256":null,"results":["f-20261229-03"],"target":"f-20261229-03","v":1} -->
+
+---
+
+## 2026-12-30 — filed through the inbox spool
+
+### 2026-12-30 — Areas beside the classes for the other tasks of a teacher
+* **ID:** f-20261230-01 · **Status:** open · **Area:** app · **Root:** - · **Entry:** build · **Blocked:** none
+
+* **Defect:** many teachers have tasks beside their classes, for example as Oberstufenkoordinator, Koordinator für Berufliche Orientierung or Fachbetreuer, with much paperwork. The app only knows classes: a class with such a name works, but `instructions.md` tells the agent that it prepares teaching for a class, and curriculum, school year and timetable do not fit.
+* **Where:** `src-tauri/src/files/classes.rs` (`Class`), `src-tauri/src/agent/instructions.md`, `teaching.md`, `notes.rs` (`Place`), `src/Bar.tsx`, `src/EditClass.tsx`, `src/ClassMenu.tsx`, `src-tauri/src/backup/`.
+* **Goal:** (1) "Bereich" beside the classes, under a heading of its own in the bar, with own chats, folders, memory, dates and colour. (2) Without timetable, curriculum, "Mein Schuljahr" and "Wie lief es?". (3) A chat of an area knows what the memory says about the teacher and the school, and nothing about the classes; a chat of a class knows nothing about the areas. (4) Instructions of its own for this work: letters, schedules, concepts, minutes, long projects. (5) The talk to get to know the teacher also exists for an area.
+* **Decided by Felix (2026-12-30):** the word "Bereich". No additional advice or limit about pupils' data: whoever chooses a folder sees the words of `src/FolderAdvice.tsx` as everywhere. His words: "I wouldn't be too strict about the student data. It's not our job to handle this."
+* **Proof:** tests that a request of an area has the notes about the teacher and nothing of a class, and the other way round; that no lesson, curriculum or year plan can be given to an area; that the stores of an older version and an older backup still open; the bar, a new area and a chat in it looked at in the real window.
+* **Open question:** is an area a class with a kind, so that everything that names a class works for it, or a type of its own, and how does each place that is only for classes refuse an area?
+* **Found by:** Felix, 2026-12-30
+* **Impact class:** behaviour
