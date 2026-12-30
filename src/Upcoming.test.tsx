@@ -80,7 +80,7 @@ const events = {
 };
 
 beforeEach(() => {
-  known = { today: TODAY, lessons: [], exams: [], over: [] };
+  known = { today: TODAY, lessons: [], exams: [], dates: [], over: [] };
   offered = [];
   [broken, refusal, late] = [null, null, null];
   calls = [];
@@ -170,6 +170,29 @@ test("shows the days, the exams and what is prepared for each", async () => {
   );
   fireEvent.click(region("Prüfungen").getByRole("button", { name: "Noch nichts vorbereitet" }));
   expect(events.onPrepare).toHaveBeenCalledWith(known.exams[0].occasion);
+});
+
+test("other dates that are near stand below the exams", async () => {
+  const date = {
+    class: null,
+    kind: "other" as const,
+    title: "Konferenz",
+    first: "2027-01-12",
+    last: "2027-01-12",
+    begins: "14:00",
+    ends: "16:00",
+    note: "",
+  };
+  known.dates = [
+    { id: 1, details: { ...date, class: 7, title: "Fahrt", last: "2027-01-14", ends: null } },
+    { id: 2, details: date },
+  ];
+  await show();
+  expect(headings()).toEqual(["Termine"]);
+  expect(rows("Termine")).toEqual([
+    "Morgenbis Do., 14. Jan.14:00Fahrt8b Geografie",
+    "Morgen14:00bis 16:00KonferenzOhne Klasse",
+  ]);
 });
 
 test("without lessons and exams there is nothing", async () => {

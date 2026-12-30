@@ -92,6 +92,7 @@ const SETTINGS: Settings = {
   reading: { automatic: false, speed: 100 },
   state: null,
   calendarSpan: null,
+  hiddenInYear: [],
   tabs: [],
   openTab: null,
   tabsExplained: true,
@@ -148,6 +149,7 @@ type Command =
   | "read_curricula"
   | "add_curriculum"
   | "read_year"
+  | "read_whole_year"
   | "read_calendar"
   | "read_todos"
   | "renew_holidays"
@@ -275,6 +277,7 @@ beforeEach(() => {
       upperSearch: "byHand",
     }),
     add_curriculum: () => null,
+    read_whole_year: fail({ kind: "calendarUnavailable" }),
     read_year: fail({ kind: "calendarUnavailable" }),
     read_calendar: () => ({ events: [], holidays: null }),
     read_todos: () => ({ today: "2027-01-11", all: [] }),
@@ -283,7 +286,7 @@ beforeEach(() => {
     timetable_source: () => null,
     renew_timetable: () => null,
     assign_kinds: () => null,
-    read_upcoming: () => ({ today: "2027-01-11", lessons: [], exams: [], over: [] }),
+    read_upcoming: () => ({ today: "2027-01-11", lessons: [], exams: [], dates: [], over: [] }),
     read_occasions: () => [],
     read_situation: fail({ kind: "lessonGone" }),
     read_remarks: () => [],
@@ -1741,6 +1744,7 @@ test("the start page and the calendar show the colour of each class", async () =
       { occasion: occasion(2, 7, "Test"), ...nothing },
       { occasion: occasion(3, null, "Prüfung"), ...nothing },
     ],
+    dates: [],
     over: [{ occasion: occasion(4, 7, null), remark: null }],
   });
   const event = (id: number, of: number | null) => ({
@@ -1857,6 +1861,7 @@ const withLesson = (lesson: Preparation) => () => ({
   today: "2027-01-11",
   lessons: [lesson],
   exams: [],
+  dates: [],
   over: [],
 });
 
@@ -2176,11 +2181,53 @@ test("the calendar stays as the teacher wants to see it", async () => {
   expect(await pressed("Monat")).toBe("true");
 });
 
+test("the calendar shows a whole school year and leads from it to the plan of a class", async () => {
+  answers.read_whole_year = () => ({
+    year: "2027-08-01",
+    last: "2028-07-31",
+    holidays: [],
+    knowsHolidays: true,
+    plans: [],
+  });
+  answers.read_year = schoolYear;
+  await start();
+  await click("Kalender");
+  await click("Jahr");
+  await click("Ausblenden: 10c Mathe");
+  await vi.waitFor(() =>
+    expect(called("write_settings").at(-1)![1]).toMatchObject({
+      settings: { calendarSpan: "year", hiddenInYear: [2] },
+    })
+  );
+  // As long as the app runs it also counts when it was not stored.
+  toStart();
+  await click("Kalender");
+  await screen.findByRole("button", { name: "Wieder einblenden: 10c Mathe" });
+  // The same school year, and not the present one.
+  fireEvent.click((await screen.findAllByText("Noch kein Plan"))[0]);
+  await screen.findByRole("heading", { name: "Mein Schuljahr" });
+  expect(called("read_year")[0]).toEqual(["read_year", { class: 7, year: "2027-08-01" }]);
+  // Its page is still there when the calendar leads to another school year.
+  answers.read_whole_year = () => ({
+    year: "2026-08-01",
+    last: "2027-07-31",
+    holidays: [],
+    knowsHolidays: true,
+    plans: [],
+  });
+  await click("Kalender");
+  await screen.findByRole("heading", { name: "Schuljahr 2026/27" });
+  fireEvent.click(screen.getAllByText("Noch kein Plan")[0]);
+  await vi.waitFor(() =>
+    expect(called("read_year").at(-1)).toEqual(["read_year", { class: 7, year: "2026-08-01" }])
+  );
+});
+
 test("an exam is prepared in the same way", async () => {
   const parts: Preparation["occasion"]["parts"] = [{ kind: "date", id: 4 }];
   const occasion = { ...lesson.occasion, parts, title: "Globus", begins: null, ends: null };
   const exams = [{ ...lesson, occasion }];
-  answers.read_upcoming = () => ({ today: "2027-01-11", lessons: [], exams, over: [] });
+  answers.read_upcoming = () => ({ today: "2027-01-11", lessons: [], exams, dates: [], over: [] });
   render(<App />);
   fireEvent.click(await screen.findByRole("button", { name: "Noch nichts vorbereitet" }));
   screen.getByText(/Für die Prüfung „Globus“/);

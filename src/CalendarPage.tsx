@@ -1,4 +1,4 @@
-import { CalendarDays, CalendarOff, GraduationCap, type LucideIcon, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 import {
   type CalendarEvent_Serialize as CalendarEvent,
@@ -7,7 +7,6 @@ import {
   type Class_Serialize as Class,
   commands,
   type EventDetails_Serialize as EventDetails,
-  type EventKind,
   type Holiday_Serialize as Holiday,
   type ListedTodo_Serialize as ListedTodo,
   type Mark,
@@ -25,7 +24,7 @@ import {
   weeksOf,
   whenOf,
 } from "./days.ts";
-import { EventButton } from "./EventButton.tsx";
+import { EventButton, ICONS } from "./EventButton.tsx";
 import { EventForm } from "./EventForm.tsx";
 import { Holidays, type HolidaysProps, nameOfHoliday } from "./Holidays.tsx";
 import type { WaysOfLesson } from "./Prepared.tsx";
@@ -36,24 +35,19 @@ import { useAction, useChanges, useReading } from "./useAction.ts";
 import { useMinute } from "./useMinute.ts";
 import type { Timetable } from "./useTimetable.ts";
 import { Week } from "./Week.tsx";
+import { type Hidden, WholeYear } from "./WholeYear.tsx";
 
 /** So many of the next dates stand beside the month. */
 const NEXT = 10;
-
-const ICONS: Record<EventKind, LucideIcon> = {
-  exam: GraduationCap,
-  other: CalendarDays,
-  noLessons: CalendarOff,
-};
 
 /** What the form is about: a date that is there, or a new one. */
 type Draft = { replaces: number | null; details: EventDetails };
 
 const NO_CHATS: ChatEntry[] = [];
 const NO_MARKS: Mark[] = [];
-const SPANS: Record<CalendarSpan, string> = { month: "Monat", week: "Woche" };
+const SPANS: Record<CalendarSpan, string> = { month: "Monat", week: "Woche", year: "Jahr" };
 
-/** A month with all dates and holidays, and the dates that come next, or a week with the lessons too. */
+/** A month with all dates and holidays, and the dates that come next, a week with the lessons too, or a whole school year. */
 export function CalendarPage(
   {
     classes,
@@ -66,6 +60,9 @@ export function CalendarPage(
     onNotes,
     onSubstitute,
     onAboutTodo,
+    hidden,
+    onHide,
+    onYear,
     ...ways
   }:
     & {
@@ -82,6 +79,11 @@ export function CalendarPage(
       /** Goes to everything that the agent remembers about a class. */
       onNotes: (classId: number) => void;
       onAboutTodo: OnAboutTodo;
+      /** What the teacher does not want to see in the school year. */
+      hidden: Hidden;
+      onHide: (hidden: Hidden) => void;
+      /** Goes to the plan of a class for the school year with this first day. */
+      onYear: (classId: number, year: string) => void;
     }
     & WaysOfLesson,
 ) {
@@ -108,6 +110,9 @@ export function CalendarPage(
     () => ({ renewed, timetable: timetable.renewed, noLessons, minute }),
     [renewed, timetable.renewed, noLessons, minute],
   );
+  /** Lessons in which an exam is written do not count for a plan. */
+  const exams = JSON.stringify(events.filter(({ details }) => details.kind === "exam"));
+  const newsForYear = useMemo(() => ({ newsForWeek, chats, exams }), [newsForWeek, chats, exams]);
   const change = useChanges(action, renew, news);
   /** The days of some of them are those of their lessons. */
   const newsOfTodos = useMemo(() => ({ news, newsForWeek }), [news, newsForWeek]);
@@ -203,6 +208,20 @@ export function CalendarPage(
           todos={todos}
           onEnter={enter}
           onSettings={onSettings}
+        />
+      )}
+      {shown === "year" && (
+        <WholeYear
+          classes={classes}
+          state={state}
+          events={events}
+          todos={todos}
+          news={newsForYear}
+          hidden={hidden}
+          onHide={onHide}
+          onEvent={edit}
+          onEnter={() => enter(now)}
+          onYear={onYear}
         />
       )}
       <div className="month-and-next" hidden={shown !== "month"}>

@@ -81,6 +81,21 @@ impl Holidays {
         })
     }
 
+    /// Those that count for the lessons and have a day from the first one to the last one.
+    pub(super) fn general_between(&self, first: &str, last: &str) -> Vec<Holiday> {
+        let all = self.general();
+        all.filter(|one| one.last.as_str() >= first && one.first.as_str() <= last)
+            .cloned()
+            .collect()
+    }
+
+    /// Whether holidays of the schools have begun by the first day and still go on at the last one. Around the end of July those are
+    /// the ones in summer.
+    pub(super) fn is_summer(&self, begun: &str, still: &str) -> bool {
+        let mut all = self.general();
+        all.any(|one| one.is_school && one.first.as_str() <= begun && one.last.as_str() >= still)
+    }
+
     /// Whether there are no lessons on this day.
     pub(super) fn is_free(&self, day: &str) -> bool {
         self.general()

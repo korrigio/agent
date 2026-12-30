@@ -104,7 +104,7 @@ function Page(
     state?: FederalState | null;
     onChoose?: (state: FederalState | null) => Promise<string | null>;
     only?: Class[];
-    span?: "month" | "week";
+    span?: "month" | "week" | "year";
   },
 ) {
   const loading = useHolidays(state, true);
@@ -117,6 +117,9 @@ function Page(
       span={span}
       onSpan={() => {}}
       onSettings={() => {}}
+      hidden={[]}
+      onHide={() => {}}
+      onYear={() => {}}
       onNotes={() => {}}
       onAboutTodo={() => {}}
       onPrepare={() => {}}
@@ -576,4 +579,23 @@ test("with an area alone, a new date is one of it from the start", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Neuer Termin" }));
   expect(asksForKind()).toBe(false);
   await saveInArea();
+});
+
+test("a new exam is news for the school year, because it takes a lesson", async () => {
+  answers.read_whole_year = {
+    year: "2026-08-01",
+    last: "2027-07-31",
+    holidays: [],
+    knowsHolidays: true,
+    plans: [],
+  };
+  render(<Page span="year" />);
+  await screen.findByRole("heading", { name: "Schuljahr 2026/27" });
+  await act(async () => {});
+  const before = called("read_whole_year").length;
+  fireEvent.click(button("Neuer Termin"));
+  type("Titel", "Schulaufgabe");
+  overview.events = [event(1, "Schulaufgabe")];
+  fireEvent.click(button("Speichern"));
+  await waitFor(() => expect(called("read_whole_year").length).toBeGreaterThan(before));
 });

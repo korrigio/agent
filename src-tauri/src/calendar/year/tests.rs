@@ -849,6 +849,78 @@ fn each_class_and_each_school_year_has_its_own_plan() {
     assert_eq!(left, Ok(1));
 }
 
+/// The school year that the calendar shows on this day.
+fn whole(calendar: &Calendar, now: &Now) -> WholeYear {
+    calendar.whole_year(None, STATE, now).unwrap()
+}
+
+#[test]
+fn the_calendar_shows_the_plans_of_all_classes_in_one_school_year() {
+    let (_data, calendar) = mondays();
+    let now = at("2027-01-11", "07:00");
+    let nothing = whole(&calendar, &now);
+    assert_eq!(nothing.year, "2026-08-01");
+    assert_eq!(nothing.last, "2027-07-31");
+    assert_eq!(nothing.plans, []);
+    assert!(nothing.knows_holidays);
+    // Those in the summer after it belong to the next one, and those for other schools to none.
+    free(
+        &calendar,
+        "Anderswo",
+        Some("berufliche Schulen"),
+        "2027-03-01",
+        "2027-03-05",
+    );
+    let names = |year: WholeYear| -> Vec<String> {
+        year.holidays.into_iter().map(|one| one.first).collect()
+    };
+    assert_eq!(names(whole(&calendar, &now)), ["2026-08-01", "2026-12-24"]);
+
+    change(&calendar, &now, added("Klima", 3)).unwrap();
+    // This class has no timetable, so only the number of its lessons is there.
+    let details = details("Brüche", 5);
+    let add = YearChange::Add { details };
+    let other = calendar.change_year(2, now.day, STATE, &now, None, add);
+    other.unwrap();
+    let plans = whole(&calendar, &now).plans;
+    assert_eq!(
+        plans.iter().map(|one| one.class).collect::<Vec<_>>(),
+        [1, 2]
+    );
+    // As on the page of the class itself.
+    for PlanOfClass { class, sequences } in plans {
+        assert_eq!(sequences, plan_of(&calendar, class, &now).sequences);
+    }
+    assert_eq!(whole(&calendar, &now).plans[1].sequences[0].first, None);
+
+    // A plan belongs to its school year, whichever one is asked for.
+    let next = calendar.whole_year(Some(day("2027-08-01")), STATE, &now);
+    let next = next.unwrap();
+    assert_eq!((next.year.as_str(), next.plans), ("2027-08-01", vec![]));
+    let again = calendar.whole_year(Some(day("2027-07-31")), STATE, &at("2027-09-20", "07:00"));
+    assert_eq!(again.unwrap().plans.len(), 2);
+}
+
+#[test]
+fn in_the_summer_holidays_the_calendar_shows_the_next_school_year() {
+    let (_data, calendar) = calendar();
+    let year = |day: &str| whole(&calendar, &at(day, "07:00")).year;
+    // Without the holidays only the day counts.
+    assert!(!whole(&calendar, &at("2027-07-20", "07:00")).knows_holidays);
+    assert_eq!(year("2027-07-31"), "2026-08-01");
+    assert_eq!(year("2027-08-01"), "2027-08-01");
+    free(&calendar, "Pfingstferien", None, "2027-05-18", "2027-05-29");
+    free(&calendar, "Sommerferien", None, "2027-07-19", "2027-08-31");
+    assert_eq!(year("2027-05-20"), "2026-08-01");
+    assert_eq!(year("2027-07-18"), "2026-08-01");
+    for day in ["2027-07-19", "2027-07-31", "2027-08-01", "2027-09-01"] {
+        assert_eq!(year(day), "2027-08-01", "{day}");
+    }
+    // The holidays were only loaded up to July 2028.
+    let later = calendar.whole_year(Some(day("2028-08-01")), STATE, &at("2027-09-01", "07:00"));
+    assert!(!later.unwrap().knows_holidays);
+}
+
 fn new_year(sequences: &[(&str, u16, bool)], rate: Option<u8>) -> NewYear {
     let new = |(title, lessons, is_over): &(&str, u16, bool)| NewSequence {
         details: details(title, *lessons),

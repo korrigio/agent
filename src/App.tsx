@@ -76,12 +76,14 @@ import { Unfinished } from "./useUnfinished.ts";
 import { useUnsent } from "./useUnsent.ts";
 import { useUpdate } from "./useUpdate.ts";
 import { Help, Welcome } from "./Welcome.tsx";
+import type { Hidden } from "./WholeYear.tsx";
 import { YearPage } from "./YearPage.tsx";
 
 const NO_CHATS: ChatEntry[] = [];
 const NO_CLASSES: Class[] = [];
 const NO_ITEMS: Item[] = [];
 const NO_PLACES: MarkedPlace[] = [];
+const NOTHING_HIDDEN: Hidden = [];
 const SERVICES: Service[] = ["chatGpt", "gemini", "own"];
 /** The panel with the files as long as there are no settings, see `FilesPanel` in `src-tauri/src/settings.rs`. */
 const CLOSED: FilesSettings = { open: false, width: 440 };
@@ -276,6 +278,7 @@ export function App() {
   const update = useUpdate();
   /** What the teacher has chosen since the app was started. It counts also when it cannot be stored. */
   const [span, setSpan] = useState<CalendarSpan | null>(null);
+  const [hidden, setHidden] = useState<Hidden | null>(null);
   const loading = useHolidays(settings?.state ?? null, view.kind === "calendar");
   /** Holidays take lessons out, so they are news about lessons too. */
   const newsOfLessons = useMemo(
@@ -684,11 +687,13 @@ export function App() {
           />
         );
       case "year": {
-        const { classId } = view;
+        const { classId, year } = view;
         return (
           <YearPage
             key={classId}
             classId={classId}
+            year={year ?? null}
+            onYear={(year) => row.change(from.id, () => ({ view: { ...view, year } }))}
             classNames={classNames}
             chats={chats}
             news={newsOfLessons}
@@ -712,6 +717,12 @@ export function App() {
               setSpan(calendarSpan);
               void change(() => ({ calendarSpan }));
             }}
+            hidden={hidden ?? settings?.hiddenInYear ?? NOTHING_HIDDEN}
+            onHide={(hiddenInYear) => {
+              setHidden(hiddenInYear);
+              void change(() => ({ hiddenInYear }));
+            }}
+            onYear={(classId, year) => go({ kind: "year", classId, year })}
             onNotes={(classId) => go({ kind: "notes", classId })}
             onSubstitute={(occasion) => prepare(occasion, true)}
             {...ways}

@@ -179,6 +179,9 @@ const page = (chats: ChatEntry[] = [globe], span: CalendarSpan | null = null) =>
     span={span}
     onSpan={onSpan}
     onSettings={() => {}}
+    hidden={[]}
+    onHide={() => {}}
+    onYear={() => {}}
     {...ways}
   />
 );

@@ -1,5 +1,6 @@
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type {
   CalendarEvent_Serialize as CalendarEvent,
@@ -141,9 +142,13 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+/** The tab knows the school year. */
+function Page(props: Omit<Parameters<typeof YearPage>[0], "classId" | "year" | "onYear">) {
+  const [year, setYear] = useState<string | null>(null);
+  return <YearPage classId={7} year={year} onYear={setYear} {...props} />;
+}
 const page = (hasAi: boolean, news: unknown = null, chats: ChatEntry[] | null = null) => (
-  <YearPage
-    classId={7}
+  <Page
     classNames={new Map([[7, "8b"], [2, "8a"]])}
     chats={chats}
     news={news}

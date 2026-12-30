@@ -1,7 +1,14 @@
-import type { CalendarEvent_Serialize as CalendarEvent, Mark } from "./bindings.ts";
+import { CalendarDays, CalendarOff, GraduationCap, type LucideIcon } from "lucide-react";
+import type { CalendarEvent_Serialize as CalendarEvent, EventKind, Mark } from "./bindings.ts";
 import { ClassDot } from "./ClassDot.tsx";
 import { beginOn, whenOf } from "./days.ts";
 import { inWords, ReadinessMark, readinessOf } from "./Prepared.tsx";
+
+export const ICONS: Record<EventKind, LucideIcon> = {
+  exam: GraduationCap,
+  other: CalendarDays,
+  noLessons: CalendarOff,
+};
 
 /** A date on one of its days. A click changes it. */
 export function EventButton({ event, day, className, marks, onEdit }: {

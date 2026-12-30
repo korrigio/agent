@@ -17,7 +17,9 @@ use time::Weekday;
 use super::changes::{self, Change, Recorded};
 use super::prepared::{Now, Part};
 use super::timetable::{self, Free, Lesson, LessonState};
-use super::{AgentCall, Calendar, CalendarEvent, Day, EventKind, FederalState, Holiday, MAX_TITLE};
+use super::{
+    AgentCall, Calendar, CalendarEvent, Day, EventKind, FederalState, Holiday, Holidays, MAX_TITLE,
+};
 use super::{events_of, time};
 use crate::files::Problem;
 use crate::one_line;
@@ -139,6 +141,28 @@ pub struct YearPlan {
     /// The days of the lessons that still come.
     #[serde(skip)]
     pub coming: Vec<String>,
+}
+
+/// A school year with the plans of all classes, as the calendar shows it.
+#[derive(Clone, Debug, PartialEq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct WholeYear {
+    /// The first day of the school year, by which it is named, and the last one.
+    pub year: String,
+    pub last: String,
+    /// Those of all schools in this school year, as far as they are known.
+    pub holidays: Vec<Holiday>,
+    /// They are known for all of it.
+    pub knows_holidays: bool,
+    /// Only the classes that have teaching sequences.
+    pub plans: Vec<PlanOfClass>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanOfClass {
+    pub class: u32,
+    pub sequences: Vec<PlannedSequence>,
 }
 
 /// To which sequence a lesson belongs that still comes.
@@ -745,8 +769,6 @@ impl Plan {
         let (first, last) = lessons.school_days(class);
         let (from, to) = (year.0.to_string(), year.1.to_string());
         let late = year.1.plus(LATE_SUMMER).to_string();
-        let general = holidays.iter().flat_map(|known| known.general());
-        let general: Vec<&Holiday> = general.collect();
         YearPlan {
             year: from.clone(),
             number: self.number,
@@ -763,13 +785,11 @@ impl Plan {
             counted: lessons.counted,
             first: first.to_string(),
             last: last.to_string(),
-            until_summer: (general.iter())
-                .any(|day| day.is_school && day.first <= late && day.last >= to),
+            until_summer: holidays.is_some_and(|known| known.is_summer(&late, &to)),
             knows_holidays: holidays.is_some(),
-            holidays: (general.into_iter())
-                .filter(|day| day.last >= from && day.first <= to)
-                .cloned()
-                .collect(),
+            holidays: holidays
+                .map(|known| known.general_between(&from, &to))
+                .unwrap_or_default(),
             exams: lessons.exams.clone(),
             coming: coming.iter().map(|slot| slot.day.clone()).collect(),
         }
@@ -859,6 +879,41 @@ impl Calendar {
         })
     }
 
+    /// The school year that has this day with the plans of all classes. Without a day it is the one that the teacher has before them now.
+    pub fn whole_year(
+        &self,
+        day: Option<Day>,
+        state: Option<FederalState>,
+        now: &Now,
+    ) -> Result<WholeYear, Problem> {
+        self.with(|store| {
+            let holidays = Free::read(store, state)?.holidays;
+            let day = day.unwrap_or_else(|| before_us(now.day, holidays.as_ref()));
+            let year = day.school_year();
+            let (first, last) = (year.0.to_string(), year.1.to_string());
+            let mut plans = Vec::new();
+            for class in classes_with_plan(store, &first)? {
+                let Some(plan) = read(store, class, year.0)? else {
+                    continue;
+                };
+                let lessons = Lessons::read(store, class, year, state, plan.rate, now.day)?;
+                let sequences = plan.show(class, &lessons, now).sequences;
+                plans.push(PlanOfClass { class, sequences });
+            }
+            let known = holidays.as_ref();
+            Ok(WholeYear {
+                holidays: known
+                    .map(|known| known.general_between(&first, &last))
+                    .unwrap_or_default(),
+                knows_holidays: known
+                    .is_some_and(|known| known.first <= first && known.last >= last),
+                year: first,
+                last,
+                plans,
+            })
+        })
+    }
+
     /// The sequence of a class to which these lessons on this day belong, for lessons that still come.
     pub fn sequence_of(
         &self,
@@ -901,10 +956,7 @@ impl Calendar {
     pub fn planned_years(&self, class: u32, day: Day) -> Result<(Vec<u32>, Vec<String>), Problem> {
         let year = day.school_year().0.to_string();
         self.with(|store| {
-            let query = "SELECT DISTINCT class FROM plans JOIN sequences ON plan = plans.id WHERE year = ? ORDER BY class";
-            let mut query = store.prepare_cached(query)?;
-            let classes = query.query_map([year], |row| row.get(0))?;
-            let classes = classes.collect::<Result<_, _>>()?;
+            let classes = classes_with_plan(store, &year)?;
             let query = "SELECT year FROM plans WHERE class = ? ORDER BY year";
             let mut query = store.prepare_cached(query)?;
             let years = query.query_map([class], |row| row.get(0))?;
@@ -1024,6 +1076,24 @@ impl Calendar {
             Ok(true)
         })
     }
+}
+
+/// A day of the school year that the teacher has before them. As soon as the holidays in summer have begun, that is the next one.
+fn before_us(today: Day, holidays: Option<&Holidays>) -> Day {
+    let (_, last) = today.school_year();
+    let (now, end) = (today.to_string(), last.to_string());
+    match holidays.is_some_and(|known| known.is_summer(&now, &end)) {
+        true => last.plus(1),
+        false => today,
+    }
+}
+
+/// The classes that have sequences in the school year with this first day.
+fn classes_with_plan(store: &Connection, year: &str) -> Result<Vec<u32>, Problem> {
+    let query = "SELECT DISTINCT class FROM plans JOIN sequences ON plan = plans.id WHERE year = ? ORDER BY class";
+    let mut query = store.prepare_cached(query)?;
+    let classes = query.query_map([year], |row| row.get(0))?;
+    Ok(classes.collect::<Result<_, _>>()?)
 }
 
 /// The change with the first day of its school year, if the plan still has the number that it got by it.

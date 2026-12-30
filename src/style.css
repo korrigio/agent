@@ -3417,19 +3417,19 @@ progress {
   border-radius: 0.375rem;
 }
 
-.notes .year-band button.odd {
+:is(.notes .year-band button, .year-row .sequence).odd {
   background: color-mix(in oklch, var(--teal) 24%, var(--sheet));
 }
 
-.notes .year-band button:is(.finished, .past) {
+:is(.notes .year-band button, .year-row .sequence):is(.finished, .past) {
   background: var(--edge);
 }
 
-.notes .year-band button.current {
+:is(.notes .year-band button, .year-row .sequence).current {
   background: var(--teal);
 }
 
-.notes .year-band button:hover {
+:is(.notes .year-band button, .year-row .sequence):hover {
   filter: brightness(0.94);
 }
 
@@ -3914,7 +3914,7 @@ progress {
   }
 }
 
-/* Month or week. */
+/* Month, week or year. */
 .spans {
   display: flex;
 }
@@ -3928,8 +3928,11 @@ progress {
   border-radius: 0.5rem 0 0 0.5rem;
 }
 
-.spans > button:last-child {
+.spans > button + button {
   margin-left: -1px;
+}
+
+.spans > button:last-child {
   border-radius: 0 0.5rem 0.5rem 0;
 }
 
@@ -3948,6 +3951,275 @@ progress {
   padding: 0.625rem 0.875rem;
   background: var(--tint);
   border-radius: 0.5rem;
+}
+
+/* A school year: a row for the school, each class and each area, all with the same months above them. Everything has its place in per
+   cent of the width, so nothing has to be scrolled to the side. */
+.whole-year {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.year-rows {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.year-row {
+  display: grid;
+  grid-template-columns: minmax(0, 11rem) minmax(0, 1fr);
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.year-row > .name {
+  display: flex;
+  gap: 0.25rem;
+  align-items: center;
+  min-width: 0;
+}
+
+.year-row > .name > span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.year-row > :is(.months, .band) {
+  position: relative;
+  overflow: hidden;
+}
+
+.year-row > .months {
+  height: 1.125rem;
+  font-size: 0.75rem;
+  color: var(--ink-soft);
+}
+
+.year-row > .band {
+  isolation: isolate;
+  height: 2.125rem;
+  background: var(--raised-on-sheet);
+  border-radius: 0.375rem;
+}
+
+.year-row > :is(.months, .band) > * {
+  position: absolute;
+  top: 0;
+}
+
+.year-row > .months > span {
+  padding-left: 0.1875rem;
+  border-left: 1px solid var(--edge);
+}
+
+/* Names and dates lie above the holidays, and so does what is on now. */
+.year-row :is(.sequence.current, .sequence-name, .no-plan, .mark, .today) {
+  z-index: 1;
+}
+
+.year-row .sequence-name {
+  padding: 0 0.375rem 0 0.25rem;
+  overflow: hidden;
+  font-size: 0.75rem;
+  line-height: 1.375rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.year-row .sequence-name:is(.finished, .past) {
+  color: var(--ink-soft);
+}
+
+.year-row .sequence-name.current {
+  color: var(--on-teal);
+}
+
+.year-row .sequence {
+  height: 1.375rem;
+  padding: 0;
+  background: var(--tint);
+  border: 0;
+  border-right: 2px solid var(--sheet);
+  border-radius: 0.25rem;
+}
+
+.year-row .no-plan {
+  height: 1.375rem;
+  padding: 0 0.5rem;
+  font-size: 0.75rem;
+  color: var(--ink-soft);
+  background: none;
+  border: 0;
+}
+
+.year-row .no-plan:hover {
+  color: var(--teal);
+  text-decoration: underline;
+}
+
+.year-row .free {
+  height: 100%;
+  pointer-events: none;
+  background: color-mix(in oklch, var(--sheet) 70%, transparent);
+}
+
+.year-row .free.named {
+  display: flex;
+  justify-content: center;
+  pointer-events: auto;
+  background: var(--edge);
+}
+
+/* The name can be longer than the holidays. Below it there is room for the dates. */
+.year-row .free > small {
+  flex: none;
+  font-size: 0.75rem;
+  line-height: 1.375rem;
+  white-space: nowrap;
+}
+
+/* An exam is a triangle, another date a bar, days without lessons a pale bar, and something to do a ring. */
+.mark {
+  box-sizing: border-box;
+  min-width: 0.625rem;
+  height: 0.5rem;
+  padding: 0;
+  background: var(--teal);
+  border: 0;
+  border-radius: 0.125rem;
+}
+
+.mark:hover {
+  background: var(--ink);
+}
+
+.mark.exam {
+  width: 0.625rem;
+  height: 0.625rem;
+  background: var(--danger);
+  border-radius: 0;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+
+.mark.noLessons {
+  background: var(--sheet);
+  border: 1px solid var(--ink-soft);
+}
+
+.mark.todo {
+  width: 0.625rem;
+  height: 0.625rem;
+  background: var(--sheet);
+  border: 2px solid var(--teal);
+  border-radius: 50%;
+}
+
+.year-row > .band > .mark {
+  top: auto;
+  bottom: 0.0625rem;
+}
+
+.year-row .today {
+  width: 2px;
+  height: 100%;
+  pointer-events: none;
+  background: var(--ink);
+}
+
+.year-marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  font-size: 0.8125rem;
+  color: var(--ink-soft);
+}
+
+.year-marks .mark {
+  display: inline-block;
+  margin-right: 0.375rem;
+}
+
+.hidden-rows {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  align-items: center;
+  font-size: 0.875rem;
+  color: var(--ink-soft);
+}
+
+.hidden-rows > button {
+  gap: 0.375rem;
+  padding: 0 0.5rem;
+}
+
+.year-words details {
+  padding: 0.375rem 0;
+  border-top: 1px solid var(--edge);
+}
+
+.year-words > h2 {
+  margin-bottom: 0.375rem;
+}
+
+.year-words summary {
+  cursor: pointer;
+  border-radius: 0.25rem;
+}
+
+.year-words summary > small {
+  margin-left: 0.5rem;
+}
+
+.year-words small {
+  font-size: 0.8125rem;
+  color: var(--ink-soft);
+}
+
+.year-words ul {
+  margin: 0.25rem 0;
+}
+
+.year-words li > * {
+  display: flex;
+  gap: 0.5rem;
+  align-items: start;
+  width: 100%;
+  padding: 0.125rem 0.5rem;
+  border: 1px solid transparent;
+}
+
+.year-words li .lucide {
+  flex: none;
+  margin-top: 0.1875rem;
+  color: var(--teal);
+}
+
+.year-words li span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.year-words li small {
+  margin-left: 0.5rem;
+}
+
+@container (max-width: 52rem) {
+  .year-row .free > small {
+    display: none;
+  }
+}
+
+@container (max-width: 40rem) {
+  .year-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.125rem;
+  }
 }
 
 /* A week like a timetable: the days beside each other, and a row for each time at which a lesson begins. */

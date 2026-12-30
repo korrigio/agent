@@ -272,6 +272,7 @@ fn commands() -> Builder<tauri::Wry> {
             window::write_remark,
             window::delete_remark,
             window::read_year,
+            window::read_whole_year,
             window::change_year,
             window::save_year,
             window::backup_size,

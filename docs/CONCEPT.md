@@ -265,7 +265,11 @@ The calendar belongs to the app and needs no account. Without internet it shows 
 - **The next lessons** stand on the start page below the message field: those of today and of the next day with a lesson, and the exams of the next two weeks. Each
   shows the chats that prepare it and their files, or that nothing is prepared yet; only the teacher says that something is finished. A click begins a chat for this
   lesson. A chat can also be given to lessons and exams later, to several as well, and it never needs one. Two lessons of a class in a row are one double lesson.
-- **What still needs preparing:** the calendar begins with the week as soon as lessons are known, until the teacher chooses the month. Each lesson that is still to come, and each exam, shows with an
+- **Other dates** of the next two weeks, for example a conference or a trip, stand there below the exams.
+- **The whole school year at a glance:** beside month and week the calendar has the year. One row is for the school with its holidays and the dates without a class, one for each class with its teaching sequences, exams and
+  other dates, one for each area; what has to be done until a day stands in the row to which it belongs. All rows have the same twelve months and fit into every window without scrolling to the side. Rows can be hidden and stay hidden.
+  A click leads to the date, the entry or the plan of the class. Below, the same stands in words, and the first line of each row says what is on now and what comes next. As soon as the summer holidays have begun, the next school year is shown.
+- **What still needs preparing:** the calendar begins with the week as soon as lessons are known, until the teacher chooses something else. Each lesson that is still to come, and each exam, shows with an
   icon and in words whether there is nothing yet, something is begun, or the teacher has ticked it, and one line says for how many lessons nothing is there. What is over only shows that something was there,
   and what needs no preparation has no mark. A click on a lesson shows at once and without an AI where the teacher stands: the lesson before it and how it went, what the agent has noted about the
   class and its current teaching sequence, the chats and files for this lesson, and the next exam. From there the preparation begins, also without typing. A past lesson has its "Wie lief es?" there.

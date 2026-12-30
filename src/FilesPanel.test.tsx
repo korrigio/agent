@@ -48,6 +48,7 @@ const SETTINGS: Settings = {
   reading: { automatic: false, speed: 100 },
   state: null,
   calendarSpan: null,
+  hiddenInYear: [],
   tabs: [],
   openTab: null,
   tabsExplained: true,

@@ -32,6 +32,8 @@ pub struct Settings {
     pub state: Option<FederalState>,
     /// How much of the calendar the teacher wants to see. Without a choice it follows from whether there is a timetable.
     pub calendar_span: Option<CalendarSpan>,
+    /// The classes and areas that the teacher does not want to see in the school year of the calendar. Nothing in it stands for the school.
+    pub hidden_in_year: Vec<Option<u32>>,
     /// The tabs in their order, so that they are there again after a restart. The start page is always the first one and not in it.
     #[serde(deserialize_with = "known_tabs")]
     #[specta(type = Vec<TabPage>)]
@@ -98,6 +100,8 @@ fn understood(tab: Value) -> Option<TabPage> {
 pub enum CalendarSpan {
     Month,
     Week,
+    /// A school year with all classes and areas.
+    Year,
 }
 
 /// The panel with the files beside a chat, as the teacher left it.
@@ -205,7 +209,8 @@ mod tests {
                 speed: 150,
             },
             state: Some(FederalState::BY),
-            calendar_span: Some(CalendarSpan::Month),
+            calendar_span: Some(CalendarSpan::Year),
+            hidden_in_year: vec![None, Some(7)],
             tabs: vec![
                 TabPage::Chat { chat: 3 },
                 TabPage::NewChat { class: None },

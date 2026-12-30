@@ -36,6 +36,7 @@ const SETTINGS: Settings = {
   reading: { automatic: false, speed: 100 },
   state: null,
   calendarSpan: null,
+  hiddenInYear: [],
   tabs: [],
   openTab: null,
   tabsExplained: true,
@@ -136,7 +137,7 @@ beforeEach(() => {
       case "read_calendar":
         return { events: [], holidays: null };
       case "read_upcoming":
-        return { today: "2027-01-11", lessons: [], exams: [], over: [] };
+        return { today: "2027-01-11", lessons: [], exams: [], dates: [], over: [] };
       case "speech_download":
         return { isReady: false, size: 1 };
       case "window_shape":

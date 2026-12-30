@@ -146,6 +146,8 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
 - What a chat reaches of dates, to-dos and plans is always its own class, or everything without one (`AgentCall` in `src-tauri/src/calendar/mod.rs`), never an argument of the model. To what a date or a to-do belongs the model says by a name, which only
   `src-tauri/src/agent/reach.rs` reads: a missing or unclear one is refused. Files, memory, curricula and remarks of a class never reach a chat without one. What it is told is in `general.md`.
 - What the agent did with one call to dates, to-dos or a plan is in `src-tauri/src/calendar/changes.rs`, in a table for each kind with lists of whole things. A new kind needs its table there, so that it goes with its chat and with every class that it names.
+- The school year of all is `src/WholeYear.tsx`, the third view of the calendar. The core gives only the plans and the holidays (`Calendar::whole_year`), and dates and to-dos are those that the page has anyway. A row is a
+  picture for the mouse, and everything in it also stands in words below. What it shares with the band of one class is in `src/yearPlaces.tsx`. Hidden rows are in the settings.
 - The page of the plan is `src/YearPage.tsx`. Its band (`src/YearBand.tsx`) is only for the eye: whatever it shows also stands in words in the list below. A button that begins a chat with a
   fixed message is a `BeginChat` (`src/BeginTalk.tsx`), and the question before a file is replaced is a `ReplaceQuestion`.
 - What the agent only shows at first and does after the teacher agreed goes through `src-tauri/src/agent/proposal.rs`: the

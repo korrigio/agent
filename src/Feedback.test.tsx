@@ -63,7 +63,7 @@ beforeEach(() => {
       case "watch_chats":
         return (given.list as Channel<unknown>).onmessage([]);
       case "read_upcoming":
-        return { today: "2027-01-11", lessons: [], exams: [], over: [] };
+        return { today: "2027-01-11", lessons: [], exams: [], dates: [], over: [] };
       case "speech_download":
         return { isReady: false, size: 1 };
       case "watch_drops":

@@ -32,6 +32,8 @@ pub struct Upcoming {
     /// Those of today, and then those of the next day on which a lesson takes place.
     pub lessons: Vec<Preparation>,
     pub exams: Vec<Preparation>,
+    /// The other dates that are near.
+    pub dates: Vec<CalendarEvent>,
     /// The last lesson of each class, as long as the next one has not begun.
     pub over: Vec<Over>,
 }
@@ -151,6 +153,7 @@ impl Agent {
             today: now.day.to_string(),
             lessons: self.with_chats(coming.lessons).await?,
             exams: self.with_chats(coming.exams).await?,
+            dates: coming.dates,
             over: coming.over,
         })
     }

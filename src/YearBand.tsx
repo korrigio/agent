@@ -1,15 +1,9 @@
 import type { YearPlan_Serialize as YearPlan } from "./bindings.ts";
-import { daysBetween, monthOf, plusDays, plusMonths, shortMonth } from "./days.ts";
+import { daysBetween } from "./days.ts";
+import { bandOf, Months, placesIn } from "./yearPlaces.tsx";
 
-/** So many days need the name of a month or the number of a sequence, also in the smallest window. */
-const NAME_DAYS = 18;
+/** So many days need the number of a sequence, also in the smallest window. */
 const NUMBER_DAYS = 9;
-
-/** Where a day is in the school year, in per cent of the width. A number for the end means the beginning of the next day. */
-const placeIn = ({ first, last }: YearPlan) => {
-  const all = daysBetween(first, last) + 1;
-  return (day: string) => Math.min(Math.max(daysBetween(first, day) / all, 0), 1) * 100;
-};
 
 /**
  * The school year as one band over the whole width: the sequences with their numbers, the holidays as gaps, the exams and today. The
@@ -22,39 +16,11 @@ export function YearBand({ plan, today, onChoose }: {
   onChoose: (position: number) => void;
 }) {
   const { first, last, sequences, holidays, exams } = plan;
-  const place = placeIn(plan);
-  const box = (from: string, to: string) => {
-    const left = place(from);
-    return { left: `${left}%`, width: `${place(plusDays(to, 1)) - left}%` };
-  };
-  const placed = sequences.flatMap((one, position) =>
-    one.first === null || one.last === null ? [] : [{
-      position,
-      state: one.state,
-      title: one.details.title,
-      begin: one.first,
-      end: one.last,
-    }]
-  );
-  const shown = placed.map((one, index) => {
-    // Up to the next one, so that the days between their lessons are no gap.
-    const next = placed[index + 1]?.begin;
-    return { ...one, end: next !== undefined && next > one.end ? plusDays(next, -1) : one.end };
-  });
-  const months: string[] = [];
-  for (let month = monthOf(first); month <= monthOf(last); month = plusMonths(month, 1)) {
-    months.push(month);
-  }
+  const { place, box } = placesIn(plan);
+  const shown = bandOf(sequences);
   return (
     <div className="year-band" aria-hidden>
-      <div className="months">
-        {months.filter((month) => daysBetween(first, `${plusMonths(month, 1)}-01`) >= NAME_DAYS)
-          .map((month) => (
-            <span key={month} style={{ left: `${place(`${month}-01`)}%` }}>
-              {shortMonth(month)}
-            </span>
-          ))}
-      </div>
+      <Months first={first} last={last} />
       <div className="band">
         {shown.map(({ position, state, title, begin, end }) => (
           <button

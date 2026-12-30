@@ -23,7 +23,8 @@ use crate::backup::{
 };
 use crate::calendar::{
     Day, EventDetails, FederalState, HolidaysProblem, KindChoice, LessonChange, Letter, Occasion,
-    Part, Remark, TimetableProblem, TimetableSource, TodoDetails, Todos, WeeklyDetails, YearChange,
+    Part, Remark, TimetableProblem, TimetableSource, TodoDetails, Todos, WeeklyDetails, WholeYear,
+    YearChange,
 };
 use crate::copying::Copying;
 use crate::feedback::{self, Feedback, FeedbackProblem};
@@ -1180,6 +1181,17 @@ pub async fn read_year(
     year: Option<String>,
 ) -> Result<SchoolYear, Problem> {
     agent.year(class, year.as_deref()).await
+}
+
+/// The school year that begins on this day with the plans of all classes, or the one that the teacher has before them now, and
+/// the holidays of this state.
+#[tauri::command]
+pub async fn read_whole_year(
+    agent: TheAgent<'_>,
+    state: Option<FederalState>,
+    year: Option<String>,
+) -> Result<WholeYear, Problem> {
+    agent.whole_year(state, year.as_deref()).await
 }
 
 /// Changes the plan of a school year. `seen` is the number of the one that the window shows.

@@ -156,6 +156,9 @@ function Page({ only = classes }: { only?: Class[] }) {
       span={span}
       onSpan={setSpan}
       onSettings={onSettings}
+      hidden={[]}
+      onHide={() => {}}
+      onYear={() => {}}
       onNotes={() => {}}
       onAboutTodo={() => {}}
       onPrepare={() => {}}

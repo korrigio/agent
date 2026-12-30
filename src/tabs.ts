@@ -30,7 +30,12 @@ export type View =
   /** What kind of class it is and which curriculum counts for it. */
   | { kind: "curriculum"; classId: number }
   /** The plan of a class for its school year. */
-  | { kind: "year"; classId: number }
+  | {
+    kind: "year";
+    classId: number;
+    /** The first day of the school year that it shows. Nothing for the present one, and for whoever wants to go on where they were. */
+    year?: string;
+  }
   | { kind: "calendar" }
   | { kind: "settings" }
   | { kind: "help" };
@@ -92,6 +97,11 @@ export const isOfClass = ({ kind }: View) =>
 
 const isSame = (one: View, other: View) => identityOf(one) === identityOf(other);
 
+/** The page of a class for its school year shows another one than the view wants. */
+const isOtherYear = (shown: View, wanted: View) =>
+  shown.kind === "year" && wanted.kind === "year" && wanted.year !== undefined &&
+  shown.year !== wanted.year;
+
 /** Those that can still come back when these are open. */
 const closedWithout = ({ closed }: Tabs, views: View[]) =>
   closed.filter(({ tab }) => !views.some((view) => isSame(tab.view, view)));
@@ -136,14 +146,21 @@ export function openView(
   const file = shown && { shown, filesOpen: true };
   const canReplace = (tab: Tab) => isOfClass(view) && isOfClass(tab.view) && !isUnfinished(tab);
   // If there are several, the open one, because the teacher is looking there.
-  const known = tabs.all.find((tab) => isSame(tab.view, view)) ??
-    [openTab(tabs), ...tabs.all].find(canReplace);
+  const known =
+    tabs.all.find((tab) =>
+      isSame(tab.view, view) && !(isOtherYear(tab.view, view) && isUnfinished(tab))
+    ) ??
+      [openTab(tabs), ...tabs.all].find(canReplace);
   // One that was unfinished can be finished by now, so there can be a second one that is not needed any more.
   const isKept = (tab: Tab) =>
     tab.id === known?.id ||
     !(canReplace(tab) || (givesWay && tab.id === tabs.open && tab.id !== START));
   if (known) {
-    const next = changeTab(showTab(tabs, known.id), known.id, () => ({ view, ...file }));
+    const goesOn = view.kind === "year" && view.year === undefined && isSame(known.view, view);
+    const next = changeTab(showTab(tabs, known.id), known.id, () => ({
+      view: goesOn ? known.view : view,
+      ...file,
+    }));
     return { ...next, all: next.all.filter(isKept) };
   }
   const tab: Tab = { id: tabs.next, view, filesOpen, shown: null, ...file };

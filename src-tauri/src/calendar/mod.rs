@@ -50,8 +50,8 @@ pub use todos::{
     Due, LessonOfTodo, ListedTodo, Todo, TodoDetails, TodoWish, Todos, TodosNotChanged,
 };
 pub use year::{
-    Balance, LessonOfSequence, NewSequence, NewYear, PlannedSequence, RecordedPlan,
-    SequenceDetails, SequenceState, YearChange, YearPlan,
+    Balance, LessonOfSequence, NewSequence, NewYear, PlanOfClass, PlannedSequence, RecordedPlan,
+    SequenceDetails, SequenceState, WholeYear, YearChange, YearPlan,
 };
 
 /// Characters. The window knows both too, see `src/EventForm.tsx`.

@@ -80,8 +80,22 @@ type Begun = { position: number; seen: number | null };
 
 /** "Mein Schuljahr": the teaching sequences of a class over a school year, and whether they fit into the lessons that are left. */
 export function YearPage(
-  { classId, classNames, chats, news, talk, onPrepare, onSequence, onSettings }: {
+  {
+    classId,
+    year: wanted,
+    onYear,
+    classNames,
+    chats,
+    news,
+    talk,
+    onPrepare,
+    onSequence,
+    onSettings,
+  }: {
     classId: number;
+    /** The first day of the school year that is shown. Nothing for the present one. */
+    year: string | null;
+    onYear: (year: string) => void;
     classNames: Map<number, string>;
     /** A new list can mean that the agent has stored a plan. */
     chats: ChatEntry[] | null;
@@ -97,8 +111,6 @@ export function YearPage(
     onSettings: () => void;
   },
 ) {
-  /** Nothing for the present school year. */
-  const [wanted, setWanted] = useState<string | null>(null);
   const question = useCallback(() => commands.readYear(classId, wanted), [classId, wanted]);
   const { answer, problem: readProblem, renew } = useReading(question);
   const action = useAction();
@@ -117,6 +129,15 @@ export function YearPage(
   /** The Word file that was just saved. */
   const [saved, setSaved] = useState<string | null>(null);
   useUnfinished(taken !== null);
+  /** What was said about one school year does not stand under another one, wherever the teacher has chosen it. */
+  const [before, setBefore] = useState(wanted);
+  if (before !== wanted) {
+    setBefore(wanted);
+    setProblem(null);
+    setSaved(null);
+    setLonger(null);
+    setDiscarded(null);
+  }
 
   if (!answer) return <Wrong message={readProblem} />;
   const { plan, years, others, next } = answer;
@@ -181,11 +202,7 @@ export function YearPage(
             aria-pressed={one === year}
             disabled={busy}
             onClick={() => {
-              setProblem(null);
-              setSaved(null);
-              setLonger(null);
-              setDiscarded(null);
-              setWanted(one);
+              onYear(one);
             }}
           >
             {nameOfYear(one)}

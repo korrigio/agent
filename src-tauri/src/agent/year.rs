@@ -17,8 +17,8 @@ use super::templates::finished;
 use super::tools::{Done, ONLY_CLASSES};
 use super::{Agent, Item, Pause};
 use crate::calendar::{
-    AgentCall, Balance, Change, Day, NewSequence, NewYear, Occasion, PlannedSequence, RecordedPlan,
-    SequenceDetails, SequenceState, YearChange, YearPlan,
+    AgentCall, Balance, Change, Day, FederalState, NewSequence, NewYear, Occasion, PlannedSequence,
+    RecordedPlan, SequenceDetails, SequenceState, WholeYear, YearChange, YearPlan,
 };
 use crate::files::{Change as FileChange, Class, ClassKind, Files, Problem, Version};
 use crate::one_line;
@@ -54,7 +54,7 @@ const MARGIN: u32 = 18;
 #[serde(rename_all = "camelCase")]
 pub struct SchoolYear {
     pub plan: YearPlan,
-    /// The first days of the school years that the teacher can look at: this one, the next one, and those with a plan.
+    /// The first days of the school years that the teacher can look at: this one, the next one, the shown one, and those with a plan.
     pub years: Vec<String>,
     /// Other classes with teaching sequences for this school year, which can be taken over.
     pub others: Vec<u32>,
@@ -291,7 +291,9 @@ impl Agent {
         let (mut others, own) = self.calendar.planned_years(class, day)?;
         others.retain(|other| *other != class);
         let now_and_next = [now.day.school_year().0, next_year(now.day)];
-        let years = now_and_next.map(|day| day.to_string()).into_iter();
+        let shown = day.school_year().0;
+        let years = now_and_next.into_iter().chain([shown]);
+        let years = years.map(|day| day.to_string());
         let years: BTreeSet<String> = years.chain(own).collect();
         let next = match day.school_year() == now.day.school_year() {
             true => self.calendar.occasions(class, "", state, &now)?,
@@ -305,6 +307,19 @@ impl Agent {
             others,
             next: next.find(|one| one.title.is_none() && one.first <= end),
         })
+    }
+
+    /// The school year that begins on this day with the plans of all classes, or the one that the teacher has before them now.
+    pub async fn whole_year(
+        &self,
+        state: Option<FederalState>,
+        year: Option<&str>,
+    ) -> Result<WholeYear, Problem> {
+        self.enter().await?;
+        self.enter_calendar().await?;
+        let day = year.map(|year| Day::parse(year).ok_or(Problem::Unknown));
+        let now = self.calendar.now()?;
+        self.calendar.whole_year(day.transpose()?, state, &now)
     }
 
     /// Changes the plan. `seen` is the number of the one that the teacher has seen.

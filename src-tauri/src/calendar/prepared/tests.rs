@@ -194,6 +194,46 @@ fn without_a_timetable_there_are_only_exams() {
 }
 
 #[test]
+fn other_dates_that_are_near_are_beside_the_exams() {
+    let (_data, calendar) = calendar();
+    for (title, kind, class, first, last) in [
+        ("vorbei", EventKind::Other, None, "2027-01-10", "2027-01-10"),
+        ("Fahrt", EventKind::NoLessons, Some(1), "2027-01-08", MONDAY),
+        (
+            "Prüfung",
+            EventKind::Exam,
+            Some(1),
+            "2027-01-12",
+            "2027-01-12",
+        ),
+        (
+            "Konferenz",
+            EventKind::Other,
+            None,
+            "2027-01-25",
+            "2027-01-25",
+        ),
+        ("fern", EventKind::Other, None, "2027-01-26", "2027-01-26"),
+    ] {
+        let date = EventDetails {
+            class,
+            kind,
+            title: title.into(),
+            first: first.into(),
+            last: last.into(),
+            begins: None,
+            ends: None,
+            note: String::new(),
+        };
+        calendar.write(None, date).unwrap();
+    }
+    let shown = coming(&calendar, MONDAY, "23:00");
+    let titles: Vec<_> = shown.dates.iter().map(|one| &one.details.title).collect();
+    assert_eq!(titles, ["Fahrt", "Konferenz"]);
+    assert_eq!(shown.exams.len(), 1);
+}
+
+#[test]
 fn lessons_that_follow_each_other_are_one() {
     let (_data, calendar) = calendar();
     let first = add(&calendar, &at(1, "08:00", "08:45"));

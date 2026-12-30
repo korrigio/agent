@@ -57,8 +57,8 @@ const MAX_REMARK: usize = 300;
 const MAX_BREAK: u32 = 30;
 /// Days before and after today in which lessons are looked for. The longest holidays are shorter.
 const AROUND: i64 = 60;
-/// Days after today in which the start page shows exams.
-const EXAMS_AHEAD: i64 = 14;
+/// Days after today in which the start page shows exams and other dates.
+const DATES_AHEAD: i64 = 14;
 
 /// Something in the calendar that can be prepared.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
@@ -142,6 +142,8 @@ pub struct Coming {
     /// Those of today, and then those of the next day on which a lesson takes place.
     pub lessons: Vec<Planned>,
     pub exams: Vec<Planned>,
+    /// The other dates that are near.
+    pub dates: Vec<CalendarEvent>,
     /// The last lesson of each class, if it is over and the next one has not begun. The newest comes first.
     pub over: Vec<Over>,
 }
@@ -384,9 +386,13 @@ impl Calendar {
                 Over { occasion, remark }
             });
 
-            let until = now.day.plus(EXAMS_AHEAD).to_string();
-            let exams = exams(store)?.into_iter();
-            let exams = exams.filter(|exam| exam.last >= today && exam.first <= until);
+            let until = now.day.plus(DATES_AHEAD).to_string();
+            let mut near = events(store)?;
+            near.retain(|CalendarEvent { details, .. }| {
+                details.last >= today && details.first <= until
+            });
+            let (exams, dates): (Vec<_>, Vec<_>) =
+                (near.into_iter()).partition(|one| one.details.kind == EventKind::Exam);
 
             let stored = Stored::read(store)?;
             let lessons = all.into_iter();
@@ -395,7 +401,10 @@ impl Calendar {
             Ok(Coming {
                 over: over.collect(),
                 lessons: lessons.map(|one| stored.plan(one)).collect(),
-                exams: exams.map(|one| stored.plan(one)).collect(),
+                exams: (exams.into_iter())
+                    .map(|one| stored.plan(Occasion::of_exam(one)))
+                    .collect(),
+                dates,
             })
         })
     }

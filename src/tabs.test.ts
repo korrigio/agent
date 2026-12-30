@@ -90,6 +90,22 @@ test("the pages of all classes share one tab, except where something would be lo
   expect(ids(openView(third, { kind: "calendar" }, CLOSED))).toEqual([0, 1, 2, 3, 4, 5]);
 });
 
+test("the page of a school year goes to the one that is wanted, except where something would be lost", () => {
+  const page = (year?: string): View => ({ kind: "year", classId: 7, year });
+  const tabs = opened(page("2026-08-01"), { kind: "calendar" });
+  const other = openView(tabs, page("2027-08-01"), CLOSED);
+  expect([ids(other), openTab(other)]).toMatchObject([[0, 1, 2], {
+    id: 1,
+    view: page("2027-08-01"),
+  }]);
+  // Whoever names none goes on where they were.
+  expect(openTab(openView(tabs, page(), CLOSED)).view).toEqual(page("2026-08-01"));
+  const isUnfinished = ({ id }: { id: number }) => id === 1;
+  const beside = openView(tabs, page("2027-08-01"), { ...CLOSED, isUnfinished });
+  expect([ids(beside), beside.open]).toEqual([[0, 1, 2, 3], 3]);
+  expect(openView(tabs, page("2026-08-01"), { ...CLOSED, isUnfinished }).open).toBe(1);
+});
+
 test("an empty new chat gives its tab to what is opened next", () => {
   const giving = { ...CLOSED, givesWay: true };
   const tabs = opened(newChat(7), chat(3));

@@ -241,6 +241,11 @@ export const commands = {
 	deleteRemark: (lesson: Part, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("delete_remark", { lesson }, options)),
 	/** The school year of this class that begins on this day, or the present one, with its plan. */
 	readYear: (_class: number, year: string | null, options?: InvokeOptions) => typedError<SchoolYear_Serialize, Problem>(__TAURI_INVOKE("read_year", { class: _class, year }, options)),
+	/**
+	 * The school year that begins on this day with the plans of all classes, or the one that the teacher has before them now, and
+	 * the holidays of this state.
+	 */
+	readWholeYear: (state: FederalState | null, year: string | null, options?: InvokeOptions) => typedError<WholeYear_Serialize, Problem>(__TAURI_INVOKE("read_whole_year", { state, year }, options)),
 	/** Changes the plan of a school year. `seen` is the number of the one that the window shows. */
 	changeYear: (_class: number, year: string, seen: number | null, change: YearChange_Deserialize, options?: InvokeOptions) => typedError<null, Problem>(__TAURI_INVOKE("change_year", { class: _class, year, seen, change }, options)),
 	/**
@@ -562,7 +567,9 @@ export type CalendarEvent_Serialize = {
 	details: EventDetails_Serialize,
 };
 
-export type CalendarSpan = "month" | "week";
+export type CalendarSpan = "month" | "week" |
+/**  A school year with all classes and areas. */
+"year";
 
 export type ChangedSequence = ChangedSequence_Serialize | ChangedSequence_Deserialize;
 
@@ -1986,6 +1993,18 @@ export type Plan = {
 	unsure: string[],
 };
 
+export type PlanOfClass = PlanOfClass_Serialize | PlanOfClass_Deserialize;
+
+export type PlanOfClass_Deserialize = {
+	class: number,
+	sequences: PlannedSequence_Deserialize[],
+};
+
+export type PlanOfClass_Serialize = {
+	class: number,
+	sequences: PlannedSequence_Serialize[],
+};
+
 export type PlannedMove = {
 	from: string,
 	to: string,
@@ -2276,7 +2295,7 @@ export type SchoolYear = SchoolYear_Serialize | SchoolYear_Deserialize;
 /**  Everything for the page "Mein Schuljahr". */
 export type SchoolYear_Deserialize = {
 	plan: YearPlan_Deserialize,
-	/**  The first days of the school years that the teacher can look at: this one, the next one, and those with a plan. */
+	/**  The first days of the school years that the teacher can look at: this one, the next one, the shown one, and those with a plan. */
 	years: string[],
 	/**  Other classes with teaching sequences for this school year, which can be taken over. */
 	others: number[],
@@ -2287,7 +2306,7 @@ export type SchoolYear_Deserialize = {
 /**  Everything for the page "Mein Schuljahr". */
 export type SchoolYear_Serialize = {
 	plan: YearPlan_Serialize,
-	/**  The first days of the school years that the teacher can look at: this one, the next one, and those with a plan. */
+	/**  The first days of the school years that the teacher can look at: this one, the next one, the shown one, and those with a plan. */
 	years: string[],
 	/**  Other classes with teaching sequences for this school year, which can be taken over. */
 	others: number[],
@@ -2392,6 +2411,8 @@ export type Settings_Deserialize = {
 	state?: FederalState | null,
 	/**  How much of the calendar the teacher wants to see. Without a choice it follows from whether there is a timetable. */
 	calendarSpan?: CalendarSpan | null,
+	/**  The classes and areas that the teacher does not want to see in the school year of the calendar. Nothing in it stands for the school. */
+	hiddenInYear?: (number | null)[],
 	/**  The tabs in their order, so that they are there again after a restart. The start page is always the first one and not in it. */
 	tabs?: TabPage_Deserialize[],
 	/**  The one that was open. Nothing for the start page. */
@@ -2417,6 +2438,8 @@ export type Settings_Serialize = {
 	state: FederalState | null,
 	/**  How much of the calendar the teacher wants to see. Without a choice it follows from whether there is a timetable. */
 	calendarSpan: CalendarSpan | null,
+	/**  The classes and areas that the teacher does not want to see in the school year of the calendar. Nothing in it stands for the school. */
+	hiddenInYear: (number | null)[],
 	/**  The tabs in their order, so that they are there again after a restart. The start page is always the first one and not in it. */
 	tabs: TabPage_Serialize[],
 	/**  The one that was open. Nothing for the start page. */
@@ -2730,6 +2753,8 @@ export type Upcoming_Deserialize = {
 	/**  Those of today, and then those of the next day on which a lesson takes place. */
 	lessons: Preparation_Deserialize[],
 	exams: Preparation_Deserialize[],
+	/**  The other dates that are near. */
+	dates: CalendarEvent_Deserialize[],
 	/**  The last lesson of each class, as long as the next one has not begun. */
 	over: Over_Deserialize[],
 };
@@ -2741,6 +2766,8 @@ export type Upcoming_Serialize = {
 	/**  Those of today, and then those of the next day on which a lesson takes place. */
 	lessons: Preparation_Serialize[],
 	exams: Preparation_Serialize[],
+	/**  The other dates that are near. */
+	dates: CalendarEvent_Serialize[],
 	/**  The last lesson of each class, as long as the next one has not begun. */
 	over: Over_Serialize[],
 };
@@ -2854,6 +2881,35 @@ export type Weeks = "every" | "a" | "b";
 export type Whereabouts = "there" | "missing" |
 /**  Its folder cannot be reached or does not belong to the class any more, or the system refused. */
 "unreachable";
+
+/**  A school year with the plans of all classes, as the calendar shows it. */
+export type WholeYear = WholeYear_Serialize | WholeYear_Deserialize;
+
+/**  A school year with the plans of all classes, as the calendar shows it. */
+export type WholeYear_Deserialize = {
+	/**  The first day of the school year, by which it is named, and the last one. */
+	year: string,
+	last: string,
+	/**  Those of all schools in this school year, as far as they are known. */
+	holidays: Holiday_Deserialize[],
+	/**  They are known for all of it. */
+	knowsHolidays: boolean,
+	/**  Only the classes that have teaching sequences. */
+	plans: PlanOfClass_Deserialize[],
+};
+
+/**  A school year with the plans of all classes, as the calendar shows it. */
+export type WholeYear_Serialize = {
+	/**  The first day of the school year, by which it is named, and the last one. */
+	year: string,
+	last: string,
+	/**  Those of all schools in this school year, as far as they are known. */
+	holidays: Holiday_Serialize[],
+	/**  They are known for all of it. */
+	knowsHolidays: boolean,
+	/**  Only the classes that have teaching sequences. */
+	plans: PlanOfClass_Serialize[],
+};
 
 /**  What a button in the row does with the window. */
 export type WindowChange = "minimize" |

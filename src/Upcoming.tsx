@@ -1,12 +1,14 @@
 import { Check, MessageSquarePlus, Trash2 } from "lucide-react";
 import { useId, useMemo, useState } from "react";
 import {
+  type CalendarEvent_Serialize as CalendarEvent,
   type ChatEntry_Serialize as ChatEntry,
   commands,
   type Occasion_Serialize as Occasion,
   type Over_Serialize as Over,
   type Preparation_Serialize as Preparation,
   type Remark,
+  type Upcoming_Serialize as LessonsAndDates,
 } from "./bindings.ts";
 import { ClassDot } from "./ClassDot.tsx";
 import { clock, inShort, plusDays, shortDay, weekdayAndDay } from "./days.ts";
@@ -19,13 +21,15 @@ import { useMinute } from "./useMinute.ts";
 /** A lesson about which the teacher is just writing. */
 type Writing = Over & { draft: Remark };
 
+const NOTHING: LessonsAndDates = { today: "", lessons: [], exams: [], dates: [], over: [] };
+
 export const keyOf = ({ parts }: Occasion) => JSON.stringify(parts[0]);
 
 /** The first day is "Heute" or "Morgen" when it is that. */
 const dayFrom = (today: string, name: (day: string) => string) => (day: string) =>
   day === today ? "Heute" : day === plusDays(today, 1) ? "Morgen" : name(day);
 
-/** The next lessons and exams with what is prepared, and how the last lessons went. Without any of it there is nothing. */
+/** The next lessons and exams with what is prepared, the other dates that are near, and how the last lessons went. Without any of it there is nothing. */
 export function Upcoming({ classNames, chats, news, ...actions }: {
   classNames: Map<number, string>;
   chats: ChatEntry[];
@@ -47,8 +51,9 @@ export function Upcoming({ classNames, chats, news, ...actions }: {
   const change = useChanges(action, renew, all);
 
   const message = problem ?? listProblem;
-  const { today, lessons, exams, over } = known ?? { today: "", lessons: [], exams: [], over: [] };
-  if (!message && lessons.length + exams.length + over.length === 0 && !writing) return null;
+  const { today, lessons, exams, dates, over } = known ?? NOTHING;
+  const count = lessons.length + exams.length + dates.length + over.length;
+  if (!message && count === 0 && !writing) return null;
 
   const nameOfClass = (id: number | null) => (id !== null && classNames.get(id)) || "Ohne Klasse";
   const row = (preparation: Preparation) => (
@@ -88,6 +93,23 @@ export function Upcoming({ classNames, chats, news, ...actions }: {
         <section aria-label="Prüfungen">
           <h2>Prüfungen</h2>
           <ul>{exams.map(row)}</ul>
+        </section>
+      )}
+      {dates.length > 0 && (
+        <section aria-label="Termine">
+          <h2>Termine</h2>
+          <ul>
+            {dates.map(({ id, details }) => (
+              <li key={id}>
+                <When {...details} today={today} hasDay />
+                <span>
+                  <ClassDot classId={details.class} />
+                  <strong>{details.title}</strong>
+                  <small>{nameOfClass(details.class)}</small>
+                </span>
+              </li>
+            ))}
+          </ul>
         </section>
       )}
       {asked.length > 0 && (
@@ -153,6 +175,21 @@ export function Upcoming({ classNames, chats, news, ...actions }: {
   );
 }
 
+function When({ first, last, begins, ends, today, hasDay }: {
+  today: string;
+  /** The heading does not say the day. */
+  hasDay: boolean;
+} & Pick<CalendarEvent["details"], "first" | "last" | "begins" | "ends">) {
+  return (
+    <span className="when">
+      {hasDay && <span>{dayFrom(today, shortDay)(first)}</span>}
+      {hasDay && last !== first && <small>bis {shortDay(last)}</small>}
+      {begins !== null && <span>{clock(begins)}</span>}
+      {ends !== null && <small>bis {clock(ends)}</small>}
+    </span>
+  );
+}
+
 /** A lesson or an exam, and what there is for it. */
 function Row(
   { preparation, today, className, chats, busy, onFinish, onPrepare, onOpenChat, onOpenFile }: {
@@ -165,19 +202,13 @@ function Row(
   } & Ways,
 ) {
   const { occasion, chosen } = preparation;
-  const { title, first, last, begins, ends, room, state, isFinished } = occasion;
+  const { title, room, state, isFinished } = occasion;
   const about = useId();
   const isCancelled = state === "cancelled";
   const isEmpty = chatsOf(preparation, chats).length === 0;
-  const day = dayFrom(today, shortDay);
   return (
     <li className={isCancelled ? "cancelled" : undefined}>
-      <span className="when">
-        {title !== null && <span>{day(first)}</span>}
-        {title !== null && last !== first && <small>bis {shortDay(last)}</small>}
-        {begins !== null && <span>{clock(begins)}</span>}
-        {ends !== null && <small>bis {clock(ends)}</small>}
-      </span>
+      <When {...occasion} today={today} hasDay={title !== null} />
       <div>
         <span id={about}>
           <ClassDot classId={occasion.class} />
