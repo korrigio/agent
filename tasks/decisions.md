@@ -639,3 +639,16 @@ The contract is in `~/.claude/references/findings-ledger-contract.md`. Product d
 * **Reversal path:** Take `BAR_BUTTON`, `newsInBar` and `barHidden` out; the field that is left in the settings of a teacher does no harm.
 * **Decided by:** Felix, on the recommendation of Claude Code (Opus 5.6), 2026-12-30 · **Superseded-by:** -
 <!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"7097b5ec9b21b9b1cd4271f5114b6b0fb3de7e2d00fcd11b857326adebc3f045","input_sha256":"94f7552eb18d5120adbad269a938a195545cd841fe8dda643adaaefba7ad5228","kind":"mutation-receipt","operation":"4181809ef4ed47e2c9a22a5a236a6d5616d617908226bd5df5b42bf36655d8cb","options":{"section":null},"request_id_sha256":null,"results":["d-20261230-07"],"target":"decisions-ledger","v":1} -->
+
+## 2027-01-02 — recorded through the decisions lock
+
+### d-20270102-01 — Can a teacher connect a Grok plan, and how?
+
+* **Question:** Felix, 2027-01-02: "I want to add the option to connect a grog subscription."
+* **Governs:** src-tauri/src/ai/grok.rs, src-tauri/src/ai/session.rs, src-tauri/src/ai/responses.rs, src/Accounts.tsx, src/models.ts, src/AboutApp.tsx
+* **Chosen:** Yes, for everybody, below ChatGPT and Gemini and marked as experimental. The sign-in is that of ChessRiddle Studio: a code to which the teacher agrees in the browser, with the client id of the provider's own program. Grok 4.6 with "Ausgewogen" is recommended, Grok 4.7 stands below it as newer and dearer for the plan. Before the first message the app says that the provider may train with the content as long as the teacher does not switch it off, and that its terms give it wide rights. This replaces "No Grok" in f-20261223-03.
+* **Rejected:** Only under "Eigenes Modell" (whoever has the plan would not find it, and there is no search). Addresses from the provider's discovery document as in Studio (then something from outside would decide where tokens go). Grok 4.7 as recommended: Felix uses 4.6 because it is "more cost efficient and almost the same quality as 4.7".
+* **Reason:** Tried with Felix's account on 2027-01-02: tools, search with sources, pictures in results of tools, a long program and the chat of another model work; only the namespace of ChatGPT is refused. The terms read that day do not forbid other apps, and the provider announces the same sign-in for the open-source app Hermes, but it has not named this app. So it can end at any time.
+* **Reversal path:** Take `Service::Grok` with its two models out. Chats that used one need another choice then, and a backup keeps format 4.
+* **Decided by:** Felix, on the recommendation of Claude Code (Opus 5.6), 2027-01-02 · **Superseded-by:** -
+<!-- ledger-meta {"command":"record-decision","effect_lines":9,"effect_sha256":"0db55c5b41c0991b495896d889f2db37af5e3bd94601951268a35789b7b912b3","input_sha256":"e2fdb97733bbd266135394ea4c7649747e0a4d49ff38c21ba13a332477681364","kind":"mutation-receipt","operation":"5600d600230fa9ea1f319f9a6c88d0eb873fc66679c9c2d1132624539a75a881","options":{"section":null},"request_id_sha256":null,"results":["d-20270102-01"],"target":"decisions-ledger","v":1} -->
