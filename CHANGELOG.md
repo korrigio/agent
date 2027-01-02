@@ -2,7 +2,7 @@
 
 Was in jeder Version neu ist, für Lehrkräfte geschrieben. Der Abschnitt einer Version ist auch der Text ihrer Veröffentlichung auf GitHub, auf korrigio.de/agent und in der App vor der Installation.
 
-## Nächste Version
+## 1.5.0
 
 - **Mit Grok arbeiten:** Hast du ein Abo für Grok, zum Beispiel SuperGrok oder X Premium+, dann kannst du es jetzt in den Einstellungen verbinden. Das ist experimentell. Empfohlen sind weiterhin ChatGPT und Google Gemini.
 
