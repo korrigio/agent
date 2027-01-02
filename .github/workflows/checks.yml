@@ -125,3 +125,21 @@ jobs:
             [Drawing.Icon]::ExtractAssociatedIcon((Resolve-Path $program)).ToBitmap().Save($png, [Drawing.Imaging.ImageFormat]::Png)
             "Icon: $([Convert]::ToBase64String($png.ToArray()))"
           }
+      # WinGet runs the command QuietUninstallString (src-tauri/windows/installer-hooks.nsh). It is run here as it is registered. It comes back
+      # before everything is removed, so this waits for the result.
+      - name: Uninstall without a window (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Korrigio Agent'
+          $quiet = (Get-Item $key).GetValue('QuietUninstallString')
+          "QuietUninstallString: $quiet"
+          if ($quiet -cnotmatch '^"(.+\\uninstall\.exe)" (/S)$') { throw "the installer registers no command to uninstall without a window" }
+          Start-Process $Matches[1] $Matches[2]
+          $traces = $key, "$env:LOCALAPPDATA/Korrigio Agent"
+          for ($i = 0; $i -lt 60 -and ($traces | Where-Object { Test-Path $_ }); $i++) { Start-Sleep 1 }
+          $left = @($traces | Where-Object { Test-Path $_ })
+          if ($left) {
+            Get-ChildItem $left -Recurse -ErrorAction SilentlyContinue | Select-Object -First 20 -ExpandProperty Name
+            throw "uninstalling left $($left -join ', ')"
+          }

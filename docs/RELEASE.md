@@ -10,6 +10,9 @@ Only when Felix has said that a version is to be published.
 3. Tag exactly this commit with `v<version>` and push the tag. `.github/workflows/release.yml` makes a draft, builds and signs on Windows, macOS and Linux, starts
    each signed app once and publishes the draft when all three are finished. If one fails, the draft stays hidden: delete it before the next try.
 4. Afterwards look at the files of the release and at `latest.json`, which installed apps read.
+5. Not every version has to be in WinGet, because the app updates itself. To send one there as `Korrigio.Agent`, make a pull request to
+   `microsoft/winget-pkgs` with the address and the SHA-256 of `_x64-setup.exe`. Its manifest sets `RequireExplicitUpgrade`, because a silent
+   installation closes an app that is open.
 
 Never delete a published release: GitHub counts the downloads per file, and Korrigio's admin dashboard adds up those of the installers
 (`_x64-setup.exe`, `_aarch64.dmg`, `_amd64.deb`) over all releases. Installed apps update from other files, on Windows and Linux from a copy with
