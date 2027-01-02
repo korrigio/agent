@@ -12528,7 +12528,8 @@ async fn a_chat_without_a_class_reaches_what_stands_in_the_calendar_of_all() {
     for known in [
         "Globustest",
         "Karten kopieren",
-        "1 take place",
+        // How many they are depends on the day on which this runs.
+        "take place",
         "08:00 to 08:45",
     ] {
         assert!(results[1].contains(known), "{known}: {of_one}");
