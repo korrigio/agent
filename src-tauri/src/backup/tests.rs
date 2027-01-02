@@ -598,7 +598,7 @@ fn refuses_a_changed_list() {
     }
     let forgeries: [Forgery; 7] = [
         ("newer", BackupProblem::Newer, |_, list| {
-            *list = json!({ "format": 4, "something": "else" });
+            *list = json!({ "format": 5, "something": "else" });
         }),
         ("no format", BackupProblem::Damaged, |_, list| {
             list["format"] = json!(0)
@@ -912,7 +912,7 @@ fn reads_what_older_versions_have_written() {
     let data = tempfile::tempdir().unwrap();
     let file = desk.backup();
     forge(&file, |_, list| {
-        assert_eq!(list["format"], json!(3));
+        assert_eq!(list["format"], json!(4));
         list["format"] = json!(1);
     });
     let found = try_prepare(data.path(), &file).unwrap();

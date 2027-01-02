@@ -34,7 +34,7 @@ the current step is in [docs/plans/](docs/plans/).
   second copy beside it. Every change can be undone.
 - No scanning or warning about pupils' names or schoolbook pages. That is the teacher's responsibility. The app only says
   which folder is right wherever a new one is chosen, always in the words of `src/FolderAdvice.tsx`.
-- ChatGPT and Gemini are the recommended AI services. Whoever knows about it can connect a model of their own, on their computer or any server; it is marked as experimental.
+- ChatGPT and Gemini are the recommended AI services. Grok can be connected with a plan as well and is marked as experimental. Whoever knows about it can connect a model of their own, on their computer or any server; it is marked as experimental.
 - The interface is German and must be understood without technical knowledge.
 
 ## Reuse before building
@@ -68,6 +68,8 @@ taking a larger part. The logo may be used in this app but is not under GPL-3.0;
 - Models and levels are the enums in `src-tauri/src/ai/mod.rs`; `src/models.ts` has their names and what helps after a
   refusal. What a model put out goes back only to exactly this model. Every other one gets the round from the app's own
   fields (`Round::items_for`), so nothing that is stored changes when the teacher changes the AI.
+- A sign-in with the plan of the teacher is a `Session` (`src-tauri/src/ai/session.rs`) for ChatGPT and Grok, and both talk through `responses.rs`. In what they differ is data, `Provider` and `Dialect` in `chatgpt.rs` and
+  `grok.rs`. Grok is used with the client id of its provider's own program, because there is none for other apps; never do this with a service that does not allow it, such as Google.
 - The teacher's own model is one connection in `src-tauri/src/ai/own.rs`, for every server with the interface `chat/completions`: address, name, key and context length are together in the key store. There is no list of supported models:
   before it is stored, it has to read as much as the agent sends at least and to call a tool. How long a chat gets follows its context length (`Limits::room` in `src-tauri/src/agent/mod.rs`). The address comes only from the teacher.
 - Whatever sends content to a service asks `useNotice` before. The app never changes the model or the service by itself.

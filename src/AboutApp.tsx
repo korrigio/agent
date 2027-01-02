@@ -161,11 +161,12 @@ export function AboutApp({ onFeedback }: { onFeedback: () => void }) {
         Deine Dateien liegen in deinen Ordnern und deine Chats auf diesem Computer.{" "}
         {WHERE_CONTENT_GOES}
       </p>
-      <p>Was OpenAI und Google damit machen, steht auf ihren eigenen Seiten.</p>
+      <p>Was OpenAI, Google und SpaceXSI damit machen, steht auf ihren eigenen Seiten.</p>
       <Actions
         actions={[
           page(ExternalLink, "Datenschutz bei OpenAI", "openAiPrivacy"),
           page(ExternalLink, "Bedingungen von Google (Englisch)", "geminiTerms"),
+          page(ExternalLink, "Datenschutz bei SpaceXSI (Englisch)", "grokPrivacy"),
         ]}
       />
 

@@ -217,12 +217,12 @@ const AI_PROBLEMS: Record<AiProblem, string> = {
     "Google verlangt für diesen Schlüssel eine Abrechnung. Richte sie bei Google ein " +
     "und verbinde den Schlüssel dann noch einmal.",
   notEligible:
-    "Dieses ChatGPT-Konto lässt sich hier nicht nutzen. Du brauchst ein bezahltes Abo, " +
-    "zum Beispiel Plus oder Pro, und musst bei der Anmeldung die Nutzung erlauben.",
-  signInAgain: "Deine Anmeldung bei ChatGPT ist abgelaufen. Melde dich in den Einstellungen " +
+    "Dieses Konto lässt sich hier nicht nutzen. Du brauchst ein bezahltes Abo, zum Beispiel " +
+    "ChatGPT Plus oder SuperGrok, und musst bei der Anmeldung die Nutzung erlauben.",
+  signInAgain: "Deine Anmeldung beim KI-Dienst ist abgelaufen. Melde dich in den Einstellungen " +
     "noch einmal an.",
   signInFailed: "Die Anmeldung ist nicht abgeschlossen. Versuche es noch einmal.",
-  otherAccount: "Das ist ein anderes ChatGPT-Konto als vorher. Trenne zuerst das alte Konto und " +
+  otherAccount: "Das ist ein anderes Konto als vorher. Trenne zuerst das alte Konto und " +
     "melde dich dann neu an.",
   notConnected: "Es ist keine KI verbunden. Verbinde deinen Zugang in den Einstellungen.",
   noBrowser: "Der Browser lässt sich nicht öffnen. Starte ihn selbst und versuche es noch einmal.",

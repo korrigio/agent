@@ -18,8 +18,8 @@ Apple (`.dmg`) and Debian or Ubuntu (`.deb`). The app says when there is a newer
   can see and change everything the agent remembers.
 - **Simple.** No switching between profiles and no long settings pages.
 - **One current file.** You and the agent work in the same file. Older versions are kept in the app.
-- **Your own AI account.** Sign in with ChatGPT, or connect Google Gemini with an API key. If you run a model yourself, for example
-  with Ollama or LM Studio, you can connect that instead (experimental).
+- **Your own AI account.** Sign in with ChatGPT, or connect Google Gemini with an API key. A Grok plan such as SuperGrok works as well,
+  and so does a model that you run yourself, for example with Ollama or LM Studio (both experimental).
 - **Pupils' work stays out.** The agent cannot open folders you have not allowed.
 
 The full product concept is in [docs/CONCEPT.md](docs/CONCEPT.md).

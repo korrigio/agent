@@ -84,7 +84,7 @@ const NO_CLASSES: Class[] = [];
 const NO_ITEMS: Item[] = [];
 const NO_PLACES: MarkedPlace[] = [];
 const NOTHING_HIDDEN: Hidden = [];
-const SERVICES: Service[] = ["chatGpt", "gemini", "own"];
+const SERVICES: Service[] = ["chatGpt", "gemini", "grok", "own"];
 /** The panel with the files as long as there are no settings, see `FilesPanel` in `src-tauri/src/settings.rs`. */
 const CLOSED: FilesSettings = { open: false, width: 440 };
 

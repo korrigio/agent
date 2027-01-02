@@ -45,6 +45,7 @@ beforeEach(() => {
         return {
           chatGpt: { state: "connected", email: null, free: false },
           gemini: { state: "notConnected" },
+          grok: { state: "notConnected" },
           own: { state: "notConnected" },
           ownModel: null,
         };

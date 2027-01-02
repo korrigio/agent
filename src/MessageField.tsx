@@ -231,6 +231,7 @@ export function MessageField(
 const PLANS: Record<Service | "free", string> = {
   chatGpt: "dein ChatGPT-Abo",
   gemini: "dein Google-Konto mit Abrechnung",
+  grok: "dein Grok-Abo",
   own: "dein eigenes Modell",
   free: "deinen kostenlosen Zugang bei Google",
 };

@@ -74,7 +74,7 @@ struct Script {
     seen: Mutex<Vec<Seen>>,
 }
 
-/// Both services on this computer. They answer in the order of the script and note every request.
+/// All services on this computer. They answer in the order of the script and note every request.
 struct Simulated {
     ai: Arc<Ai>,
     keys: Arc<Memory>,
@@ -156,6 +156,10 @@ async fn answer(script: State<Arc<Script>>, uri: Uri, headers: HeaderMap, body: 
 const TOKEN: &str = "/token";
 const REVOKE: &str = "/revoke";
 const RESPONSES: &str = "/responses";
+const GROK_CODE: &str = "/grok/code";
+const GROK_TOKEN: &str = "/grok/token";
+const GROK_REVOKE: &str = "/grok/revoke";
+const GROK: &str = "/grok/responses";
 const CONNECT: &str = "/models/gemini-4-neon:generateContent";
 const NEON: &str = "/models/gemini-4-neon:streamGenerateContent";
 const CONNECT_FREE: &str = "/models/gemini-helium:generateContent";
@@ -165,6 +169,16 @@ const GEMINI: &str = "/models/gemini-helium:streamGenerateContent";
 fn gemini_entry(key: &str, free: bool) -> String {
     format!(r#"{{"key":"{key}","free":{free}}}"#)
 }
+
+/// What the key store has for a sign-in with Grok.
+fn grok_entry(subject: &str) -> String {
+    json!({
+        "client_id": GROK_CLIENT, "subject": subject, "email": "lehrkraft@example.org", "refresh_token": "refresh-0",
+    })
+    .to_string()
+}
+
+const GROK_CLIENT: &str = "b1a00492-073a-47ea-816f-4c329264a828";
 
 impl Simulated {
     async fn start() -> Self {
@@ -190,7 +204,7 @@ impl Simulated {
         }
     }
 
-    /// With both accounts. The first round with ChatGPT needs an access token.
+    /// With all accounts. The first rounds with ChatGPT and Grok need an access token.
     async fn connected() -> Self {
         Self::connected_with(Limits::default()).await
     }
@@ -208,6 +222,8 @@ impl Simulated {
             .keys
             .put("gemini", &gemini_entry("gemini-key", false));
         simulated.plan(TOKEN, tokens(1));
+        simulated.keys.put("grok", &grok_entry("user-3"));
+        simulated.plan(GROK_TOKEN, tokens(1));
         simulated
     }
 
@@ -275,12 +291,14 @@ impl Simulated {
 }
 
 const CHAT: Uuid = Uuid::from_u128(7);
-const BOTH: [Service; 2] = [Service::ChatGpt, Service::Gemini];
+/// The services that everybody can connect.
+const HOSTED: [Service; 3] = [Service::ChatGpt, Service::Gemini, Service::Grok];
 
 fn path_of(service: Service) -> &'static str {
     match service {
         Service::Own => unreachable!("it has tests of its own"),
         Service::ChatGpt => RESPONSES,
+        Service::Grok => GROK,
         Service::Gemini => GEMINI,
     }
 }
@@ -343,7 +361,7 @@ fn stopped(parts: &Value, reason: &str) -> Value {
 fn begin(service: Service, text: &str) -> Value {
     match service {
         Service::Own => unreachable!("it has tests of its own"),
-        Service::ChatGpt => delta(text),
+        Service::ChatGpt | Service::Grok => delta(text),
         Service::Gemini => candidate(&json!([{ "text": text }])),
     }
 }
@@ -351,7 +369,7 @@ fn begin(service: Service, text: &str) -> Value {
 fn whole(service: Service, text: &str) -> Answer {
     match service {
         Service::Own => unreachable!("it has tests of its own"),
-        Service::ChatGpt => stream(&[delta(text), completed()]),
+        Service::ChatGpt | Service::Grok => stream(&[delta(text), completed()]),
         Service::Gemini => stream(&[stopped(&json!([{ "text": text }]), "STOP")]),
     }
 }
@@ -589,7 +607,7 @@ async fn gemini_searches_calls_tools_and_reads_their_pictures() {
 #[tokio::test]
 async fn without_tools_and_search_nothing_of_them_is_sent() {
     let simulated = Simulated::connected().await;
-    for service in BOTH {
+    for service in HOSTED {
         simulated.plan(path_of(service), whole(service, "Ja."));
         let messages = question();
         let request = Request {
@@ -637,7 +655,7 @@ async fn ask_with(simulated: &Simulated, service: Service, with: Only) -> Result
 #[tokio::test]
 async fn tools_and_search_also_work_alone() {
     let simulated = Simulated::connected().await;
-    for service in BOTH {
+    for service in HOSTED {
         for with in [Only::Search, Only::Tool] {
             simulated.plan(path_of(service), whole(service, "Ja."));
             ask_with(&simulated, service, with).await.unwrap();
@@ -720,7 +738,12 @@ async fn a_refusal_is_about_the_search_only_if_it_was_asked_for() {
     let simulated = Simulated::connected().await;
     let tools = openai("subscription_sharing_unsupported_capability", "tools[0]");
     let search = google("INVALID_ARGUMENT", "search is not supported.", "");
-    for (service, body) in [(Service::ChatGpt, tools), (Service::Gemini, search)] {
+    let refused = json!({ "code": "invalid-argument", "error": "web_search is not supported" });
+    for (service, body) in [
+        (Service::ChatGpt, tools),
+        (Service::Gemini, search),
+        (Service::Grok, refused),
+    ] {
         for (with, problem) in [
             (Only::Search, Problem::SearchUnavailable),
             (Only::Tool, Problem::Failed),
@@ -739,7 +762,7 @@ async fn an_answer_that_does_not_come_to_its_end_is_no_answer() {
         silence: Duration::from_millis(700),
     };
     let simulated = Simulated::connected_with(limits).await;
-    for service in BOTH {
+    for service in HOSTED {
         let first = event(&begin(service, "Halb"));
         let long = event(&begin(service, &"x".repeat(1000)));
         let many = vec![event(&begin(service, &"x".repeat(500))); 7];
@@ -774,7 +797,7 @@ async fn a_service_that_cannot_be_reached_is_told_apart() {
     simulated.server.abort();
     // The port is free again as soon as the server is gone.
     tokio::time::sleep(Duration::from_millis(100)).await;
-    for service in BOTH {
+    for service in HOSTED {
         let (round, _) = simulated.ask(service, &question()).await;
         assert_eq!(round, Err(Problem::Unreachable), "{service:?}");
     }
@@ -791,7 +814,7 @@ async fn a_service_that_cannot_be_reached_is_told_apart() {
 #[tokio::test]
 async fn cancelling_ends_a_round_at_once() {
     let simulated = Simulated::connected().await;
-    for service in BOTH {
+    for service in HOSTED {
         let pieces = vec![event(&begin(service, "Halb"))];
         for answer in [
             Answer::Stream(pieces, End::Silent),
@@ -815,7 +838,14 @@ async fn cancelling_ends_a_round_at_once() {
     }
 }
 
-const MODELS: [Model; 4] = [Model::Astra, Model::Sol, Model::Helium, Model::Neon];
+const MODELS: [Model; 6] = [
+    Model::Astra,
+    Model::Sol,
+    Model::Helium,
+    Model::Neon,
+    Model::Grok46,
+    Model::Grok47,
+];
 
 fn path_of_model(model: Model) -> &'static str {
     match model {
@@ -832,6 +862,8 @@ async fn each_model_is_asked_with_the_chosen_level() {
         "gpt-6.2-sol",
         "gemini-helium",
         "gemini-4-neon",
+        "grok-4.6",
+        "grok-4.7",
     ];
     for (model, name) in MODELS.into_iter().zip(names) {
         for (effort, level) in [
@@ -847,7 +879,7 @@ async fn each_model_is_asked_with_the_chosen_level() {
             let sent = simulated.seen(path).pop().unwrap().json();
             let place = match model.service() {
                 Service::Own => unreachable!("it has tests of its own"),
-                Service::ChatGpt => {
+                Service::ChatGpt | Service::Grok => {
                     assert_eq!(sent["model"], name);
                     "/reasoning/effort"
                 }
@@ -872,12 +904,16 @@ fn busy(service: Service) -> Answer {
     let [thought, search, id, html] = SECRETS;
     match service {
         Service::Own => unreachable!("it has tests of its own"),
-        Service::ChatGpt => {
+        Service::ChatGpt | Service::Grok => {
             let call = |number: u32, arguments: &str| {
-                done(&json!({
+                let mut call = json!({
                     "type": "function_call", "id": format!("{id}-{number}"), "call_id": format!("c{number}"),
-                    "namespace": "app", "name": "run_python", "arguments": arguments,
-                }))
+                    "name": "run_python", "arguments": arguments,
+                });
+                if service == Service::ChatGpt {
+                    call["namespace"] = "app".into();
+                }
+                done(&call)
             };
             let content = json!([{ "type": "output_text", "text": "Ich rechne." }]);
             stream(&[
@@ -948,13 +984,13 @@ async fn another_model_gets_the_steps_in_its_own_form() {
             let (_, sent) = ask(to, &messages).await;
             let steps = match to.service() {
                 Service::Own => unreachable!("it has tests of its own"),
-                Service::ChatGpt => &sent["input"].as_array().unwrap()[2..],
+                Service::ChatGpt | Service::Grok => &sent["input"].as_array().unwrap()[2..],
                 Service::Gemini => &sent["contents"].as_array().unwrap()[1..],
             };
             if from == to {
                 match to.service() {
                     Service::Own => unreachable!("it has tests of its own"),
-                    Service::ChatGpt => assert_eq!(steps[..own.len()], own),
+                    Service::ChatGpt | Service::Grok => assert_eq!(steps[..own.len()], own),
                     Service::Gemini => assert_eq!(steps[0]["parts"], json!(own)),
                 }
                 continue;
@@ -963,20 +999,23 @@ async fn another_model_gets_the_steps_in_its_own_form() {
             for secret in SECRETS {
                 assert!(!text.contains(secret), "{from:?} to {to:?}: {text}");
             }
-            let is_broken = from.service() == Service::ChatGpt;
+            let is_broken = from.service() != Service::Gemini;
             let expected = match to.service() {
                 Service::Own => unreachable!("it has tests of its own"),
-                Service::ChatGpt => {
+                Service::ChatGpt | Service::Grok => {
                     let second = if is_broken {
                         "{ half"
                     } else {
                         r#"{"code":"1"}"#
                     };
                     let call = |id: &str, arguments: &str| {
-                        json!({
-                            "type": "function_call", "call_id": id, "namespace": "app", "name": "run_python",
-                            "arguments": arguments,
-                        })
+                        let mut call = json!({
+                            "type": "function_call", "call_id": id, "name": "run_python", "arguments": arguments,
+                        });
+                        if to.service() == Service::ChatGpt {
+                            call["namespace"] = "app".into();
+                        }
+                        call
                     };
                     let picture = json!([
                         { "type": "input_text", "text": "Seite 1" },
@@ -1061,7 +1100,7 @@ async fn rounds_from_before_the_choice_can_be_read_by_every_model() {
         assert!(!sent.to_string().contains(thought));
         let (steps, expected) = match model.service() {
             Service::Own => unreachable!("it has tests of its own"),
-            Service::ChatGpt => (
+            Service::ChatGpt | Service::Grok => (
                 &sent["input"].as_array().unwrap()[2..],
                 json!({ "role": "assistant", "content": "Ja." }),
             ),
@@ -1585,11 +1624,12 @@ async fn the_first_sign_in_registers_the_app_and_keeps_only_what_is_needed() {
         Accounts {
             chat_gpt: Account::NotConnected,
             gemini: Account::NotConnected,
+            grok: Account::NotConnected,
             own: Account::NotConnected,
             own_model: None,
         }
     );
-    for service in BOTH {
+    for service in HOSTED {
         let (round, _) = simulated.ask(service, &question()).await;
         assert_eq!(round, Err(Problem::NotConnected));
     }
@@ -1713,7 +1753,7 @@ fn an_id_token_has_to_be_for_this_app_and_this_attempt() {
         let mut claims = json!({ "iss": "issuer", "aud": "app", "nonce": "n", "sub": "user-1" });
         claims[field] = value;
         let token = format!("e30.{}.x", URL_SAFE_NO_PAD.encode(claims.to_string()));
-        sign_in::identity(&token, "issuer", "app", "n").map(|who| who.subject)
+        sign_in::identity(&token, "issuer", "app", Some("n")).map(|who| who.subject)
     };
     assert_eq!(check("aud", json!("app")).as_deref(), Ok("user-1"));
     assert_eq!(
@@ -1725,7 +1765,7 @@ fn an_id_token_has_to_be_for_this_app_and_this_attempt() {
     assert_eq!(check("iss", json!("other")), Err("issuer"));
     assert_eq!(check("nonce", Value::Null), Err("nonce"));
     assert_eq!(check("sub", Value::Null), Err("subject"));
-    assert!(sign_in::identity("nonsense", "issuer", "app", "n").is_err());
+    assert!(sign_in::identity("nonsense", "issuer", "app", Some("n")).is_err());
 }
 
 #[tokio::test]
@@ -1918,11 +1958,12 @@ async fn a_key_store_that_cannot_be_read_never_looks_like_no_account() {
     let unreadable = Accounts {
         chat_gpt: Account::Unreadable,
         gemini: Account::Unreadable,
+        grok: Account::Unreadable,
         own: Account::Unreadable,
         own_model: None,
     };
     assert_eq!(simulated.ai.accounts().await, unreadable);
-    for service in BOTH {
+    for service in HOSTED {
         let (round, _) = simulated.ask(service, &question()).await;
         assert_eq!(round, Err(Problem::KeyStore));
         assert_eq!(
@@ -1943,10 +1984,12 @@ async fn a_key_store_that_cannot_be_read_never_looks_like_no_account() {
         .unwrap()
         .insert("gemini".into(), vec![0xff]);
     simulated.keys.put("own", "{}");
+    simulated.keys.put("grok", "{}");
     assert_eq!(simulated.ai.accounts().await, unreadable);
     assert_eq!(simulated.ai.disconnect(Service::ChatGpt).await, Ok(false));
     assert_eq!(simulated.ai.disconnect(Service::Gemini).await, Ok(true));
     assert_eq!(simulated.ai.disconnect(Service::Own).await, Ok(true));
+    assert_eq!(simulated.ai.disconnect(Service::Grok).await, Ok(false));
     assert_eq!(simulated.ai.accounts().await.own, Account::NotConnected);
     assert_eq!(
         simulated.ai.accounts().await.chat_gpt,
@@ -2019,7 +2062,7 @@ async fn no_secret_reaches_the_log() {
     simulated.plan(GEMINI, echo(400, "SECRET-gemini"));
     let error = json!({ "error": { "status": "echo", "message": "SECRET-gemini" } });
     simulated.plan(GEMINI, stream(&[error]));
-    for service in [BOTH[0], BOTH[0], BOTH[0], BOTH[1], BOTH[1]] {
+    for service in [HOSTED[0], HOSTED[0], HOSTED[0], HOSTED[1], HOSTED[1]] {
         assert_eq!(
             simulated.ask(service, &question()).await.0,
             Err(Problem::Failed)
@@ -2075,7 +2118,7 @@ async fn no_secret_reaches_the_log() {
 }
 
 #[tokio::test]
-async fn both_services_get_pictures_with_a_message_of_the_teacher() {
+async fn every_service_gets_pictures_with_a_message_of_the_teacher() {
     let simulated = Simulated::connected().await;
     let said = Said {
         text: "Hier größer.".into(),
@@ -2090,13 +2133,13 @@ async fn both_services_get_pictures_with_a_message_of_the_teacher() {
         [Message::Teacher("Hallo.".into()), Message::Teacher(said)]
     );
     let note = format!("{}Seite 2", chat::FROM_APP);
-    for service in BOTH {
+    for service in HOSTED {
         simulated.plan(path_of(service), whole(service, "Ja."));
         simulated.ask(service, &messages).await.0.unwrap();
         let sent = simulated.seen(path_of(service))[0].json();
         match service {
             Service::Own => unreachable!("it has tests of its own"),
-            Service::ChatGpt => {
+            Service::ChatGpt | Service::Grok => {
                 assert_eq!(sent["input"][1]["content"], "Hallo.");
                 let content = json!([
                     { "type": "input_text", "text": "Hier größer." },
@@ -2635,4 +2678,579 @@ async fn real_own_server() {
     let round = simulated.ask_own(&messages).await.0.unwrap();
     println!("{round:?}");
     assert!(round.text.contains("652"));
+}
+
+/// With a real plan, by hand: `cargo test --lib real_grok -- --ignored --nocapture`. It prints the page on which to agree. The
+/// sign-in is only in the memory and ends with the test.
+#[tokio::test]
+#[ignore = "needs a Grok plan and somebody who agrees in the browser"]
+async fn real_grok() {
+    let keys = Arc::new(Memory::default());
+    let new = || Ai::with(keys.clone(), Endpoints::default(), Limits::default());
+    let ai = new();
+    ai.sign_in_grok(|shown| println!("{shown:?}"))
+        .await
+        .unwrap();
+    assert!(matches!(
+        ai.accounts().await.grok,
+        Account::Connected { .. }
+    ));
+    // Only the refresh token is stored, so after a start of the app there has to be a new access token.
+    let ai = new();
+    let asked = ask_real_grok(&ai).await;
+    // First of all the sign-in ends, whatever came out.
+    assert_eq!(ai.disconnect(Service::Grok).await, Ok(true));
+    let (found, answer) = asked.unwrap();
+    assert!(!found.sources.is_empty() && !found.text.contains("[["));
+    assert!(answer.text.contains("652"));
+}
+
+/// The answer after a search, and the one after a tool with a picture.
+async fn ask_real_grok(ai: &Ai) -> Result<(Round, Round), Problem> {
+    let tools = [run_python()];
+    let ask = async |messages: &[Message]| {
+        let request = Request {
+            chat: CHAT,
+            choice: Choice::recommended(Service::Grok),
+            instructions: "Du hilfst einer Lehrkraft. Antworte kurz.",
+            messages,
+            tools: &tools,
+            web_search: true,
+        };
+        let round = ai
+            .round(&request, &mut |_| {}, &CancellationToken::new())
+            .await;
+        println!("{round:?}");
+        round
+    };
+    let found = ask(&[Message::Teacher(
+        "Suche im Internet: Wann beginnen die Sommerferien 2027 in Bayern?".into(),
+    )])
+    .await?;
+    let mut messages = vec![Message::Teacher(
+        "Rechne 1234 * 5678 mit run_python und sage mir das Ergebnis und was das Bild dazu zeigt."
+            .into(),
+    )];
+    let round = ask(&messages).await?;
+    let call = round
+        .tool_calls
+        .first()
+        .cloned()
+        .ok_or(Problem::NoToolCalls)?;
+    messages.push(Message::Model(round));
+    messages.push(Message::ToolResult(ToolResult {
+        problem: None,
+        call: call.id,
+        tool: call.name,
+        text: "7006652".into(),
+        pictures: vec![Picture::new(
+            PictureFormat::Png,
+            include_bytes!("../../icons/128x128.png"),
+        )],
+    }));
+    Ok((found, ask(&messages).await?))
+}
+
+/// A sign-in with Grok that waits for the teacher.
+fn device(interval: &Value) -> Answer {
+    Answer::Json(
+        200,
+        json!({
+            "device_code": "SECRET-device", "user_code": "4FAN-GG6W", "expires_in": 1800, "interval": interval,
+            "verification_uri": "https://accounts.x.ai/oauth2/device",
+            "verification_uri_complete": "https://accounts.x.ai/oauth2/device?user_code=4FAN-GG6W",
+        }),
+    )
+}
+
+/// The tokens after this person has agreed.
+fn agreed(subject: &str) -> Answer {
+    let claims = json!({
+        "iss": "https://auth.x.ai", "aud": GROK_CLIENT, "sub": subject, "email": "lehrkraft@example.org",
+    });
+    let id_token = format!("e30.{}.x", URL_SAFE_NO_PAD.encode(claims.to_string()));
+    Answer::Json(
+        200,
+        json!({
+            "access_token": "access-9", "refresh_token": "refresh-9", "expires_in": 21600, "id_token": id_token,
+            "scope": "openid", "token_type": "Bearer",
+        }),
+    )
+}
+
+fn waits(code: &str) -> Answer {
+    Answer::Json(400, json!({ "error": code, "error_description": "No." }))
+}
+
+/// Signs in with Grok. Also returns what the window showed.
+async fn sign_in_grok(simulated: &Simulated) -> (Result<(), Problem>, Option<SignInCode>) {
+    let mut shown = None;
+    let result = simulated.ai.sign_in_grok(|code| shown = Some(code)).await;
+    (result, shown)
+}
+
+#[tokio::test]
+async fn a_sign_in_with_grok_waits_until_the_teacher_has_agreed() {
+    // A pace of 0 must not ask without a pause, and a service without one gets the usual pace.
+    for interval in [json!(0), json!(5), Value::Null] {
+        let simulated = Simulated::start().await;
+        simulated.plan(GROK_CODE, device(&interval));
+        for answer in [
+            waits("authorization_pending"),
+            waits("slow_down"),
+            Answer::Json(503, json!("down")),
+            Answer::Json(429, json!({ "error": "busy" })),
+            Answer::Stream(vec!["{".into()], End::Lost),
+            agreed("user-3"),
+        ] {
+            simulated.plan(GROK_TOKEN, answer);
+        }
+        let started = std::time::Instant::now();
+        let (result, shown) = sign_in_grok(&simulated).await;
+        result.unwrap();
+        let seconds = interval.as_u64().unwrap_or(5).max(1);
+        // Twice at the first pace, then slower after "slow_down", 429 and the lost connection. A second lasts two milliseconds
+        // here, and the connection is lost after 100.
+        let least = Duration::from_millis(2) * u32::try_from(6 * seconds + 35).unwrap();
+        let least = least + Duration::from_millis(100);
+        assert!(started.elapsed() >= least, "{interval}");
+        let address = "https://accounts.x.ai/oauth2/device?user_code=4FAN-GG6W";
+        assert_eq!(
+            shown,
+            Some(SignInCode {
+                code: "4FAN-GG6W".into(),
+                address: address.into()
+            })
+        );
+        let form = simulated.seen(GROK_CODE)[0].form();
+        assert_eq!(form["client_id"], GROK_CLIENT);
+        assert!(form["scope"].contains("offline_access") && form["scope"].contains("api:access"));
+        let asked = simulated.seen(GROK_TOKEN);
+        assert_eq!(asked.len(), 6);
+        assert_eq!(asked[0].form()["device_code"], "SECRET-device");
+        assert_eq!(
+            simulated.ai.accounts().await.grok,
+            Account::Connected {
+                email: Some("lehrkraft@example.org".into()),
+                free: false
+            }
+        );
+        let kept = simulated.keys.get("grok").unwrap();
+        assert!(kept.contains("refresh-9") && !kept.contains("access-9"));
+
+        // The tokens of the sign-in are used without another exchange.
+        simulated.plan(GROK, whole(Service::Grok, "Ja."));
+        let (round, _) = simulated.ask(Service::Grok, &question()).await;
+        round.unwrap();
+        assert_eq!(simulated.seen(GROK)[0].bearer(), "Bearer access-9");
+        assert_eq!(simulated.seen(GROK_TOKEN).len(), 6);
+    }
+}
+
+#[tokio::test]
+async fn a_sign_in_with_grok_that_was_not_completed_leaves_nothing_behind() {
+    let named = |field: &str, value: &str| {
+        let Answer::Json(status, mut body) = device(&json!(1)) else {
+            unreachable!()
+        };
+        body[field] = value.into();
+        Answer::Json(status, body)
+    };
+    let without = |field: &str| {
+        let Answer::Json(status, mut body) = agreed("user-3") else {
+            unreachable!()
+        };
+        body.as_object_mut().unwrap().remove(field);
+        Answer::Json(status, body)
+    };
+    let at_once = || {
+        let Answer::Json(status, mut body) = device(&json!(1)) else {
+            unreachable!()
+        };
+        body["expires_in"] = json!(0);
+        Answer::Json(status, body)
+    };
+    let page = "verification_uri_complete";
+    let fine = || device(&json!(1));
+    for (code, token, problem, is_shown) in [
+        (
+            Answer::Json(403, json!({})),
+            None,
+            Problem::NotEligible,
+            false,
+        ),
+        (
+            Answer::Json(429, json!({})),
+            None,
+            Problem::RateLimited,
+            false,
+        ),
+        (
+            Answer::Json(503, json!({})),
+            None,
+            Problem::Overloaded,
+            false,
+        ),
+        (
+            Answer::Json(400, json!({})),
+            None,
+            Problem::SignInFailed,
+            false,
+        ),
+        (
+            Answer::Json(200, json!({})),
+            None,
+            Problem::SignInFailed,
+            false,
+        ),
+        (
+            named(page, "https://x.ai.example.org/"),
+            None,
+            Problem::SignInFailed,
+            false,
+        ),
+        (
+            named(page, "https://notx.ai/"),
+            None,
+            Problem::SignInFailed,
+            false,
+        ),
+        (
+            named(page, "http://accounts.x.ai/"),
+            None,
+            Problem::SignInFailed,
+            false,
+        ),
+        (
+            named("user_code", "ruf 0900 an"),
+            None,
+            Problem::SignInFailed,
+            false,
+        ),
+        (named("device_code", ""), None, Problem::SignInFailed, false),
+        (at_once(), None, Problem::SignInFailed, false),
+        (named("user_code", ""), None, Problem::SignInFailed, false),
+        (
+            fine(),
+            Some(waits("access_denied")),
+            Problem::SignInFailed,
+            true,
+        ),
+        (
+            fine(),
+            Some(Answer::Json(
+                400,
+                json!({ "error": "expired_token", "error_description": "SECRET-device is over" }),
+            )),
+            Problem::SignInFailed,
+            true,
+        ),
+        (
+            fine(),
+            Some(without("refresh_token")),
+            Problem::SignInFailed,
+            true,
+        ),
+        (
+            fine(),
+            Some(without("id_token")),
+            Problem::SignInFailed,
+            true,
+        ),
+        (
+            fine(),
+            Some(without("access_token")),
+            Problem::SignInFailed,
+            true,
+        ),
+    ] {
+        let simulated = Simulated::start().await;
+        simulated.plan(GROK_CODE, code);
+        if let Some(token) = token {
+            simulated.plan(GROK_TOKEN, token);
+        }
+        let (result, shown) = sign_in_grok(&simulated).await;
+        assert_eq!((result, shown.is_some()), (Err(problem), is_shown));
+        assert_eq!(simulated.keys.get("grok"), None);
+    }
+
+    // Nobody agrees as long as the code is valid.
+    let simulated = Simulated::start().await;
+    let Answer::Json(_, mut short) = device(&json!(1)) else {
+        unreachable!()
+    };
+    short["expires_in"] = json!(5);
+    simulated.plan(GROK_CODE, Answer::Json(200, short));
+    for _ in 0..20 {
+        simulated.plan(GROK_TOKEN, waits("authorization_pending"));
+    }
+    assert_eq!(sign_in_grok(&simulated).await.0, Err(Problem::SignInFailed));
+
+    let logged = LOGGED.lock().unwrap();
+    assert!(
+        logged
+            .iter()
+            .any(|line| line.contains("expired_token") && line.contains("[secret] is over"))
+    );
+    assert!(logged.iter().all(|line| !line.contains("SECRET-device")));
+}
+
+#[tokio::test]
+async fn a_waiting_sign_in_with_grok_can_be_cancelled() {
+    let simulated = Simulated::start().await;
+    simulated.plan(GROK_CODE, device(&json!(30)));
+    let ai = simulated.ai.clone();
+    let cancel = simulated.ai.clone();
+    let result = ai.sign_in_grok(|_| cancel.cancel_connecting()).await;
+    assert_eq!(result, Err(Problem::Cancelled));
+    assert_eq!(simulated.keys.get("grok"), None);
+}
+
+#[tokio::test]
+async fn grok_searches_calls_a_tool_and_reads_its_picture() {
+    let simulated = Simulated::connected().await;
+    let arguments = json!({ "code": long_program() }).to_string();
+    // As the real service sent them on 2027-01-02.
+    let reasoning =
+        json!({ "type": "reasoning", "id": "rs_1", "encrypted_content": "e", "summary": [] });
+    let search = json!({ "type": "web_search_call", "id": "ws_1", "action": { "type": "search", "query": "Globus" } });
+    let page = "https://www.km.bayern.de/termine";
+    let message = json!({
+        "type": "message", "id": "msg_1", "role": "assistant",
+        "content": [{ "type": "output_text", "text": "Am 2. August.", "logprobs": [], "annotations": [
+            { "type": "url_citation", "url": page, "title": page, "start_index": 0, "end_index": 0 },
+        ] }],
+    });
+    let call = json!({
+        "type": "function_call", "id": "fc_1", "call_id": "call-1", "name": "run_python", "arguments": arguments,
+    });
+    let mut finished = message.clone();
+    finished["status"] = "completed".into();
+    simulated.plan(
+        GROK,
+        stream(&[
+            json!({ "type": "response.created", "response": {} }),
+            done(&reasoning),
+            done(&search),
+            delta("Am 2. "),
+            delta("August."),
+            done(&finished),
+            done(&call),
+            completed(),
+        ]),
+    );
+    let (round, arrived) = simulated.ask(Service::Grok, &question()).await;
+    let round = round.unwrap();
+    assert_eq!(
+        (round.text.as_str(), arrived.as_str()),
+        ("Am 2. August.", "Am 2. August.")
+    );
+    assert_eq!(
+        round.sources,
+        [Source {
+            title: page.into(),
+            url: page.into()
+        }]
+    );
+    assert_eq!(round.tool_calls[0].arguments, arguments);
+    let sent = simulated.seen(GROK)[0].json();
+    assert_eq!(sent["model"], "grok-4.6");
+    assert_eq!(sent["store"], false);
+    assert_eq!(sent["prompt_cache_key"], CHAT.to_string());
+    assert_eq!(
+        sent["include"],
+        json!(["reasoning.encrypted_content", "no_inline_citations"])
+    );
+    let tools = sent["tools"].as_array().unwrap();
+    assert_eq!(tools[0], json!({ "type": "web_search" }));
+    // The service refuses tools in a namespace.
+    assert_eq!(
+        (&tools[1]["type"], &tools[1]["name"]),
+        (&json!("function"), &json!("run_python"))
+    );
+    assert_eq!(tools.len(), 2);
+
+    let result = ToolResult {
+        problem: None,
+        call: "call-1".into(),
+        tool: "run_python".into(),
+        text: "Seite 1".into(),
+        pictures: vec![Picture::new(PictureFormat::Png, b"png")],
+    };
+    let mut messages = question();
+    messages.extend([Message::Model(round), Message::ToolResult(result)]);
+    simulated.plan(GROK, whole(Service::Grok, "Fertig."));
+    simulated.ask(Service::Grok, &messages).await.0.unwrap();
+    let sent = simulated.seen(GROK)[1].json();
+    let output = json!([
+        { "type": "input_text", "text": "Seite 1" },
+        { "type": "input_image", "image_url": "data:image/png;base64,cG5n" },
+    ]);
+    assert_eq!(
+        json!(sent["input"].as_array().unwrap()[2..]),
+        json!([reasoning, search, message, call,
+            { "type": "function_call_output", "call_id": "call-1", "output": output }])
+    );
+}
+
+/// How Grok refuses: the code stands beside the text.
+fn xai(code: &str, text: &str) -> Value {
+    json!({ "code": code, "error": text })
+}
+
+#[tokio::test]
+async fn refusals_of_grok_are_told_apart() {
+    let simulated = Simulated::connected().await;
+    let invalid = "invalid-argument";
+    let old =
+        "The OAuth2 access token could not be validated. [WKE=unauthenticated:bad-credentials]";
+    for (status, body, problem) in [
+        (
+            400,
+            xai(
+                invalid,
+                "Failed to start sampling: [input_too_large] The prompt is too long",
+            ),
+            Problem::TooLong,
+        ),
+        (413, json!("too large"), Problem::TooLong),
+        (
+            404,
+            xai(
+                "not-found",
+                "The model grok-4.6 does not exist or your team does not have access to it.",
+            ),
+            Problem::ModelUnavailable,
+        ),
+        (
+            400,
+            xai(invalid, "Invalid reasoning effort."),
+            Problem::EffortUnavailable,
+        ),
+        (
+            403,
+            xai("permission-denied", "web_search is not allowed"),
+            Problem::SearchUnavailable,
+        ),
+        (
+            403,
+            xai("permission-denied", "You have run out of credits"),
+            Problem::LimitReached,
+        ),
+        (
+            429,
+            xai(
+                "resource-exhausted",
+                "Your team has used all available credits",
+            ),
+            Problem::LimitReached,
+        ),
+        (
+            429,
+            xai("resource-exhausted", "Too many requests"),
+            Problem::RateLimited,
+        ),
+        (
+            403,
+            xai("permission-denied", "Your plan has no access"),
+            Problem::NotEligible,
+        ),
+        (503, json!("down"), Problem::Overloaded),
+        (400, xai(invalid, "Something else"), Problem::Failed),
+        (422, json!({ "error": "unknown variant" }), Problem::Failed),
+    ] {
+        simulated.plan(GROK, Answer::Json(status, body.clone()));
+        let (round, _) = simulated.ask(Service::Grok, &question()).await;
+        assert_eq!(round, Err(problem), "{status} {body}");
+    }
+    let error = json!({ "type": "error", "code": invalid, "message": "[input_too_large]" });
+    simulated.plan(GROK, stream(&[error]));
+    assert_eq!(
+        simulated.ask(Service::Grok, &question()).await.0,
+        Err(Problem::TooLong)
+    );
+
+    // An old token is replaced once. When the new one is refused as well, it is not the plan.
+    let exchanges = simulated.seen(GROK_TOKEN).len();
+    for status in [401, 403] {
+        simulated.plan(GROK, Answer::Json(status, xai("permission-denied", old)));
+        simulated.plan(GROK_TOKEN, tokens(2));
+        simulated.plan(GROK, whole(Service::Grok, "Ja."));
+        simulated.ask(Service::Grok, &question()).await.0.unwrap();
+        assert_eq!(
+            simulated.seen(GROK).pop().unwrap().bearer(),
+            "Bearer access-2"
+        );
+
+        simulated.plan(GROK_TOKEN, tokens(3));
+        for _ in 0..2 {
+            simulated.plan(GROK, Answer::Json(status, xai("permission-denied", old)));
+        }
+        assert_eq!(
+            simulated.ask(Service::Grok, &question()).await.0,
+            Err(Problem::Failed)
+        );
+    }
+    assert_eq!(simulated.seen(GROK_TOKEN).len(), exchanges + 4);
+
+    // What the service said is in the log, not only its code.
+    let logged = LOGGED.lock().unwrap();
+    assert!(
+        logged
+            .iter()
+            .any(|line| line.contains("code invalid-argument")
+                && line.contains("Invalid reasoning effort."))
+    );
+}
+
+#[tokio::test]
+async fn a_sign_in_with_grok_ends_only_when_its_token_is_refused() {
+    let simulated = Simulated::start().await;
+    for status in [400, 401] {
+        simulated.keys.put("grok", &grok_entry("user-3"));
+        for (other, problem) in [
+            (403, Problem::NotEligible),
+            (429, Problem::RateLimited),
+            (503, Problem::Overloaded),
+        ] {
+            simulated.plan(GROK_TOKEN, Answer::Json(other, json!({ "error": "no" })));
+            assert_eq!(
+                simulated.ask(Service::Grok, &question()).await.0,
+                Err(problem)
+            );
+            assert!(simulated.keys.get("grok").unwrap().contains("refresh-0"));
+        }
+        simulated.plan(GROK_TOKEN, Answer::Json(status, json!({ "error": "any" })));
+        for _ in 0..2 {
+            let (round, _) = simulated.ask(Service::Grok, &question()).await;
+            assert_eq!(round, Err(Problem::SignInAgain));
+        }
+        let expired = Account::Expired {
+            email: Some("lehrkraft@example.org".into()),
+        };
+        assert_eq!(simulated.ai.accounts().await.grok, expired);
+        assert!(simulated.seen(GROK).is_empty());
+        let form = simulated.seen(GROK_TOKEN)[0].form();
+        assert_eq!(
+            (form["client_id"].as_str(), form.contains_key("resource")),
+            (GROK_CLIENT, false)
+        );
+
+        // Only the same person can go on with it. Somebody else has to disconnect first.
+        simulated.plan(GROK_CODE, device(&json!(1)));
+        simulated.plan(GROK_TOKEN, agreed("user-4"));
+        assert_eq!(sign_in_grok(&simulated).await.0, Err(Problem::OtherAccount));
+        assert_eq!(simulated.ai.accounts().await.grok, expired);
+        simulated.plan(GROK_CODE, device(&json!(1)));
+        simulated.plan(GROK_TOKEN, agreed("user-3"));
+        sign_in_grok(&simulated).await.0.unwrap();
+
+        simulated.plan(GROK_REVOKE, Answer::Json(200, json!({})));
+        assert_eq!(simulated.ai.disconnect(Service::Grok).await, Ok(true));
+        assert_eq!(
+            simulated.seen(GROK_REVOKE).pop().unwrap().form()["token"],
+            "refresh-9"
+        );
+        assert_eq!(simulated.keys.get("grok"), None);
+    }
 }

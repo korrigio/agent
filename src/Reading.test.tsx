@@ -84,6 +84,7 @@ const answers: Record<string, (given: Record<string, unknown>) => unknown> = {
   ai_accounts: () => ({
     chatGpt: { state: "connected", email: null, free: false },
     gemini: { state: "notConnected" },
+    grok: { state: "notConnected" },
     own: { state: "notConnected" },
     ownModel: null,
   }),

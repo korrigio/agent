@@ -172,14 +172,14 @@ pub(super) struct Identity {
     pub(super) email: Option<String>,
 }
 
-/// Who signed in. The ID token came directly from OpenAI over an encrypted connection a moment ago, so its signature
+/// Who signed in. `nonce`: what the address of the sign-in contained, if the service gives it back. The ID token came directly from the service over an encrypted connection a moment ago, so its signature
 /// is not checked (OpenID Connect Core 3.1.3.7), nor is its expiry, because the computer's clock can be wrong.
 /// The error names the check that failed, never a content.
 pub(super) fn identity(
     id_token: &str,
     issuer: &str,
     client_id: &str,
-    nonce: &str,
+    nonce: Option<&str>,
 ) -> Result<Identity, &'static str> {
     let claims = id_token.split('.').nth(1);
     let claims =
@@ -196,7 +196,7 @@ pub(super) fn identity(
         Err("issuer")
     } else if !for_this_app {
         Err("audience")
-    } else if text("nonce") != Some(nonce) {
+    } else if nonce.is_some() && text("nonce") != nonce {
         Err("nonce")
     } else {
         Ok(Identity {

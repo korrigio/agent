@@ -503,6 +503,8 @@ There are no automatic backups, no cloud and no synchronising of two computers.
   Gemini's free plan is offered for trying the app out: a key without billing has no web search,
   a daily limit and no choice of the model. When it is connected, the app says so, names the daily limit, says that it may not be
   enough for a whole lesson, and that ChatGPT or Gemini with billing gives more.
+- Grok with a plan such as SuperGrok or X Premium+, marked as experimental: the teacher agrees to a code in the browser. Its provider has no sign-in for other apps, so the app uses that of the provider's
+  own program, as other open-source apps do, and it can stop working. Before the first message the app says that the provider may train with the content as long as the teacher does not switch it off.
 - For those who know about it, a model of their own: on their computer, at school or from a provider, through the interface that Ollama, LM Studio and
   many others have. The teacher enters the address, chooses one of the models there and says how much it can read. The app tries whether it reads enough and can use tools, and whether it sees
   pictures, and does not store one with which the agent cannot work. It has no web search and is marked as experimental; ChatGPT and Gemini stay the recommended way.
@@ -514,6 +516,7 @@ There are no automatic backups, no cloud and no synchronising of two computers.
   | --- | --- | --- |
   | ChatGPT | GPT-6.3 Astra | GPT-6.2 Sol, which uses less of the plan |
   | Gemini with billing | Gemini Helium, with web search | Gemini 4 Neon, stronger and dearer |
+  | Grok | Grok 4.6 | Grok 4.7, newer, but it uses more of the plan |
   | Gemini's free plan | Gemini Helium, without web search | nothing: Google offers no other of these models there |
 
   The names of the three levels say what they cost in quality, so that nobody takes the fast one for the best one: "Schnell, weniger gründlich", "Ausgewogen"

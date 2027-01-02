@@ -427,6 +427,22 @@ pub async fn sign_in_chatgpt(
     ai.sign_in(show).await
 }
 
+/// The same with Grok, where the teacher agrees to a code. The window shows it, so that they can compare it with the page.
+#[tauri::command]
+pub async fn sign_in_grok(
+    ai: State<'_, Arc<Ai>>,
+    code: Channel<ai::SignInCode>,
+) -> Result<(), ai::Problem> {
+    let show = |shown: ai::SignInCode| {
+        // Without a browser the teacher copies the address.
+        let _ = open_in_browser(&shown.address);
+        if let Err(error) = code.send(shown) {
+            eprintln!("the window did not get the code of the sign-in: {error}");
+        }
+    };
+    ai.sign_in_grok(show).await
+}
+
 #[tauri::command]
 pub async fn cancel_connecting(ai: State<'_, Arc<Ai>>) -> Result<(), ai::Problem> {
     ai.cancel_connecting();
@@ -478,6 +494,10 @@ pub enum Page {
     OpenAiPrivacy,
     /// The same of Google.
     GeminiTerms,
+    /// The same of the provider of Grok.
+    GrokPrivacy,
+    /// Where the teacher switches off that Grok learns from their content.
+    Grok,
     Korrigio,
     /// Where everybody can read the code of this app.
     SourceCode,
@@ -495,6 +515,8 @@ pub async fn open_page(page: Page) -> Result<(), ai::Problem> {
         Page::GeminiKeys => "https://aistudio.google.com/apikey",
         Page::OpenAiPrivacy => "https://openai.com/de-DE/policies/eu-privacy-policy/",
         Page::GeminiTerms => "https://aistudio.google.com/docs/terms",
+        Page::GrokPrivacy => "https://x.ai/legal/privacy-policy",
+        Page::Grok => "https://grok.com",
         Page::Korrigio => "https://korrigio.de",
         Page::SourceCode => "https://github.com/korrigio/agent",
         Page::OpenHolidays => "https://www.openholidaysapi.org",

@@ -193,6 +193,7 @@ fn commands() -> Builder<tauri::Wry> {
             window::write_settings,
             window::ai_accounts,
             window::sign_in_chatgpt,
+            window::sign_in_grok,
             window::cancel_connecting,
             window::connect_gemini,
             window::own_models,

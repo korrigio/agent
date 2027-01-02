@@ -10,6 +10,8 @@ export const MODELS: Record<Model, { service: Service; name: string; about: stri
   },
   helium: { service: "gemini", name: "Gemini Helium", about: "Empfohlen" },
   neon: { service: "gemini", name: "Gemini 4 Neon", about: "Stärker, kostet aber mehr" },
+  grok46: { service: "grok", name: "Grok 4.6", about: "Empfohlen" },
+  grok47: { service: "grok", name: "Grok 4.7", about: "Neuer, verbraucht meist mehr" },
   own: { service: "own", name: "Eigenes Modell", about: "Experimentell" },
 };
 

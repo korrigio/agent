@@ -73,6 +73,8 @@ export const commands = {
 	 * on Linux nobody learns whether a browser has opened.
 	 */
 	signInChatgpt: (address: Channel<string>, options?: InvokeOptions) => typedError<null, AiProblem>(__TAURI_INVOKE("sign_in_chatgpt", { address }, options)),
+	/** The same with Grok, where the teacher agrees to a code. The window shows it, so that they can compare it with the page. */
+	signInGrok: (code: Channel<SignInCode>, options?: InvokeOptions) => typedError<null, AiProblem>(__TAURI_INVOKE("sign_in_grok", { code }, options)),
 	cancelConnecting: (options?: InvokeOptions) => typedError<null, AiProblem>(__TAURI_INVOKE("cancel_connecting", undefined, options)),
 	connectGemini: (key: string, options?: InvokeOptions) => typedError<Account_Serialize, AiProblem>(__TAURI_INVOKE("connect_gemini", { key }, options)),
 	/** The names of the models on a server of the teacher. */
@@ -388,6 +390,7 @@ export type Accounts = Accounts_Serialize | Accounts_Deserialize;
 export type Accounts_Deserialize = {
 	chatGpt: Account_Deserialize,
 	gemini: Account_Deserialize,
+	grok: Account_Deserialize,
 	own: Account_Deserialize,
 	/**  Which model that is, when it is connected. */
 	ownModel?: OwnModel | null,
@@ -396,6 +399,7 @@ export type Accounts_Deserialize = {
 export type Accounts_Serialize = {
 	chatGpt: Account_Serialize,
 	gemini: Account_Serialize,
+	grok: Account_Serialize,
 	own: Account_Serialize,
 	/**  Which model that is, when it is connected. */
 	ownModel: OwnModel | null,
@@ -433,7 +437,7 @@ export type AiProblem =
  *  at all.
  */
 "billingNeeded" |
-/**  This ChatGPT account may not be used from other apps. */
+/**  This account may not be used from other apps. */
 "notEligible" | "signInAgain" | "signInFailed" |
 /**  Somebody else signed in than the one whose sign-in expired. */
 "otherAccount" | "notConnected" | "noBrowser" | "modelUnavailable" |
@@ -1739,7 +1743,7 @@ export type MissingFolder = {
 /**  The models that the teacher can choose. `src/models.ts` has their names and says what speaks for each of them. */
 export type Model = "astra" | "sol" | "helium" |
 /**  Only with billing. */
-"neon" |
+"neon" | "grok46" | "grok47" |
 /**  Which one it is says the connection. */
 "own";
 
@@ -1955,7 +1959,11 @@ export type Page = "chatGptUsage" | "geminiUsage" | "geminiKeys" |
 /**  What OpenAI does with the teacher's content, in its own words. */
 "openAiPrivacy" |
 /**  The same of Google. */
-"geminiTerms" | "korrigio" |
+"geminiTerms" |
+/**  The same of the provider of Grok. */
+"grokPrivacy" |
+/**  Where the teacher switches off that Grok learns from their content. */
+"grok" | "korrigio" |
 /**  Where everybody can read the code of this app. */
 "sourceCode" |
 /**  Where the holidays come from. */
@@ -2400,6 +2408,8 @@ export type SequenceState =
 "past" | "current" | "coming";
 
 export type Service = "chatGpt" | "gemini" |
+/**  Experimental. */
+"grok" |
 /**  The one model that the teacher has connected with its address. */
 "own";
 
@@ -2492,6 +2502,13 @@ export type Side = {
 	/**  Counted from 1. */
 	page: number,
 	size: [number, number],
+};
+
+/**  What the teacher needs to agree in the browser. */
+export type SignInCode = {
+	/**  The page shows it as well, so that the teacher can compare them. */
+	code: string,
+	address: string,
 };
 
 /**  Where the teacher stands with one lesson or exam. */

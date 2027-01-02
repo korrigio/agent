@@ -10,6 +10,7 @@ import {
   type OwnServer,
   type Page,
   type Service,
+  type SignInCode,
 } from "./bindings.ts";
 import { AboutOwnModel, OwnModelForm, OwnModelInUse } from "./OwnModel.tsx";
 import { ask, explainAi, openPage } from "./problems.ts";
@@ -17,6 +18,7 @@ import { ask, explainAi, openPage } from "./problems.ts";
 export const NAMES: Record<Service, string> = {
   chatGpt: "ChatGPT",
   gemini: "Google Gemini",
+  grok: "Grok",
   own: "Eigenes Modell",
 };
 
@@ -32,11 +34,29 @@ export const WITH: Record<Service, string> = { ...NAMES, own: "deinem eigenen Mo
 export const USAGE: Record<Service, Page | null> = {
   chatGpt: "chatGptUsage",
   gemini: "geminiUsage",
+  grok: null,
   own: null,
 };
 
 /** What the teacher reads below one service. */
 type Message = { service: Service; text: string; settings?: boolean };
+
+/** A sign-in that waits for the browser. Only Grok has a code. */
+type SignIn = { service: Service; address: string | null; code?: string };
+
+/** After the service did not confirm that the sign-in has ended there as well. Grok shows nowhere which apps are signed in. */
+const NOT_CONFIRMED: Partial<Record<Service, Omit<Message, "service">>> = {
+  chatGpt: {
+    text: "Hier ist ChatGPT getrennt, aber OpenAI hat das nicht bestätigt. Entferne " +
+      "Korrigio Agent auch in den Einstellungen von ChatGPT.",
+    settings: true,
+  },
+  grok: {
+    text:
+      "Hier ist Grok getrennt, aber der Anbieter hat das nicht bestätigt. Vielleicht gilt die " +
+      "Anmeldung dort noch eine Zeit lang.",
+  },
+};
 
 /** The accounts as the app knows them, and how to read them again. */
 export function useAccounts() {
@@ -100,8 +120,7 @@ export function Connect(props: AccountsProps) {
 export function Accounts({ accounts, problem, onChange, onConnected }: AccountsProps) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<Message | null>(null);
-  /** The address of the sign-in, as long as the app waits for the browser. */
-  const [signIn, setSignIn] = useState<{ address: string | null } | null>(null);
+  const [signIn, setSignIn] = useState<SignIn | null>(null);
   const [key, setKey] = useState("");
 
   async function run(service: Service, action: () => Promise<Omit<Message, "service"> | null>) {
@@ -116,7 +135,10 @@ export function Accounts({ accounts, problem, onChange, onConnected }: AccountsP
   const connect = async (
     service: Service,
     command: () => ReturnType<
-      typeof commands.connectGemini | typeof commands.signInChatgpt | typeof commands.connectOwn
+      | typeof commands.connectGemini
+      | typeof commands.signInChatgpt
+      | typeof commands.signInGrok
+      | typeof commands.connectOwn
     >,
   ) => {
     let isNew = false;
@@ -134,9 +156,16 @@ export function Accounts({ accounts, problem, onChange, onConnected }: AccountsP
   };
 
   const signInWithChatGpt = async () => {
-    setSignIn({ address: null });
-    const channel = new Channel<string>((address) => setSignIn({ address }));
+    setSignIn({ service: "chatGpt", address: null });
+    const channel = new Channel<string>((address) => setSignIn({ service: "chatGpt", address }));
     await connect("chatGpt", () => commands.signInChatgpt(channel));
+    setSignIn(null);
+  };
+
+  const signInWithGrok = async () => {
+    setSignIn({ service: "grok", address: null });
+    const channel = new Channel<SignInCode>((shown) => setSignIn({ service: "grok", ...shown }));
+    await connect("grok", () => commands.signInGrok(channel));
     setSignIn(null);
   };
 
@@ -152,10 +181,7 @@ export function Accounts({ accounts, problem, onChange, onConnected }: AccountsP
     run(service, async () => {
       const result = await ask(commands.disconnectAi(service), explainAi);
       if ("message" in result) return { text: result.message };
-      if (result.data) return null;
-      const text = "Hier ist ChatGPT getrennt, aber OpenAI hat das nicht bestätigt. Entferne " +
-        "Korrigio Agent auch in den Einstellungen von ChatGPT.";
-      return { text, settings: true };
+      return result.data ? null : NOT_CONFIRMED[service] ?? null;
     });
 
   const open = async (service: Service, page: Page) => {
@@ -203,29 +229,18 @@ export function Accounts({ accounts, problem, onChange, onConnected }: AccountsP
       {problem && <p role="alert">{problem}</p>}
       <p>
         Korrigio Agent arbeitet mit ChatGPT oder mit Google Gemini. Ein Zugang reicht. Du kannst
-        auch ein eigenes Modell verbinden.
+        auch Grok oder ein eigenes Modell verbinden. Beides ist experimentell.
       </p>
       {card(
         "chatGpt",
-        signIn
+        signIn?.service === "chatGpt"
           ? (
-            <>
+            <WaitForBrowser address={signIn.address}>
               <p role="status">
                 Melde dich im Browser an und erlaube Korrigio Agent, dein Abo zu nutzen. Danach geht
                 es hier weiter.
               </p>
-              {signIn.address && (
-                <label>
-                  Kein Browser offen? Kopiere diese Adresse in deinen Browser.
-                  <input
-                    readOnly
-                    value={signIn.address}
-                    onFocus={(event) => event.target.select()}
-                  />
-                </label>
-              )}
-              <button type="button" onClick={() => commands.cancelConnecting()}>Abbrechen</button>
-            </>
+            </WaitForBrowser>
           )
           : (
             <>
@@ -275,6 +290,39 @@ export function Accounts({ accounts, problem, onChange, onConnected }: AccountsP
         </form>,
       )}
       {card(
+        "grok",
+        signIn?.service === "grok"
+          ? (
+            <WaitForBrowser address={signIn.address}>
+              <p role="status">
+                Melde dich im Browser bei Grok an und erlaube den Zugriff. Auf der Seite steht „Grok
+                Build“, so heißt das Programm des Anbieters. Danach geht es hier weiter.
+              </p>
+              {signIn.code && (
+                <p>
+                  Dein Code: <strong className="sign-in-code">{signIn.code}</strong>{" "}
+                  Erlaube den Zugriff nur, wenn im Browser derselbe steht.
+                </p>
+              )}
+            </WaitForBrowser>
+          )
+          : (
+            <>
+              <p>
+                Du nutzt dein eigenes Grok-Konto. Dafür brauchst du ein bezahltes Abo, zum Beispiel
+                SuperGrok oder X Premium+.
+              </p>
+              <p>
+                Das ist experimentell: Der Anbieter hat diese App nicht eigens zugelassen, und die
+                Verbindung kann jederzeit ausfallen.
+              </p>
+              <button type="button" onClick={signInWithGrok} disabled={busy}>
+                <LogIn />Weiter mit Grok
+              </button>
+            </>
+          ),
+      )}
+      {card(
         "own",
         <details>
           <summary>Eigenes Modell einrichten</summary>
@@ -282,6 +330,26 @@ export function Accounts({ accounts, problem, onChange, onConnected }: AccountsP
         </details>,
         accounts.ownModel && <OwnModelInUse own={accounts.ownModel} />,
       )}
+    </>
+  );
+}
+
+/** Stands in the place of the button as long as the teacher has to do something in the browser. */
+function WaitForBrowser({ address, children }: {
+  /** Nothing until the sign-in has begun. */
+  address: string | null;
+  children: ReactNode;
+}) {
+  return (
+    <>
+      {children}
+      {address && (
+        <label>
+          Kein Browser offen? Kopiere diese Adresse in deinen Browser.
+          <input readOnly value={address} onFocus={(event) => event.target.select()} />
+        </label>
+      )}
+      <button type="button" onClick={() => commands.cancelConnecting()}>Abbrechen</button>
     </>
   );
 }
@@ -362,6 +430,29 @@ function State({ account, busy, whenNotConnected, details, onShowUsage, onDiscon
   }
 }
 
+/** What the teacher has to know about Grok. Its terms were read on 2027-01-02. */
+function AboutGrok() {
+  const [problem, setProblem] = useState<string | null>(null);
+  return (
+    <>
+      <p>
+        Der Agent verbraucht dabei dein Grok-Abo. Die Verbindung ist experimentell und kann
+        jederzeit ausfallen.
+      </p>
+      <p>
+        Der Anbieter darf mit deinen Inhalten seine KI trainieren, solange du das nicht
+        ausschaltest. Den Schalter findest du auf grok.com in den Einstellungen unter „Data“, er
+        heißt „Improve the Model“. Ob er auch für andere Apps gilt, sagt der Anbieter nicht. In
+        seinen Bedingungen lässt er sich außerdem weitreichende Rechte an deinen Inhalten geben.
+      </p>
+      <button type="button" onClick={async () => setProblem(await openPage("grok"))}>
+        <ExternalLink />grok.com öffnen
+      </button>
+      {problem && <p role="alert">{problem}</p>}
+    </>
+  );
+}
+
 /** Says once where the teacher's content goes. */
 export function Notice({ service, free, own, onRead, onCancel }: {
   service: Service;
@@ -373,7 +464,12 @@ export function Notice({ service, free, own, onRead, onCancel }: {
   onCancel?: () => void;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
-  const receiver = { chatGpt: "OpenAI", gemini: "Google", own: own?.address ?? "deinen Server" };
+  const receiver: Record<Service, string> = {
+    chatGpt: "OpenAI",
+    gemini: "Google",
+    grok: "SpaceXSI, den Anbieter von Grok",
+    own: own?.address ?? "deinen Server",
+  };
   // It comes in place of what the teacher just used, and is read from its beginning.
   useEffect(() => heading.current?.focus(), []);
   return (
@@ -404,6 +500,8 @@ export function Notice({ service, free, own, onRead, onCancel }: {
         )
         : service === "own"
         ? own && <AboutOwnModel own={own} />
+        : service === "grok"
+        ? <AboutGrok />
         : (
           <p>
             {service === "chatGpt"
@@ -411,7 +509,7 @@ export function Notice({ service, free, own, onRead, onCancel }: {
               : "Google berechnet dir, was der Agent verbraucht."}
           </p>
         )}
-      <p>Sucht er freie Bilder, gehen die Suchwörter an Wikimedia Commons.</p>
+      <p>Sucht der Agent freie Bilder, gehen die Suchwörter an Wikimedia Commons.</p>
       <div className="actions">
         <button type="button" className="primary" onClick={onRead}>
           Verstanden

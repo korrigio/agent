@@ -13,6 +13,7 @@ import { explainAi } from "./problems.ts";
 
 const NONE: Account = { state: "notConnected" };
 const CHATGPT: Account = { state: "connected", email: "lehrkraft@example.org", free: false };
+const GROK: Account = { state: "connected", email: "abo@example.org", free: false };
 const GEMINI: Account = { state: "connected", email: null, free: false };
 const FREE: Account = { ...GEMINI, free: true };
 
@@ -21,6 +22,7 @@ type Command =
   | "own_models"
   | "connect_own"
   | "sign_in_chatgpt"
+  | "sign_in_grok"
   | "connect_gemini"
   | "disconnect_ai"
   | "open_page";
@@ -32,7 +34,7 @@ let noticed: Service[];
 const fail = (problem: AiProblem) => () => Promise.reject(problem);
 
 beforeEach(() => {
-  accounts = { chatGpt: NONE, gemini: NONE, own: NONE, ownModel: null };
+  accounts = { chatGpt: NONE, gemini: NONE, grok: NONE, own: NONE, ownModel: null };
   calls = [];
   answers = {};
   noticed = [];
@@ -200,6 +202,66 @@ test("waits for the browser, shows the address and can be cancelled", async () =
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
+test("signs in with Grok with a code and says what the provider may do with the content", async () => {
+  let finish: (problem: AiProblem) => void = () => {};
+  answers.sign_in_grok = () => new Promise((_, reject) => finish = reject);
+  show();
+  await heading("Verbinde eine KI");
+  expect(card("Grok").getByText(/Das ist experimentell/)).toBeDefined();
+  click("Weiter mit Grok");
+  const { code } = called("sign_in_grok")[0][1] as { code: { id: number } };
+  const { __TAURI_INTERNALS__: tauri } = globalThis as unknown as {
+    __TAURI_INTERNALS__: { runCallback: (id: number, data: unknown) => void };
+  };
+  const address = "https://accounts.x.ai/oauth2/device?user_code=4FAN-GG6W";
+  tauri.runCallback(code.id, { index: 0, message: { code: "4FAN-GG6W", address } });
+  expect(await card("Grok").findByText("4FAN-GG6W")).toBeDefined();
+  expect(card("Grok").getByLabelText<HTMLInputElement>(/Kein Browser offen/).value).toBe(address);
+  // Only this service waits.
+  expect(card("ChatGPT").getByRole("button", { name: "Weiter mit ChatGPT" })).toBeDefined();
+  click("Abbrechen");
+  expect(called("cancel_connecting")).toHaveLength(1);
+  finish("cancelled");
+  await screen.findByRole("button", { name: "Weiter mit Grok" });
+  expect(screen.queryByRole("alert")).toBeNull();
+
+  answers.sign_in_grok = () => {
+    accounts.grok = GROK;
+    return null;
+  };
+  click("Weiter mit Grok");
+  await heading("Grok ist verbunden");
+  const notice = screen.getByRole("region", { name: "Hinweis" }).textContent;
+  expect(notice).toMatch(
+    /geht an SpaceXSI, den Anbieter von Grok: deine Nachrichten.*Suchanfragen im Internet/,
+  );
+  expect(notice).toMatch(/trainieren, solange du das nicht ausschaltest.*„Improve the Model“/);
+  click("grok.com öffnen");
+  await vi.waitFor(() => expect(called("open_page").at(-1)?.[1]).toEqual({ page: "grok" }));
+  click("Verstanden");
+  await heading("Was möchtest du vorbereiten?");
+  // A new teacher begins with the recommended model and its level.
+  expect(screen.getByRole("button", { name: /^Modell und Gründlichkeit/ }).textContent).toBe(
+    "Grok 4.6 · Ausgewogen",
+  );
+  expect(screen.getByText(/^Dieser Chat nutzt dein Grok-Abo/)).toBeDefined();
+  expect(screen.queryByRole("button", { name: "Verbrauch ansehen" })).toBeNull();
+});
+
+test("says when the end of the sign-in with Grok was not confirmed, without the settings of ChatGPT", async () => {
+  accounts = { chatGpt: CHATGPT, gemini: NONE, grok: GROK, own: NONE, ownModel: null };
+  await showSettings();
+  answers.disconnect_ai = () => {
+    accounts.grok = NONE;
+    return false;
+  };
+  fireEvent.click(card("Grok").getByRole("button", { name: "Trennen" }));
+  expect(await message()).toContain(
+    "Hier ist Grok getrennt, aber der Anbieter hat das nicht bestätigt",
+  );
+  expect(screen.queryByRole("button", { name: "Einstellungen öffnen" })).toBeNull();
+});
+
 test("explains why a sign-in failed", async () => {
   answers.sign_in_chatgpt = fail("notEligible");
   show();
@@ -223,7 +285,7 @@ test("offers a new sign-in when the old one has expired, without the notice", as
 });
 
 test("disconnects and says when OpenAI did not confirm it", async () => {
-  accounts = { chatGpt: CHATGPT, gemini: GEMINI, own: NONE, ownModel: null };
+  accounts = { chatGpt: CHATGPT, gemini: GEMINI, grok: NONE, own: NONE, ownModel: null };
   await showSettings();
   for (const name of ["ChatGPT", "Google Gemini"]) {
     fireEvent.click(card(name).getByRole("button", { name: "Verbrauch ansehen" }));
@@ -254,7 +316,13 @@ test("disconnects and says when OpenAI did not confirm it", async () => {
 });
 
 test("never shows an unreadable key store as no account", async () => {
-  accounts = { chatGpt: { state: "unreadable" }, gemini: NONE, own: NONE, ownModel: null };
+  accounts = {
+    chatGpt: { state: "unreadable" },
+    gemini: NONE,
+    grok: NONE,
+    own: NONE,
+    ownModel: null,
+  };
   show();
   await heading("Verbinde eine KI");
   expect(card("ChatGPT").getByText(/lässt sich nicht lesen/)).toBeDefined();

@@ -5,9 +5,12 @@
 mod chat;
 mod chatgpt;
 mod gemini;
+mod grok;
 mod http;
 mod marks;
 mod own;
+mod responses;
+mod session;
 mod sign_in;
 mod sse;
 #[cfg(test)]
@@ -25,6 +28,8 @@ pub use chat::{
 };
 use chatgpt::ChatGpt;
 use gemini::Gemini;
+use grok::Grok;
+pub use grok::SignInCode;
 use http::{Http, Limits};
 pub(crate) use marks::without_marks;
 use own::Own;
@@ -37,6 +42,8 @@ use crate::key_store::{self, KeyStore, Keys};
 pub enum Service {
     ChatGpt,
     Gemini,
+    /// Experimental.
+    Grok,
     /// The one model that the teacher has connected with its address.
     Own,
 }
@@ -50,6 +57,8 @@ pub enum Model {
     Helium,
     /// Only with billing.
     Neon,
+    Grok46,
+    Grok47,
     /// Which one it is says the connection.
     Own,
 }
@@ -59,6 +68,7 @@ impl Model {
         match self {
             Self::Astra | Self::Sol => Service::ChatGpt,
             Self::Helium | Self::Neon => Service::Gemini,
+            Self::Grok46 | Self::Grok47 => Service::Grok,
             Self::Own => Service::Own,
         }
     }
@@ -70,6 +80,8 @@ impl Model {
             Self::Sol => "gpt-6.2-sol",
             Self::Helium => "gemini-helium",
             Self::Neon => "gemini-4-neon",
+            Self::Grok46 => "grok-4.6",
+            Self::Grok47 => "grok-4.7",
             Self::Own => "own",
         }
     }
@@ -85,7 +97,7 @@ pub enum Effort {
 }
 
 impl Effort {
-    /// The same words for ChatGPT and Gemini. An own model is not told.
+    /// The same words for ChatGPT, Gemini and Grok. An own model is not told.
     fn level(self) -> &'static str {
         match self {
             Self::Fast => "low",
@@ -118,6 +130,7 @@ impl Choice {
             model: match service {
                 Service::ChatGpt => Model::Astra,
                 Service::Gemini => Model::Helium,
+                Service::Grok => Model::Grok46,
                 Service::Own => Model::Own,
             },
             effort: Effort::Balanced,
@@ -150,7 +163,7 @@ pub enum Problem {
     /// The key belongs to an account without billing. The free plan does not have the model, or does not work with the key
     /// at all.
     BillingNeeded,
-    /// This ChatGPT account may not be used from other apps.
+    /// This account may not be used from other apps.
     NotEligible,
     SignInAgain,
     SignInFailed,
@@ -203,6 +216,7 @@ pub enum Account {
 pub struct Accounts {
     chat_gpt: Account,
     gemini: Account,
+    grok: Account,
     own: Account,
     /// Which model that is, when it is connected.
     own_model: Option<OwnModel>,
@@ -211,6 +225,7 @@ pub struct Accounts {
 pub struct Ai {
     chatgpt: ChatGpt,
     gemini: Gemini,
+    grok: Grok,
     own: Own,
     /// Ends the sign-in that is waiting for the browser, or the trial of an own model.
     signing_in: Mutex<CancellationToken>,
@@ -221,6 +236,7 @@ pub struct Ai {
 struct Endpoints {
     chatgpt: chatgpt::Endpoints,
     gemini: String,
+    grok: grok::Endpoints,
 }
 
 impl Default for Endpoints {
@@ -228,6 +244,7 @@ impl Default for Endpoints {
         Self {
             chatgpt: chatgpt::Endpoints::default(),
             gemini: "https://generativelanguage.googleapis.com/v1beta".into(),
+            grok: grok::Endpoints::default(),
         }
     }
 }
@@ -238,6 +255,7 @@ impl Endpoints {
         Self {
             chatgpt: chatgpt::Endpoints::at(origin),
             gemini: origin.into(),
+            grok: grok::Endpoints::at(origin),
         }
     }
 }
@@ -247,7 +265,7 @@ impl Ai {
         Self::with(Arc::new(keys), Endpoints::default(), Limits::default())
     }
 
-    /// For tests: both services are simulated at this address.
+    /// For tests: all services are simulated at this address.
     pub fn simulated(keys: impl KeyStore, origin: &str) -> Self {
         Self::with(Arc::new(keys), Endpoints::at(origin), Limits::default())
     }
@@ -262,6 +280,7 @@ impl Ai {
         let keys = Keys(keys);
         Self {
             chatgpt: ChatGpt::new(http.clone(), endpoints.chatgpt, keys.clone()),
+            grok: Grok::new(http.clone(), endpoints.grok, keys.clone()),
             gemini: Gemini {
                 http,
                 api: endpoints.gemini,
@@ -280,6 +299,7 @@ impl Ai {
         Accounts {
             chat_gpt: self.chatgpt.account().await,
             gemini: self.gemini.account().await,
+            grok: self.grok.account().await,
             own,
             own_model,
         }
@@ -290,6 +310,13 @@ impl Ai {
         let cancellation = CancellationToken::new();
         self.replace_sign_in(cancellation.clone());
         self.chatgpt.sign_in(show, &cancellation).await
+    }
+
+    /// Signs in with Grok. `show` gets the code and the page on which the teacher agrees. Ends a sign-in that is still waiting.
+    pub async fn sign_in_grok(&self, show: impl FnOnce(SignInCode)) -> Result<(), Problem> {
+        let cancellation = CancellationToken::new();
+        self.replace_sign_in(cancellation.clone());
+        self.grok.sign_in(show, &cancellation).await
     }
 
     pub fn cancel_connecting(&self) {
@@ -331,7 +358,7 @@ impl Ai {
     /// How many tokens this model can read, if the app does not know it by itself.
     pub async fn context(&self, model: Model) -> Result<Option<u32>, Problem> {
         match model.service() {
-            Service::ChatGpt | Service::Gemini => Ok(None),
+            Service::ChatGpt | Service::Gemini | Service::Grok => Ok(None),
             Service::Own => self.own.context().await.map(Some),
         }
     }
@@ -341,6 +368,7 @@ impl Ai {
         match service {
             Service::ChatGpt => self.chatgpt.disconnect().await,
             Service::Gemini => self.gemini.disconnect().await.map(|()| true),
+            Service::Grok => self.grok.disconnect().await,
             Service::Own => self.own.disconnect().await.map(|()| true),
         }
     }
@@ -356,6 +384,7 @@ impl Ai {
         match request.choice.model.service() {
             Service::ChatGpt => self.chatgpt.round(request, on_text, cancellation).await,
             Service::Gemini => self.gemini.round(request, on_text, cancellation).await,
+            Service::Grok => self.grok.round(request, on_text, cancellation).await,
             Service::Own => self.own.round(request, on_text, cancellation).await,
         }
     }

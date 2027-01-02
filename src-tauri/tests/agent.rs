@@ -48,7 +48,7 @@ fn timetable_link() -> String {
     format!("https://untis.test/ics?token={}", ACCESS[2])
 }
 
-/// Both accounts, Gemini's with this plan.
+/// All accounts, Gemini's with this plan.
 struct Keys {
     free: bool,
     /// Where the own model is.
@@ -57,10 +57,10 @@ struct Keys {
 
 impl KeyStore for Keys {
     fn read(&self, name: &str) -> Result<Option<Vec<u8>>, Refused> {
-        let chatgpt =
+        let signed_in =
             json!({ "client_id": "c", "subject": "s", "email": null, "refresh_token": ACCESS[0] });
         Ok(match name {
-            "chatgpt" => Some(chatgpt.to_string().into()),
+            "chatgpt" | "grok" => Some(signed_in.to_string().into()),
             "gemini" => Some(
                 json!({ "key": ACCESS[1], "free": self.free })
                     .to_string()
@@ -231,7 +231,7 @@ fn gemini(parts: Value, reason: &str, tokens: u64) -> String {
     }))
 }
 
-/// The same reply in the format of either service.
+/// The same reply in the format of Gemini, or in that of ChatGPT and Grok.
 fn write(reply: Reply, is_gemini: bool, number: usize, tokens: u64) -> Response {
     let completed = |items: Vec<Value>| {
         let items = items.into_iter();
@@ -392,7 +392,7 @@ async fn answer(
 ) -> Response {
     let is_gemini = uri.path().starts_with("/models/");
     let is_own = uri.path() == "/v1/chat/completions";
-    if uri.path() == "/token" {
+    if matches!(uri.path(), "/token" | "/grok/token") {
         return json!({ "access_token": "a", "expires_in": 3600 })
             .to_string()
             .into_response();
@@ -404,7 +404,8 @@ async fn answer(
             None => StatusCode::NOT_FOUND.into_response(),
         };
     }
-    if !is_gemini && !is_own && uri.path() != "/responses" {
+    let is_responses = matches!(uri.path(), "/responses" | "/grok/responses");
+    if !is_gemini && !is_own && !is_responses {
         script.others.lock().unwrap().push(uri.to_string());
         let response = commons(&uri);
         if uri.path().starts_with("/pictures/") {
@@ -907,7 +908,7 @@ fn below(path: &str) -> &str {
     path.strip_prefix("8b/").unwrap()
 }
 
-/// The whole way of a lesson, with both services.
+/// The whole way of a lesson, with every service that everybody can connect.
 async fn creates_a_lesson(service: Service) {
     let make = |title: &str| {
         python(&format!(
@@ -963,9 +964,9 @@ print([slide.shapes.title.text for slide in Presentation("8b/Globus/Längengrade
     let requests = world.requests();
     assert_eq!(requests.len(), 10);
     let instructions = match service {
-        Service::Own => unreachable!("only the two services are simulated"),
+        Service::Own => unreachable!("it has tests of its own"),
         Service::Gemini => "/systemInstruction/parts/0/text",
-        Service::ChatGpt => "/input/0/content",
+        Service::ChatGpt | Service::Grok => "/input/0/content",
     };
     for request in &requests {
         let text = request.pointer(instructions).unwrap().as_str().unwrap();
@@ -974,9 +975,9 @@ print([slide.shapes.title.text for slide in Presentation("8b/Globus/Längengrade
     }
     // The model really gets the pages: two slides and one page, before and after the correction.
     let picture = match service {
-        Service::Own => unreachable!("only the two services are simulated"),
+        Service::Own => unreachable!("it has tests of its own"),
         Service::Gemini => "inlineData",
-        Service::ChatGpt => "input_image",
+        Service::ChatGpt | Service::Grok => "input_image",
     };
     let pictures = |request: usize| requests[request].to_string().matches(picture).count();
     assert_eq!([3, 4, 6, 7, 8].map(pictures), [0, 3, 3, 5, 6]);
@@ -997,6 +998,11 @@ async fn creates_checks_corrects_and_saves_a_lesson_with_gemini() {
 #[tokio::test]
 async fn creates_checks_corrects_and_saves_a_lesson_with_chatgpt() {
     creates_a_lesson(Service::ChatGpt).await;
+}
+
+#[tokio::test]
+async fn creates_checks_corrects_and_saves_a_lesson_with_grok() {
+    creates_a_lesson(Service::Grok).await;
 }
 
 /// The instructions want the agent to add up the points in the finished files. Here it can: in the solutions of group B the total
@@ -5182,9 +5188,9 @@ async fn names_groups_of_people_as_the_teacher_has_set_it() {
         world.finish("Los.").await;
         let request = world.requests().pop().unwrap();
         let place = match world.choice.model.service() {
-            Service::Own => unreachable!("only the two services are simulated"),
+            Service::Own => unreachable!("it has tests of its own"),
             Service::Gemini => "/systemInstruction/parts/0/text",
-            Service::ChatGpt => "/input/0/content",
+            Service::ChatGpt | Service::Grok => "/input/0/content",
         };
         let instructions = request.pointer(place).unwrap().as_str().unwrap();
         let found = WORDINGS.map(|one| instructions.contains(one));
@@ -5319,8 +5325,8 @@ async fn chats_from_before_the_choice_go_on_with_the_recommended_model() {
         assert_eq!(world.finish("Weiter.").await.items.len(), 5);
         let request = world.requests().pop().unwrap();
         let steps = match service {
-            Service::Own => unreachable!("only the two services are simulated"),
-            Service::ChatGpt => request["input"].as_array().unwrap().len() - 1,
+            Service::Own => unreachable!("it has tests of its own"),
+            Service::ChatGpt | Service::Grok => request["input"].as_array().unwrap().len() - 1,
             Service::Gemini => request["contents"].as_array().unwrap().len(),
         };
         assert_eq!(steps, 5, "{request}");
@@ -5763,9 +5769,9 @@ fn place(version: &str, page: u32, [left, top, width, height]: [u32; 4]) -> Mark
 fn last_said(world: &World, service: Service) -> (Vec<String>, Vec<String>) {
     let request = world.requests().pop().unwrap();
     let (messages, parts) = match service {
-        Service::Own => unreachable!("only the two services are simulated"),
+        Service::Own => unreachable!("it has tests of its own"),
         Service::Gemini => ("contents", "parts"),
-        Service::ChatGpt => ("input", "content"),
+        Service::ChatGpt | Service::Grok => ("input", "content"),
     };
     let messages = request[messages].as_array().unwrap();
     let is_said = |message: &&Value| message["role"] == "user" && message[parts].is_array();
@@ -6490,9 +6496,9 @@ async fn works_with_added_files(service: Service, has_class: bool) {
         assert!(first.contains(expected), "{expected}: {first}");
     }
     let sent = match service {
-        Service::Own => unreachable!("only the two services are simulated"),
+        Service::Own => unreachable!("it has tests of its own"),
         Service::Gemini => "inlineData",
-        Service::ChatGpt => "input_image",
+        Service::ChatGpt | Service::Grok => "input_image",
     };
     assert_eq!(first.matches(sent).count(), 1);
     let last = world.requests().pop().unwrap().to_string();

@@ -217,7 +217,7 @@ beforeEach(() => {
   chats = [];
   watching = null;
   more = [];
-  accounts = { chatGpt: CONNECTED, gemini: NONE, own: NONE, ownModel: null };
+  accounts = { chatGpt: CONNECTED, gemini: NONE, grok: NONE, own: NONE, ownModel: null };
   // jsdom has no layout to scroll in. Newer browsers return a promise here.
   Element.prototype.scrollIntoView = () => Promise.resolve();
   answers = {
@@ -490,7 +490,7 @@ const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>("b
 const WELCOME = { name: "Willkommen bei Korrigio Agent" };
 
 test("the first start explains the app and leads to the first class", async () => {
-  accounts = { chatGpt: NONE, gemini: NONE, own: NONE, ownModel: null };
+  accounts = { chatGpt: NONE, gemini: NONE, grok: NONE, own: NONE, ownModel: null };
   answers.read_settings = () => FIRST_START;
   answers.list_classes = () => [];
   answers.list_files = () => ({ ...listing, name: "Unterricht 8b" });
@@ -708,7 +708,7 @@ test("a talk about a class begins on the page of its memory", async () => {
 });
 
 test("the first start with a class only asks for an AI", async () => {
-  accounts = { chatGpt: NONE, gemini: NONE, own: NONE, ownModel: null };
+  accounts = { chatGpt: NONE, gemini: NONE, grok: NONE, own: NONE, ownModel: null };
   answers.read_settings = () => FIRST_START;
   render(<App />);
   await screen.findByRole("heading", WELCOME);
@@ -719,7 +719,7 @@ test("the first start with a class only asks for an AI", async () => {
 
 test("somebody who used the app before is not introduced to it", async () => {
   chats = [chat(1, { class: null })];
-  accounts = { chatGpt: NONE, gemini: NONE, own: NONE, ownModel: null };
+  accounts = { chatGpt: NONE, gemini: NONE, grok: NONE, own: NONE, ownModel: null };
   answers.read_settings = () => FIRST_START;
   answers.list_classes = () => [];
   render(<App />);
@@ -834,7 +834,7 @@ test("a menu divides the settings, and only the open point is shown", async () =
 });
 
 test("the calendar stands in the bar and needs no AI", async () => {
-  accounts = { chatGpt: NONE, gemini: NONE, own: NONE, ownModel: null };
+  accounts = { chatGpt: NONE, gemini: NONE, grok: NONE, own: NONE, ownModel: null };
   render(<App />);
   await click("Kalender");
   await screen.findByRole("heading", { name: "Kalender", level: 1 });
@@ -928,7 +928,7 @@ test("the holidays of the chosen state are renewed at the start and with every c
 });
 
 test("without an AI, the settings say that the model comes after it", async () => {
-  accounts = { chatGpt: NONE, gemini: NONE, own: NONE, ownModel: null };
+  accounts = { chatGpt: NONE, gemini: NONE, grok: NONE, own: NONE, ownModel: null };
   render(<App />);
   await openSettings("Modell und Gründlichkeit");
   screen.getByText(/^Verbinde zuerst eine KI/);
@@ -959,7 +959,7 @@ test("the settings say when they cannot be read", async () => {
 });
 
 test("what has begun in a point of the settings goes on beside another one", async () => {
-  accounts = { chatGpt: NONE, gemini: NONE, own: NONE, ownModel: null };
+  accounts = { chatGpt: NONE, gemini: NONE, grok: NONE, own: NONE, ownModel: null };
   let finish = () => {};
   answers.sign_in_chatgpt = () => new Promise((_, refuse) => finish = () => refuse("unreachable"));
   render(<App />);
@@ -988,7 +988,7 @@ test("what has begun in a point of the settings goes on beside another one", asy
   answers.sign_in_chatgpt = () => new Promise((done) => finish = () => done(CONNECTED));
   await click("Weiter mit ChatGPT");
   await click("Gedächtnis");
-  accounts = { chatGpt: CONNECTED, gemini: NONE, own: NONE, ownModel: null };
+  accounts = { chatGpt: CONNECTED, gemini: NONE, grok: NONE, own: NONE, ownModel: null };
   finish();
   await screen.findByRole("heading", { name: "ChatGPT ist verbunden" });
   expect(screen.queryByRole("heading", { name: "Einstellungen" })).toBeNull();
@@ -1131,7 +1131,7 @@ test("the settings hold the model and thoroughness for new chats", async () => {
 
 test("the settings hold how the agent names groups of people", async () => {
   // Also before an AI is connected.
-  accounts = { chatGpt: NONE, gemini: NONE, own: NONE, ownModel: null };
+  accounts = { chatGpt: NONE, gemini: NONE, grok: NONE, own: NONE, ownModel: null };
   render(<App />);
   await openSettings("Schreibweise");
   expect(radio(/^die Schüler$/).checked).toBe(true);
@@ -1178,7 +1178,7 @@ test("a click on a message of the computer opens the chat, or the list of severa
 });
 
 test("two changes of the settings are stored one after the other", async () => {
-  accounts = { chatGpt: NONE, gemini: NONE, own: NONE, ownModel: null };
+  accounts = { chatGpt: NONE, gemini: NONE, grok: NONE, own: NONE, ownModel: null };
   answers.read_settings = () => FIRST_START;
   answers.sign_in_chatgpt = () => {
     accounts.chatGpt = CONNECTED;
@@ -1579,7 +1579,7 @@ test("a folder that is there already can be shared from both sides", async () =>
 });
 
 test("without a connected service nothing is offered for a new folder", async () => {
-  accounts = { chatGpt: NONE, gemini: NONE, own: NONE, ownModel: null };
+  accounts = { chatGpt: NONE, gemini: NONE, grok: NONE, own: NONE, ownModel: null };
   answers.list_classes = () => [geography, parallel];
   answers.make_shared_folder = () => BOTH;
   await start();
@@ -2538,6 +2538,7 @@ test("the page about the app names its version and leads to every page it speaks
     "korrigio.de öffnen": "korrigio",
     "Datenschutz bei OpenAI": "openAiPrivacy",
     "Bedingungen von Google (Englisch)": "geminiTerms",
+    "Datenschutz bei SpaceXSI (Englisch)": "grokPrivacy",
     "Quelltext der App ansehen": "sourceCode",
   };
   for (const name of Object.keys(pages)) await click(name);

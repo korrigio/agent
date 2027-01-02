@@ -159,15 +159,21 @@ impl Refusal {
                 .find_map(|name| value.get(name).and_then(Value::as_str));
             found.unwrap_or_default().to_owned()
         };
+        let beside = text(body, &["code"]);
+        let has_code = !beside.is_empty();
         Self {
-            // Gemini has a number as code and the word as status, the sign-in has the word as error.
+            // Gemini has a number as code and the word as status, the sign-in has the word as error. Grok has the code beside the
+            // text of the error.
             code: match error {
+                Value::String(_) if !beside.is_empty() => beside,
                 Value::String(code) if body.is_object() => code.clone(),
                 error => text(error, &["code", "status", "type"]),
             },
             param: text(error, &["param"]),
             message: match error {
-                Value::String(_) if body.is_object() => text(body, &["error_description"]),
+                Value::String(_) if body.is_object() && !has_code => {
+                    text(body, &["error_description"])
+                }
                 Value::String(message) => message.clone(),
                 error => text(error, &["message", "detail"]),
             },

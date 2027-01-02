@@ -671,16 +671,18 @@ test("only sends a finished text", async () => {
   await vi.waitFor(() => expect(called("begin_chat").length).toBe(1));
 });
 
+/** The groups of the open menu, each with its name and what can be chosen there. */
+const groups = () =>
+  screen.getAllByRole("group").filter((one) => one.tagName === "FIELDSET").map((group) => [
+    group.querySelector("legend")!.textContent,
+    ...within(group).getAllByRole("radio").map((one) => one.closest("label")!.textContent),
+  ]);
+
 test("one menu shows the model and offers what the teacher can use", async () => {
   await show(BOTH);
   expect(menu().textContent).toBe("GPT-6.3 Astra · Ausgewogen");
   expect(screen.queryByRole("radio")).toBeNull();
   fireEvent.click(menu());
-  const groups = () =>
-    screen.getAllByRole("group").filter((one) => one.tagName === "FIELDSET").map((group) => [
-      group.querySelector("legend")!.textContent,
-      ...within(group).getAllByRole("radio").map((one) => one.closest("label")!.textContent),
-    ]);
   const levels = [
     "Gründlichkeit",
     "SchnellWeniger gründlich",
@@ -722,6 +724,14 @@ test("one menu shows the model and offers what the teacher can use", async () =>
   fireEvent.click(menu());
   const free = "Gemini HeliumKostenloser Zugang, ohne Suche im Internet";
   expect(groups()).toEqual([["Modell", free], ["Google Gemini", free], levels]);
+});
+
+test("offers Grok after the recommended services, its recommended model first", async () => {
+  await show(["chatGpt", "grok"]);
+  fireEvent.click(menu());
+  const grok = ["Grok 4.6Empfohlen", "Grok 4.7Neuer, verbraucht meist mehr"];
+  expect(groups()[2]).toEqual(["Grok", ...grok]);
+  expect(radio(/Astra/).checked).toBe(true);
 });
 
 test("a new chat begins with the choice of the settings, if it can be used", async () => {
